@@ -1,0 +1,33 @@
+import { type z } from 'zod';
+
+import { type PausingToolCompletion } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/types/pausing-tool-completion.type';
+import { type PausingToolCompletionContext } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/types/pausing-tool-completion-context.type';
+
+export type PausingToolDefinition<TInput, TOutput> = {
+  inputSchema: z.ZodType<TInput>;
+  outputSchema: (
+    input: TInput,
+    pendingToolOutput: unknown,
+  ) => z.ZodType<TOutput>;
+  // Runs only after the output is accepted, so side effects on the person's
+  // behalf belong here
+  complete: (args: {
+    output: TOutput;
+    input: TInput;
+    pendingToolOutput: unknown;
+    context: PausingToolCompletionContext;
+  }) => Promise<PausingToolCompletion>;
+  toSkippedToolResult: (
+    input: TInput,
+    pendingToolOutput: unknown,
+  ) => Record<string, unknown>;
+  toRunningToolResult?: (args: {
+    output: TOutput;
+    input: TInput;
+    pendingToolOutput: unknown;
+  }) => Record<string, unknown> | undefined;
+  toInterruptedToolResult?: (
+    input: TInput,
+    runningToolOutput: unknown,
+  ) => Record<string, unknown>;
+};

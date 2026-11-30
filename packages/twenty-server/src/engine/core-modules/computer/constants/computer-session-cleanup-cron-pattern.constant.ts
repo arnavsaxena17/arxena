@@ -1,0 +1,1 @@
+export const COMPUTER_SESSION_CLEANUP_CRON_PATTERN = '15 * * * *';

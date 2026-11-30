@@ -67,7 +67,6 @@ describe('CompanyApiService', () => {
       isConfigured: jest.fn().mockReturnValue(false),
       search: jest.fn(),
     } as never,
-    {} as never,
   );
 
   beforeEach(() => {

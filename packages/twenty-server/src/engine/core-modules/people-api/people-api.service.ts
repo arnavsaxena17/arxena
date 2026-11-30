@@ -1,7 +1,6 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 
 import { BrightDataBusinessSearchService } from 'src/engine/core-modules/bright-data/services/bright-data-business-search.service';
-import { BrightDataLudicrousSearchService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-search.service';
 import { mapBrightDataPersonToSearchItem } from 'src/engine/core-modules/bright-data/utils/bright-data-business-search.util';
 import { ApolloIoRestService } from 'src/engine/core-modules/candidate-search/services/apollo-io-rest.service';
 import { TitleTaxonomyRemoteService } from 'src/engine/core-modules/candidate-search/services/title-taxonomy-remote.service';
@@ -104,7 +103,6 @@ export class PeopleApiService {
     private readonly peopleNaturalLanguageParserService: PeopleNaturalLanguageParserService,
     private readonly peopleSearchDataSourceResolver: PeopleSearchDataSourceResolver,
     private readonly brightDataBusinessSearchService: BrightDataBusinessSearchService,
-    private readonly brightDataLudicrousSearchService: BrightDataLudicrousSearchService,
   ) {}
 
   getDataSourcesStatus(): DataSourcesStatusResponse {
@@ -611,8 +609,8 @@ export class PeopleApiService {
     const requestedMode = body.mode ?? 'ludicrous';
 
     if (requestedMode === 'ludicrous' && options?.workspaceId) {
-      const { summary, result } =
-        await this.brightDataLudicrousSearchService.searchNaturalLanguage({
+      const result =
+        await this.brightDataBusinessSearchService.searchNaturalLanguage({
           workspaceId: options.workspaceId,
           projectId: 'people-api',
           entity: 'people',
@@ -624,7 +622,7 @@ export class PeopleApiService {
       return {
         status: 'ok',
         dataSource: 'bright_data',
-        total: summary.estimatedUniqueRecords,
+        total: result.matched,
         items: result.documents.map((document) =>
           mapBrightDataPersonToSearchItem(document),
         ),

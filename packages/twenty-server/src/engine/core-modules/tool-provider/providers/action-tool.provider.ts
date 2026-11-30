@@ -8,57 +8,61 @@ import { PermissionFlagType } from 'twenty-shared/constants';
 import { isDefined } from 'twenty-shared/utils';
 import { z } from 'zod';
 
+import { I18nService } from 'src/engine/core-modules/i18n/i18n.service';
 import {
   ACTION_TOOL_LABELS,
   type ActionToolId,
 } from 'src/engine/core-modules/tool-provider/constants/action-tool-label.constant';
-import { I18nService } from 'src/engine/core-modules/i18n/i18n.service';
 import { type GenerateDescriptorOptions } from 'src/engine/core-modules/tool-provider/interfaces/generate-descriptor-options.type';
-import { type ToolProvider } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider.interface';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
+import { type ToolProvider } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider.interface';
 import { type ActionToolLabel } from 'src/engine/core-modules/tool-provider/types/action-tool-label.type';
-import { translateToolLabel } from 'src/engine/core-modules/tool-provider/utils/translate-tool-label.util';
 import { humanizeToolName } from 'src/engine/core-modules/tool-provider/utils/tool-set-to-descriptors.util';
+import { translateToolLabel } from 'src/engine/core-modules/tool-provider/utils/translate-tool-label.util';
 
-import { ToolCategory } from 'twenty-shared/ai';
+import { CodeInterpreterService } from 'src/engine/core-modules/code-interpreter/code-interpreter.service';
+import { ComputerService } from 'src/engine/core-modules/computer/computer.service';
 import { toToolJsonSchema } from 'src/engine/core-modules/record-crud/utils/to-tool-json-schema.util';
 import { type ToolDescriptor } from 'src/engine/core-modules/tool-provider/types/tool-descriptor.type';
 import { type ToolIndexEntry } from 'src/engine/core-modules/tool-provider/types/tool-index-entry.type';
-import { CodeInterpreterService } from 'src/engine/core-modules/code-interpreter/code-interpreter.service';
 import { CreateCalendarEventTool } from 'src/engine/core-modules/tool/tools/calendar-tool/create-calendar-event-tool';
 import { CodeInterpreterTool } from 'src/engine/core-modules/tool/tools/code-interpreter-tool/code-interpreter-tool';
+import { ComputerTool } from 'src/engine/core-modules/tool/tools/computer-tool/computer-tool';
 import { DraftEmailTool } from 'src/engine/core-modules/tool/tools/email-tool/draft-email-tool';
 import { SendEmailTool } from 'src/engine/core-modules/tool/tools/email-tool/send-email-tool';
+import { FetchProfilesTool } from 'src/engine/core-modules/tool/tools/fetch-profiles-tool/fetch-profiles-tool';
+import { FindPeopleByCompanyTool } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/find-people-by-company-tool';
+import { HighlightOrgChartTool } from 'src/engine/core-modules/tool/tools/highlight-org-chart-tool/highlight-org-chart-tool';
 import { HttpTool } from 'src/engine/core-modules/tool/tools/http-tool/http-tool';
+import { NavigateAppTool } from 'src/engine/core-modules/tool/tools/navigate-tool/navigate-app-tool';
+import { ExtractJsonPathsTool } from 'src/engine/core-modules/tool/tools/output-navigation-tool/extract-json-paths-tool';
+import { SearchOutputTool } from 'src/engine/core-modules/tool/tools/output-navigation-tool/search-output-tool';
 import {
+  ApplyOutreachTableViewTool,
+  CancelOutreachAiColumnRunTool,
+  GenerateOutreachTableViewTool,
+  GetOutreachAiColumnRunStatusTool,
   GetOutreachTabTool,
   PreviewOutreachAiColumnTool,
-  GetOutreachAiColumnRunStatusTool,
-  CancelOutreachAiColumnRunTool,
   RemoveOutreachAiColumnTool,
-  GenerateOutreachTableViewTool,
-  ApplyOutreachTableViewTool,
   RunOutreachAiColumnTool,
 } from 'src/engine/core-modules/tool/tools/outreach-ai-column-tool/outreach-ai-column-tools';
 import { PreviewSampleMessageColumnTool } from 'src/engine/core-modules/tool/tools/outreach-sample-message-tool/preview-sample-message-column-tool';
 import { SaveOutreachTargetsToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-to-crm-tool/save-outreach-targets-to-crm-tool';
-import { FindPeopleByCompanyTool } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/find-people-by-company-tool';
-import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
-import { GetProjectCostsTool } from 'src/engine/core-modules/tool/tools/project-costs-tool/get-project-costs-tool';
-import { GetSourcingLedgerTool } from 'src/engine/core-modules/tool/tools/sourcing-ledger-tool/get-sourcing-ledger-tool';
-import { FetchProfilesTool } from 'src/engine/core-modules/tool/tools/fetch-profiles-tool/fetch-profiles-tool';
-import { ResolveLinkedinUrlTool } from 'src/engine/core-modules/tool/tools/resolve-linkedin-url-tool/resolve-linkedin-url-tool';
-import { WriteLinkedinUrlTool } from 'src/engine/core-modules/tool/tools/write-linkedin-url-tool/write-linkedin-url-tool';
 import { StartOutreachTool } from 'src/engine/core-modules/tool/tools/outreach-start-tool/start-outreach-tool';
-import { NavigateAppTool } from 'src/engine/core-modules/tool/tools/navigate-tool/navigate-app-tool';
-import { HighlightOrgChartTool } from 'src/engine/core-modules/tool/tools/highlight-org-chart-tool/highlight-org-chart-tool';
-import { ExtractJsonPathsTool } from 'src/engine/core-modules/tool/tools/output-navigation-tool/extract-json-paths-tool';
-import { SearchOutputTool } from 'src/engine/core-modules/tool/tools/output-navigation-tool/search-output-tool';
+import { GetProjectCostsTool } from 'src/engine/core-modules/tool/tools/project-costs-tool/get-project-costs-tool';
+import { ResolveLinkedinUrlTool } from 'src/engine/core-modules/tool/tools/resolve-linkedin-url-tool/resolve-linkedin-url-tool';
 import { SearchHelpCenterTool } from 'src/engine/core-modules/tool/tools/search-help-center-tool/search-help-center-tool';
 import { SendFilesTool } from 'src/engine/core-modules/tool/tools/send-files-tool/send-files-tool';
+import { GetSourcingLedgerTool } from 'src/engine/core-modules/tool/tools/sourcing-ledger-tool/get-sourcing-ledger-tool';
+import { RunSourcingQueryTool } from 'src/engine/core-modules/sourcing/run-sourcing-query.tool';
+import { WriteLinkedinUrlTool } from 'src/engine/core-modules/tool/tools/write-linkedin-url-tool/write-linkedin-url-tool';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
+import { type ToolExecutionContext } from 'src/engine/core-modules/tool/types/tool-execution-context.type';
 import { type Tool } from 'src/engine/core-modules/tool/types/tool.type';
+import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 import { PermissionsService } from 'src/engine/metadata-modules/permissions/permissions.service';
+import { ToolCategory } from 'twenty-shared/ai';
 
 @Injectable()
 export class ActionToolProvider implements ToolProvider {
@@ -87,6 +91,7 @@ export class ActionToolProvider implements ToolProvider {
     private readonly writeLinkedinUrlTool: WriteLinkedinUrlTool,
     private readonly getProjectCostsTool: GetProjectCostsTool,
     private readonly getSourcingLedgerTool: GetSourcingLedgerTool,
+    private readonly runSourcingQueryTool: RunSourcingQueryTool,
     private readonly getOutreachTabTool: GetOutreachTabTool,
     private readonly previewOutreachAiColumnTool: PreviewOutreachAiColumnTool,
     private readonly runOutreachAiColumnTool: RunOutreachAiColumnTool,
@@ -99,6 +104,8 @@ export class ActionToolProvider implements ToolProvider {
     private readonly extractJsonPathsTool: ExtractJsonPathsTool,
     private readonly searchOutputTool: SearchOutputTool,
     private readonly codeInterpreterService: CodeInterpreterService,
+    private readonly computerService: ComputerService,
+    private readonly computerTool: ComputerTool,
     private readonly permissionsService: PermissionsService,
     private readonly i18nService: I18nService,
   ) {
@@ -107,7 +114,7 @@ export class ActionToolProvider implements ToolProvider {
       ['send_email', this.sendEmailTool],
       ['draft_email', this.draftEmailTool],
       ['create_calendar_event', this.createCalendarEventTool],
-      // ['search_help_center', this.searchHelpCenterTool],
+      ['search_help_center', this.searchHelpCenterTool],
       ['code_interpreter', this.codeInterpreterTool],
       ['send_files', this.sendFilesTool],
       ['navigate_app', this.navigateAppTool],
@@ -122,7 +129,8 @@ export class ActionToolProvider implements ToolProvider {
       ['write_linkedin_url', this.writeLinkedinUrlTool],
       ['get_project_costs', this.getProjectCostsTool],
       ['get_sourcing_ledger', this.getSourcingLedgerTool],
-      // ['get_outreach_tab', this.getOutreachTabTool],
+      ['run_sourcing_query', this.runSourcingQueryTool],
+      ['get_outreach_tab', this.getOutreachTabTool],
       ['preview_ai_column', this.previewOutreachAiColumnTool],
       ['run_ai_column', this.runOutreachAiColumnTool],
       ['get_ai_column_run_status', this.getOutreachAiColumnRunStatusTool],
@@ -133,6 +141,7 @@ export class ActionToolProvider implements ToolProvider {
       ['apply_table_view', this.applyOutreachTableViewTool],
       ['extract_json_paths', this.extractJsonPathsTool],
       ['search_output', this.searchOutputTool],
+      ['computer', this.computerTool],
     ]);
   }
 
@@ -317,6 +326,15 @@ export class ActionToolProvider implements ToolProvider {
 
     descriptors.push(
       this.buildDescriptor(
+        'run_sourcing_query',
+        this.runSourcingQueryTool,
+        includeSchemas,
+        context.locale,
+      ),
+    );
+
+    descriptors.push(
+      this.buildDescriptor(
         'fetch_profiles',
         this.fetchProfilesTool,
         includeSchemas,
@@ -429,11 +447,30 @@ export class ActionToolProvider implements ToolProvider {
         PermissionFlagType.CODE_INTERPRETER_TOOL,
       ));
 
-    if (hasCodeInterpreterPermission) {
+    // if (hasCodeInterpreterPermission) {
+    //   descriptors.push(
+    //     this.buildDescriptor(
+    //       'code_interpreter',
+    //       this.codeInterpreterTool,
+    //       includeSchemas,
+    //       context.locale,
+    //     ),
+    //   );
+    // }
+
+    const hasComputerPermission =
+      this.computerService.isEnabled() &&
+      (await this.permissionsService.hasToolPermission(
+        context.rolePermissionConfig,
+        context.workspaceId,
+        PermissionFlagType.COMPUTER_TOOL,
+      ));
+
+    if (hasComputerPermission) {
       descriptors.push(
         this.buildDescriptor(
-          'code_interpreter',
-          this.codeInterpreterTool,
+          'computer',
+          this.computerTool,
           includeSchemas,
           context.locale,
         ),
@@ -509,6 +546,15 @@ export class ActionToolProvider implements ToolProvider {
         inputSchema: toToolJsonSchema(tool.inputSchema as z.ZodType),
       }),
       executionRef: { kind: 'static', toolId },
+      // A tool that returns media (the computer tool's screenshots) hands the
+      // bytes to the model here; without it the model only sees a file URL.
+      ...(tool.toModelOutput && {
+        toModelOutput: (output: ToolOutput, context: ToolExecutionContext) =>
+          tool.toModelOutput!({
+            output,
+            context,
+          }),
+      }),
     };
   }
 }

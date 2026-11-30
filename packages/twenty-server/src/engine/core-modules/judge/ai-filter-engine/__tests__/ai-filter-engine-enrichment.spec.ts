@@ -50,10 +50,19 @@ const buildEngine = (arxWebSearch?: {
   const chatCreate = jest.fn();
   const responsesCreate = jest.fn();
 
-  jest.spyOn(service as never, 'getOpenAiClient').mockReturnValue({
+  const client = {
     chat: { completions: { create: chatCreate } },
     responses: { create: responsesCreate },
-  } as never);
+  };
+
+  // gpt6luna resolves to a deepseek/ slug, which routes chat through the
+  // OpenRouter client; the web-search Responses API still uses OpenAI.
+  jest
+    .spyOn(service as never, 'getChatClient')
+    .mockReturnValue(client as never);
+  jest
+    .spyOn(service as never, 'getOpenAiClient')
+    .mockReturnValue(client as never);
 
   return { service, chatCreate, responsesCreate };
 };

@@ -32,6 +32,8 @@ import { CandidateSourcingModule } from 'src/engine/core-modules/candidate-sourc
 import { CaptchaModule } from 'src/engine/core-modules/captcha/captcha.module';
 import { CloudflareModule } from 'src/engine/core-modules/cloudflare/cloudflare.module';
 import { CodeInterpreterModule } from 'src/engine/core-modules/code-interpreter/code-interpreter.module';
+import { ComputerModule } from 'src/engine/core-modules/computer/computer.module';
+import { ComputerSessionCleanupModule } from 'src/engine/core-modules/computer/crons/computer-session-cleanup.module';
 import { CodeInterpreterSessionCleanupModule } from 'src/engine/core-modules/code-interpreter/crons/code-interpreter-session-cleanup.module';
 import { ContactEnrichmentModule } from 'src/engine/core-modules/contact-enrichment/contact-enrichment.module';
 import { DnsManagerModule } from 'src/engine/core-modules/dns-manager/dns-manager.module';
@@ -84,6 +86,7 @@ import { RedisClientModule } from 'src/engine/core-modules/redis-client/redis-cl
 import { RedisClientService } from 'src/engine/core-modules/redis-client/redis-client.service';
 import { SearchModelsModule } from 'src/engine/core-modules/search-models/search-models.module';
 import { SearchModule } from 'src/engine/core-modules/search/search.module';
+import { SourcingModule } from 'src/engine/core-modules/sourcing/sourcing.module';
 import { WorkspaceSSOModule } from 'src/engine/core-modules/sso/sso.module';
 import { TelemetryModule } from 'src/engine/core-modules/telemetry/telemetry.module';
 import { BuiltWithModule } from 'src/engine/core-modules/builtwith/builtwith.module';
@@ -104,7 +107,7 @@ import { WorkspaceInvitationModule } from 'src/engine/core-modules/workspace-inv
 import { WorkspaceModificationsModule } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.module';
 import { WorkspaceModule } from 'src/engine/core-modules/workspace/workspace.module';
 import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-billing.module';
-import { AiEvaluationModule } from 'src/engine/metadata-modules/ai/ai-evaluation/ai-evaluation.module';
+import { AiDecisionsModule } from 'src/engine/metadata-modules/ai/ai-decisions/ai-decisions.module';
 import { AiModelsModule } from 'src/engine/metadata-modules/ai/ai-models/ai-models.module';
 import { PageLayoutModule } from 'src/engine/metadata-modules/page-layout/page-layout.module';
 import { PermissionsGraphqlApiExceptionFilter } from 'src/engine/metadata-modules/permissions/utils/permissions-graphql-api-exception.filter';
@@ -198,10 +201,11 @@ import { FileModule } from './file/file.module';
     ProviderCallLogModule,
     RawFetchArchiveModule,
     AiModelsModule,
-    AiEvaluationModule,
+    AiDecisionsModule,
     AiBillingModule,
     LogicFunctionModule.forRoot(),
     CodeInterpreterModule.forRoot(),
+    ComputerModule.forRoot(),
     SearchModule,
     ApiKeyModule,
     DpaModule,
@@ -209,6 +213,7 @@ import { FileModule } from './file/file.module';
     ImpersonationModule,
     TrashCleanupModule,
     CodeInterpreterSessionCleanupModule,
+    ComputerSessionCleanupModule,
     DashboardModule,
     EventLogsViewerModule,
     PreInstalledAppsModule,
@@ -221,6 +226,7 @@ import { FileModule } from './file/file.module';
     McpFederationModule,
     ExtensionBridgeModule,
     SearchModelsModule,
+    SourcingModule,
     TheOrgModule,
     TheOfficialBoardModule,
     BuiltWithModule,
@@ -281,6 +287,7 @@ import { FileModule } from './file/file.module';
     ArxChatAgentModule,
     CandidateSearchModule,
     CandidateSourcingModule,
+    SourcingModule,
     OrgChartModule,
     OrgChartEmbedModule,
     VideoInterviewModule,

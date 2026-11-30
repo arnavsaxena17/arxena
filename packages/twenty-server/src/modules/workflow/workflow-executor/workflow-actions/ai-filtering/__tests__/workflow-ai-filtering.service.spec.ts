@@ -5,7 +5,7 @@ import { WorkflowAiFilteringService } from 'src/modules/workflow/workflow-execut
 const filter = {
   name: 'Keep people',
   prompt: 'Senior GTM only',
-  selectedModel: 'typesafe-ai/jev',
+  selectedModel: 'decisions',
   selectedMetadataFields: ['name', 'title'],
   subject: 'person' as const,
   keepField: 'keep',

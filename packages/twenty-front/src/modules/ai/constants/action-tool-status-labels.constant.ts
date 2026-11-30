@@ -23,4 +23,8 @@ export const ACTION_TOOL_STATUS_LABELS: Record<string, ToolStatusLabels> = {
     loading: msg`Highlighting the org chart`,
     completed: msg`Highlighted the org chart`,
   },
+  computer: {
+    loading: msg`Using the computer`,
+    completed: msg`Used the computer`,
+  },
 };

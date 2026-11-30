@@ -17,7 +17,9 @@ export {
   SEARCH_WIKIDATA_COMPANIES_TOOL_NAME,
   buildExcludedToolNamesSet,
   filterSearchSkillContent,
+  getAgentHiddenSearchToolNames,
   getDisabledSearchToolNames,
+  SOURCING_QUERY_SUPERSEDED_TOOL_NAMES,
   isSearchToolEnabled,
 } from 'src/engine/core-modules/arxena-tools/utils/search-tools-config';
 export type { SearchToolsConfig } from 'src/engine/core-modules/arxena-tools/utils/search-tools-config';
@@ -40,8 +42,8 @@ export const resolveSearchToolsConfig = (
   isSearchFindCandidateInternalEnabled:
     twentyConfigService.get('IS_SEARCH_FIND_CANDIDATE_INTERNAL_ENABLED') !==
     false,
-  isSearchExaEnabled:
-    twentyConfigService.get('IS_SEARCH_EXA_ENABLED') !== false,
+  // Opt-in: Exa is not part of run_sourcing_query yet
+  isSearchExaEnabled: twentyConfigService.get('IS_SEARCH_EXA_ENABLED') === true,
   isSearchSerpEnabled:
     twentyConfigService.get('IS_SEARCH_SERP_ENABLED') !== false,
   isSearchCompaniesIndexEnabled:

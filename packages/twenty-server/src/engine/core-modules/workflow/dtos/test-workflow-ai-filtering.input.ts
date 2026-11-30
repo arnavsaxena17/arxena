@@ -49,7 +49,7 @@ export class TestWorkflowAiFilteringInput {
   @IsString()
   @Field(() => String, {
     nullable: true,
-    description: 'Model id (defaults to typesafe-ai/jev)',
+    description: 'Model id (defaults to decisions)',
   })
   selectedModel?: string;
 

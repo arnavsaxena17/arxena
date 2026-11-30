@@ -73,11 +73,6 @@ import { PythonOrgChartService } from '../services/python-org-chart.service';
 import type { SuperImposeInputs } from '../types/super-impose.types';
 import { resolveFirstAutocompleteSource } from '../utils/first-autocomplete-source.util';
 import {
-  buildGoogleSerpSearchUrl,
-  mapGoogleSerpOrganicResults,
-  resolveGoogleSerpResultLimit,
-} from '../utils/map-google-serp-organic.util';
-import {
   isOrgPublishForeverTtl,
   ORG_PUBLISH_MAX_TTL_SECONDS,
   toOrgChartCacheTtlMs,
@@ -2785,13 +2780,11 @@ export class OrgChartController {
       );
     }
 
-    const limit = resolveGoogleSerpResultLimit(body.limit);
-    const searchUrl = buildGoogleSerpSearchUrl(query, limit);
-
     try {
-      const serp =
-        await this.brightDataSerpService.requestSerpGoogleJson(searchUrl);
-      const items = mapGoogleSerpOrganicResults(serp.organic, limit);
+      const { searchUrl, items } = await this.brightDataSerpService.searchGoogle(
+        query,
+        { limit: body.limit },
+      );
 
       return {
         status: 'ok',

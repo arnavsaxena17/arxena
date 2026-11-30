@@ -239,7 +239,8 @@ export const ToolStepRenderer = ({
     ? t`Tool execution failed`
     : rawToolName === 'learn_tools' ||
         rawToolName === 'execute_tool' ||
-        rawToolName === 'load_skills'
+        rawToolName === 'load_skills' ||
+        rawToolName === 'run_subagent'
       ? getToolDisplayMessage({
           input,
           toolName: rawToolName,

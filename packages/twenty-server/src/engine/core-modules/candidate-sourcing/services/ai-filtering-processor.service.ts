@@ -8,14 +8,14 @@ import {
 } from 'twenty-shared';
 
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
-import { JEV_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-evaluation/constants/jev.const';
-import { JevEvaluationService } from 'src/engine/metadata-modules/ai/ai-evaluation/services/jev-evaluation.service';
-import { isJevModelId } from 'src/engine/metadata-modules/ai/ai-evaluation/utils/is-jev-model-id.util';
+import { DECISION_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
+import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
+import { isDecisionModelId } from 'src/engine/metadata-modules/ai/ai-decisions/utils/is-decision-model-id.util';
 import {
-  canUseJevForFilterFields,
-  mapFilterFieldsToJevQuestions,
-} from 'src/engine/metadata-modules/ai/ai-evaluation/utils/map-decision-schema-to-jev-questions.util';
-import { mapJevAnswersToRecord } from 'src/engine/metadata-modules/ai/ai-evaluation/utils/map-jev-answers-to-record.util';
+  canUseDecisionsForFilterFields,
+  mapFilterFieldsToDecisionQuestions,
+} from 'src/engine/metadata-modules/ai/ai-decisions/utils/map-decision-schema-to-questions.util';
+import { mapDecisionAnswersToRecord } from 'src/engine/metadata-modules/ai/ai-decisions/utils/map-decision-answers-to-record.util';
 
 export interface AiFilterField {
   name: string;
@@ -61,8 +61,9 @@ const MODEL_MAPPING: Record<string, string> = {
   gpt4o: 'gpt-4o',
   gpt6luna: 'gpt-6-luna',
   gpt4ominisearchpreview: 'gpt-4o-mini-search-preview',
-  jev: JEV_MODEL_ID,
-  'typesafe-ai/jev': JEV_MODEL_ID,
+  decisions: DECISION_MODEL_ID,
+  jev: DECISION_MODEL_ID,
+  'typesafe-ai/jev': DECISION_MODEL_ID,
 };
 
 export interface CandidateData {
@@ -81,7 +82,7 @@ export class AiFilteringProcessorService {
 
   constructor(
     private configService: ConfigService,
-    private readonly jevEvaluationService: JevEvaluationService,
+    private readonly decisionsService: DecisionsService,
     private readonly meteredLlmService: MeteredLlmService,
   ) {}
 
@@ -270,13 +271,13 @@ export class AiFilteringProcessorService {
         return {};
       }
 
-      if (isJevModelId(aiFilter.selectedModel)) {
+      if (isDecisionModelId(aiFilter.selectedModel)) {
         if (
-          !this.jevEvaluationService.isConfigured() ||
-          !canUseJevForFilterFields(aiFilter.fields)
+          !this.decisionsService.isConfigured() ||
+          !canUseDecisionsForFilterFields(aiFilter.fields)
         ) {
           console.warn(
-            `Jev selected for filter ${aiFilter.modelName} but it is not configured or fields are not all boolean/enum; falling back to gpt-6-luna`,
+            `Decision model selected for filter ${aiFilter.modelName} but it is not configured or fields are not all boolean/enum; falling back to gpt-6-luna`,
           );
 
           return this.getOpenAIResponse(
@@ -288,7 +289,12 @@ export class AiFilteringProcessorService {
           );
         }
 
-        return this.getJevResponse(aiFilter.prompt, userInput, aiFilter.fields);
+        return this.getDecisionResponse(
+          aiFilter.prompt,
+          userInput,
+          aiFilter.fields,
+          aiFilter.selectedModel,
+        );
       }
 
       // Get response from OpenAI
@@ -310,16 +316,18 @@ export class AiFilteringProcessorService {
     }
   }
 
-  private async getJevResponse(
+  private async getDecisionResponse(
     systemPrompt: string,
     userInput: string,
     expectedFields: AiFilterField[],
+    model: string,
   ): Promise<Record<string, any>> {
-    const questions = mapFilterFieldsToJevQuestions(
+    const questions = mapFilterFieldsToDecisionQuestions(
       expectedFields,
       systemPrompt,
     );
-    const evaluationResult = await this.jevEvaluationService.evaluate({
+    const evaluationResult = await this.decisionsService.evaluate({
+      model,
       state: {
         instructions: systemPrompt,
         candidate: userInput,
@@ -327,7 +335,7 @@ export class AiFilteringProcessorService {
       questions,
     });
 
-    return mapJevAnswersToRecord(evaluationResult.answers);
+    return mapDecisionAnswersToRecord(evaluationResult.answers);
   }
 
   private async getOpenAIResponse(

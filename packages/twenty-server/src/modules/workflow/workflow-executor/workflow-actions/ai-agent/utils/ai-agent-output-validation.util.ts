@@ -1,19 +1,17 @@
 import { isDefined } from 'twenty-shared/utils';
 import { DEFAULT_AI_AGENT_OUTPUT_VALIDATION_CHECKS } from 'twenty-shared/workflow';
 
+import { type DecisionBooleanQuestion } from 'src/engine/metadata-modules/ai/ai-decisions/types/decision.type';
+
 // Question text was checked on labeled outreach drafts on 2026-10-01.
 // Sendable samples stayed at or below 0.14. Matching defects were at least 0.80.
-export const JEV_OUTPUT_DEFECT_THRESHOLD = 0.5;
+export const DECISION_OUTPUT_DEFECT_THRESHOLD = 0.5;
 
 export const AI_AGENT_OUTPUT_VALIDATION_MAX_ATTEMPTS = 3;
 
 // Same marker the outreach reply prompts emit for "send nothing" (opt-out).
 // It is an instruction to the workflow, not copy to a prospect, so it is not judged.
 const DO_NOT_SEND_SENTINEL = '#DONTRESPOND#';
-
-export const JEV_DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions';
-
-export const JEV_OUTPUT_VALIDATION_MODEL_ID = 'typesafe/jev-1.13';
 
 const TEMPLATE_TOKEN_PATTERNS = [
   /\{\{[\s\S]*?\}\}/,
@@ -53,19 +51,10 @@ export type AiAgentOutputValidationReport = {
   fields: AiAgentOutputValidationFieldResult[];
 };
 
-export type JevDraftField = {
+export type DecisionDraftField = {
   fieldKey: string;
   channel: string;
   text: string;
-};
-
-type JevNoulQuestion = {
-  type: 'noul';
-  instructions: string;
-  criteria: {
-    true: string;
-    false: string;
-  };
 };
 
 export const resolveOutputValidationChecks = (
@@ -130,10 +119,10 @@ export const scanOutputFields = (
   fieldKeys: string[],
 ): {
   fields: AiAgentOutputValidationFieldResult[];
-  jevFields: JevDraftField[];
+  decisionFields: DecisionDraftField[];
 } => {
   const fields: AiAgentOutputValidationFieldResult[] = [];
-  const jevFields: JevDraftField[] = [];
+  const decisionFields: DecisionDraftField[] = [];
 
   for (const fieldKey of fieldKeys) {
     const text = readOutputFieldText(result, fieldKey);
@@ -168,45 +157,44 @@ export const scanOutputFields = (
       skipped: false,
       cleared: false,
     });
-    jevFields.push({
+    decisionFields.push({
       fieldKey,
       channel: channelForOutputField(fieldKey),
       text,
     });
   }
 
-  return { fields, jevFields };
+  return { fields, decisionFields };
 };
 
-const noulQuestion = (
+const booleanQuestion = (
   instructions: string,
   criteria: { true: string; false: string },
-): JevNoulQuestion => ({
-  type: 'noul',
+): DecisionBooleanQuestion => ({
+  type: 'boolean',
   instructions,
   criteria,
 });
 
-export const buildJevOutputValidationRequest = (
-  jevFields: JevDraftField[],
+export const buildDecisionOutputValidationRequest = (
+  decisionFields: DecisionDraftField[],
   checks: AiAgentOutputValidationCheck[],
 ): {
-  model: string;
   state: {
     drafts: Record<string, { channel: string; text: string }>;
   };
-  questions: Record<string, JevNoulQuestion>;
+  questions: Record<string, DecisionBooleanQuestion>;
 } => {
   const drafts: Record<string, { channel: string; text: string }> = {};
-  const questions: Record<string, JevNoulQuestion> = {};
+  const questions: Record<string, DecisionBooleanQuestion> = {};
 
-  for (const field of jevFields) {
+  for (const field of decisionFields) {
     drafts[field.fieldKey] = {
       channel: field.channel,
       text: field.text,
     };
     for (const check of checks) {
-      questions[`${field.fieldKey}__${check.id}`] = noulQuestion(
+      questions[`${field.fieldKey}__${check.id}`] = booleanQuestion(
         `For \`drafts.${field.fieldKey}.text\` on channel \`drafts.${field.fieldKey}.channel\`: ${check.instructions}`,
         {
           true: check.invalidWhen,
@@ -217,18 +205,17 @@ export const buildJevOutputValidationRequest = (
   }
 
   return {
-    model: JEV_OUTPUT_VALIDATION_MODEL_ID,
     state: { drafts },
     questions,
   };
 };
 
 const isDefect = (probability: number | undefined): boolean =>
-  probability !== undefined && probability >= JEV_OUTPUT_DEFECT_THRESHOLD;
+  probability !== undefined && probability >= DECISION_OUTPUT_DEFECT_THRESHOLD;
 
-export const applyJevNouls = (
+export const applyDecisionAnswers = (
   fields: AiAgentOutputValidationFieldResult[],
-  answers: Record<string, { type?: string; noul?: number }>,
+  answers: Record<string, { type?: string; probability?: number }>,
   checks: AiAgentOutputValidationCheck[],
 ): AiAgentOutputValidationFieldResult[] =>
   fields.map((field) => {
@@ -237,22 +224,23 @@ export const applyJevNouls = (
     }
 
     const checkResults = checks.map((check) => {
-      const noul = answers[`${field.fieldKey}__${check.id}`]?.noul;
+      const probability =
+        answers[`${field.fieldKey}__${check.id}`]?.probability;
 
       return {
         id: check.id,
         label: check.label,
-        noul,
-        failed: isDefect(noul),
+        noul: probability,
+        failed: isDefect(probability),
       };
     });
-    const noulFor = (checkId: string) =>
+    const probabilityFor = (checkId: string) =>
       checkResults.find((checkResult) => checkResult.id === checkId)?.noul;
 
     return {
       ...field,
-      operatorNote: noulFor('operatorNote'),
-      unresolvedPlaceholder: noulFor('unresolvedPlaceholder'),
+      operatorNote: probabilityFor('operatorNote'),
+      unresolvedPlaceholder: probabilityFor('unresolvedPlaceholder'),
       checkResults,
       cleared: checkResults.every(
         (checkResult) => checkResult.failed === false,
@@ -322,5 +310,5 @@ export const formatOutputValidationError = (
     return reason ? [`- ${field.fieldKey}: ${reason}`] : [];
   });
 
-  return `Jev did not clear this draft after ${report.attempts} attempts.\n${details.join('\n')}`;
+  return `The decision model did not clear this draft after ${report.attempts} attempts.\n${details.join('\n')}`;
 };

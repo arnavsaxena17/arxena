@@ -10,7 +10,7 @@ type WorkflowAiFilteringTestTabProps = {
   isTesting: boolean;
   testData: AiFilteringTestData;
   canTest: boolean;
-  jevHint: string | null;
+  decisionHint: string | null;
 };
 
 const StyledContainer = styled.div`
@@ -34,7 +34,7 @@ export const WorkflowAiFilteringTestTab = ({
   isTesting,
   testData,
   canTest,
-  jevHint,
+  decisionHint,
 }: WorkflowAiFilteringTestTabProps) => {
   const { t } = useLingui();
 
@@ -44,15 +44,15 @@ export const WorkflowAiFilteringTestTab = ({
         variant="warning"
         Icon={IconAlertTriangle}
         title={t`Sample run (sync)`}
-        description={t`Runs the configured prompt on a fixed sample of 2 candidates using TypeSafe Jev by default. Does not write CRM fields or enqueue a workflow run.`}
+        description={t`Runs the configured prompt on a fixed sample of 2 candidates using the decision model by default. Does not write CRM fields or enqueue a workflow run.`}
       />
 
-      {jevHint && (
+      {decisionHint && (
         <Callout
           variant="danger"
           Icon={IconAlertTriangle}
-          title={t`Cannot run with Jev`}
-          description={jevHint}
+          title={t`Cannot run with a decision model`}
+          description={decisionHint}
         />
       )}
 
@@ -78,7 +78,7 @@ export const WorkflowAiFilteringTestTab = ({
         </StyledPre>
       )}
 
-      {!canTest && !jevHint && (
+      {!canTest && !decisionHint && (
         <Callout
           variant="warning"
           Icon={IconAlertTriangle}

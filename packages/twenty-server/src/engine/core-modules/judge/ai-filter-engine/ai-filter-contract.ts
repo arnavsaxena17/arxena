@@ -4,7 +4,7 @@ import { type WebSearchProviderId } from 'src/engine/core-modules/arx-web-search
 //
 // Input : records (people or companies) + a FilterSpec.
 // Output: one RecordVerdict per record, always in this shape, whatever model
-//         answered. Each model adapter (jev, OpenAI) only has to translate its
+//         answered. Each model adapter (decisions, OpenAI) only has to translate its
 //         own request/response format to and from this contract; everything
 //         downstream (kept / rejected / failed, the workflow variables) reads
 //         the contract, so changing the model never changes the node's outputs.
@@ -25,7 +25,7 @@ export type FilterFieldSpec = {
   enumValues?: string[];
   // Optional fields enrich the verdict (e.g. a reason) when the model can
   // produce them. They never decide keep/reject and never cause a failure, so
-  // a model that cannot answer them (jev answers only boolean/enum) is still
+  // a model that cannot answer them (decisions models answer only boolean/enum) is still
   // a valid engine for the filter.
   optional?: boolean;
 };
@@ -54,7 +54,7 @@ export type FilterSpec = {
   webSearch?: boolean;
   // An enum answer may be "unknown" instead of forcing a bucket.
   allowUnknown?: boolean;
-  // Probability at which a Jev yes/no answer counts as yes. A fitment judgement
+  // Probability at which a decision yes/no answer counts as yes. A fitment judgement
   // passes the server's fitment threshold; omit it for an ordinary column.
   probabilityThreshold?: number;
   // Per-field bars, for a judgement whose questions cost different amounts to
@@ -77,12 +77,12 @@ export type RecordVerdict = {
 };
 
 export type FilterRunStats = {
-  engine: 'jev' | 'openai';
+  engine: 'decisions' | 'openai';
   model: string;
   calls: number;
   retriedRecords: number;
   durationMs: number;
-  // Summed from the OpenAI usage block; jev reports none.
+  // Summed from the OpenAI usage block; decisions models report none here.
   inputTokens: number;
   outputTokens: number;
   webSearchCalls: number;
@@ -91,7 +91,7 @@ export type FilterRunStats = {
   groundedSearchCostUsd: number;
   // Web lookups answered per provider of the chain, to report which one ran
   webSearchProviders: Partial<Record<WebSearchProviderId, number>>;
-  // Estimated from list prices. null for jev, which the gateway bills.
+  // Estimated from list prices. null for decisions, which the gateway bills.
   estimatedCostUsd: number | null;
 };
 

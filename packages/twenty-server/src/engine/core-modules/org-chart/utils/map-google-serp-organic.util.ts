@@ -34,6 +34,8 @@ export type GoogleSerpSearchUrlOptions = {
   // The AI Overview zone answers with parsed JSON only when brd_json=1 is on
   // the Google URL; the normal SERP API route sets the format in the body
   brdJson?: boolean;
+  // Result offset for the next page (Google's `start`), a multiple of the page
+  start?: number;
 };
 
 export const buildGoogleSerpSearchUrl = (
@@ -57,6 +59,10 @@ export const buildGoogleSerpSearchUrl = (
 
   if (options.brdJson === true) {
     searchParams.set('brd_json', '1');
+  }
+
+  if (typeof options.start === 'number' && options.start > 0) {
+    searchParams.set('start', String(Math.floor(options.start)));
   }
 
   return `https://www.google.com/search?${searchParams.toString()}`;

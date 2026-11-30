@@ -1,7 +1,7 @@
 import { type WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AgentChatStreamingService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-streaming.service';
 
-describe('AgentChatStreamingService answerPendingQuestionAndResumeStream', () => {
+describe('AgentChatStreamingService answerToolCallAndResumeStream', () => {
   const workspace = { id: 'workspace-id' } as WorkspaceEntity;
 
   const thread = {
@@ -10,7 +10,7 @@ describe('AgentChatStreamingService answerPendingQuestionAndResumeStream', () =>
     conversationSize: 0,
     activeStreamId: null,
     lastStreamError: null,
-    pendingQuestionMessageId: 'question-message-id',
+    pendingToolCallId: 'tool-call-id',
   };
 
   const buildService = () => {
@@ -22,11 +22,11 @@ describe('AgentChatStreamingService answerPendingQuestionAndResumeStream', () =>
     };
     const messageQueueService = { add: jest.fn().mockResolvedValue(undefined) };
     const agentChatService = {
-      resolvePendingQuestion: jest.fn().mockResolvedValue({
+      answerToolCall: jest.fn().mockResolvedValue({
         turnId: 'turn-id',
         rollback: { partId: 'part-id', previousOutput: {} },
       }),
-      restorePendingQuestion: jest.fn().mockResolvedValue(undefined),
+      restorePendingToolCall: jest.fn().mockResolvedValue(undefined),
       getMessagesForThread: jest.fn().mockResolvedValue([]),
     };
     const eventPublisherService = {
@@ -67,18 +67,18 @@ describe('AgentChatStreamingService answerPendingQuestionAndResumeStream', () =>
 
   const answerArguments = {
     threadId: 'thread-id',
-    messageId: 'question-message-id',
-    answers: [{ questionIndex: 0, selectedOptionIndices: [0] }],
+    toolCallId: 'tool-call-id',
+    response: { selectedOptionIndices: [0] },
     userWorkspaceId: 'user-workspace-id',
     workspace,
   };
 
-  it('marks the heartbeat before the pending question claims the thread', async () => {
+  it('marks the heartbeat before the pending call claims the thread', async () => {
     const { service, agentChatService, streamHeartbeatService } =
       buildService();
 
     const result =
-      await service.answerPendingQuestionAndResumeStream(answerArguments);
+      await service.answerToolCallAndResumeStream(answerArguments);
 
     expect(result).toEqual({
       streamId: expect.any(String),
@@ -90,7 +90,7 @@ describe('AgentChatStreamingService answerPendingQuestionAndResumeStream', () =>
     expect(
       streamHeartbeatService.markClaimed.mock.invocationCallOrder[0],
     ).toBeLessThan(
-      agentChatService.resolvePendingQuestion.mock.invocationCallOrder[0],
+      agentChatService.answerToolCall.mock.invocationCallOrder[0],
     );
     expect(streamHeartbeatService.clear).not.toHaveBeenCalled();
   });
@@ -99,7 +99,7 @@ describe('AgentChatStreamingService answerPendingQuestionAndResumeStream', () =>
     const { service, messageQueueService, eventPublisherService } =
       buildService();
 
-    await service.answerPendingQuestionAndResumeStream(answerArguments);
+    await service.answerToolCallAndResumeStream(answerArguments);
 
     expect(eventPublisherService.publish).toHaveBeenCalledWith(
       expect.objectContaining({ event: { type: 'question-answered' } }),
@@ -117,7 +117,7 @@ describe('AgentChatStreamingService answerPendingQuestionAndResumeStream', () =>
     );
   });
 
-  it('clears the heartbeat and rethrows when there is no pending question', async () => {
+  it('clears the heartbeat and rethrows when there is no pending call', async () => {
     const {
       service,
       agentChatService,
@@ -126,12 +126,12 @@ describe('AgentChatStreamingService answerPendingQuestionAndResumeStream', () =>
       publishedEvents,
     } = buildService();
 
-    agentChatService.resolvePendingQuestion.mockRejectedValue(
+    agentChatService.answerToolCall.mockRejectedValue(
       new Error('No pending question to answer'),
     );
 
     await expect(
-      service.answerPendingQuestionAndResumeStream(answerArguments),
+      service.answerToolCallAndResumeStream(answerArguments),
     ).rejects.toThrow('No pending question to answer');
 
     expect(streamHeartbeatService.clear).toHaveBeenCalled();
@@ -139,7 +139,7 @@ describe('AgentChatStreamingService answerPendingQuestionAndResumeStream', () =>
     expect(publishedEvents).toHaveLength(0);
   });
 
-  it('restores the question and clears the heartbeat when enqueueing fails', async () => {
+  it('restores the call and clears the heartbeat when enqueueing fails', async () => {
     const {
       service,
       agentChatService,
@@ -151,13 +151,13 @@ describe('AgentChatStreamingService answerPendingQuestionAndResumeStream', () =>
     messageQueueService.add.mockRejectedValue(new Error('redis down'));
 
     await expect(
-      service.answerPendingQuestionAndResumeStream(answerArguments),
+      service.answerToolCallAndResumeStream(answerArguments),
     ).rejects.toThrow('redis down');
 
-    expect(agentChatService.restorePendingQuestion).toHaveBeenCalledWith(
+    expect(agentChatService.restorePendingToolCall).toHaveBeenCalledWith(
       expect.objectContaining({
         threadId: 'thread-id',
-        messageId: 'question-message-id',
+        toolCallId: 'tool-call-id',
         rollback: { partId: 'part-id', previousOutput: {} },
       }),
     );

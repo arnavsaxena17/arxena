@@ -134,6 +134,11 @@ const STANDARD_PERMISSION_FLAG_METADATA: Record<
     description: 'Run code to analyze files and data',
     icon: 'IconCode',
   },
+  [PermissionFlagType.COMPUTER_TOOL]: {
+    label: 'Computer',
+    description: 'Operate a sandboxed desktop with a browser',
+    icon: 'IconBrowser',
+  },
   [PermissionFlagType.SEND_FILES_TOOL]: {
     label: 'Send Files',
     description: 'Send uploaded files via LinkedIn, email, or WhatsApp',

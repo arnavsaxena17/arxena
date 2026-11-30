@@ -1,0 +1,342 @@
+import { type JudgementOutcome } from 'src/engine/core-modules/judge/judge.service';
+import { type OutreachRow } from 'src/engine/core-modules/outreach-command/rows/outreach-rows.types';
+import { type SourcingLedgerEvent } from 'src/engine/core-modules/outreach-command/utils/sourcing-ledger.util';
+import {
+  normalizeToolOutputToTabRows,
+  type NormalizedToolOutput,
+} from 'src/engine/core-modules/outreach-command/rows/utils/outreach-rows-normalizers.util';
+import {
+  SourcingService,
+  type RunSourcingQueryInput,
+} from 'src/engine/core-modules/sourcing/sourcing.service';
+import { SourcingQueryRefusedError } from 'src/engine/core-modules/sourcing/sources/sourcing-source.type';
+
+const linkedinItems = Array.from({ length: 5 }, (_, index) => ({
+  id: `member-${index}`,
+  name: `Person ${index}`,
+  headline: `CEO at Company ${index}`,
+  location: 'Mumbai',
+  public_profile_url: `https://www.linkedin.com/in/person-${index}`,
+  current_positions: [{ role: 'CEO', company: `Company ${index}` }],
+}));
+
+const brief: SourcingLedgerEvent = {
+  kind: 'brief',
+  at: '2026-11-27T00:00:00.000Z',
+  requestType: 'population',
+  target: 10,
+  who: 'CEOs in Mumbai',
+  criteria: [],
+  assumptions: [],
+  sources: ['linkedin'],
+  threadId: 'thread-1',
+  spec: {
+    hard: [{ field: 'title', userWords: 'CEO', normalized: ['ceo'] }],
+    soft: [],
+    exclusions: [],
+    normalized: { titles: [], industries: [] },
+    target: { count: 10 },
+  },
+};
+
+const outcome = (
+  value: JudgementOutcome['outcome'],
+  failed: string[] = [],
+): JudgementOutcome => ({
+  outcome: value,
+  score: value === 'pass' ? 1 : 0,
+  threshold: 0.6,
+  failedMustHaves: failed,
+  unknownKeys: [],
+  verdicts: {},
+  reason: value === 'pass' ? 'CEO' : 'not a CEO',
+});
+
+const buildService = (events: SourcingLedgerEvent[] = [brief]) => {
+  const ledger = {
+    read: jest.fn(async () => [...events]),
+    append: jest.fn(
+      async (_w: string, _p: string, event: SourcingLedgerEvent) => {
+        events.push(event);
+      },
+    ),
+  };
+  const writeService = {
+    write: jest.fn(async ({ rows }: { rows: OutreachRow[] }) => ({
+      resultSetId: 'result-set-1',
+      written: rows.length,
+      total: rows.length,
+      // The first row was already on the tab
+      newRows: rows.length - 1,
+      alreadyOnTab: 1,
+      writtenRowIds: rows.map((row) => row.key),
+      createdRowIds: rows.slice(1).map((row) => row.key),
+      summary: 'written',
+    })),
+  };
+  const budget = {
+    check: jest.fn(async () => ({
+      allowed: true,
+      status: { spentUsd: 0, exhausted: false },
+    })),
+    getStatus: jest.fn(async () => ({ spentUsd: 0, exhausted: false })),
+    recordSpend: jest.fn(async () => undefined),
+  };
+  const dedupe = {
+    findExistingCrmKeys: jest.fn(
+      async ({ rows }: { rows: OutreachRow[] }) => new Set([rows[4].key]),
+    ),
+  };
+  const judgeRows = jest.fn(async ({ rows }: { rows: OutreachRow[] }) => {
+    const results = new Map<string, JudgementOutcome>();
+
+    rows.forEach((row, index) =>
+      results.set(
+        row.key,
+        index < 3 ? outcome('pass') : outcome('fail', ['hard_0_title']),
+      ),
+    );
+
+    return results;
+  });
+  const judge = { judgeRows };
+  // A fake LinkedIn source over the real LinkedIn normaliser: page 1 has a
+  // next page, page 2 is the last
+  const fetchPage = jest.fn(
+    async ({ pageToken }: { pageToken?: string | number }) => ({
+      normalized: normalizeToolOutputToTabRows(
+        'search_linkedin_people',
+        { keywords: 'ceo' },
+        {
+          items: linkedinItems,
+          config: { params: { category: 'people', keywords: 'ceo' } },
+        },
+      ) as NormalizedToolOutput,
+      providerTotal: 1805,
+      ...(pageToken === undefined && { nextPageToken: 'page-2' }),
+      costUsd: 0,
+      variant: 'classic',
+    }),
+  );
+  const source = { key: 'linkedin', fetchPage };
+  const service = new SourcingService(
+    ledger as never,
+    writeService as never,
+    budget as never,
+    dedupe as never,
+    judge as never,
+    source as never,
+  );
+
+  return { service, ledger, writeService, dedupe, judge, fetchPage, events };
+};
+
+const run = (
+  service: SourcingService,
+  input: Partial<RunSourcingQueryInput> = {},
+) =>
+  service.runQuery({
+    source: 'linkedin',
+    entity: 'people',
+    query: { keywords: 'ceo' },
+    want: 5,
+    context: {
+      workspaceId: 'workspace-1',
+      projectId: 'project-1',
+      threadId: 'thread-1',
+    },
+    ...input,
+  });
+
+describe('SourcingService.runQuery', () => {
+  it('should report dedupe, CRM, judge and progress counts without rows', async () => {
+    const { service } = buildService();
+
+    const result = await run(service);
+
+    expect(result.fetched).toBe(5);
+    expect(result.newRows).toBe(4);
+    expect(result.alreadyOnTab).toBe(1);
+    expect(result.alreadyInCrm).toBe(1);
+    expect(result.judged).toEqual({ pass: 3, unknown: 0, fail: 2 });
+    // Rows 1 and 2 passed and were new; row 0 passed but was already there
+    expect(result.qualifiedNew).toBe(2);
+    expect(result.precision).toBeCloseTo(0.6);
+    expect(result.progress).toEqual({
+      target: 10,
+      qualified: 2,
+      remainingToTarget: 8,
+    });
+    expect(result.topFailReasons).toEqual(['title: CEO (2 rows)']);
+    // 1,805 matches on a source that returns 1,000: slice the query
+    expect(result.advice).toEqual(expect.objectContaining({ next: 'refine' }));
+    expect(JSON.stringify(result)).not.toContain('linkedin.com/in');
+  });
+
+  it('should stamp verdicts and the CRM match on the tab rows', async () => {
+    const { service, writeService } = buildService();
+
+    await run(service);
+
+    const rows = writeService.write.mock.calls[0][0].rows as OutreachRow[];
+
+    expect(rows[0].otherFields?.fitmentOutcome).toBe('pass');
+    expect(rows[4].otherFields?.fitmentOutcome).toBe('fail');
+    expect(rows[4].otherFields?.inCrm).toBe(true);
+  });
+
+  it('should record the query on the ledger with its fingerprint', async () => {
+    const { service, ledger } = buildService();
+
+    await run(service);
+
+    const event = ledger.append.mock.calls[0][2] as Extract<
+      SourcingLedgerEvent,
+      { kind: 'search' }
+    >;
+
+    expect(event).toEqual(
+      expect.objectContaining({
+        kind: 'search',
+        tool: 'linkedin:classic',
+        providerTotal: 1805,
+        exhausted: false,
+        capped: true,
+        alreadyInCrm: 1,
+        qualifiedNew: 2,
+        judged: { pass: 3, unknown: 0, fail: 2 },
+      }),
+    );
+    expect(typeof event.fingerprint).toBe('string');
+  });
+
+  it('should not run or spend on a repeat of the same query and page', async () => {
+    const { service, fetchPage } = buildService();
+
+    const first = await run(service);
+    const second = await run(service);
+
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(second.repeatOf).toBe(first.queryId);
+  });
+
+  it('should treat the next page as a new query', async () => {
+    const { service, fetchPage } = buildService();
+
+    const first = await run(service);
+    await run(service, { cursor: first.cursor as string });
+
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(fetchPage.mock.calls[1][0].pageToken).toBe('page-2');
+  });
+
+  it('should refuse a source the brief did not pick', async () => {
+    const { service, fetchPage } = buildService([
+      { ...brief, sources: ['harvest'] } as SourcingLedgerEvent,
+    ]);
+
+    const result = await run(service);
+
+    expect(result.error).toContain('was not picked');
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it('should skip judging when the run has no brief', async () => {
+    const { service, judge } = buildService([]);
+
+    const result = await run(service);
+
+    expect(judge.judgeRows).not.toHaveBeenCalled();
+    expect(result.judged).toBeUndefined();
+    expect(result.progress).toEqual({
+      target: null,
+      qualified: 0,
+      remainingToTarget: null,
+    });
+  });
+
+  it("should count progress only from this thread's searches", async () => {
+    // An earlier chat in the same project already qualified 10 rows
+    const earlierThreadSearch: SourcingLedgerEvent = {
+      kind: 'search',
+      at: '2026-11-27T01:00:00.000Z',
+      source: 'linkedin',
+      entity: 'people',
+      query: 'ceo',
+      fetched: 10,
+      duplicates: 0,
+      newUnique: 10,
+      alreadyKnown: 0,
+      spentUsd: 0,
+      qualifiedNew: 10,
+      threadId: 'thread-0',
+    };
+    const { service } = buildService([brief, earlierThreadSearch]);
+
+    const result = await run(service);
+
+    // The target is 10 and this thread has qualified 2, not 12
+    expect(result.progress).toEqual({
+      target: 10,
+      qualified: 2,
+      remainingToTarget: 8,
+    });
+  });
+
+  it('should hand back an opaque cursor and the reachable remainder', async () => {
+    const { service } = buildService();
+
+    const result = await run(service);
+
+    expect(typeof result.cursor).toBe('string');
+    expect(result.cursor).not.toContain('page-2');
+    expect(result.providerTotal).toBe(1805);
+    // LinkedIn returns at most 1,000 of the 1,805 matches
+    expect(result.fetchableRemaining).toBe(995);
+    expect(result.capped).toBe(true);
+    expect(result.variant).toBe('classic');
+  });
+
+  it('should page until want rows arrive', async () => {
+    const { service, fetchPage } = buildService();
+
+    const result = await run(service, { want: 8 });
+
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(result.fetched).toBe(10);
+    expect(result.cursor).toBeUndefined();
+    expect(result.fetchableRemaining).toBe(0);
+  });
+
+  it('should return a fixable refusal from the source', async () => {
+    const { service, fetchPage } = buildService();
+
+    fetchPage.mockRejectedValueOnce(
+      new SourcingQueryRefusedError('No LinkedIn account is connected.'),
+    );
+
+    const result = await run(service);
+
+    expect(result).toEqual({
+      error: 'No LinkedIn account is connected.',
+      refused: true,
+    });
+  });
+
+  it('should reject a cursor it did not write', async () => {
+    const { service, fetchPage } = buildService();
+
+    const result = await run(service, { cursor: 'not-a-cursor' });
+
+    expect(result.error).toContain('cursor');
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it('should reject an unknown source', async () => {
+    const { service } = buildService();
+
+    const result = await run(service, { source: 'nowhere' });
+
+    expect(result.error).toContain('Available: linkedin');
+  });
+});

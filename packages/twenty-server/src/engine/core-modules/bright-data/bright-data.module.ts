@@ -1,16 +1,10 @@
-import { BrightDataPersonFitFilterService } from 'src/engine/core-modules/bright-data/services/bright-data-person-fit-filter.service';
 import { Module } from '@nestjs/common';
 
 import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
 import { BillingModule } from 'src/engine/core-modules/billing/billing.module';
 import { BrightDataBusinessSearchService } from 'src/engine/core-modules/bright-data/services/bright-data-business-search.service';
 import { BrightDataBillingService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-billing.service';
-import { BrightDataLudicrousDatasetStoreService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-dataset-store.service';
-import { BrightDataLudicrousExecutorService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-executor.service';
 import { BrightDataLudicrousPlannerService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-planner.service';
-import { BrightDataLudicrousPlanStoreService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-plan-store.service';
-import { BrightDataLudicrousRelevanceJudgeService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-relevance-judge.service';
-import { BrightDataLudicrousSearchService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-search.service';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
 import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-billing.module';
 import { AiModelsModule } from 'src/engine/metadata-modules/ai/ai-models/ai-models.module';
@@ -47,13 +41,7 @@ import { BrightDataUnlockerService } from './services/bright-data-unlocker.servi
     BrightDataGoogleMapsPlacesService,
     BrightDataBusinessSearchService,
     BrightDataBillingService,
-    BrightDataLudicrousPlanStoreService,
-    BrightDataLudicrousDatasetStoreService,
-    BrightDataLudicrousRelevanceJudgeService,
-    BrightDataPersonFitFilterService,
     BrightDataLudicrousPlannerService,
-    BrightDataLudicrousExecutorService,
-    BrightDataLudicrousSearchService,
   ],
   exports: [
     SerpModule,
@@ -64,9 +52,8 @@ import { BrightDataUnlockerService } from './services/bright-data-unlocker.servi
     BrightDataGoogleMapsPlacesService,
     BrightDataBusinessSearchService,
     BrightDataBillingService,
-    BrightDataLudicrousRelevanceJudgeService,
-    BrightDataPersonFitFilterService,
-    BrightDataLudicrousSearchService,
+    // The natural-language to filter step, for the Bright Data tool
+    BrightDataLudicrousPlannerService,
   ],
 })
 export class BrightDataModule {}

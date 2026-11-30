@@ -38,10 +38,12 @@ const buildConfigService = (
   }) as TwentyConfigService;
 
 describe('search-tools-config.util', () => {
-  it('defaults search tools to enabled', () => {
+  it('defaults search tools to enabled, except Exa which is opt-in', () => {
     const config = resolveSearchToolsConfig(buildConfigService({}));
 
-    expect(getDisabledSearchToolNames(config)).toEqual([]);
+    expect(getDisabledSearchToolNames(config)).toEqual([
+      SEARCH_EXA_APP_TOOL_NAME,
+    ]);
     expect(isSearchToolEnabled(SEARCH_APOLLO_PEOPLE_TOOL_NAME, config)).toBe(
       true,
     );
@@ -60,6 +62,7 @@ describe('search-tools-config.util', () => {
       );
 
       expect(getDisabledSearchToolNames(config)).toEqual([
+        SEARCH_EXA_APP_TOOL_NAME,
         SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
       ]);
     }

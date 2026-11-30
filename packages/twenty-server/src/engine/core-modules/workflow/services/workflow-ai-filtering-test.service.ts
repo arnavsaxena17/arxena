@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { TestWorkflowAiFilteringDTO } from 'src/engine/core-modules/workflow/dtos/test-workflow-ai-filtering.dto';
+import { DECISION_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
 import { WorkflowAiFilteringService } from 'src/modules/workflow/workflow-executor/workflow-actions/ai-filtering/workflow-ai-filtering.service';
 
 const DEFAULT_SAMPLE_CANDIDATES: Record<string, unknown>[] = [
@@ -77,7 +78,7 @@ export class WorkflowAiFilteringTestService {
           filter: {
             name: name || 'AiFilteringTest',
             prompt,
-            selectedModel: selectedModel || 'typesafe-ai/jev',
+            selectedModel: selectedModel || DECISION_MODEL_ID,
             selectedMetadataFields:
               selectedMetadataFields && selectedMetadataFields.length > 0
                 ? selectedMetadataFields

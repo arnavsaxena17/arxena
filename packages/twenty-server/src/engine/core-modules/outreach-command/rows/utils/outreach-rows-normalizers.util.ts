@@ -388,24 +388,239 @@ export const buildEmptyTabShape = (
       };
 };
 
-// Tools whose results are routed into a list instead of the conversation
-export const OUTREACH_TAB_SOURCE_TOOLS = [
-  'search_apollo_companies',
-  'search_apollo_people',
-  'search_linkedin_companies',
-  'search_linkedin_people',
-  'search_linkedin_from_url',
-  'search_linkedin_continue',
-  'search_harvest_leads',
-  'search_harvest_accounts',
-  'app_exa_web_search',
-  'search_people_index',
-  'search_companies_index',
-  'search_wikidata_companies',
-] as const;
 
+
+type TabRowNormalizerInput = {
+  toolName: string;
+  args: Record<string, unknown>;
+  // The tool output with a `{ result }` envelope removed
+  root: unknown;
+  signatureArgs: Record<string, unknown>;
+  label: string;
+};
+
+// Null when the output shape is not recognised, so the caller leaves the
+// original output untouched
+type TabRowNormalizer = (
+  input: TabRowNormalizerInput,
+) => NormalizedToolOutput | null;
+
+const normalizeApolloCompanies: TabRowNormalizer = ({
+  root,
+  signatureArgs,
+  label,
+}) => {
+  const organizations = isRecord(root)
+    ? [
+        ...arrayAt(root, ['organizations', 'organizations']),
+        ...arrayAt(root, ['organizations', 'accounts']),
+        ...arrayAt(root, ['organizations']),
+      ]
+    : [];
+  const rows = compact(
+    organizations.filter(isRecord).map(fromApolloOrganization),
+  );
+
+  return rows.length > 0
+    ? { entity: 'company', source: 'apollo', rows, signatureArgs, label }
+    : null;
+};
+
+const normalizeApolloPeople: TabRowNormalizer = ({
+  root,
+  signatureArgs,
+  label,
+}) => {
+  const people = isRecord(root)
+    ? [
+        ...arrayAt(root, ['transformedCandidates']),
+        ...arrayAt(root, ['rawApolloResponse', 'people']),
+      ]
+    : [];
+  const rows = compact(people.filter(isRecord).map(fromApolloPerson));
+
+  return rows.length > 0
+    ? { entity: 'people', source: 'apollo', rows, signatureArgs, label }
+    : null;
+};
+
+const normalizeLinkedinSearch: TabRowNormalizer = ({
+  toolName,
+  root,
+  signatureArgs,
+  label,
+}) => {
+  const items = isRecord(root) ? arrayAt(root, ['items']) : [];
+  const records = items.filter(isRecord);
+  // A pasted search URL can be a people or a company search, so the result
+  // items decide
+  const isCompany =
+    toolName === 'search_linkedin_companies' ||
+    records.some((record) => record.type === 'COMPANY');
+  const rows = compact(
+    records.map(isCompany ? fromLinkedinCompany : fromLinkedinPerson),
+  );
+  // Both the first page and every continuation echo the search params, so
+  // all pages of one search share a list
+  const configParams =
+    isRecord(root) && isRecord(root.config) && isRecord(root.config.params)
+      ? root.config.params
+      : undefined;
+
+  return rows.length > 0
+    ? {
+        entity: isCompany ? 'company' : 'people',
+        source: 'linkedin',
+        rows,
+        signatureArgs: configParams ?? signatureArgs,
+        label,
+      }
+    : null;
+};
+
+const normalizeHarvestSearch: TabRowNormalizer = ({
+  toolName,
+  args,
+  root,
+  signatureArgs,
+  label,
+}) => {
+  const items = isRecord(root) ? arrayAt(root, ['items']) : [];
+  const isCompany = toolName === 'search_harvest_accounts';
+  const rows = compact(
+    items
+      .filter(isRecord)
+      .map(isCompany ? fromHarvestAccount : fromHarvestLead),
+  );
+  const costUsd =
+    isRecord(root) && typeof root.costUsd === 'number' ? root.costUsd : 0;
+  const filters = Object.fromEntries(
+    Object.entries(
+      isRecord(args.searchParameters) ? args.searchParameters : {},
+    ).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? value.map(asText).join(', ') : value,
+    ]),
+  );
+
+  return rows.length > 0
+    ? {
+        entity: isCompany ? 'company' : 'people',
+        source: 'harvest',
+        rows,
+        signatureArgs,
+        label:
+          label ||
+          asText(
+            filters.search ??
+              filters.currentJobTitles ??
+              filters.headquarterLocations ??
+              filters.locations ??
+              '',
+          ),
+        spentUsd: costUsd,
+      }
+    : null;
+};
+
+const normalizeExaWebSearch: TabRowNormalizer = ({
+  args,
+  root,
+  signatureArgs,
+  label,
+}) => {
+  const results = isRecord(root) ? arrayAt(root, ['results']) : [];
+  const entity: OutreachEntity =
+    args.category === 'people' ? 'people' : 'company';
+  const rows = compact(
+    results.filter(isRecord).map((result) => fromExaResult(entity, result)),
+  );
+
+  return rows.length > 0
+    ? { entity, source: 'exa', rows, signatureArgs, label }
+    : null;
+};
+
+const normalizePeopleIndex: TabRowNormalizer = ({
+  args,
+  root,
+  signatureArgs,
+  label,
+}) => {
+  const items = isRecord(root) ? arrayAt(root, ['items']) : [];
+  const rows = compact(items.filter(isRecord).map(fromPeopleIndexItem));
+
+  return rows.length > 0
+    ? {
+        entity: 'people',
+        source: 'other',
+        rows,
+        signatureArgs,
+        label: label || asText(args.personName ?? args.jobTitle ?? ''),
+      }
+    : null;
+};
+
+const normalizeCompaniesIndex: TabRowNormalizer = ({
+  args,
+  root,
+  signatureArgs,
+  label,
+}) => {
+  const items = isRecord(root) ? arrayAt(root, ['items']) : [];
+  const rows = compact(items.filter(isRecord).map(fromCompaniesIndexItem));
+
+  return rows.length > 0
+    ? {
+        entity: 'company',
+        source: 'other',
+        rows,
+        signatureArgs,
+        label: label || asText(args.companyName ?? args.query ?? ''),
+      }
+    : null;
+};
+
+const normalizeWikidataCompanies: TabRowNormalizer = ({
+  args,
+  root,
+  signatureArgs,
+  label,
+}) => {
+  const companies = isRecord(root) ? arrayAt(root, ['companies']) : [];
+  const rows = compact(companies.filter(isRecord).map(fromWikidataCompany));
+
+  return rows.length > 0
+    ? {
+        entity: 'company',
+        source: 'other',
+        rows,
+        signatureArgs,
+        label: label || asText(args.name ?? args.domain ?? ''),
+      }
+    : null;
+};
+
+// One entry per search tool whose rows go to the project tab
+export const TAB_ROW_NORMALIZERS: Record<string, TabRowNormalizer> = {
+  search_apollo_companies: normalizeApolloCompanies,
+  search_apollo_people: normalizeApolloPeople,
+  search_linkedin_companies: normalizeLinkedinSearch,
+  search_linkedin_people: normalizeLinkedinSearch,
+  search_linkedin_from_url: normalizeLinkedinSearch,
+  search_linkedin_continue: normalizeLinkedinSearch,
+  search_harvest_leads: normalizeHarvestSearch,
+  search_harvest_accounts: normalizeHarvestSearch,
+  app_exa_web_search: normalizeExaWebSearch,
+  search_people_index: normalizePeopleIndex,
+  search_companies_index: normalizeCompaniesIndex,
+  search_wikidata_companies: normalizeWikidataCompanies,
+};
+
+// The tools whose results are routed to the project tab instead of the
+// conversation: the ones with a normaliser
 export const isOutreachTabSourceTool = (toolName: string): boolean =>
-  (OUTREACH_TAB_SOURCE_TOOLS as readonly string[]).includes(toolName);
+  Object.hasOwn(TAB_ROW_NORMALIZERS, toolName);
 
 // `output` is the parsed JSON the tool returned. Returns null when the shape
 // is not recognised, so the caller leaves the original output untouched.
@@ -419,172 +634,15 @@ export const normalizeToolOutputToTabRows = (
   const signatureArgs = withoutPaging(args);
   const label = labelOf(args);
 
-  if (toolName === 'search_apollo_companies') {
-    const organizations = isRecord(root)
-      ? [
-          ...arrayAt(root, ['organizations', 'organizations']),
-          ...arrayAt(root, ['organizations', 'accounts']),
-          ...arrayAt(root, ['organizations']),
-        ]
-      : [];
-    const rows = compact(
-      organizations.filter(isRecord).map(fromApolloOrganization),
-    );
-
-    return rows.length > 0
-      ? { entity: 'company', source: 'apollo', rows, signatureArgs, label }
-      : null;
-  }
-
-  if (toolName === 'search_apollo_people') {
-    const people = isRecord(root)
-      ? [
-          ...arrayAt(root, ['transformedCandidates']),
-          ...arrayAt(root, ['rawApolloResponse', 'people']),
-        ]
-      : [];
-    const rows = compact(people.filter(isRecord).map(fromApolloPerson));
-
-    return rows.length > 0
-      ? { entity: 'people', source: 'apollo', rows, signatureArgs, label }
-      : null;
-  }
-
-  if (
-    toolName === 'search_linkedin_companies' ||
-    toolName === 'search_linkedin_people' ||
-    toolName === 'search_linkedin_from_url' ||
-    toolName === 'search_linkedin_continue'
-  ) {
-    const items = isRecord(root) ? arrayAt(root, ['items']) : [];
-    const records = items.filter(isRecord);
-    // A pasted search URL can be a people or a company search, so the result
-    // items decide
-    const isCompany =
-      toolName === 'search_linkedin_companies' ||
-      records.some((record) => record.type === 'COMPANY');
-    const rows = compact(
-      records.map(isCompany ? fromLinkedinCompany : fromLinkedinPerson),
-    );
-    // Both the first page and every continuation echo the search params, so
-    // all pages of one search share a list
-    const configParams =
-      isRecord(root) && isRecord(root.config) && isRecord(root.config.params)
-        ? root.config.params
-        : undefined;
-
-    return rows.length > 0
-      ? {
-          entity: isCompany ? 'company' : 'people',
-          source: 'linkedin',
-          rows,
-          signatureArgs: configParams ?? signatureArgs,
-          label,
-        }
-      : null;
-  }
-
-  if (
-    toolName === 'search_harvest_leads' ||
-    toolName === 'search_harvest_accounts'
-  ) {
-    const items = isRecord(root) ? arrayAt(root, ['items']) : [];
-    const isCompany = toolName === 'search_harvest_accounts';
-    const rows = compact(
-      items
-        .filter(isRecord)
-        .map(isCompany ? fromHarvestAccount : fromHarvestLead),
-    );
-    const costUsd =
-      isRecord(root) && typeof root.costUsd === 'number' ? root.costUsd : 0;
-    const filters = Object.fromEntries(
-      Object.entries(
-        isRecord(args.searchParameters) ? args.searchParameters : {},
-      ).map(([key, value]) => [
-        key,
-        Array.isArray(value) ? value.map(asText).join(', ') : value,
-      ]),
-    );
-
-    return rows.length > 0
-      ? {
-          entity: isCompany ? 'company' : 'people',
-          source: 'harvest',
-          rows,
-          signatureArgs,
-          label:
-            label ||
-            asText(
-              filters.search ??
-                filters.currentJobTitles ??
-                filters.headquarterLocations ??
-                filters.locations ??
-                '',
-            ),
-          spentUsd: costUsd,
-        }
-      : null;
-  }
-
-  if (toolName === 'app_exa_web_search') {
-    const results = isRecord(root) ? arrayAt(root, ['results']) : [];
-    const entity: OutreachEntity =
-      args.category === 'people' ? 'people' : 'company';
-    const rows = compact(
-      results.filter(isRecord).map((result) => fromExaResult(entity, result)),
-    );
-
-    return rows.length > 0
-      ? { entity, source: 'exa', rows, signatureArgs, label }
-      : null;
-  }
-
-  if (toolName === 'search_people_index') {
-    const items = isRecord(root) ? arrayAt(root, ['items']) : [];
-    const rows = compact(items.filter(isRecord).map(fromPeopleIndexItem));
-
-    return rows.length > 0
-      ? {
-          entity: 'people',
-          source: 'other',
-          rows,
-          signatureArgs,
-          label: label || asText(args.personName ?? args.jobTitle ?? ''),
-        }
-      : null;
-  }
-
-  if (toolName === 'search_companies_index') {
-    const items = isRecord(root) ? arrayAt(root, ['items']) : [];
-    const rows = compact(items.filter(isRecord).map(fromCompaniesIndexItem));
-
-    return rows.length > 0
-      ? {
-          entity: 'company',
-          source: 'other',
-          rows,
-          signatureArgs,
-          label: label || asText(args.companyName ?? args.query ?? ''),
-        }
-      : null;
-  }
-
-  if (toolName === 'search_wikidata_companies') {
-    const companies = isRecord(root) ? arrayAt(root, ['companies']) : [];
-    const rows = compact(companies.filter(isRecord).map(fromWikidataCompany));
-
-    return rows.length > 0
-      ? {
-          entity: 'company',
-          source: 'other',
-          rows,
-          signatureArgs,
-          label: label || asText(args.name ?? args.domain ?? ''),
-        }
-      : null;
-  }
-
-  return null;
+  return (
+    TAB_ROW_NORMALIZERS[toolName]?.({
+      toolName,
+      args,
+      root,
+      signatureArgs,
+      label,
+    }) ?? null
+  );
 };
 
 const fromPeopleIndexItem = (item: UnknownRecord) =>

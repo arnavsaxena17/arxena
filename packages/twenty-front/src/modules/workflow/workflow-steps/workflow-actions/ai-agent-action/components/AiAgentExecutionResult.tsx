@@ -90,8 +90,8 @@ export const AiAgentExecutionResult = ({
         <StyledValidation>
           <div>
             {outputValidation.cleared
-              ? t`Jev cleared this draft`
-              : t`Jev did not clear this draft`}
+              ? t`The decision model cleared this draft`
+              : t`The decision model did not clear this draft`}
           </div>
           {outputValidation.fields.map((field) => (
             <div key={field.fieldKey}>{formatFieldLine(field)}</div>

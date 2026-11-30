@@ -15,11 +15,11 @@ import {
   CandidateNode,
   ChatControlsObjType,
   graphqlToFetchAllCandidateData,
-  graphQltoUpdateOneCandidate,
   graphqlToUpdateChatMessage,
-  Project,
+  graphQltoUpdateOneCandidate,
   MessageNode,
   PersonNode,
+  Project,
   whatappUpdateMessageObjType,
 } from 'twenty-shared';
 
@@ -39,19 +39,18 @@ import { MessagingControls } from 'src/engine/core-modules/arx-chat/services/mes
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { formatChat } from 'src/engine/core-modules/arx-chat/utils/arx-chat-agent-utils';
-import { GoogleContactsService } from 'src/engine/core-modules/google-contacts/google-contacts.service';
-import { GoogleSheetsService } from 'src/engine/core-modules/google-sheets/google-sheets.service';
-import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
-import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
 import {
   isAllowedMessagingChannel,
-  MessagingChannel,
   MESSAGING_CHANNEL_SELECT_VALUES,
+  MessagingChannel,
   messagingChannelEquals,
   normalizeMessagingChannel,
   toMessagingChannelTransportKey,
 } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
+import { GoogleContactsService } from 'src/engine/core-modules/google-contacts/google-contacts.service';
+import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
+import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
 
 const ALLOWED_CANDIDATE_MESSAGING_CHANNELS = new Set<string>(
   MESSAGING_CHANNEL_SELECT_VALUES,
@@ -708,7 +707,7 @@ export class ArxChatEndpoint {
         (candidate) => candidate.node.project.id == candidateJob?.id,
       )[0]?.node as CandidateNode,
       candidateFirstName: personObj?.name?.firstName || '',
-      phoneNumberFrom: workspaceMember.phoneNumber,
+      phoneNumberFrom: workspaceMember.phoneNumber || '',
       whatsappMessageType:
         personObj?.candidates?.edges.filter(
           (candidate) => candidate.node.project.id == candidateJob?.id,
@@ -746,7 +745,7 @@ export class ArxChatEndpoint {
       id: uuidv4(),
       candidateProfile: candidateNode,
       candidateFirstName: personObj?.name?.firstName || '',
-      phoneNumberFrom: workspaceMember.phoneNumber,
+      phoneNumberFrom: workspaceMember.phoneNumber || '',
       whatsappMessageType: candidateNode?.whatsappProvider || 'application03',
       phoneNumberTo: messageTo,
       messages: [{ content: messageToSend }],
@@ -856,9 +855,9 @@ export class ArxChatEndpoint {
       console.log(
         'Have received results and will try and update the sheets also from the controlelr',
       );
-      await new GoogleSheetsService(
-        this.staticGraphQLService,
-      ).updateGoogleSheetsWithChatData(results, apiToken);
+      // await new GoogleSheetsService(
+      //   this.staticGraphQLService,
+      // ).updateGoogleSheetsWithChatData(results, apiToken);
 
       return { status: 'Success' };
     } catch (err) {
@@ -1090,7 +1089,7 @@ export class ArxChatEndpoint {
         apiToken,
       );
       return { status: 'Success', message: 'JD shared successfully' };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error sharing JD:', error);
       throw new HttpException(
         error.message || 'Failed to share JD',
@@ -1122,7 +1121,7 @@ export class ArxChatEndpoint {
       const workspaceMember = await new WorkspaceMemberArxService(
         this.staticGraphQLService,
       ).getFromCurrentUser(apiToken, origin);
-      const currentUser = await new WorkspaceMemberArxService(
+      const currentUser: any = await new WorkspaceMemberArxService(
         this.staticGraphQLService,
       ).getCurrentUser(apiToken, origin);
       console.log('workspaceMember', workspaceMember);
@@ -1166,7 +1165,7 @@ export class ArxChatEndpoint {
         status: 'success',
         message: 'Sample Baileys message sent successfully',
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error sending sample Baileys message:', error);
       throw new HttpException(
         error.message || 'Failed to send sample Baileys message',

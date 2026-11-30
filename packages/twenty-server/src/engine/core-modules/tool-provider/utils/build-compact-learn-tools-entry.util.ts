@@ -129,7 +129,8 @@ const buildCompositeFilterHint = (
 };
 
 const listLiterals = (node: JsonSchemaNode): string[] | undefined => {
-  const values = node.enum ?? (isDefined(node.const) ? [node.const] : undefined);
+  const values =
+    node.enum ?? (isDefined(node.const) ? [node.const] : undefined);
 
   if (!isDefined(values) || values.length === 0) {
     return undefined;
@@ -168,7 +169,8 @@ const renderScalarType = (
       ? renderScalarType(node.items, defs, depth, false)
       : 'any';
 
-    return itemText.includes('|') || itemText.includes(' ') && !itemText.startsWith('{')
+    return itemText.includes('|') ||
+      (itemText.includes(' ') && !itemText.startsWith('{'))
       ? `(${itemText})[]`
       : `${itemText}[]`;
   }
@@ -233,30 +235,43 @@ export const renderInputShape = (inputSchema: unknown): string | undefined => {
   const defs = schema.$defs ?? {};
   const required = new Set(schema.required ?? []);
 
-  const arguments_ = Object.entries(schema.properties).map(
-    ([argumentName, argumentSchema]) => {
-      const resolved =
-        resolveSchemaNode(argumentSchema, defs) ?? argumentSchema;
-      const typeText = renderScalarType(resolved, defs, 0, true);
+  // Cut on an argument boundary, never mid-token: a half-rendered type reads
+  // as a different type. inputArgKeys still lists every argument, so a
+  // truncated shape loses types, not the set of valid keys.
+  const rendered: string[] = [];
+  let length = 0;
 
-      return `${argumentName}${required.has(argumentName) ? '' : '?'}: ${typeText}`;
-    },
-  );
+  for (const [argumentName, argumentSchema] of Object.entries(
+    schema.properties,
+  )) {
+    const resolved = resolveSchemaNode(argumentSchema, defs) ?? argumentSchema;
+    const typeText = renderScalarType(resolved, defs, 0, true);
+    const piece = `${argumentName}${required.has(argumentName) ? '' : '?'}: ${typeText}`;
+    const separatorLength = rendered.length === 0 ? 0 : 2;
 
-  const shape = arguments_.join('; ');
+    if (length + separatorLength + piece.length > MAX_SHAPE_CHARACTERS) {
+      return rendered.length > 0 ? `${rendered.join('; ')}…` : '…';
+    }
 
-  return shape.length > MAX_SHAPE_CHARACTERS
-    ? `${shape.slice(0, MAX_SHAPE_CHARACTERS)}…`
-    : shape;
+    rendered.push(piece);
+    length += separatorLength + piece.length;
+  }
+
+  return rendered.join('; ');
 };
 
 // Shrink a learned tool entry so learn_tools can stay under the inline spill
 // budget while still teaching arg names, shapes and composite filter shapes.
-export const buildCompactLearnToolsEntry = (toolInfo: {
-  name: string;
-  description?: string;
-  inputSchema?: object;
-}): CompactLearnToolsResultEntry => {
+// The raw JSON Schema is never sent: its $defs/$ref boilerplate is unreadable
+// to the model and costs several times the tokens of this contract.
+export const buildCompactLearnToolsEntry = (
+  toolInfo: {
+    name: string;
+    description?: string;
+    inputSchema?: object;
+  },
+  options?: { schemaSpilled?: boolean },
+): CompactLearnToolsResultEntry => {
   const compactEntry: CompactLearnToolsResultEntry = {
     name: toolInfo.name,
   };
@@ -285,7 +300,9 @@ export const buildCompactLearnToolsEntry = (toolInfo: {
   }
 
   compactEntry.schemaNote =
-    'Full inputSchema spilled; inputShape above is the call contract — pass exactly these keys and types, and read spilledTools.outputRef only when you need a long description';
+    options?.schemaSpilled === true
+      ? 'Full inputSchema spilled; inputShape above is the call contract — pass exactly these keys and types, and read spilledTools.outputRef only when you need a long description'
+      : 'inputShape above is the call contract — pass exactly these keys and types';
 
   const compositeFilterHints: Record<string, string> = {};
 

@@ -32,7 +32,6 @@ import { JobTitleExpanderService } from './services/job-title-expander.service';
 import { OrgChartIntentService } from './services/org-chart-intent.service';
 import { OrgchartLinkedInQueryRouterService } from './services/orgchart-linkedin-query-router.service';
 import { PythonQueryGenerationService } from './services/python-query-generation.service';
-import { QueryConstructorService } from './services/query-constructor.service';
 import { RequirementAnalyzerService } from './services/requirement-analyzer.service';
 import { SearchIntentRouterService } from './services/search-intent-router.service';
 import { SearchResponseBuilderService } from './services/search-response-builder.service';
@@ -90,7 +89,6 @@ import { OrgchartUnipileShardPlannerService } from './services/orgchart-unipile-
     PythonQueryGenerationService,
     CompanyExpanderService,
     BooltreeHintService,
-    QueryConstructorService,
     CleanupService,
     ClassifyMessageService,
     SearchResponseBuilderService,

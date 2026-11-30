@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { planStandardSkillSync } from 'src/database/commands/upgrade-version-command/common/plan-standard-skill-sync.util';
 import { ApplicationService } from 'src/engine/core-modules/application/application.service';
 import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
+import { RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS } from 'src/engine/workspace-manager/twenty-standard-application/constants/standard-skill.constant';
 import { computeTwentyStandardApplicationAllFlatEntityMaps } from 'src/engine/workspace-manager/twenty-standard-application/utils/twenty-standard-application-all-flat-entity-maps.constant';
 import { WorkspaceMigrationValidateBuildAndRunService } from 'src/engine/workspace-manager/workspace-migration/services/workspace-migration-validate-build-and-run-service';
 
@@ -25,7 +26,7 @@ export class StandardSkillSyncService {
   }: {
     workspaceId: string;
     isDryRun: boolean;
-  }): Promise<{ created: string[]; updated: string[] }> {
+  }): Promise<{ created: string[]; updated: string[]; removed: string[] }> {
     const { twentyStandardFlatApplication } =
       await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
         { workspaceId },
@@ -43,27 +44,32 @@ export class StandardSkillSyncService {
         twentyStandardApplicationId: twentyStandardFlatApplication.id,
       });
 
-    const { skillsToCreate, skillsToUpdate } = planStandardSkillSync({
-      existingFlatSkillMaps,
-      standardFlatSkillMaps: standardAllFlatEntityMaps.flatSkillMaps,
-    });
+    const { skillsToCreate, skillsToUpdate, removedSkills } =
+      planStandardSkillSync({
+        existingFlatSkillMaps,
+        standardFlatSkillMaps: standardAllFlatEntityMaps.flatSkillMaps,
+        retiredSkillUniversalIdentifiers: Object.values(
+          RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS,
+        ),
+      });
     const created = skillsToCreate.map((skill) => skill.name);
     const updated = skillsToUpdate.map((skill) => skill.name);
+    const removed = removedSkills.map((skill) => skill.name);
 
-    if (created.length === 0 && updated.length === 0) {
+    if (created.length === 0 && updated.length === 0 && removed.length === 0) {
       this.logger.log(
         `Standard skills already up to date for workspace ${workspaceId}`,
       );
 
-      return { created, updated };
+      return { created, updated, removed };
     }
 
     this.logger.log(
-      `${isDryRun ? '[DRY RUN] ' : ''}Workspace ${workspaceId}: create=${created.join(',') || 'none'} update=${updated.join(',') || 'none'}`,
+      `${isDryRun ? '[DRY RUN] ' : ''}Workspace ${workspaceId}: create=${created.join(',') || 'none'} update=${updated.join(',') || 'none'} remove=${removed.join(',') || 'none'}`,
     );
 
     if (isDryRun) {
-      return { created, updated };
+      return { created, updated, removed };
     }
 
     const validateAndBuildResult =
@@ -73,7 +79,7 @@ export class StandardSkillSyncService {
           allFlatEntityOperationByMetadataName: {
             skill: {
               flatEntityToCreate: skillsToCreate,
-              flatEntityToDelete: [],
+              flatEntityToDelete: removedSkills,
               flatEntityToUpdate: skillsToUpdate,
             },
           },
@@ -93,6 +99,6 @@ export class StandardSkillSyncService {
       );
     }
 
-    return { created, updated };
+    return { created, updated, removed };
   }
 }

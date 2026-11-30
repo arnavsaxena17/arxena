@@ -161,21 +161,21 @@ export const WorkflowAiAgentOutputValidationConfig = ({
   return (
     <StyledContainer>
       <StyledToggleRow>
-        <InputLabel>{t`Validate outputs with Jev`}</InputLabel>
+        <InputLabel>{t`Validate outputs with a decision model`}</InputLabel>
         <Toggle
           value={enabled}
           onChange={handleEnabledChange}
           disabled={readonly}
-          aria-label={t`Validate outputs with Jev`}
+          aria-label={t`Validate outputs with a decision model`}
           toggleSize="small"
         />
       </StyledToggleRow>
       <StyledDescription>
-        {t`Each selected field is judged with the checks below. Jev rejects the draft when its yes score is 0.50 or higher. Reject when is a yes. Allow when is a no. Template tokens are always rejected in code. A failed field is rewritten, up to three drafts.`}
+        {t`Each selected field is judged with the checks below. The decision model rejects the draft when its yes score is 0.50 or higher. Reject when is a yes. Allow when is a no. Template tokens are always rejected in code. A failed field is rewritten, up to three drafts.`}
       </StyledDescription>
       {enabled && textFields.length === 0 ? (
         <StyledDescription>
-          {t`Add a text output field to choose what Jev checks.`}
+          {t`Add a text output field to choose what the decision model checks.`}
         </StyledDescription>
       ) : null}
       {enabled

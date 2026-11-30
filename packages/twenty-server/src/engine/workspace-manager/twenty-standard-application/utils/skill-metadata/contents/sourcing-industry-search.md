@@ -26,8 +26,8 @@ Use only the sources the user picked for this run, and only those whose tool is 
 | Step | Source | How the industry is matched |
 | --- | --- | --- |
 | 1 | Arxena index, when on (`search_companies_index`, `industry`) | Free and fast, but shallow: name, website, LinkedIn URL, industry, size. A cheap first pool. Companies only |
-| 2 | Bright Data companies (`search_bright_data_business`, `entity: "company"`) | `industry` is a text field (bag of words); the planner also matches about and specialties. **Put the resolved label(s) in the sentence** — "glass manufacturing companies in India" — because the tool takes no filter argument. The pool, and the fields filtering needs. Estimate first |
-| 3 | Harvest or the user's Sales Navigator | Industry facet by id; resolve the ids with `generate_linkedin_query_set`. Can be multi-select |
+| 2 | Bright Data companies (`run_sourcing_query`, `source: "bright-data"`, `entity: "company"`) | Pass the resolved label(s) as `query.filters.industries`; put segment words the label cannot express in `specialtiesAny`. The pool, and the fields filtering needs. Probe first |
+| 3 | Harvest or the user's Sales Navigator | Industry facet by id, in `query.filters`. Can be multi-select |
 | 4 | Apollo, Exa, Wikidata | Only when the workspace has them switched on |
 
 Start at the first row whose tool you have. Go to the next step only when the pool is not adequate. That means it is far below the expected size from the probe, or it lacks a field the company rubric needs (size, location, about). Say which of the two it was.

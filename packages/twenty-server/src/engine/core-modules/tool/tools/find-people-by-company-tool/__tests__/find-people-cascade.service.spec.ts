@@ -2,7 +2,7 @@ import {
   FindPeopleCascadeService,
   selectPeoplePerRole,
 } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/find-people-cascade.service';
-import { type PersonJudgement } from 'src/engine/core-modules/bright-data/services/bright-data-person-fit-filter.service';
+import { type SourcingJudgement } from 'src/engine/core-modules/judge/sourcing-judge.service';
 import {
   type Candidate,
   type CompanyOutcome,
@@ -72,7 +72,6 @@ const build = () => {
     taxonomyAvailable: true,
   });
   const service = new FindPeopleCascadeService(
-    {} as never,
     {} as never,
     {} as never,
     {} as never,
@@ -320,13 +319,12 @@ describe('FindPeopleCascadeService per-role fan-out', () => {
   };
 
   const buildFanOut = () => {
-    const searchNaturalLanguage = jest.fn().mockResolvedValue({
-      result: { documents: [], spentUsd: 0.01 },
-    });
+    const searchNaturalLanguage = jest
+      .fn()
+      .mockResolvedValue({ documents: [], spentUsd: 0.01 });
     const service = new FindPeopleCascadeService(
+      {} as never,
       { searchNaturalLanguage } as never,
-      {} as never,
-      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -395,7 +393,7 @@ describe('FindPeopleCascadeService.verify', () => {
     variants: string[];
     roles: string[];
     requestedClasses: [];
-    verdicts: Map<string, PersonJudgement>;
+    verdicts: Map<string, SourcingJudgement>;
   }) => Promise<{ verified: Array<Candidate & { sources: string[] }> }>;
 
   const verdict = {
@@ -405,7 +403,7 @@ describe('FindPeopleCascadeService.verify', () => {
     roleNote: '',
     fitsSearch: true,
     likelyFake: false,
-  } as unknown as PersonJudgement;
+  } as unknown as SourcingJudgement;
 
   const candidate = (overrides: Partial<Candidate>): Candidate => ({
     id: 'candidate',
@@ -420,7 +418,6 @@ describe('FindPeopleCascadeService.verify', () => {
 
   const verifyOf = () => {
     const service = new FindPeopleCascadeService(
-      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -557,7 +554,6 @@ describe('FindPeopleCascadeService source order on a redo', () => {
       .fn()
       .mockResolvedValue({ results: [], aiOverviewTexts: [], errors: [] });
     const service = new FindPeopleCascadeService(
-      {} as never,
       { searchCompany } as never,
       {} as never,
       {} as never,
@@ -590,7 +586,7 @@ describe('FindPeopleCascadeService source order on a redo', () => {
               roleNote: '',
               fitsSearch: true,
               likelyFake: false,
-            } as unknown as PersonJudgement,
+            } as unknown as SourcingJudgement,
           ]),
         ),
     );
@@ -657,7 +653,6 @@ describe('FindPeopleCascadeService Harvest company resolution', () => {
 
   const resolveOf = (harvest: unknown, unipile?: unknown) => {
     const service = new FindPeopleCascadeService(
-      {} as never,
       {} as never,
       {} as never,
       {} as never,

@@ -48,10 +48,6 @@ const buildService = (generateObject: jest.Mock) => {
     })),
   };
   const service = new BrightDataLudicrousPlannerService(
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     registry as never,
     { generateObject } as never,
   );

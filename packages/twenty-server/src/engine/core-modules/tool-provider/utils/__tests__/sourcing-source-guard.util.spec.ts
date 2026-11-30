@@ -86,4 +86,23 @@ describe('sourcing source guard', () => {
 
     expect(unguarded).toEqual([]);
   });
+
+  it("should read run_sourcing_query's source from its arguments", () => {
+    expect(
+      sourceKeysOfCall('run_sourcing_query', { source: 'harvest' }),
+    ).toEqual(['harvest']);
+    expect(sourceKeysOfCall('run_sourcing_query', { cursor: 'abc' })).toEqual(
+      [],
+    );
+    expect(
+      sourceRefusalFor('run_sourcing_query', ['linkedin'], {
+        source: 'harvest',
+      }),
+    ).toContain('Harvest was not picked');
+    expect(
+      sourceRefusalFor('run_sourcing_query', ['harvest'], {
+        source: 'harvest',
+      }),
+    ).toBeUndefined();
+  });
 });

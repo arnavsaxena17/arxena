@@ -7,7 +7,9 @@ import { isDefined } from 'twenty-shared/utils';
 
 import { AiChatBanner } from '@/ai/components/AiChatBanner';
 import { AiChatEmptyState } from '@/ai/components/AiChatEmptyState';
+import { AiChatFormCard } from '@/ai/components/AiChatFormCard';
 import { AiChatQuestionCard } from '@/ai/components/AiChatQuestionCard';
+import { AiChatToolCallApprovalCard } from '@/ai/components/AiChatToolCallApprovalCard';
 import { AIChatNoMoreBillingCreditsBanner } from '@/ai/components/AIChatNoMoreBillingCreditsBanner';
 import { AiChatStandaloneError } from '@/ai/components/AiChatStandaloneError';
 import { AgentChatContextPreview } from '@/ai/components/internal/AgentChatContextPreview';
@@ -22,7 +24,7 @@ import { useIsAiChatComposerCentered } from '@/ai/hooks/useIsAiChatComposerCente
 import { useAiModelOptions } from '@/ai/hooks/useAiModelOptions';
 import { useWorkspaceAiModelAvailability } from '@/ai/hooks/useWorkspaceAiModelAvailability';
 import { agentChatUserSelectedModelState } from '@/ai/states/agentChatUserSelectedModelState';
-import { agentChatPendingQuestionComponentSelector } from '@/ai/states/selectors/agentChatPendingQuestionComponentSelector';
+import { agentChatPendingPausingToolComponentSelector } from '@/ai/states/selectors/agentChatPendingPausingToolComponentSelector';
 import { Select } from '@/ui/input/components/Select';
 import { useIsMobile } from '@/ui/utilities/responsive/hooks/useIsMobile';
 import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
@@ -163,9 +165,26 @@ export const AiChatEditorSection = () => {
 
   const { editor, handleSendAndClear } = useAiChatEditor();
 
-  const pendingQuestion = useAtomComponentSelectorValue(
-    agentChatPendingQuestionComponentSelector,
+  const pendingPausingTool = useAtomComponentSelectorValue(
+    agentChatPendingPausingToolComponentSelector,
   );
+
+  const renderPendingPausingTool = () => {
+    if (!isDefined(pendingPausingTool)) {
+      return null;
+    }
+
+    switch (pendingPausingTool.kind) {
+      case 'question':
+        return <AiChatQuestionCard pendingQuestion={pendingPausingTool} />;
+      case 'form':
+        return <AiChatFormCard pendingForm={pendingPausingTool} />;
+      case 'proposal':
+        return (
+          <AiChatToolCallApprovalCard pendingProposal={pendingPausingTool} />
+        );
+    }
+  };
 
   return (
     <>
@@ -185,8 +204,8 @@ export const AiChatEditorSection = () => {
         {hasReachedCurrentBillingPeriodCap && (
           <AIChatNoMoreBillingCreditsBanner />
         )}
-        {isDefined(pendingQuestion) ? (
-          <AiChatQuestionCard pendingQuestion={pendingQuestion} />
+        {isDefined(pendingPausingTool) ? (
+          renderPendingPausingTool()
         ) : (
           <StyledInputBox isMobile={isMobile}>
             <StyledEditorWrapper isMobile={isMobile}>

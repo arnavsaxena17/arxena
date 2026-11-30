@@ -469,6 +469,25 @@ export type SourcingLedgerEvent =
       newUnique: number;
       alreadyKnown: number;
       spentUsd: number;
+      // Set by run_sourcing_query; absent on events written before it
+      queryId?: string;
+      // fingerprintQuery of the tool and its arguments, paging included, so a
+      // rerun of the same page is a repeat and the next page is not
+      fingerprint?: string;
+      tool?: string;
+      // What the provider says the query matches, when it says
+      providerTotal?: number | null;
+      exhausted?: boolean;
+      // The provider total exceeds what one query may return
+      capped?: boolean;
+      alreadyInCrm?: number;
+      judged?: { pass: number; unknown: number; fail: number };
+      // Judged pass among the rows new to the tab
+      qualifiedNew?: number;
+      // The chat that ran the search. Progress toward a target is counted per
+      // thread, so a new chat in a project with earlier rows does not start
+      // already at its target. Absent on events written before it.
+      threadId?: string;
     }
   | {
       kind: 'score';

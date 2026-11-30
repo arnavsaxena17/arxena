@@ -111,3 +111,12 @@ export const formatUnavailableLinkedinSearchModeMessage = (
   `searchType "${requested}" is not available for ${category} search on this LinkedIn account. ` +
   `Available: ${availability.available.join(', ')}. ` +
   `Omit searchType to use ${availability.defaultMode}.`;
+
+// A requested search type the account has no seat for, or no such type
+export class LinkedinSearchModeUnavailableError extends Error {}
+
+export type ResolvedLinkedinSearchMode = {
+  accountId: string;
+  mode: LinkedInSearchType;
+  availability: LinkedinSearchModeAvailability;
+};

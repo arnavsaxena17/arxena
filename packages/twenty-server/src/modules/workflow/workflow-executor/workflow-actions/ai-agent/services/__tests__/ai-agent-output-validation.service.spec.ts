@@ -1,71 +1,69 @@
-import { type TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
+import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { AiAgentOutputValidationService } from 'src/modules/workflow/workflow-executor/workflow-actions/ai-agent/services/ai-agent-output-validation.service';
 import { scanOutputFields } from 'src/modules/workflow/workflow-executor/workflow-actions/ai-agent/utils/ai-agent-output-validation.util';
 
-const jevAnswer = (operatorNote: number, unresolvedPlaceholder: number) => ({
-  ok: true,
-  json: async () => ({
-    answers: {
-      message__operatorNote: { type: 'noul', noul: operatorNote },
-      message__unresolvedPlaceholder: {
-        type: 'noul',
-        noul: unresolvedPlaceholder,
-      },
+const decisionAnswer = (
+  operatorNote: number,
+  unresolvedPlaceholder: number,
+) => ({
+  model: 'typesafe/jev-1.14',
+  answers: {
+    message__operatorNote: {
+      type: 'boolean' as const,
+      probability: operatorNote,
     },
-  }),
+    message__unresolvedPlaceholder: {
+      type: 'boolean' as const,
+      probability: unresolvedPlaceholder,
+    },
+  },
 });
 
 describe('AiAgentOutputValidationService', () => {
-  const configService = {
-    get: jest.fn().mockReturnValue('test-key'),
-  } as unknown as TwentyConfigService;
+  const evaluate = jest.fn();
+  const decisionsService = { evaluate } as unknown as DecisionsService;
 
-  const service = new AiAgentOutputValidationService(configService);
+  const service = new AiAgentOutputValidationService(decisionsService);
 
   beforeEach(() => {
-    jest.restoreAllMocks();
+    evaluate.mockReset();
   });
 
-  it('skips an empty field without calling Jev', () => {
+  it('skips an empty field without calling the decision model', () => {
     const scanned = scanOutputFields({ message: '   ' }, ['message']);
 
-    expect(scanned.jevFields).toEqual([]);
+    expect(scanned.decisionFields).toEqual([]);
     expect(scanned.fields).toEqual([
       { fieldKey: 'message', skipped: true, cleared: true },
     ]);
   });
 
   it('does not judge the do-not-send sentinel, it is a workflow instruction', async () => {
-    const fetchSpy = jest.spyOn(global, 'fetch');
-
     const fields = await service.judgeDraft(
       { linkedinMessage: '#DONTRESPOND#' },
       ['linkedinMessage'],
     );
 
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(evaluate).not.toHaveBeenCalled();
     expect(fields).toEqual([
       { fieldKey: 'linkedinMessage', skipped: true, cleared: true },
     ]);
   });
 
-  it('rejects a template token without calling Jev', async () => {
-    const fetchSpy = jest.spyOn(global, 'fetch');
-
+  it('rejects a template token without calling the decision model', async () => {
     const fields = await service.judgeDraft({ message: 'Hi {{firstName}}' }, [
       'message',
     ]);
 
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(evaluate).not.toHaveBeenCalled();
     expect(fields[0]?.codeFailure).toBe('{{firstName}}');
     expect(fields[0]?.cleared).toBe(false);
   });
 
   it('retries when operatorNote is high and returns the cleared draft', async () => {
-    const fetchSpy = jest
-      .spyOn(global, 'fetch')
-      .mockResolvedValueOnce(jevAnswer(0.8, 0.1) as never)
-      .mockResolvedValueOnce(jevAnswer(0.1, 0.1) as never);
+    evaluate
+      .mockResolvedValueOnce(decisionAnswer(0.8, 0.1))
+      .mockResolvedValueOnce(decisionAnswer(0.1, 0.1));
     const execute = jest
       .fn()
       .mockResolvedValueOnce({
@@ -85,7 +83,7 @@ describe('AiAgentOutputValidationService', () => {
       execute,
     });
 
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(evaluate).toHaveBeenCalledTimes(2);
     expect(execute).toHaveBeenCalledTimes(2);
     expect(execute.mock.calls[1]?.[0]).toContain(
       'it addresses the sender instead of the prospect',
@@ -122,15 +120,13 @@ describe('AiAgentOutputValidationService', () => {
     });
   });
 
-  it('judges a saved check and skips Jev when every check is removed', async () => {
-    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        answers: {
-          message__tone: { type: 'noul', noul: 0.9 },
-        },
-      }),
-    } as never);
+  it('judges a saved check and skips the model when every check is removed', async () => {
+    evaluate.mockResolvedValue({
+      model: 'typesafe/jev-1.14',
+      answers: {
+        message__tone: { type: 'boolean', probability: 0.9 },
+      },
+    });
 
     const fields = await service.judgeDraft(
       { message: 'Hi Priya' },
@@ -146,10 +142,9 @@ describe('AiAgentOutputValidationService', () => {
       ],
     );
 
-    const requestInit = fetchSpy.mock.calls[0]?.[1];
-    const body = JSON.parse(String(requestInit?.body));
+    const request = evaluate.mock.calls[0]?.[0];
 
-    expect(body.questions.message__tone.criteria.true).toBe(
+    expect(request.questions.message__tone.criteria.true).toBe(
       'The wording is too casual for an executive.',
     );
     expect(fields[0]?.cleared).toBe(false);
@@ -162,7 +157,7 @@ describe('AiAgentOutputValidationService', () => {
       },
     ]);
 
-    fetchSpy.mockClear();
+    evaluate.mockClear();
 
     const clearedFields = await service.judgeDraft(
       { message: 'Hi Priya' },
@@ -170,7 +165,7 @@ describe('AiAgentOutputValidationService', () => {
       [],
     );
 
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(evaluate).not.toHaveBeenCalled();
     expect(clearedFields[0]?.cleared).toBe(true);
   });
 });

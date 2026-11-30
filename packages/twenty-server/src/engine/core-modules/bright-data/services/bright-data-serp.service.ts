@@ -9,6 +9,12 @@ import {
   trackProviderCall,
 } from 'src/engine/core-modules/provider-call-log/services/provider-call-log.service';
 import { ProviderQueryCacheService } from 'src/engine/core-modules/cache-storage/services/provider-query-cache.service';
+import {
+  buildGoogleSerpSearchUrl,
+  mapGoogleSerpOrganicResults,
+  resolveGoogleSerpResultLimit,
+  type GoogleSerpOrganicItem,
+} from 'src/engine/core-modules/org-chart/utils/map-google-serp-organic.util';
 import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 
 import { Agent, ProxyAgent } from 'undici';
@@ -323,6 +329,25 @@ export class BrightDataSerpService {
    * Runs a Bright Data SERP zone request for a fully qualified Google search URL.
    * Uses `format: json` so the response includes a structured `organic` array when available.
    */
+  // One Google results page as compact organic items. Shared by the
+  // org-chart SERP endpoint and the sourcing SERP source.
+  async searchGoogle(
+    query: string,
+    options: { limit?: number; start?: number; country?: string } = {},
+  ): Promise<{ searchUrl: string; items: GoogleSerpOrganicItem[] }> {
+    const limit = resolveGoogleSerpResultLimit(options.limit);
+    const searchUrl = buildGoogleSerpSearchUrl(query, limit, {
+      ...(options.start !== undefined && { start: options.start }),
+      ...(options.country !== undefined && { country: options.country }),
+    });
+    const serp = await this.requestSerpGoogleJson(searchUrl);
+
+    return {
+      searchUrl,
+      items: mapGoogleSerpOrganicResults(serp.organic, limit),
+    };
+  }
+
   async requestSerpGoogleJson(
     searchUrl: string,
     options?: BrightDataSerpRequestOptions,
@@ -397,8 +422,7 @@ export class BrightDataSerpService {
 
       if (!response.ok) {
         const reason =
-          response.headers.get('x-brd-err-msg') ??
-          rawText.slice(0, 300);
+          response.headers.get('x-brd-err-msg') ?? rawText.slice(0, 300);
 
         throw new Error(
           `Bright Data SERP zone ${zone} failed: HTTP ${response.status} ${response.statusText}: ${reason}`,

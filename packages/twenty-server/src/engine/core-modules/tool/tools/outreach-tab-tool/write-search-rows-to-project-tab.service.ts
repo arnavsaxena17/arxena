@@ -42,6 +42,9 @@ export type WriteSearchRowsToProjectTabResult = {
   newRows: number;
   alreadyOnTab: number;
   writtenRowIds: string[];
+  // The written rows that were new to the tab. Tab rows from a search are
+  // keyed by OutreachRow.key, so these are row keys
+  createdRowIds: string[];
   // One sentence for the tool message, so every search words it the same
   summary: string;
   error?: string;
@@ -149,6 +152,7 @@ export class WriteSearchRowsToProjectTabService {
         total,
         ...counts,
         writtenRowIds: [],
+        createdRowIds: [],
         summary: error ?? describeTabWrite(counts, tab),
         ...(error !== undefined && { error }),
       };
@@ -193,11 +197,12 @@ export class WriteSearchRowsToProjectTabService {
       updatedCount:
         typeof result.updatedCount === 'number' ? result.updatedCount : 0,
     });
-    const writtenRowIds = Array.isArray(result.writtenRowIds)
-      ? result.writtenRowIds.filter(
-          (id): id is string => typeof id === 'string',
-        )
-      : [];
+    const readIds = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? value.filter((id): id is string => typeof id === 'string')
+        : [];
+    const writtenRowIds = readIds(result.writtenRowIds);
+    const createdRowIds = readIds(result.createdRowIds);
 
     return {
       resultSetId,
@@ -205,6 +210,7 @@ export class WriteSearchRowsToProjectTabService {
       total,
       ...counts,
       writtenRowIds,
+      createdRowIds,
       summary: describeTabWrite(counts, tab),
     };
   }

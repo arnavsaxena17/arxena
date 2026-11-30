@@ -307,7 +307,7 @@ export const WorkflowAiFilteringConfigureTab = ({
             label: model.label,
             value: model.value,
           }))}
-          value={input.selectedModel || 'typesafe-ai/jev'}
+          value={input.selectedModel || 'decisions'}
           onChange={(value) => updateInput({ selectedModel: value })}
           disabled={readonly}
         />

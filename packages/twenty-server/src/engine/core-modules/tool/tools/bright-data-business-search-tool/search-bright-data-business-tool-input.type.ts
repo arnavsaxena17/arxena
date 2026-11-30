@@ -13,8 +13,15 @@ export const SearchBrightDataBusinessToolInputZodSchema = z.object({
     ),
   query: z
     .string()
+    .optional()
     .describe(
-      'Raw natural-language request; for mode instant a bare domain (stripe.com), a LinkedIn URL or a short literal. Ludicrous may be longer; instant max 200 characters',
+      'Raw natural-language request; for mode instant a bare domain (stripe.com), a LinkedIn URL or a short literal. Ludicrous may be longer; instant max 200 characters. Not needed when filters is given',
+    ),
+  filters: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe(
+      'Structured Bright Data filters, run as given instead of planning query: titles, excludeTitleWords, booleanTitleExpression, companyNames, skills, countryCodes, cities, industries, organizationTypes, fundingStages, sizeBuckets, foundedFrom, foundedTo, specialtiesAny',
     ),
   limit: z.number().min(1).max(1000).optional(),
   offset: z.number().min(0).optional(),

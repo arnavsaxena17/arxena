@@ -33,10 +33,6 @@ const buildGenerated = (
 
 const buildService = (expandTitles: jest.Mock) =>
   new BrightDataLudicrousPlannerService(
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     undefined,
     undefined,
     { expandTitles } as never,

@@ -106,8 +106,48 @@ export class UnipileSearchAccountResolver {
     };
   }
 
+  // The LinkedIn account a member searches with, without a request token:
+  // the member's own account, else the workspace default. No pool fallback,
+  // so a search never runs on a shared seat the member did not choose.
+  async resolveForMember({
+    workspaceId,
+    workspaceMemberId,
+    userId,
+  }: {
+    workspaceId: string;
+    workspaceMemberId?: string;
+    // Tool calls know the user, not always the member
+    userId?: string;
+  }): Promise<ResolvedUnipileSearchAccount | null> {
+    if (workspaceMemberId || userId) {
+      const profiles =
+        await this.workspaceQueryService.listWorkspaceMemberLinkedinUnipileProfiles(
+          workspaceId,
+        );
+      const own = profiles.find(
+        (profile) =>
+          (workspaceMemberId !== undefined &&
+            profile.workspaceMemberId === workspaceMemberId) ||
+          (userId !== undefined && profile.userId === userId),
+      );
+
+      if (own) {
+        return {
+          accountId: own.linkedinUnipileAccountId,
+          product: inferUnipileLinkedinProduct(own.linkedinProfile),
+          via: 'member',
+        };
+      }
+    }
+
+    return this.resolveDefaultWorkspaceAccount(workspaceId);
+  }
+
   async resolvePoolAccount(): Promise<ResolvedUnipileSearchAccount | null> {
-    if (!this.linkedinUnipileEstimateAccountService || !this.isUnipileConfigured()) {
+    if (
+      !this.linkedinUnipileEstimateAccountService ||
+      !this.isUnipileConfigured()
+    ) {
       return null;
     }
 

@@ -11,7 +11,7 @@ describe('AgentChatStreamingService claim & reap', () => {
     conversationSize: 0,
     activeStreamId: null,
     lastStreamError: null,
-    pendingQuestionMessageId: null,
+    pendingToolCallId: null,
   };
 
   const buildService = ({

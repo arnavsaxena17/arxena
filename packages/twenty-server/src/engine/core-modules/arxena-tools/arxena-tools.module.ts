@@ -9,6 +9,7 @@ import { OutreachTabController } from 'src/engine/core-modules/arxena-tools/cont
 import { ArxenaToolProvider } from 'src/engine/core-modules/arxena-tools/providers/arxena-tool.provider';
 import { ArxenaInProcessRestTransportService } from 'src/engine/core-modules/arxena-tools/services/arxena-in-process-rest-transport.service';
 import { ArxenaMcpBridgeService } from 'src/engine/core-modules/arxena-tools/services/arxena-mcp-bridge.service';
+import { SourcingModule } from 'src/engine/core-modules/sourcing/sourcing.module';
 import { ToolModule } from 'src/engine/core-modules/tool/tool.module';
 import { TwentyConfigModule } from 'src/engine/core-modules/twenty-config/twenty-config.module';
 import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/workspace-cache-storage.module';
@@ -23,6 +24,8 @@ import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/
     ToolModule,
     // The run budget the paid search tools read and charge
     OutreachCommandModule,
+    // SourcingService records search rows into the tab and the ledger
+    SourcingModule,
   ],
   controllers: [
     ArxenaSearchToolsConfigController,

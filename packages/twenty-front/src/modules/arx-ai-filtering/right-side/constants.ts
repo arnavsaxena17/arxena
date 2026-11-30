@@ -25,9 +25,9 @@ export const AVAILABLE_MODELS = [
   },
   {
     color: 'orange',
-    label: 'TypeSafe Jev (decision model)',
+    label: 'Decisions (decision model)',
     position: 2,
-    value: 'typesafe-ai/jev',
+    value: 'decisions',
   },
 ];
 

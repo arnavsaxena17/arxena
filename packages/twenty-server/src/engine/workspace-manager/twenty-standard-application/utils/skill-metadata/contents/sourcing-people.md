@@ -90,7 +90,7 @@ A role at companies already named, or already on the project. The unit of work i
 
 The default path does not issue these. Use them only when the user names that provider for this lookup. Harvest is already a step in the cascade when it was picked; do not call it per company.
 
-**LinkedIn, role at one company.** `generate_linkedin_query_set` with the role and company as the brief returns the payload for the account's mode. By hand, resolve the company id first and do not invent ids. `searchParameters` for the account's `searchType`:
+**LinkedIn, role at one company.** `run_sourcing_query` with `source: "linkedin"`, `entity: "people"` and `query.filters` in the shape of the account's seat (omit `variant` and the seat picks it). Resolve the company id first and do not invent ids:
 
 ```json
 // sales_navigator

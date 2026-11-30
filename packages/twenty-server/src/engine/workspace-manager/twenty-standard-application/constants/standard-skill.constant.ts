@@ -14,8 +14,8 @@ export const STANDARD_SKILL = {
   research: {
     universalIdentifier: '20202020-6b44-417e-a31f-5560b59d300a',
   },
-  'code-interpreter': {
-    universalIdentifier: '20202020-a97a-4069-8e44-fc18faea7b97',
+  computer: {
+    universalIdentifier: '20202020-9529-5b4c-aea6-01c895748be0',
   },
   xlsx: {
     universalIdentifier: '20202020-b1ac-484f-bf27-82c2114f5707',

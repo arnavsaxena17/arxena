@@ -167,7 +167,6 @@ describe('PeopleApiService.searchPeople naturalLanguage (legacy jobTitle path)',
     createNaturalLanguageParser(),
     createIndexDataSourceResolver(),
     createBrightDataBusinessSearchService(),
-    {} as never,
   );
 
   beforeEach(() => {
@@ -278,7 +277,6 @@ describe('PeopleApiService.searchPeople naturalLanguage (legacy jobTitle path)',
       createNaturalLanguageParser(),
       createIndexDataSourceResolver(),
       createBrightDataBusinessSearchService(),
-    {} as never,
     );
 
     const result = await scopedService.searchPeople({
@@ -369,7 +367,6 @@ describe('PeopleApiService.searchPeople naturalLanguage', () => {
     peopleNaturalLanguageParser,
     createIndexDataSourceResolver(),
     createBrightDataBusinessSearchService(),
-    {} as never,
   );
 
   beforeEach(() => {
@@ -641,7 +638,6 @@ describe('PeopleApiService.searchPeopleByTaxonomy', () => {
     createNaturalLanguageParser(),
     createIndexDataSourceResolver(),
     createBrightDataBusinessSearchService(),
-    {} as never,
   );
 
   beforeEach(() => {
@@ -1117,7 +1113,6 @@ describe('PeopleApiService.searchPeople taxonomy filters', () => {
     createNaturalLanguageParser(),
     createIndexDataSourceResolver(),
     createBrightDataBusinessSearchService(),
-    {} as never,
   );
 
   beforeEach(() => {
@@ -1229,7 +1224,6 @@ describe('PeopleApiService.searchPeople searchUrl', () => {
     createNaturalLanguageParser(),
     createIndexDataSourceResolver(),
     createBrightDataBusinessSearchService(),
-    {} as never,
   );
 
   it('runs LinkedIn sourcing from a people search URL without company or title', async () => {
@@ -1293,7 +1287,6 @@ describe('PeopleApiService.getManualBooleanQueries', () => {
     createNaturalLanguageParser(),
     createIndexDataSourceResolver(),
     createBrightDataBusinessSearchService(),
-    {} as never,
   );
 
   beforeEach(() => {
@@ -1384,7 +1377,6 @@ describe('PeopleApiService taxonomy LLM and slice', () => {
     createNaturalLanguageParser(),
     createIndexDataSourceResolver(),
     createBrightDataBusinessSearchService(),
-    {} as never,
   );
 
   beforeEach(() => {

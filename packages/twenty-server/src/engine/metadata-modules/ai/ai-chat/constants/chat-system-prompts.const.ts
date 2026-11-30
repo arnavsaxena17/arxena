@@ -33,7 +33,9 @@ export const CHAT_SYSTEM_PROMPTS = {
   //   SHARED_ROUTING_LINES,
   // ),
   CORE: loadPromptSection('search-core.md'),
-  // CHAT_UI: loadPromptSection('chat-ui.md'),
-  // MCP_TRANSPORT: loadPromptSection('mcp-transport.md'),
-  // RESPONSE_FORMAT: loadPromptSection('response-format.md'),
+  CHAT_UI: loadPromptSection('chat-ui.md'),
+  MCP_TRANSPORT: loadPromptSection('mcp-transport.md'),
+  RESPONSE_FORMAT: loadPromptSection('response-format.md'),
+  // Appended only for WhatsApp turns, so the in-app prompt stays unchanged
+  WHATSAPP: loadPromptSection('whatsapp.md'),
 };

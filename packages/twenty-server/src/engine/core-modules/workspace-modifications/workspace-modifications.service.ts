@@ -193,6 +193,8 @@ export class WorkspaceQueryService {
   ): Promise<
     Array<{
       workspaceMemberId: string;
+      // The member's user, so callers that only know the user can find them
+      userId: string | null;
       linkedinUnipileAccountId: string;
       linkedinProfile: unknown;
     }>
@@ -205,6 +207,7 @@ export class WorkspaceQueryService {
       return await this.executeInWorkspaceContext(workspaceId, async () => {
         const memberRepository = await this.getObjectRepository<{
           id: string;
+          userId: string | null;
           linkedinUnipileAccountId: string | null;
           linkedinProfile: unknown;
         }>(workspaceId, 'workspaceMember');
@@ -223,6 +226,7 @@ export class WorkspaceQueryService {
           return [
             {
               workspaceMemberId: memberId,
+              userId: readTrimmedId(member.userId) ?? null,
               linkedinUnipileAccountId,
               linkedinProfile: member.linkedinProfile,
             },

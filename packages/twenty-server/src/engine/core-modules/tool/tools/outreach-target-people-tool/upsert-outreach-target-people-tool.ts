@@ -151,6 +151,8 @@ Prefer mode=merge. Pass projectId from the outreachCommand browsing context.`;
     const nextById = new Map(next.map((person) => [person.id, person]));
 
     const writtenRowIds: string[] = [];
+    // Rows this write added; a created row keeps its incoming id (row.key)
+    const createdRowIds: string[] = [];
     let createdCount = 0;
     let updatedCount = 0;
 
@@ -172,6 +174,7 @@ Prefer mode=merge. Pass projectId from the outreachCommand browsing context.`;
         updatedCount += 1;
       } else {
         createdCount += 1;
+        createdRowIds.push(row.id);
       }
     }
 
@@ -214,6 +217,7 @@ Prefer mode=merge. Pass projectId from the outreachCommand browsing context.`;
         writtenCount: incoming.length,
         totalCount: next.length,
         writtenRowIds,
+        createdRowIds,
         createdCount,
         updatedCount,
         people: next.slice(0, 25).map((person) => ({

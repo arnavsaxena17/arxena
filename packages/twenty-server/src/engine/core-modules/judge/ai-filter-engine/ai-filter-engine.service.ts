@@ -24,10 +24,10 @@ import {
   buildRecordText,
   describeField,
 } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-prompt';
-import { JevEvaluationService } from 'src/engine/metadata-modules/ai/ai-evaluation/services/jev-evaluation.service';
-import { isJevModelId } from 'src/engine/metadata-modules/ai/ai-evaluation/utils/is-jev-model-id.util';
-import { mapJevAnswersToRecord } from 'src/engine/metadata-modules/ai/ai-evaluation/utils/map-jev-answers-to-record.util';
-import { type JevQuestions } from 'src/engine/metadata-modules/ai/ai-evaluation/types/jev-evaluation.type';
+import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
+import { isDecisionModelId } from 'src/engine/metadata-modules/ai/ai-decisions/utils/is-decision-model-id.util';
+import { mapDecisionAnswersToRecord } from 'src/engine/metadata-modules/ai/ai-decisions/utils/map-decision-answers-to-record.util';
+import { type DecisionQuestions } from 'src/engine/metadata-modules/ai/ai-decisions/types/decision.type';
 
 export type FilterRecord = { id: string } & Record<string, unknown>;
 
@@ -140,18 +140,18 @@ export class AiFilterEngineService {
   private readonly providerLimiters = new Map<WebSearchProviderId, Sema>();
 
   constructor(
-    private readonly jevEvaluationService: JevEvaluationService,
+    private readonly decisionsService: DecisionsService,
     // Cheap Google-SERP lookup used before the paid OpenAI web search tool
     @Optional()
     private readonly arxWebSearchService?: ArxWebSearchService,
   ) {}
 
-  // jev only answers boolean / enum questions. A filter whose required fields
-  // are all boolean / enum can use it; otherwise, or when jev has no key, the
-  // OpenAI adapter answers the same contract.
-  resolveEngine(spec: FilterSpec): 'jev' | 'openai' {
+  // Decisions models only answer boolean / enum questions. A filter whose
+  // required fields are all boolean / enum can use them; otherwise, or when
+  // the decisions API has no key, the OpenAI adapter answers the same contract.
+  resolveEngine(spec: FilterSpec): 'decisions' | 'openai' {
     const required = getRequiredFields(spec.fields);
-    const jevCompatible =
+    const decisionsCompatible =
       required.length > 0 &&
       required.every(
         (field) =>
@@ -160,10 +160,10 @@ export class AiFilterEngineService {
       );
 
     return spec.webSearch !== true &&
-      isJevModelId(spec.model) &&
-      this.jevEvaluationService.isConfigured() &&
-      jevCompatible
-      ? 'jev'
+      isDecisionModelId(spec.model) &&
+      this.decisionsService.isConfigured() &&
+      decisionsCompatible
+      ? 'decisions'
       : 'openai';
   }
 
@@ -176,7 +176,9 @@ export class AiFilterEngineService {
     const stats: FilterRunStats = {
       engine,
       model:
-        engine === 'jev' ? spec.model : this.resolveOpenAiModel(spec.model),
+        engine === 'decisions'
+          ? this.decisionsService.resolveWireModel(spec.model)
+          : this.resolveOpenAiModel(spec.model),
       calls: 0,
       retriedRecords: 0,
       durationMs: 0,
@@ -209,9 +211,10 @@ export class AiFilterEngineService {
       }
     };
 
-    if (engine === 'jev') {
-      // jev takes a state and a set of questions, so several records can share
-      // one call. Each record's questions are namespaced by its id.
+    if (engine === 'decisions') {
+      // A decision call takes a state and a set of questions, so several
+      // records can share one call. Each record's questions are namespaced by
+      // its id.
       const batchSize =
         spec.batchSize === undefined
           ? 1
@@ -226,7 +229,7 @@ export class AiFilterEngineService {
         batches.map((batch) =>
           guarded(async () => {
             stats.calls += 1;
-            const answered = await this.askJevBatch(batch, spec);
+            const answered = await this.askDecisionsBatch(batch, spec);
 
             for (const [id, verdict] of answered) {
               byId.set(id, verdict);
@@ -292,7 +295,7 @@ export class AiFilterEngineService {
 
     stats.durationMs = Date.now() - startedAt;
     stats.estimatedCostUsd =
-      engine === 'jev' ? null : this.estimateCostUsd(stats);
+      engine === 'decisions' ? null : this.estimateCostUsd(stats);
 
     return {
       verdicts: records.map(
@@ -344,7 +347,7 @@ export class AiFilterEngineService {
   }
 
   private resolveOpenAiModel(model: string): string {
-    if (isJevModelId(model)) {
+    if (isDecisionModelId(model)) {
       return OPENAI_FALLBACK_MODEL;
     }
 
@@ -358,10 +361,10 @@ export class AiFilterEngineService {
     return OPENAI_MODEL_ALIASES[model] ?? model ?? OPENAI_FALLBACK_MODEL;
   }
 
-  // One jev call for several records: every record's questions are prefixed
-  // with its id so the answers map back. A batch jev fails on answers nobody,
-  // never a rejection.
-  private async askJevBatch(
+  // One decisions call for several records: every record's questions are
+  // prefixed with its id so the answers map back. A batch that fails answers
+  // nobody, never a rejection.
+  private async askDecisionsBatch(
     batch: FilterRecord[],
     spec: FilterSpec,
   ): Promise<Map<string, RecordVerdict>> {
@@ -371,7 +374,7 @@ export class AiFilterEngineService {
 
     if (batch.length === 1) {
       const [record] = batch;
-      const questions: JevQuestions = {};
+      const questions: DecisionQuestions = {};
 
       for (const field of required) {
         const instruction = `${instructions}\n\nDecide "${field.name}"${field.description ? `: ${field.description}` : '.'}`;
@@ -389,7 +392,8 @@ export class AiFilterEngineService {
       }
 
       try {
-        const result = await this.jevEvaluationService.evaluate({
+        const result = await this.decisionsService.evaluate({
+          model: spec.model,
           state: {
             instructions,
             candidate: buildRecordText(record, spec.metadataFields),
@@ -401,7 +405,7 @@ export class AiFilterEngineService {
           record.id,
           buildVerdict({
             id: record.id,
-            raw: mapJevAnswersToRecord(result.answers, {
+            raw: mapDecisionAnswersToRecord(result.answers, {
               booleanProbabilityThreshold: spec.probabilityThreshold,
               ...(spec.probabilityThresholds !== undefined && {
                 booleanProbabilityThresholds: spec.probabilityThresholds,
@@ -424,7 +428,7 @@ export class AiFilterEngineService {
     }
 
     const state: Record<string, unknown> = { instructions };
-    const questions: JevQuestions = {};
+    const questions: DecisionQuestions = {};
     const idOf = new Map<string, string>();
 
     batch.forEach((record, index) => {
@@ -450,13 +454,14 @@ export class AiFilterEngineService {
     });
 
     try {
-      const result = await this.jevEvaluationService.evaluate({
+      const result = await this.decisionsService.evaluate({
+        model: spec.model,
         state,
         questions,
       });
 
       for (const [prefix, id] of idOf) {
-        const raw = mapJevAnswersToRecord(
+        const raw = mapDecisionAnswersToRecord(
           Object.fromEntries(
             required.flatMap((field) => {
               const answer = result.answers[`${prefix}__${field.name}`];

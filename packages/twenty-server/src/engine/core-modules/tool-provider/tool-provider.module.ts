@@ -1,3 +1,4 @@
+import { SourcingModule } from 'src/engine/core-modules/sourcing/sourcing.module';
 import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -72,6 +73,8 @@ import { ToolRegistryService } from './services/tool-registry.service';
     WebhookModule,
     UserRoleModule,
     ArxenaToolsModule,
+    // RunSourcingQueryTool, the one search tool the agent gets
+    SourcingModule,
     McpFederationModule,
     TypeOrmModule.forFeature([UserEntity]),
   ],

@@ -7,7 +7,7 @@ import { AiChatQuestionCard } from '@/ai/components/AiChatQuestionCard';
 import { AgentChatComponentInstanceContext } from '@/ai/contexts/AgentChatComponentInstanceContext';
 import { agentChatDisplayedThreadState } from '@/ai/states/agentChatDisplayedThreadState';
 import { currentAiChatThreadState } from '@/ai/states/currentAiChatThreadState';
-import { type AgentChatPendingQuestion } from '@/ai/types/AgentChatPendingQuestion';
+import { type AgentChatPendingQuestion } from '@/ai/types/AgentChatPendingPausingTool';
 
 import { styled } from '@linaria/react';
 import { RootDecorator } from '~/testing/decorators/RootDecorator';
@@ -21,6 +21,7 @@ const StyledContainer = styled.div`
 const INSTANCE_ID = 'agentChatQuestionCardStory';
 
 const singleQuestion: AgentChatPendingQuestion = {
+  kind: 'question',
   messageId: 'assistant-1',
   toolCallId: 'call-1',
   questions: [
@@ -40,23 +41,8 @@ const singleQuestion: AgentChatPendingQuestion = {
   ],
 };
 
-const multipleQuestions: AgentChatPendingQuestion = {
-  messageId: 'assistant-1',
-  toolCallId: 'call-2',
-  questions: [
-    singleQuestion.questions[0],
-    {
-      header: 'Tone',
-      question: 'Which tone should the email use?',
-      options: [
-        { label: 'Friendly', isRecommended: true },
-        { label: 'Formal' },
-      ],
-    },
-  ],
-};
-
 const longQuestion: AgentChatPendingQuestion = {
+  kind: 'question',
   messageId: 'assistant-1',
   toolCallId: 'call-3',
   questions: [
@@ -71,7 +57,6 @@ const longQuestion: AgentChatPendingQuestion = {
         { label: 'Fewer steps' },
       ],
     },
-    multipleQuestions.questions[1],
   ],
 };
 
@@ -113,10 +98,6 @@ type Story = StoryObj<typeof AiChatQuestionCard>;
 
 export const SingleQuestion: Story = {
   args: { pendingQuestion: singleQuestion },
-};
-
-export const MultipleQuestions: Story = {
-  args: { pendingQuestion: multipleQuestions },
 };
 
 export const LongQuestion: Story = {

@@ -34,7 +34,7 @@ export class TestAiAgentDTO {
 
   @Field(() => graphqlTypeJson, {
     description:
-      'Jev field checks from the last draft attempt, when output validation is enabled',
+      'Decision-model field checks from the last draft attempt, when output validation is enabled',
     nullable: true,
   })
   outputValidation?: object | null;

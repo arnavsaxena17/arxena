@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 
-import { ToolModule } from 'src/engine/core-modules/tool/tool.module';
+import { SourcingModule } from 'src/engine/core-modules/sourcing/sourcing.module';
 import {
   SearchBrightDataCompaniesWorkflowAction,
   SearchBrightDataPeopleWorkflowAction,
@@ -8,7 +8,8 @@ import {
 import { WorkflowRunModule } from 'src/modules/workflow/workflow-runner/workflow-run/workflow-run.module';
 
 @Module({
-  imports: [ToolModule, WorkflowRunModule],
+  // SearchBrightDataBusinessTool
+  imports: [SourcingModule, WorkflowRunModule],
   providers: [
     SearchBrightDataCompaniesWorkflowAction,
     SearchBrightDataPeopleWorkflowAction,

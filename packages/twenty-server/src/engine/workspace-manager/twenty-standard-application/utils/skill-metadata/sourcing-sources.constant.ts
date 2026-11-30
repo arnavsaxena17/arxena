@@ -4,20 +4,13 @@
 // Strings may use {{fact: source-key.name}} to quote another entry's fact.
 
 import {
-  GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME,
+  RUN_SOURCING_QUERY_TOOL_NAME,
   RESOLVE_COMPANY_FROM_RAW_NAME_TOOL_NAME,
   SEARCH_APOLLO_COMPANIES_TOOL_NAME,
   SEARCH_APOLLO_PEOPLE_TOOL_NAME,
-  SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
   SEARCH_COMPANIES_INDEX_TOOL_NAME,
   SEARCH_EXA_APP_TOOL_NAME,
-  SEARCH_HARVEST_ACCOUNTS_TOOL_NAME,
-  SEARCH_HARVEST_LEADS_TOOL_NAME,
-  SEARCH_LINKEDIN_COMPANIES_TOOL_NAME,
-  SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME,
-  SEARCH_LINKEDIN_PEOPLE_TOOL_NAME,
   SEARCH_PEOPLE_INDEX_TOOL_NAME,
-  SEARCH_SERP_TOOL_NAME,
   SEARCH_WIKIDATA_COMPANIES_TOOL_NAME,
 } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
 
@@ -80,26 +73,25 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
     rank: 1,
     facts: {
       costPerRecord: '$0.002',
-      queryCap: '$10',
       maxRows: '1,100',
     },
     limits:
-      'One query returns at most {{fact: bright-data.maxRows}} rows (`limit` up to 100, `offset` up to 1,000). The planner splits a request into slices to get past that; the estimate shows `fetchableRecords` per slice, and a slice with none left is exhausted. Billing is {{fact: bright-data.costPerRecord}} per returned record and a primary query is capped at {{fact: bright-data.queryCap}}. Running the same query again returns only rows already in the list: more rows need different title words, cities or size bands.',
+      'One query returns at most {{fact: bright-data.maxRows}} rows; past that the result says `capped`, so slice the query by city, title words or size band. Billing is {{fact: bright-data.costPerRecord}} per returned record. Running the same query again returns only rows already in the list: more rows need different title words, cities or size bands.',
     people: {
-      tools: `\`${SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME}\` (\`entity: "people"\`)`,
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "bright-data"\`, \`entity: "people"\`)`,
       bestFor:
-        'People sets described by title, employer, industry, skills or location ("MD or CEO of QSR restaurants in India"), ludicrous, budgeted at {{fact: bright-data.costPerRecord}}/record; **or** one person by LinkedIn URL, or a quick probe of a name, with `mode: "instant"`',
+        'People sets described by title, employer, industry, skills or location ("MD or CEO of QSR restaurants in India") as `query.filters`, {{fact: bright-data.costPerRecord}}/record; **or** one person by LinkedIn URL, or a quick probe of a name, with `variant: "instant"`',
       requires: '`BRIGHT_DATA_API_KEY` set',
-      learnTools: [SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME],
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
       markerPrefix: 'search-bright-data-people',
       orderLabel: 'Bright Data people',
     },
     companies: {
-      tools: `\`${SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME}\` (\`entity: "company"\`)`,
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "bright-data"\`, \`entity: "company"\`)`,
       bestFor:
-        'Company sets described by industry, location, size or funding (ludicrous, {{fact: bright-data.costPerRecord}}/record); **or** one company by website (`stripe.com`) or LinkedIn URL, or a quick probe of a name, with `mode: "instant"`',
+        'Company sets described by industry, location, size or funding as `query.filters` ({{fact: bright-data.costPerRecord}}/record); **or** one company by website (`stripe.com`) or LinkedIn URL, or a quick probe of a name, with `variant: "instant"`',
       requires: '`BRIGHT_DATA_API_KEY` set',
-      learnTools: [SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME],
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
       markerPrefix: 'search-bright-data-companies',
       orderLabel: 'Bright Data companies',
     },
@@ -109,7 +101,7 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
       blindSpots: 'Staleness differs by field; see below',
       limit: {
         standing: 'firm',
-        text: '{{fact: bright-data.maxRows}} rows per query, {{fact: bright-data.costPerRecord}} per record, {{fact: bright-data.queryCap}} cap per primary query',
+        text: '{{fact: bright-data.maxRows}} rows per query, {{fact: bright-data.costPerRecord}} per record',
       },
     },
   },
@@ -118,20 +110,20 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
     label: 'Google SERP',
     rank: 2,
     people: {
-      tools: `\`${SEARCH_SERP_TOOL_NAME}\``,
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "serp"\`, \`entity: "people"\`)`,
       bestFor:
         'A company name plus designation ("plant head Clariant Chemicals"); names and snippets, often without a LinkedIn URL',
       requires: 'Google SERP enabled (server config)',
-      learnTools: [SEARCH_SERP_TOOL_NAME],
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
       markerPrefix: 'search-serp-people',
       orderLabel: 'Google SERP people results',
     },
     companies: {
-      tools: `\`${SEARCH_SERP_TOOL_NAME}\``,
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "serp"\`, \`entity: "company"\`)`,
       bestFor:
         "A company's LinkedIn page, to find its LinkedIn URL; confirm the name matches",
       requires: 'Google SERP enabled (server config)',
-      learnTools: [SEARCH_SERP_TOOL_NAME],
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
       markerPrefix: 'search-serp-companies',
       orderLabel: 'Google SERP',
     },
@@ -143,26 +135,48 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
     },
   },
   {
+    key: 'web-llm',
+    label: 'LLM web search',
+    people: {
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "web-llm"\`, \`entity: "people"\`)`,
+      bestFor:
+        'Lists no database covers: speakers, award winners, people named in the news. Up to 20 rows, each with the page that named it',
+      requires: 'Perplexity configured',
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
+      orderLabel: 'LLM web search',
+    },
+    companies: {
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "web-llm"\`, \`entity: "company"\`)`,
+      bestFor:
+        'Companies named on the web for a theme no filter expresses ("AI-first insurers in India"). Up to 20 rows with evidence',
+      requires: 'Perplexity configured',
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
+      orderLabel: 'LLM web search',
+    },
+    profile: {
+      name: 'LLM web search',
+      strongFor: 'Themes and events no structured source filters on',
+      blindSpots: 'Short lists; rows often lack a LinkedIn URL',
+      limit: { standing: 'heuristic', text: 'about 20 rows per query' },
+    },
+  },
+  {
     key: 'linkedin',
     label: 'LinkedIn / Unipile',
     rank: 3,
     people: {
-      tools: `\`${SEARCH_LINKEDIN_PEOPLE_TOOL_NAME}\``,
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "linkedin"\`, \`entity: "people"\`, \`variant\`: classic, sales_navigator or recruiter)`,
       bestFor: 'Live LinkedIn people (classic / Sales Nav / Recruiter)',
       requires: 'Connected LinkedIn Unipile account',
-      learnTools: [SEARCH_LINKEDIN_PEOPLE_TOOL_NAME],
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
       orderLabel: 'LinkedIn via Unipile',
     },
     companies: {
-      tools: `\`${SEARCH_LINKEDIN_COMPANIES_TOOL_NAME}\``,
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "linkedin"\`, \`entity: "company"\`, \`variant\`: classic or sales_navigator)`,
       bestFor:
         'Live LinkedIn company results; `has_job_offers`, geo/industry facets',
       requires: 'Connected LinkedIn Unipile account',
-      learnTools: [
-        SEARCH_LINKEDIN_COMPANIES_TOOL_NAME,
-        SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME,
-        GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME,
-      ],
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
       orderLabel: 'LinkedIn via Unipile',
     },
     profile: {
@@ -177,18 +191,18 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
     label: 'Harvest',
     rank: 4,
     people: {
-      tools: `\`${SEARCH_HARVEST_LEADS_TOOL_NAME}\``,
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "harvest"\`, \`entity: "people"\`)`,
       bestFor: 'Sales Navigator people filters without a seat; paid',
       requires: 'Harvest configured',
-      learnTools: [],
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
       orderLabel: 'Harvest',
     },
     companies: {
-      tools: `\`${SEARCH_HARVEST_ACCOUNTS_TOOL_NAME}\``,
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "harvest"\`, \`entity: "company"\`)`,
       bestFor:
         'Sales Navigator company filters: headcount, growth, revenue, hiring; paid',
       requires: 'Harvest configured',
-      learnTools: [],
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
       orderLabel: 'Harvest',
     },
     profile: {

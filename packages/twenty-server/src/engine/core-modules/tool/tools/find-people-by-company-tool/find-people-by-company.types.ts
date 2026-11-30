@@ -1,5 +1,5 @@
 import { type RowProfile } from 'src/engine/core-modules/candidate-sourcing/services/profile-fetch/profile-row-fields.util';
-import { type PersonJudgement } from 'src/engine/core-modules/bright-data/services/bright-data-person-fit-filter.service';
+import { type SourcingJudgement } from 'src/engine/core-modules/judge/sourcing-judge.service';
 import { type FindPeopleByCompanyInput } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/find-people-by-company-tool.schema';
 import { type DeprioritisationReason } from 'src/engine/core-modules/outreach-command/utils/outreach-people-deprioritisation.util';
 import {
@@ -89,7 +89,7 @@ export type VerifiedCandidate = Candidate & {
   sources: Source[];
   roleScore: 1 | 2;
   roleMatches?: RoleMatch[];
-  verdict?: PersonJudgement;
+  verdict?: SourcingJudgement;
 };
 
 export type RejectedCandidate = {

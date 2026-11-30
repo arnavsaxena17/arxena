@@ -37,7 +37,10 @@ const normalizeName = (name: string): string =>
 // Row names arrive from providers with trademarks and case differences: Pice®
 // and PICE, or one row with a domain and the same company without one
 export const cleanCompanyName = (name: string): string =>
-  name.replace(/[®™©]/g, '').replace(/\s+/g, ' ').trim();
+  name
+    .replace(/[®™©]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 export const companyDedupeKey = (company: {
   name: string;
@@ -131,6 +134,8 @@ Prefer mode=merge. Pass projectId from the outreachCommand browsing context.`;
 
     let next: OutreachEphemeralCompany[];
     const writtenRowIds: string[] = [];
+    // Rows this write added; a created row keeps its incoming id (row.key)
+    const createdRowIds: string[] = [];
     let createdCount = 0;
     let updatedCount = 0;
 
@@ -138,6 +143,7 @@ Prefer mode=merge. Pass projectId from the outreachCommand browsing context.`;
       next = dedupeCompanies(incoming);
       for (const company of next) {
         writtenRowIds.push(company.id);
+        createdRowIds.push(company.id);
         createdCount += 1;
       }
     } else {
@@ -196,6 +202,7 @@ Prefer mode=merge. Pass projectId from the outreachCommand browsing context.`;
           updatedCount += 1;
         } else {
           createdCount += 1;
+          createdRowIds.push(merged.id);
         }
       }
 
@@ -226,6 +233,7 @@ Prefer mode=merge. Pass projectId from the outreachCommand browsing context.`;
         writtenCount: incoming.length,
         totalCount: next.length,
         writtenRowIds: uniqueWrittenRowIds,
+        createdRowIds: [...new Set(createdRowIds)],
         createdCount,
         updatedCount,
         companies: next.slice(0, 25).map((company) => ({

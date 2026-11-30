@@ -7,7 +7,6 @@ import { isNonEmptyString } from '@sniptt/guards';
 import { isDefined } from 'twenty-shared/utils';
 
 import { withProviderCallContext } from 'src/engine/core-modules/provider-call-log/storage/provider-call-context.storage';
-import { BrightDataLudicrousSearchService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-search.service';
 
 import { BrightDataBusinessSearchService } from 'src/engine/core-modules/bright-data/services/bright-data-business-search.service';
 import { HarvestLinkedinService } from 'src/engine/core-modules/org-chart/services/harvest-linkedin.service';
@@ -104,9 +103,9 @@ import {
 import { CompanyNameResolverService } from 'src/engine/core-modules/org-chart/services/company-name-resolver.service';
 
 import {
-  BrightDataPersonFitFilterService,
-  type PersonJudgement,
-} from 'src/engine/core-modules/bright-data/services/bright-data-person-fit-filter.service';
+  SourcingJudgeService,
+  type SourcingJudgement,
+} from 'src/engine/core-modules/judge/sourcing-judge.service';
 
 import { brightDataRecordToPersonOtherFields } from 'src/engine/core-modules/candidate-sourcing/services/profile-fetch/bright-data-person-row-fields.util';
 
@@ -415,11 +414,10 @@ export class FindPeopleCascadeService {
   private readonly logger = new Logger(FindPeopleCascadeService.name);
 
   constructor(
-    private readonly brightDataLudicrousSearchService: BrightDataLudicrousSearchService,
     private readonly googleSearchService: FindPeopleGoogleSearchService,
     private readonly brightDataBusinessSearchService: BrightDataBusinessSearchService,
     private readonly googleResultExtractionService: GoogleResultExtractionService,
-    private readonly personFitFilterService: BrightDataPersonFitFilterService,
+    private readonly sourcingJudgeService: SourcingJudgeService,
     private readonly linkedinProfileResolverService: LinkedinProfileResolverService,
     private readonly titleExpansionService: TitleExpansionService,
     // Optional so the service still runs where no cache is wired (tests)
@@ -876,7 +874,7 @@ export class FindPeopleCascadeService {
               criteria: input.plan.criteria,
             }),
           )
-        : new Map<string, PersonJudgement>();
+        : new Map<string, SourcingJudgement>();
     let { verified, rejected } = await this.verify({
       candidates,
       variants,
@@ -1089,7 +1087,7 @@ export class FindPeopleCascadeService {
                   criteria: input.plan.criteria,
                 }),
               )
-            : new Map<string, PersonJudgement>();
+            : new Map<string, SourcingJudgement>();
 
         verdicts = new Map([...verdicts, ...newVerdicts]);
         candidates = [...brightDataCandidates.candidates, ...googleCandidates];
@@ -1525,7 +1523,7 @@ export class FindPeopleCascadeService {
       return verified;
     }
 
-    const duplicates = await this.personFitFilterService
+    const duplicates = await this.sourcingJudgeService
       .findDuplicates({
         workspaceId,
         people: verified.map((person) => ({
@@ -1568,7 +1566,7 @@ export class FindPeopleCascadeService {
 
   // Rows that fail a check are still written, but below the rest of the table
   private deprioritisationReasons(
-    verdict: PersonJudgement | undefined,
+    verdict: SourcingJudgement | undefined,
   ): DeprioritisationReason[] {
     if (!isDefined(verdict)) {
       return [];
@@ -1686,7 +1684,7 @@ export class FindPeopleCascadeService {
     const [ludicrous, instant] = await Promise.all([
       settle(
         withBrightDataPeopleSlot(() =>
-          this.brightDataLudicrousSearchService
+          this.brightDataBusinessSearchService
             .searchNaturalLanguage({
               workspaceId,
               projectId: 'find-people-by-company',
@@ -1698,8 +1696,7 @@ export class FindPeopleCascadeService {
               ...(companyNames.length > 0 && { companyNames }),
               ...(countryCodes.length > 0 && { countryCodes }),
               ...(industryLabels.length > 0 && { industryLabels }),
-            })
-            .then(({ result }) => result),
+            }),
         ),
       ),
       settle(
@@ -2126,7 +2123,7 @@ export class FindPeopleCascadeService {
     return isDefined(profile) ? { profile } : {};
   }
 
-  private noteOf(verdict: PersonJudgement | undefined): string {
+  private noteOf(verdict: SourcingJudgement | undefined): string {
     if (!isDefined(verdict)) {
       return '';
     }
@@ -2163,22 +2160,24 @@ export class FindPeopleCascadeService {
     website?: string;
     industry?: string;
     criteria?: string[];
-  }): Promise<Map<string, PersonJudgement>> {
+  }): Promise<Map<string, SourcingJudgement>> {
     const unique = [
       ...new Map(candidates.map((candidate) => [candidate.id, candidate])),
     ].map(([, candidate]) => candidate);
 
     try {
-      return await this.personFitFilterService.judge({
-        workspaceId,
-        company,
-        alternateNames,
-        roles,
-        location,
-        website,
-        industry,
-        criteria,
-        candidates: unique.map((candidate) => ({
+      return await this.sourcingJudgeService.judge({
+        entity: 'people',
+        target: {
+          company,
+          alternateNames,
+          roles,
+          ...(location !== undefined && { location }),
+          ...(website !== undefined && { website }),
+          ...(industry !== undefined && { industry }),
+        },
+        ...(criteria !== undefined && { criteria }),
+        subjects: unique.map((candidate) => ({
           id: candidate.id,
           name: candidate.name,
           title: candidate.title,
@@ -2440,7 +2439,7 @@ export class FindPeopleCascadeService {
     requestedClasses,
     roleClasses,
     scope = 'role',
-    verdicts = new Map<string, PersonJudgement>(),
+    verdicts = new Map<string, SourcingJudgement>(),
   }: {
     candidates: Candidate[];
     variants: string[];
@@ -2448,7 +2447,7 @@ export class FindPeopleCascadeService {
     requestedClasses: TitleClass[];
     roleClasses?: Record<string, TitleClass | null>;
     scope?: 'role' | 'family';
-    verdicts?: Map<string, PersonJudgement>;
+    verdicts?: Map<string, SourcingJudgement>;
   }): Promise<{
     verified: VerifiedCandidate[];
     rejected: RejectedCandidate[];

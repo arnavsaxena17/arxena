@@ -1,5 +1,13 @@
-import { type FlatSkill } from 'src/engine/metadata-modules/flat-skill/types/flat-skill.type';
 import { planStandardSkillSync } from 'src/database/commands/upgrade-version-command/common/plan-standard-skill-sync.util';
+import { type FlatSkill } from 'src/engine/metadata-modules/flat-skill/types/flat-skill.type';
+import {
+  RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS,
+  STANDARD_SKILL,
+} from 'src/engine/workspace-manager/twenty-standard-application/constants/standard-skill.constant';
+import { TWENTY_STANDARD_APPLICATION } from 'src/engine/workspace-manager/twenty-standard-application/constants/twenty-standard-applications';
+
+const STANDARD_APPLICATION_IDENTIFIER =
+  TWENTY_STANDARD_APPLICATION.universalIdentifier;
 
 const buildSkill = (overrides: Partial<FlatSkill>): FlatSkill =>
   ({
@@ -8,6 +16,7 @@ const buildSkill = (overrides: Partial<FlatSkill>): FlatSkill =>
     label: 'Search',
     description: 'Find things',
     content: 'text',
+    applicationUniversalIdentifier: STANDARD_APPLICATION_IDENTIFIER,
     ...overrides,
   }) as FlatSkill;
 
@@ -66,5 +75,26 @@ describe('planStandardSkillSync', () => {
     });
 
     expect(plan).toEqual({ skillsToCreate: [], skillsToUpdate: [] });
+  });
+});
+
+describe('retired standard skills', () => {
+  const retiredIdentifiers = Object.values(
+    RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS,
+  );
+  const liveIdentifiers = Object.values(STANDARD_SKILL).map(
+    ({ universalIdentifier }) => universalIdentifier,
+  );
+
+  it('should retire code-interpreter', () => {
+    expect(retiredIdentifiers).toContain(
+      RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS.codeInterpreter,
+    );
+  });
+
+  it('should not also provision a retired skill', () => {
+    expect(
+      retiredIdentifiers.filter((id) => liveIdentifiers.includes(id)),
+    ).toEqual([]);
   });
 });

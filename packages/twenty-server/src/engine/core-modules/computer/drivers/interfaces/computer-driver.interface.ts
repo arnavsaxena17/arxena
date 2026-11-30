@@ -1,0 +1,58 @@
+export type ComputerAction =
+  | 'open'
+  | 'click'
+  | 'move'
+  | 'type'
+  | 'key'
+  | 'scroll'
+  | 'read_text'
+  | 'screenshot'
+  | 'wait'
+  | 'exec'
+  | 'eval';
+
+export type ComputerActionRequest = {
+  action: ComputerAction;
+  url?: string;
+  x?: number;
+  y?: number;
+  text?: string;
+  keys?: string[];
+  amount?: number;
+  durationMs?: number;
+  // Shell command for action=exec, run inside the sandbox
+  command?: string;
+  // JavaScript expression for action=eval, run in the frontmost page
+  expression?: string;
+};
+
+export type ComputerOutputFile = {
+  filename: string;
+  content: Buffer;
+  mimeType: string;
+};
+
+export type ComputerExecutionResult = {
+  summary: string;
+  // Visible text of the focused window, read over CDP when available and
+  // falling back to the accessibility tree. This is the cheap observation path:
+  // it costs a few KB of text instead of an image.
+  text?: string;
+  windowTitle?: string;
+  files: ComputerOutputFile[];
+  error?: string;
+};
+
+export type ComputerExecutionContext = {
+  sessionId?: string;
+};
+
+export interface ComputerDriver {
+  isEnabled(): boolean;
+  execute(
+    request: ComputerActionRequest,
+    context?: ComputerExecutionContext,
+  ): Promise<ComputerExecutionResult>;
+  releaseSession?(sessionId: string): Promise<void>;
+  sweepExpiredSessions?(maxAgeMs: number): Promise<number>;
+}

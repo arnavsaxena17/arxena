@@ -5,30 +5,31 @@ import path from 'path';
 import axios, { ResponseType } from 'axios';
 import FormData from 'form-data';
 import {
-    AttachmentMessageObject,
-    CandidateNode,
-    ChatControlsObjType,
-    ChatHistoryItem,
-    ChatRequestBody,
-    FacebookWhatsappAttachmentChatRequestBody,
-    Project,
-    sendWhatsappTemplateMessageObjectType,
-    SendWhatsappUtilityMessageObjectType,
-    whatappUpdateMessageObjType,
-    WhatsappMessageType
+  AttachmentMessageObject,
+  CandidateNode,
+  ChatControlsObjType,
+  ChatHistoryItem,
+  ChatRequestBody,
+  FacebookWhatsappAttachmentChatRequestBody,
+  Project,
+  sendWhatsappTemplateMessageObjectType,
+  SendWhatsappUtilityMessageObjectType,
+  whatappUpdateMessageObjType,
+  WhatsappMessageType,
 } from 'twenty-shared';
 
 import { ChatControls } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/chat-controls';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import {
-    getContentTypeFromFileName,
-    getTranscriptionFromWhisper,
+  getContentTypeFromFileName,
+  getTranscriptionFromWhisper,
 } from 'src/engine/core-modules/arx-chat/utils/arx-chat-agent-utils';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { postWhatsappMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
 import { WhatsappTemplateMessages } from './whatsapp-template-messages';
 
@@ -59,14 +60,17 @@ export class FacebookWhatsappChatApi {
       method: 'post',
       maxBodyLength: Infinity,
       url: `https://graph.facebook.com/v18.0/${phoneNumberId}/${configType}`,
-      headers: { Authorization: `Bearer ${whatsappAPIToken}`, 'Content-Type': 'application/json', },
+      headers: {
+        Authorization: `Bearer ${whatsappAPIToken}`,
+        'Content-Type': 'application/json',
+      },
     };
   }
 
-
-
   async getGraphApiConfig(apiToken: string, filePath: string) {
-    console.log('getGraphApiConfig for meta graph facebook api for v18.0 official');
+    console.log(
+      'getGraphApiConfig for meta graph facebook api for v18.0 official',
+    );
     const workspaceId =
       await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
     const whatsappAPIToken =
@@ -131,8 +135,7 @@ export class FacebookWhatsappChatApi {
     //   this.staticGraphQLService,
     // ).getPersonDetailsByPhoneNumber(phoneNumberTo, apiToken);
     const mostRecentMessageArr: ChatHistoryItem[] =
-      candidate?.chatMessages?.edges[0]?.node
-        ?.messageObj;
+      candidate?.chatMessages?.edges[0]?.node?.messageObj;
 
     mostRecentMessageArr.push({ role: 'user', content: 'Sharing the JD' });
     console.log('sednTextMessageObj::', sendTextMessageObj);
@@ -140,7 +143,7 @@ export class FacebookWhatsappChatApi {
       sendTextMessageObj,
       candidate,
       candidateJob,
-        mostRecentMessageArr,
+      mostRecentMessageArr,
       chatControl,
       filePath,
       apiToken,
@@ -151,23 +154,38 @@ export class FacebookWhatsappChatApi {
     sendTextMessageObj: ChatRequestBody,
     apiToken: string,
   ) {
-    const configType: WhatsappMessageType = 'messages';
-    const baseConfig = await this.getWhatsappConfig(
-      this.workspaceQueryService,
-      configType,
-      apiToken,
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+    const whatsappAPIToken =
+      await this.workspaceQueryService.getWorkspaceApiKey(
+        workspaceId,
+        'facebook_whatsapp_api_token',
+      );
+    const phoneNumberId = await this.workspaceQueryService.getWorkspaceApiKey(
+      workspaceId,
+      'facebook_whatsapp_phone_number_id',
     );
-    const config = {
-      ...baseConfig,
-      data: {
+
+    if (!whatsappAPIToken || !phoneNumberId) {
+      throw new Error(
+        'Missing facebook_whatsapp_api_token or facebook_whatsapp_phone_number_id for this workspace',
+      );
+    }
+
+    const response = await postWhatsappMessage({
+      credentials: {
+        phoneNumberId,
+        apiToken: whatsappAPIToken,
+        graphVersion: 'v18.0',
+      },
+      payload: {
         messaging_product: 'whatsapp',
         recipient_type: 'individual',
         to: sendTextMessageObj.phoneNumberTo.replace('+', ''),
         type: 'text',
         text: { preview_url: false, body: sendTextMessageObj.messages },
       },
-    };
-    const response = await axios.request(config);
+    });
 
     console.log('Status on sending that whatsaapp message::', response?.status);
 
@@ -227,7 +245,8 @@ export class FacebookWhatsappChatApi {
             'Failed to upload JD to WhatsApp. Retrying it again...',
           );
           response = await axios.post(
-            process.env.SERVER_BASE_URL + '/meta-whatsapp-controller/uploadFile',
+            process.env.SERVER_BASE_URL +
+              '/meta-whatsapp-controller/uploadFile',
             { filePath: filePath },
             { headers: { Authorization: `Bearer ${apiToken}` } },
           );
@@ -248,7 +267,6 @@ export class FacebookWhatsappChatApi {
               role: 'user',
               content: 'Failed to send JD to the candidate.',
             });
-
 
             const whatappUpdateMessageObj: whatappUpdateMessageObjType =
               await new FilterCandidates(
@@ -366,7 +384,8 @@ export class FacebookWhatsappChatApi {
         document: {
           id: sendWhatsappAttachmentTextMessageObj.mediaID,
           caption: sendWhatsappAttachmentTextMessageObj.attachmentText,
-          filename: sendWhatsappAttachmentTextMessageObj.mediaFileName || 'attachment',
+          filename:
+            sendWhatsappAttachmentTextMessageObj.mediaFileName || 'attachment',
         },
       },
     };
@@ -387,9 +406,9 @@ export class FacebookWhatsappChatApi {
       const whatappUpdateMessageObj = await new FilterCandidates(
         this.workspaceQueryService,
         this.staticGraphQLService,
-        ).updateChatHistoryObjCreateChatMessageObj(
+      ).updateChatHistoryObjCreateChatMessageObj(
         wamId,
-          candidate,
+        candidate,
         mostRecentMessageArr,
         chatControl,
         apiToken,
@@ -549,7 +568,9 @@ export class FacebookWhatsappChatApi {
         try {
           if (this.whatsappMediaStorageService) {
             const workspaceId =
-              await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+              await this.workspaceQueryService.getWorkspaceIdFromToken(
+                apiToken,
+              );
             const fileBuffer = await fs.promises.readFile(filePath);
             const persistedMedia =
               await this.whatsappMediaStorageService.saveMedia({
@@ -567,19 +588,27 @@ export class FacebookWhatsappChatApi {
             );
           }
 
-          const uploaded =
-            await new AttachmentProcessingService(this.staticGraphQLService).uploadAttachmentFile(
-              filePath,
-              apiToken,
-              sendTemplateMessageObj.filename,
-            );
+          const uploaded = await new AttachmentProcessingService(
+            this.staticGraphQLService,
+          ).uploadAttachmentFile(
+            filePath,
+            apiToken,
+            sendTemplateMessageObj.filename,
+          );
 
           if (uploaded?.fileId) {
-            await new AttachmentProcessingService(this.staticGraphQLService).createAttachmentFromUploadedFile(
+            await new AttachmentProcessingService(
+              this.staticGraphQLService,
+            ).createAttachmentFromUploadedFile(
               {
                 input: {
                   name: sendTemplateMessageObj.filename,
-                  file: [{ fileId: uploaded.fileId, label: sendTemplateMessageObj.filename }],
+                  file: [
+                    {
+                      fileId: uploaded.fileId,
+                      label: sendTemplateMessageObj.filename,
+                    },
+                  ],
                   fileCategory: 'TEXT_DOCUMENT',
                   targetCandidateId: candidateProfileData.id,
                 },
@@ -764,14 +793,16 @@ export class FacebookWhatsappChatApi {
         const workspaceId =
           await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
         const fileBuffer = await fs.promises.readFile(filePath);
-        const persistedMedia = await this.whatsappMediaStorageService.saveMedia({
-          workspaceId,
-          candidateId: candidateProfileData.id,
-          mediaType: 'audio',
-          fileName: audioMessageObject.filename,
-          file: fileBuffer,
-          mimeType: audioMessageObject.mime_type,
-        });
+        const persistedMedia = await this.whatsappMediaStorageService.saveMedia(
+          {
+            workspaceId,
+            candidateId: candidateProfileData.id,
+            mediaType: 'audio',
+            fileName: audioMessageObject.filename,
+            file: fileBuffer,
+            mimeType: audioMessageObject.mime_type,
+          },
+        );
 
         console.log(
           'Persisted WhatsApp audio to storage:',
@@ -779,12 +810,9 @@ export class FacebookWhatsappChatApi {
         );
       }
 
-      const uploaded =
-        await new AttachmentProcessingService(this.staticGraphQLService).uploadAttachmentFile(
-          filePath,
-          apiToken,
-          audioMessageObject.filename,
-        );
+      const uploaded = await new AttachmentProcessingService(
+        this.staticGraphQLService,
+      ).uploadAttachmentFile(filePath, apiToken, audioMessageObject.filename);
       const audioTranscriptionText =
         await getTranscriptionFromWhisper(filePath);
 

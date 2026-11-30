@@ -1,3 +1,5 @@
+import { HarvestLinkedinService } from 'src/engine/core-modules/org-chart/services/harvest-linkedin.service';
+
 import { HarvestSearchController } from '../harvest-search.controller';
 
 describe('HarvestSearchController', () => {
@@ -8,11 +10,16 @@ describe('HarvestSearchController', () => {
       lastPage: 1,
       nextPage: null,
     }));
-    const harvestLinkedinService = {
-      isConfigured: () => true,
-      resolveGeoIds: jest.fn(async () => geoIds),
-      searchSalesNavigatorCollection,
-    };
+    // The real search logic (geo ids, empty-filter guard) on a stubbed
+    // instance: only the provider calls are faked
+    const harvestLinkedinService = Object.assign(
+      Object.create(HarvestLinkedinService.prototype) as HarvestLinkedinService,
+      {
+        isConfigured: () => true,
+        resolveGeoIds: jest.fn(async () => geoIds),
+        searchSalesNavigatorCollection,
+      },
+    );
 
     return {
       controller: new HarvestSearchController(harvestLinkedinService as never),

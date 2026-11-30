@@ -105,6 +105,13 @@ export const CONFIG_VARIABLES_GROUP_METADATA: Record<
     isHiddenOnLoad: true,
     isHiddenInAdminPanel: false,
   },
+  [ConfigVariablesGroup.COMPUTER_CONFIG]: {
+    position: 1575,
+    description:
+      'Configure the computer tool: a sandboxed graphical desktop the AI agent can operate with a browser. Requires E2B_API_KEY.',
+    isHiddenOnLoad: true,
+    isHiddenInAdminPanel: false,
+  },
   [ConfigVariablesGroup.SSL]: {
     position: 1600,
     description:

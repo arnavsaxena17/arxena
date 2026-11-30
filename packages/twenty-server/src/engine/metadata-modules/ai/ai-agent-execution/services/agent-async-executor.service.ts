@@ -49,13 +49,13 @@ import {
 } from 'src/engine/metadata-modules/ai/ai-billing/utils/extract-cache-creation-tokens.util';
 import { mergeLanguageModelUsage } from 'src/engine/metadata-modules/ai/ai-billing/utils/merge-language-model-usage.util';
 import { getCallLevelProviderOptions } from 'src/engine/metadata-modules/ai/ai-chat/utils/provider-options.util';
-import { JevEvaluationService } from 'src/engine/metadata-modules/ai/ai-evaluation/services/jev-evaluation.service';
-import { isJevModelId } from 'src/engine/metadata-modules/ai/ai-evaluation/utils/is-jev-model-id.util';
+import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
+import { isDecisionModelId } from 'src/engine/metadata-modules/ai/ai-decisions/utils/is-decision-model-id.util';
 import {
   isDecisionOnlyAgentSchema,
-  mapAgentSchemaToJevQuestions,
-} from 'src/engine/metadata-modules/ai/ai-evaluation/utils/map-decision-schema-to-jev-questions.util';
-import { mapJevAnswersToRecord } from 'src/engine/metadata-modules/ai/ai-evaluation/utils/map-jev-answers-to-record.util';
+  mapAgentSchemaToDecisionQuestions,
+} from 'src/engine/metadata-modules/ai/ai-decisions/utils/map-decision-schema-to-questions.util';
+import { mapDecisionAnswersToRecord } from 'src/engine/metadata-modules/ai/ai-decisions/utils/map-decision-answers-to-record.util';
 import { AI_TELEMETRY_CONFIG } from 'src/engine/metadata-modules/ai/ai-models/constants/ai-telemetry.const';
 import { AiModelConfigService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-config.service';
 import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
@@ -110,7 +110,7 @@ export class AgentAsyncExecutorService {
     private readonly nativeToolBinder: NativeToolBinderService,
     private readonly aiBillingService: AiBillingService,
     private readonly metricsService: MetricsService,
-    private readonly jevEvaluationService: JevEvaluationService,
+    private readonly decisionsService: DecisionsService,
     @InjectWorkspaceScopedRepository(RoleTargetEntity)
     private readonly roleTargetRepository: WorkspaceScopedRepository<RoleTargetEntity>,
     @InjectRepository(WorkspaceEntity)
@@ -155,9 +155,9 @@ export class AgentAsyncExecutorService {
     let executionSteps: StepResult<ToolSet>[] = [];
 
     try {
-      const usesJevStructuredOutput = isJevModelId(agent?.modelId);
+      const usesDecisionStructuredOutput = isDecisionModelId(agent?.modelId);
 
-      if (agent && !usesJevStructuredOutput) {
+      if (agent && !usesDecisionStructuredOutput) {
         const workspace = await this.workspaceRepository.findOneBy({
           id: agent.workspaceId,
         });
@@ -172,16 +172,16 @@ export class AgentAsyncExecutorService {
 
       const registeredModel =
         await this.aiModelRegistryService.resolveModelForAgentInWorkspace(
-          usesJevStructuredOutput
+          usesDecisionStructuredOutput
             ? { modelId: AUTO_SELECT_SMART_MODEL_ID }
             : agent,
           workspaceId,
         );
 
-      // Bill tools/chat against the resolved chat model; Jev is evaluation-only.
+      // Bill tools/chat against the resolved chat model; decisions are evaluation-only.
       resolvedModelId = registeredModel.modelId;
-      const outputModelId = usesJevStructuredOutput
-        ? (agent?.modelId ?? this.jevEvaluationService.getDefaultModelId())
+      const outputModelId = usesDecisionStructuredOutput
+        ? (agent?.modelId ?? this.decisionsService.getDefaultModelId())
         : registeredModel.modelId;
 
       await this.aiBillingService.assertHasAvailableCreditsOrThrow(
@@ -389,33 +389,34 @@ export class AgentAsyncExecutorService {
       let result: object = { response: textResponse.text };
 
       if (agentSchema) {
-        if (usesJevStructuredOutput) {
+        if (usesDecisionStructuredOutput) {
           if (!isDecisionOnlyAgentSchema(agentSchema)) {
             throw new AiException(
-              'TypeSafe Jev only supports boolean/number agent response schemas. Remove string fields or use a chat model.',
+              'Decision models only support boolean/number agent response schemas. Remove string fields or use a chat model.',
               AiExceptionCode.AGENT_EXECUTION_FAILED,
             );
           }
 
-          if (!this.jevEvaluationService.isConfigured()) {
+          if (!this.decisionsService.isConfigured()) {
             throw new AiException(
-              'OPENROUTER_API_KEY is required to run agents with TypeSafe Jev.',
+              'OPENROUTER_API_KEY is required to run agents with a decision model.',
               AiExceptionCode.AGENT_EXECUTION_FAILED,
             );
           }
 
-          const evaluationResult = await this.jevEvaluationService.evaluate({
+          const evaluationResult = await this.decisionsService.evaluate({
+            model: agent?.modelId,
             state: {
               executionResults: textResponse.text,
               userPrompt,
             },
-            questions: mapAgentSchemaToJevQuestions(
+            questions: mapAgentSchemaToDecisionQuestions(
               agentSchema,
               getWorkflowOutputGeneratorPrompt(hasTools),
             ),
           });
 
-          result = mapJevAnswersToRecord(evaluationResult.answers);
+          result = mapDecisionAnswersToRecord(evaluationResult.answers);
         } else {
           const structuredOutputPrompt = `Based on the following execution results, generate the structured output according to the schema:
 

@@ -1,10 +1,24 @@
+import { isNonEmptyString } from '@sniptt/guards';
+import { isDefined } from 'twenty-shared/utils';
+
+import {
+  BRIGHT_DATA_COST_PER_RECORD_USD,
+  BRIGHT_DATA_LUDICROUS_MAX_RETRIES,
+  BRIGHT_DATA_LUDICROUS_MAX_ROWS_PER_QUERY,
+  BRIGHT_DATA_LUDICROUS_PAGE_SIZE,
+} from 'src/engine/core-modules/bright-data/ludicrous/constants/bright-data-ludicrous-pricing.const';
+import { brightDataLudicrousShardFilterSchema } from 'src/engine/core-modules/bright-data/ludicrous/schemas/bright-data-ludicrous-plan-llm.schema';
+import { compileShardFilter } from 'src/engine/core-modules/bright-data/ludicrous/utils/bright-data-ludicrous-shard-compiler.util';
+import { BrightDataBillingService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-billing.service';
+import { BrightDataLudicrousPlannerService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-planner.service';
+import { SourcingJudgeService } from 'src/engine/core-modules/judge/sourcing-judge.service';
+import { fromBrightDataDocument } from 'src/engine/core-modules/outreach-command/rows/utils/outreach-rows-normalizers.util';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import {
   BrightDataRequestRateLimiter,
   parseRetryAfterMs,
 } from 'src/engine/core-modules/bright-data/utils/bright-data-request-rate-limiter.util';
-import { BRIGHT_DATA_LUDICROUS_MAX_RETRIES } from 'src/engine/core-modules/bright-data/ludicrous/constants/bright-data-ludicrous-pricing.const';
 import { type BrightDataLudicrousQuery } from 'src/engine/core-modules/bright-data/ludicrous/types/bright-data-ludicrous.types';
 import {
   assertValidLudicrousQuery,
@@ -121,6 +135,29 @@ export class BrightDataBusinessSearchHttpError extends Error {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Spend cap for a natural-language search whose caller named none
+const DEFAULT_NATURAL_LANGUAGE_BUDGET_USD = 1;
+
+// Every field a structured search may use; an unknown key is a typo, not a filter
+const BRIGHT_DATA_FILTER_SCHEMA = brightDataLudicrousShardFilterSchema
+  .partial()
+  .strict();
+
+// Filters the engine will not run as written; the message says how to fix them
+export class BrightDataFilterError extends Error {}
+
+export type BrightDataNaturalLanguageSearchResult = {
+  // Rows kept after the relevance check
+  documents: BrightDataBusinessSearchDocument[];
+  // Every row paid for, kept or not
+  fetchedDocuments: BrightDataBusinessSearchDocument[];
+  // Bright Data's match count summed over the slices (slices can overlap)
+  matched: number;
+  spentUsd: number;
+  budgetUsd: number;
+  intentSummary: string;
+};
+
 @Injectable()
 export class BrightDataBusinessSearchService {
   private readonly logger = new Logger(BrightDataBusinessSearchService.name);
@@ -132,7 +169,223 @@ export class BrightDataBusinessSearchService {
     private readonly providerQueryCache?: ProviderQueryCacheService,
     @Optional()
     private readonly providerCallLog?: ProviderCallLogService,
+    @Optional()
+    private readonly billing?: BrightDataBillingService,
+    @Optional()
+    private readonly planner?: BrightDataLudicrousPlannerService,
+    @Optional()
+    private readonly sourcingJudge?: SourcingJudgeService,
   ) {}
+
+  // Structured filters (the shard-filter fields) as one ludicrous page. The
+  // filters are validated and compiled here, so a bad field is refused before
+  // anything is bought; a fetched page is billed to the workspace's credits.
+  async searchFilters(input: {
+    entity: BrightDataBusinessSearchEntity;
+    filters: Record<string, unknown>;
+    limit: number;
+    offset?: number;
+    workspaceId?: string;
+    projectId?: string;
+    userWorkspaceId?: string | null;
+  }): Promise<BrightDataBusinessSearchResult> {
+    const parsed = BRIGHT_DATA_FILTER_SCHEMA.safeParse(input.filters);
+
+    if (!parsed.success) {
+      throw new BrightDataFilterError(
+        `Bright Data filters are invalid: ${parsed.error.issues
+          .map(
+            (issue) => `${issue.path.join('.') || '(root)'} ${issue.message}`,
+          )
+          .join('; ')}`,
+      );
+    }
+
+    let query: BrightDataLudicrousQuery;
+
+    try {
+      ({ query } = compileShardFilter({
+        entity: input.entity,
+        filter: parsed.data,
+      }));
+    } catch (error) {
+      throw new BrightDataFilterError(
+        `Bright Data filters do not compile: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+
+    if (isNonEmptyString(input.workspaceId)) {
+      await this.billing?.validateCreditsOrThrow(input.workspaceId);
+    }
+
+    const result = await this.search({
+      entity: input.entity,
+      mode: 'ludicrous',
+      query,
+      limit: Math.min(input.limit, BRIGHT_DATA_LUDICROUS_PAGE_SIZE),
+      offset: input.offset ?? 0,
+      workspaceId: input.workspaceId,
+    });
+
+    // A replayed answer made no provider request, so it is not billed again
+    if (!result.fromCache && isNonEmptyString(input.workspaceId)) {
+      await this.billing?.billRecords({
+        workspaceId: input.workspaceId,
+        recordCount: result.documents.length,
+        entity: input.entity,
+        projectId: input.projectId,
+        userWorkspaceId: input.userWorkspaceId,
+      });
+    }
+
+    return result;
+  }
+
+  // A natural-language request for callers that want the records back
+  // rather than a project tab (People API, Company API, org chart, the
+  // find-people cascade): the planner turns the sentence into filter slices,
+  // each slice is paged in priority order within the budget and target,
+  // duplicates across slices are dropped, and when the request needs a
+  // semantic check the shared snapshot judge removes the rows that fail it.
+  async searchNaturalLanguage(input: {
+    workspaceId: string;
+    projectId?: string;
+    entity: BrightDataBusinessSearchEntity;
+    rawQuery: string;
+    maxBudgetUsd?: number;
+    targetCount?: number;
+    userWorkspaceId?: string | null;
+    titleExpression?: string;
+    industryLabels?: string[];
+    companyNames?: string[];
+    countryCodes?: string[];
+    cities?: string[];
+  }): Promise<BrightDataNaturalLanguageSearchResult> {
+    if (!isDefined(this.planner)) {
+      throw new Error('The Bright Data planner is not available');
+    }
+
+    await this.billing?.validateCreditsOrThrow(input.workspaceId);
+
+    const plan = await this.planner.planShardFilters(input);
+    const budgetUsd = input.maxBudgetUsd ?? DEFAULT_NATURAL_LANGUAGE_BUDGET_USD;
+    const target =
+      input.targetCount ??
+      Math.floor(budgetUsd / BRIGHT_DATA_COST_PER_RECORD_USD);
+    const byId = new Map<string, BrightDataBusinessSearchDocument>();
+    let spentUsd = 0;
+    let matched = 0;
+
+    for (const shard of plan.shards) {
+      let offset = 0;
+      let reachable = Number.POSITIVE_INFINITY;
+
+      while (
+        byId.size < target &&
+        offset < reachable &&
+        budgetUsd - spentUsd >= BRIGHT_DATA_COST_PER_RECORD_USD
+      ) {
+        const limit = Math.min(
+          target - byId.size,
+          Math.floor((budgetUsd - spentUsd) / BRIGHT_DATA_COST_PER_RECORD_USD),
+          BRIGHT_DATA_LUDICROUS_PAGE_SIZE,
+        );
+        let page: BrightDataBusinessSearchResult;
+
+        try {
+          page = await this.searchFilters({
+            entity: input.entity,
+            filters: shard.filter,
+            limit,
+            offset,
+            workspaceId: input.workspaceId,
+            projectId: input.projectId,
+            userWorkspaceId: input.userWorkspaceId,
+          });
+        } catch (error) {
+          // One slice the engine rejects does not lose the others
+          this.logger.warn(
+            `Bright Data slice ${shard.key} failed: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+          break;
+        }
+
+        if (offset === 0) {
+          matched += page.matched;
+          reachable = Math.min(
+            page.matched,
+            BRIGHT_DATA_LUDICROUS_MAX_ROWS_PER_QUERY,
+          );
+        }
+
+        spentUsd += page.fromCache ? 0 : page.costUsd;
+        page.documents.forEach((document) =>
+          byId.set(document.brightId, { ...document, shardKey: shard.key }),
+        );
+
+        if (page.documents.length < limit) {
+          break;
+        }
+
+        offset += page.documents.length;
+      }
+    }
+
+    const fetched = [...byId.values()];
+    const documents = plan.needsSemanticCheck
+      ? await this.keepRelevant(input, plan.relevanceCriteria, fetched)
+      : fetched;
+
+    return {
+      documents,
+      fetchedDocuments: fetched,
+      matched,
+      spentUsd: Math.round(spentUsd * 1000) / 1000,
+      budgetUsd,
+      intentSummary: plan.intentSummary,
+    };
+  }
+
+  // Rows the snapshot judge fails are dropped; unknown is kept, since a
+  // search preview cannot settle every criterion
+  private async keepRelevant(
+    input: { workspaceId: string; entity: BrightDataBusinessSearchEntity },
+    relevanceCriteria: string,
+    documents: BrightDataBusinessSearchDocument[],
+  ): Promise<BrightDataBusinessSearchDocument[]> {
+    if (!isDefined(this.sourcingJudge) || documents.length === 0) {
+      return documents;
+    }
+
+    const rows = documents.flatMap((document) => {
+      const row = fromBrightDataDocument(input.entity, document);
+
+      return row === null ? [] : [{ row, document }];
+    });
+    const verdicts = await this.sourcingJudge.judgeRows({
+      entity: input.entity,
+      rows: rows.map(({ row }) => row),
+      spec: {
+        hard: [
+          { field: 'other', userWords: relevanceCriteria, normalized: [] },
+        ],
+        soft: [],
+        exclusions: [],
+        normalized: { titles: [], industries: [] },
+        target: { count: null },
+        coverage: 'best_effort',
+      },
+      request: relevanceCriteria,
+    });
+
+    return rows
+      .filter(({ row }) => verdicts.get(row.key)?.outcome !== 'fail')
+      .map(({ document }) => document);
+  }
 
   private get apiKey(): string | undefined {
     return process.env.BRIGHT_DATA_API_KEY?.trim() || undefined;
@@ -386,7 +639,7 @@ export class BrightDataBusinessSearchService {
     if (mode === 'ludicrous') {
       if (typeof input.query === 'string') {
         throw new Error(
-          'Ludicrous mode needs a structured query object; plan natural language through BrightDataLudicrousSearchService',
+          'Ludicrous mode needs a structured query object; use searchFilters or searchNaturalLanguage',
         );
       }
 

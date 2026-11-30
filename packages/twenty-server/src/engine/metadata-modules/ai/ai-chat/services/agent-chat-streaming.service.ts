@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { generateId } from 'ai';
 import {
-  type AskQuestionAnswer,
   type ExtendedFileUIPart,
   type ExtendedUIMessagePart,
   isExtendedFileUIPart,
@@ -28,6 +27,8 @@ import { type BrowsingContextType } from 'src/engine/metadata-modules/ai/ai-agen
 import { AgentChatThreadEntity } from 'src/engine/metadata-modules/ai/ai-chat/entities/agent-chat-thread.entity';
 import { type AgentChatThreadLastStreamError } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-chat-thread-last-stream-error.type';
 import { STREAM_AGENT_CHAT_JOB_NAME } from 'src/engine/metadata-modules/ai/ai-chat/jobs/stream-agent-chat-job-name.constant';
+import { RESUME_WAITING_AGENT_RUN_JOB_NAME } from 'src/engine/metadata-modules/ai/ai-chat/jobs/resume-waiting-agent-run-job-name.constant';
+import { type ResumeWaitingAgentRunJobData } from 'src/engine/metadata-modules/ai/ai-chat/jobs/resume-waiting-agent-run-job.types';
 import { type StreamAgentChatJobData } from 'src/engine/metadata-modules/ai/ai-chat/jobs/stream-agent-chat-job.types';
 import { AgentChatEventPublisherService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-event-publisher.service';
 import { AgentChatStreamHeartbeatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-stream-heartbeat.service';
@@ -204,7 +205,7 @@ export class AgentChatStreamingService {
         threadId,
         workspaceId: workspace.id,
         streamId,
-        where: { pendingQuestionMessageId: IsNull() },
+        where: { pendingToolCallId: IsNull() },
       }));
 
     if (!claimed) {
@@ -431,17 +432,17 @@ export class AgentChatStreamingService {
     }
   }
 
-  async answerPendingQuestionAndResumeStream({
+  async answerToolCallAndResumeStream({
     threadId,
-    messageId,
-    answers,
+    toolCallId,
+    response,
     userWorkspaceId,
     workspace,
     modelId,
   }: {
     threadId: string;
-    messageId: string;
-    answers: AskQuestionAnswer[];
+    toolCallId: string;
+    response: Record<string, unknown>;
     userWorkspaceId: string;
     workspace: WorkspaceEntity;
     modelId?: string;
@@ -456,10 +457,10 @@ export class AgentChatStreamingService {
     };
 
     try {
-      resolved = await this.agentChatService.resolvePendingQuestion({
+      resolved = await this.agentChatService.answerToolCall({
         threadId,
-        messageId,
-        answers,
+        toolCallId,
+        response,
         streamId,
         workspaceId: workspace.id,
       });
@@ -478,9 +479,9 @@ export class AgentChatStreamingService {
         modelId,
       });
     } catch (error) {
-      await this.agentChatService.restorePendingQuestion({
+      await this.agentChatService.restorePendingToolCall({
         threadId,
-        messageId,
+        toolCallId,
         streamId,
         workspaceId: workspace.id,
         rollback: resolved.rollback,
@@ -498,6 +499,74 @@ export class AgentChatStreamingService {
       .catch(() => {});
 
     return { streamId, turnId: resolved.turnId };
+  }
+
+  // A TIME wait resumes itself. The delayed job re-enters here, so the turn
+  // restarts exactly as an answered call would
+  async resumeWaitingRun({
+    threadId,
+    userWorkspaceId,
+    workspace,
+    turnId,
+    streamId,
+    modelId,
+  }: {
+    threadId: string;
+    userWorkspaceId: string;
+    workspace: WorkspaceEntity;
+    turnId: string | null;
+    streamId: string;
+    modelId?: string;
+  }): Promise<void> {
+    await this.enqueueResumeStream({
+      threadId,
+      userWorkspaceId,
+      workspace,
+      turnId,
+      streamId,
+      modelId,
+    });
+
+    await this.eventPublisherService
+      .publish({
+        threadId,
+        workspaceId: workspace.id,
+        event: { type: 'question-answered' },
+      })
+      .catch(() => {});
+  }
+
+  // Schedules the resume of a wait_for_duration call. The delay is what makes
+  // the wait durable: nothing polls, the job simply becomes runnable at resumeAt
+  async scheduleWaitResume({
+    threadId,
+    userWorkspaceId,
+    workspace,
+    toolCallId,
+    resumeAt,
+    modelId,
+  }: {
+    threadId: string;
+    userWorkspaceId: string;
+    workspace: WorkspaceEntity;
+    toolCallId: string;
+    resumeAt: string;
+    modelId?: string;
+  }): Promise<void> {
+    const delay = Math.max(0, new Date(resumeAt).getTime() - Date.now());
+
+    await this.messageQueueService.add<ResumeWaitingAgentRunJobData>(
+      RESUME_WAITING_AGENT_RUN_JOB_NAME,
+      {
+        threadId,
+        workspaceId: workspace.id,
+        userWorkspaceId,
+        toolCallId,
+        resumeAt,
+        modelId,
+      },
+      { id: `resume-wait-${toolCallId}`, delay },
+    );
   }
 
   private async enqueueResumeStream({
@@ -553,14 +622,14 @@ export class AgentChatStreamingService {
   ): Promise<void> {
     const threadStatus = await this.threadRepository.findOne(workspaceId, {
       where: { id: threadId },
-      select: ['id', 'deletedAt', 'pendingQuestionMessageId'],
+      select: ['id', 'deletedAt', 'pendingToolCallId'],
     });
 
     if (!threadStatus || threadStatus.deletedAt) {
       return;
     }
 
-    if (isDefined(threadStatus.pendingQuestionMessageId)) {
+    if (isDefined(threadStatus.pendingToolCallId)) {
       return;
     }
 
@@ -604,7 +673,7 @@ export class AgentChatStreamingService {
       threadId,
       workspaceId,
       streamId,
-      where: { pendingQuestionMessageId: IsNull() },
+      where: { pendingToolCallId: IsNull() },
     });
 
     if (!claimed) {

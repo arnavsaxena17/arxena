@@ -11,7 +11,10 @@ import { EnvironmentService } from 'src/engine/core-modules/environment/environm
 
 import type { SuperImposeHarvestQueryParams } from 'src/engine/core-modules/org-chart/types/super-impose.types';
 import {
+  buildHarvestSearchQuery,
+  compactHarvestSearchItem,
   getHarvestNextPage,
+  HARVEST_COST_PER_RECORD_USD,
   HARVEST_SEARCH_MAX_PAGE,
   HARVEST_SEARCH_MAX_RECORDS_PER_CALL,
   HARVEST_SEARCH_PATHS,
@@ -61,6 +64,24 @@ const harvestOperationForUrl = (url: string): string => {
   }
 
   return 'lookup';
+};
+
+// A search Harvest would run but should not: no usable filter. The message
+// says which parameters were ignored, so the caller can fix the query.
+export class HarvestSearchRefusedError extends Error {}
+
+export type HarvestSalesNavigatorSearchResult = {
+  items: ReturnType<typeof compactHarvestSearchItem>[];
+  records: number;
+  costUsd: number;
+  paging: {
+    firstPage: number;
+    lastPage: number;
+    nextPage: number | null;
+    totalElements?: number;
+    totalPages?: number;
+  };
+  ignoredParameters?: string[];
 };
 
 @Injectable()
@@ -157,6 +178,84 @@ export class HarvestLinkedinService {
 
   // Sales Navigator lead or account search from `page` on, until `limit`
   // records or the last page. Records are billed, so `limit` is capped.
+  // A Sales Navigator lead or account search from searchParameters: builds
+  // the Harvest query, prefers geo ids, refuses an empty filter set, and
+  // returns compact items with the cost. Moved from HarvestSearchController.
+  async searchSalesNavigator(input: {
+    kind: HarvestSearchKind;
+    searchParameters?: Record<string, unknown>;
+    page?: number;
+    limit?: number;
+  }): Promise<HarvestSalesNavigatorSearchResult> {
+    const { kind } = input;
+    const { query, ignored } = buildHarvestSearchQuery(
+      kind,
+      input.searchParameters,
+    );
+
+    await this.preferGeoIds(kind, query);
+
+    // An empty filter set would page through LinkedIn at our cost
+    if (Object.keys(query).length === 0) {
+      throw new HarvestSearchRefusedError(
+        `searchParameters has no Harvest ${kind === 'leads' ? 'lead' : 'account'} filter${
+          ignored.length > 0 ? ` (ignored: ${ignored.join(', ')})` : ''
+        }`,
+      );
+    }
+
+    const result = await this.searchSalesNavigatorCollection({
+      kind,
+      query,
+      page: input.page,
+      limit: input.limit,
+    });
+    const costUsd =
+      Math.round(result.items.length * HARVEST_COST_PER_RECORD_USD * 1000) /
+      1000;
+
+    return {
+      items: result.items.map((item) => compactHarvestSearchItem(kind, item)),
+      records: result.items.length,
+      costUsd,
+      paging: {
+        firstPage: result.firstPage,
+        lastPage: result.lastPage,
+        nextPage: result.nextPage,
+        totalElements: result.totalElements,
+        totalPages: result.totalPages,
+      },
+      ...(ignored.length > 0 ? { ignoredParameters: ignored } : {}),
+    };
+  }
+
+  // Harvest reads `locations` (leads) and `headquarterLocations` (accounts) as
+  // comma-separated lists, so a compound name like "Mumbai, Maharashtra, India"
+  // becomes three places and India swallows the filter. An id carries no comma,
+  // so it is preferred when one resolves.
+  private async preferGeoIds(
+    kind: HarvestSearchKind,
+    query: Record<string, string>,
+  ): Promise<void> {
+    const [locationKey, geoIdKey] =
+      kind === 'leads'
+        ? (['locations', 'geoIds'] as const)
+        : (['headquarterLocations', 'headquarterGeoIds'] as const);
+
+    if (query[geoIdKey] || !query[locationKey]) {
+      return;
+    }
+
+    const geoIds = await this.resolveGeoIds(query[locationKey]);
+
+    if (geoIds.length === 0) {
+      return;
+    }
+
+    query[geoIdKey] = geoIds.join(',');
+    delete query[locationKey];
+  }
+
   async searchSalesNavigatorCollection(input: {
     kind: HarvestSearchKind;
     query: Record<string, string>;

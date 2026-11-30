@@ -14,9 +14,12 @@ import { getWorkspaceUrl } from '~/utils/getWorkspaceUrl';
 import { assertIsDefinedOrThrow, isDefined } from 'twenty-shared/utils';
 import { useLingui } from '@lingui/react/macro';
 
+import { useBindWhatsappPhone } from './useBindWhatsappPhone';
+
 export const useSignUpInNewWorkspace = () => {
   const { redirectToWorkspaceDomain } = useRedirectToWorkspaceDomain();
   const { getAuthTokensFromLoginToken } = useAuth();
+  const { bindWhatsappPhone } = useBindWhatsappPhone();
   const isMultiWorkspaceEnabled = useAtomStateValue(
     isMultiWorkspaceEnabledState,
   );
@@ -67,6 +70,10 @@ export const useSignUpInNewWorkspace = () => {
       }
 
       const loginToken = data.signUpInNewWorkspace.loginToken.token;
+
+      // Bind the WhatsApp number from the signed signup link, if present.
+      // Runs before the token handoff so the mutation carries the new session.
+      await bindWhatsappPhone();
 
       if (!isMultiWorkspaceEnabled) {
         await getAuthTokensFromLoginToken(loginToken);

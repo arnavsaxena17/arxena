@@ -80,7 +80,7 @@ export type OutreachAiColumnRowResult = {
 
 export type OutreachAiColumnUsage = {
   engine:
-    | 'jev'
+    | 'decisions'
     | 'openai'
     | 'openai-web-search'
     | 'perplexity-search'
@@ -93,7 +93,7 @@ export type OutreachAiColumnUsage = {
   webSearchProviders?: Partial<Record<WebSearchProviderId, number>>;
   inputTokens: number;
   outputTokens: number;
-  // Estimated from list prices; jev is billed by the gateway and reports none.
+  // Estimated from list prices; decisions are billed by the gateway and report none.
   estimatedCostUsd: number | null;
   durationMs: number;
 };
@@ -106,7 +106,7 @@ export type PreviewState = {
   filter: OutreachAiColumnFilter;
   previewedRows: Record<string, OutreachAiColumnRowResult>;
   // What a full run is expected to cost; run_ai_column asks for approval above
-  // the auto-run limit. null when the engine reports no cost (Jev).
+  // the auto-run limit. null when the engine reports no cost (decisions).
   estimatedRunCostUsd?: number | null;
   estimatedPerRowUsd?: number | null;
 };
@@ -131,7 +131,7 @@ export const buildFitmentFilter = ({
 }): OutreachAiColumnFilter => ({
   name: stage === 'snapshot' ? 'Fitment (snapshot)' : 'Fitment',
   prompt: buildFitmentPrompt({ stage, criteria, request }),
-  selectedModel: 'jev',
+  selectedModel: 'decisions',
   fields: buildFitmentColumnFields(criteria),
   selectedMetadataFields: ['name'],
   fitment: {
@@ -473,12 +473,12 @@ export class OutreachAiColumnService {
     return {
       name: design.columnName,
       prompt: design.prompt,
-      // jev for decisions the row can answer, web search for outside facts,
+      // decisions for decisions the row can answer, web search for outside facts,
       // deepseek flash for everything else.
       selectedModel: design.needsWebSearch
         ? 'gpt4ominisearchpreview'
         : decidedFromRow
-          ? 'jev'
+          ? 'decisions'
           : 'deepseek',
       fields,
       // The model must always be able to tell which row it is answering for.
@@ -982,7 +982,7 @@ export class OutreachAiColumnService {
       metadataFields: [],
       webSearch,
       allowUnknown: isDefined(fitment) || keepField === undefined,
-      // A Jev yes/no inside a fitment judgement uses the server's bar
+      // A decision yes/no inside a fitment judgement uses the server's bar
       ...(isDefined(fitment)
         ? { probabilityThreshold: fitment.threshold }
         : {}),

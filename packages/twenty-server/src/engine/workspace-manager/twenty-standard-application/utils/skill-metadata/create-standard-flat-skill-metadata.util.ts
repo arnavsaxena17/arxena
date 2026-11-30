@@ -80,13 +80,21 @@ export const STANDARD_FLAT_SKILL_METADATA_BUILDERS_BY_SKILL_NAME = {
       'Finding general facts from the web — prefer `sourcing` when sourcing target companies or people',
     icon: 'IconSearch',
   }),
-  'code-interpreter': createStandardSkillBuilder({
-    skillName: 'code-interpreter',
-    name: 'code-interpreter',
-    label: 'Code Interpreter',
+  // 'code-interpreter': createStandardSkillBuilder({
+  //   skillName: 'code-interpreter',
+  //   name: 'code-interpreter',
+  //   label: 'Code Interpreter',
+  //   description:
+  //     'Python code execution for data analysis, complex multi-step operations, and efficient bulk processing via MCP bridge',
+  //   icon: 'IconCode',
+  // }),
+  computer: createStandardSkillBuilder({
+    skillName: 'computer',
+    name: 'computer',
+    label: 'Computer',
     description:
-      'Python code execution for data analysis, complex multi-step operations, and efficient bulk processing via MCP bridge',
-    icon: 'IconCode',
+      'Operate a real graphical desktop and browser for sites that need clicking — logins, forms, JavaScript-rendered pages',
+    icon: 'IconBrowser',
   }),
   xlsx: createStandardSkillBuilder({
     skillName: 'xlsx',

@@ -10,6 +10,7 @@ export const ACTION_TOOL_IDS = [
   'create_calendar_event',
   'search_help_center',
   'code_interpreter',
+  'computer',
   'send_files',
   'navigate_app',
   'highlight_org_chart',
@@ -19,6 +20,7 @@ export const ACTION_TOOL_IDS = [
   'start_outreach',
   'get_outreach_tab',
   'find_people_by_company',
+  'run_sourcing_query',
   'fetch_profiles',
   'get_project_costs',
   'get_sourcing_ledger',
@@ -53,6 +55,9 @@ export const ACTION_TOOL_LABELS: Record<ActionToolId, ActionToolLabel> = {
   code_interpreter: {
     label: i18nLabel(msg`Code Interpreter`),
   },
+  computer: {
+    label: i18nLabel(msg`Computer`),
+  },
   send_files: {
     label: i18nLabel(msg`Send Files`),
   },
@@ -76,6 +81,9 @@ export const ACTION_TOOL_LABELS: Record<ActionToolId, ActionToolLabel> = {
   },
   find_people_by_company: {
     label: i18nLabel(msg`Find People By Company`),
+  },
+  run_sourcing_query: {
+    label: i18nLabel(msg`Search a Database`),
   },
   get_outreach_tab: {
     label: i18nLabel(msg`Get Outreach Tab`),

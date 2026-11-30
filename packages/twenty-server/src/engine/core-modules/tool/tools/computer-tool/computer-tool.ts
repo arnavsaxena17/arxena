@@ -1,0 +1,263 @@
+import { Injectable, Logger } from '@nestjs/common';
+
+import path from 'path';
+
+import { FileFolder } from 'twenty-shared/types';
+import { v4 } from 'uuid';
+
+import { ApplicationService } from 'src/engine/core-modules/application/application.service';
+import { ComputerService } from 'src/engine/core-modules/computer/computer.service';
+import { type ComputerOutputFile } from 'src/engine/core-modules/computer/drivers/interfaces/computer-driver.interface';
+import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
+import { FileUrlService } from 'src/engine/core-modules/file/file-url/file-url.service';
+import { FileService } from 'src/engine/core-modules/file/services/file.service';
+import { ComputerToolInputZodSchema } from 'src/engine/core-modules/tool/tools/computer-tool/computer-tool.schema';
+import { type ComputerToolInput } from 'src/engine/core-modules/tool/tools/computer-tool/types/computer-input.type';
+import { type ToolExecutionContext } from 'src/engine/core-modules/tool/types/tool-execution-context.type';
+import { type ToolInput } from 'src/engine/core-modules/tool/types/tool-input.type';
+import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
+import {
+  type Tool,
+  type ToolModelContent,
+} from 'src/engine/core-modules/tool/types/tool.type';
+
+export type ComputerToolOutput = {
+  action: string;
+  summary: string;
+  // Visible text of the frontmost window. Present for most actions so the model
+  // can verify what happened without paying for an image.
+  text?: string;
+  windowTitle?: string;
+  files?: Array<{
+    fileId: string;
+    filename: string;
+    url: string;
+    mimeType: string;
+  }>;
+};
+
+@Injectable()
+export class ComputerTool implements Tool {
+  private readonly logger = new Logger(ComputerTool.name);
+
+  description =
+    'Operate a real graphical desktop with a browser in a sandbox. Use it when a task needs a website a human would click through (filling a form, reading a page rendered by JavaScript, logging into a site) and no API is available. Every action returns the visible text of the frontmost window, which is cheap; screenshot costs far more tokens, so read_text or a normal action first and only screenshot when you need to see layout. Prefer eval over click: eval runs JavaScript in the page and can find and activate an element by its text or selector exactly, while click needs pixel coordinates you have to guess. Use exec to run shell commands in the sandbox, for example to download and install software a site requires. The desktop persists across calls in the same conversation, so a login or a filled form survives between calls. The screen is 1280x800; coordinates are pixels from the top-left.';
+
+  inputSchema = ComputerToolInputZodSchema;
+
+  constructor(
+    private readonly computerService: ComputerService,
+    private readonly fileStorageService: FileStorageService,
+    private readonly fileUrlService: FileUrlService,
+    private readonly fileService: FileService,
+    private readonly applicationService: ApplicationService,
+  ) {}
+
+  async execute(
+    parameters: ToolInput,
+    context: ToolExecutionContext,
+  ): Promise<ToolOutput<ComputerToolOutput>> {
+    const input = parameters as ComputerToolInput;
+    const executionId = v4();
+
+    try {
+      const result = await this.computerService.execute(
+        {
+          action: input.action,
+          url: input.url,
+          x: input.x,
+          y: input.y,
+          text: input.text,
+          keys: input.keys,
+          amount: input.amount,
+          durationMs: input.durationMs,
+          command: input.command,
+          expression: input.expression,
+        },
+        {
+          sessionId: context.threadId
+            ? `${context.workspaceId}:${context.threadId}`
+            : undefined,
+        },
+      );
+
+      const uploadedFiles = await this.uploadFiles(
+        result.files,
+        context.workspaceId,
+        executionId,
+      );
+
+      const summary = input.completedMessage ?? result.summary;
+
+      if (result.error) {
+        return {
+          success: false,
+          message: summary,
+          error: result.error,
+          result: {
+            action: input.action,
+            summary: result.summary,
+            text: result.text,
+            windowTitle: result.windowTitle,
+            files: uploadedFiles,
+          },
+        };
+      }
+
+      return {
+        success: true,
+        message: summary,
+        result: {
+          action: input.action,
+          summary: result.summary,
+          text: result.text,
+          windowTitle: result.windowTitle,
+          files: uploadedFiles,
+        },
+      };
+    } catch (error) {
+      this.logger.error('Computer tool execution failed', error);
+
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : `Unexpected error: ${String(error)}`;
+
+      return {
+        success: false,
+        message: 'Desktop action failed',
+        error: errorMessage,
+      };
+    }
+  }
+
+  // The model cannot open a signed URL, so a screenshot is only useful if its
+  // bytes travel with the tool result. Text stays text; images become image
+  // parts the provider can actually see.
+  async toModelOutput({
+    output,
+    context,
+  }: {
+    output: ToolOutput;
+    context: ToolExecutionContext;
+  }): Promise<ToolModelContent[]> {
+    const result = output.result as ComputerToolOutput | undefined;
+    const content: ToolModelContent[] = [];
+
+    const header = [
+      result?.summary ?? output.message,
+      result?.windowTitle ? `window: ${result.windowTitle}` : '',
+      output.error ? `error: ${output.error}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    content.push({ type: 'text', text: header });
+
+    if (result?.text) {
+      content.push({ type: 'text', text: result.text });
+    }
+
+    for (const file of result?.files ?? []) {
+      if (!file.mimeType.startsWith('image/')) {
+        content.push({
+          type: 'text',
+          text: `[file: ${file.filename} (${file.mimeType})]`,
+        });
+        continue;
+      }
+
+      try {
+        const fileContent = await this.fileService.getFileContentById({
+          fileId: file.fileId,
+          workspaceId: context.workspaceId,
+          fileFolder: FileFolder.AgentChat,
+        });
+
+        if (!fileContent) {
+          content.push({
+            type: 'text',
+            text: `[screenshot ${file.filename} could not be loaded]`,
+          });
+          continue;
+        }
+
+        content.push({
+          type: 'image',
+          data: fileContent.buffer.toString('base64'),
+          mediaType: fileContent.mimeType || file.mimeType,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Failed to load screenshot ${file.filename} for the model`,
+          error,
+        );
+        content.push({
+          type: 'text',
+          text: `[screenshot ${file.filename} could not be loaded]`,
+        });
+      }
+    }
+
+    return content;
+  }
+
+  private async uploadFiles(
+    files: ComputerOutputFile[],
+    workspaceId: string,
+    executionId: string,
+  ): Promise<ComputerToolOutput['files']> {
+    if (files.length === 0) {
+      return [];
+    }
+
+    const { workspaceCustomFlatApplication } =
+      await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
+        { workspaceId },
+      );
+
+    const uploadedFiles: NonNullable<ComputerToolOutput['files']> = [];
+
+    for (const file of files) {
+      const sanitizedFilename = path.basename(file.filename);
+
+      try {
+        const fileId = v4();
+
+        const savedFile = await this.fileStorageService.writeFile({
+          sourceFile: file.content,
+          fileFolder: FileFolder.AgentChat,
+          applicationUniversalIdentifier:
+            workspaceCustomFlatApplication.universalIdentifier,
+          workspaceId,
+          resourcePath: `computer/${executionId}/${fileId}-${sanitizedFilename}`,
+          fileId,
+          settings: {
+            isTemporaryFile: false,
+            toDelete: false,
+          },
+        });
+
+        const signedUrl = await this.fileUrlService.signFileByIdUrl({
+          fileId: savedFile.id,
+          workspaceId,
+          fileFolder: FileFolder.AgentChat,
+        });
+
+        uploadedFiles.push({
+          fileId: savedFile.id,
+          filename: sanitizedFilename,
+          url: signedUrl,
+          mimeType: file.mimeType,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Failed to upload computer output file ${file.filename}`,
+          error,
+        );
+      }
+    }
+
+    return uploadedFiles;
+  }
+}

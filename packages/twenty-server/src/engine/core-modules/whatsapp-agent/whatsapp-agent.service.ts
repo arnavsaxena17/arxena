@@ -13,12 +13,11 @@ import { AgentChatStreamingService } from 'src/engine/metadata-modules/ai/ai-cha
 import { WorkspaceDomainsService } from 'src/engine/core-modules/domain/workspace-domains/services/workspace-domains.service';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
-import type {
-  AskQuestionAnswer,
-  AskQuestionItem,
-} from 'twenty-shared/ai';
+import type { AskQuestionItem, AskQuestionResponse } from 'twenty-shared/ai';
 
-const MAX_WHATSAPP_TEXT_LENGTH = 4000;
+import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
+import { createWhatsappSignupRef } from './utils/whatsapp-signup-ref.util';
+
 const REPLY_TIMEOUT_MS = 240_000;
 const POLL_INTERVAL_MS = 2_000;
 const DEBUG_LOG_PATH = '/tmp/wa-agent.log';
@@ -42,9 +41,7 @@ export type WhatsappChangeValue = {
   contacts?: Array<{ profile?: { name?: string }; wa_id?: string }>;
 };
 
-type StoredToolOutput =
-  | { result?: { questions?: AskQuestionItem[] } }
-  | null;
+type StoredToolOutput = { result?: { question?: AskQuestionItem } } | null;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -56,9 +53,6 @@ export class WhatsappAgentService {
 
   private readonly agentPhoneNumberId =
     process.env.WHATSAPP_AGENT_PHONE_NUMBER_ID ?? '';
-  private readonly apiToken = process.env.WHATSAPP_AGENT_API_TOKEN ?? '';
-  private readonly graphVersion =
-    process.env.WHATSAPP_AGENT_GRAPH_VERSION ?? 'v21.0';
 
   constructor(
     private readonly agentChatService: AgentChatService,
@@ -66,6 +60,7 @@ export class WhatsappAgentService {
     private readonly aiModelRegistryService: AiModelRegistryService,
     private readonly aiBillingService: AiBillingService,
     private readonly workspaceDomainsService: WorkspaceDomainsService,
+    private readonly whatsappCloudSenderService: WhatsappCloudSenderService,
     @InjectRepository(UserWorkspaceEntity)
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
     @InjectRepository(WorkspaceEntity)
@@ -75,7 +70,9 @@ export class WhatsappAgentService {
   ) {}
 
   isAgentNumber(phoneNumberId?: string): boolean {
-    return isNonEmpty(phoneNumberId) && phoneNumberId === this.agentPhoneNumberId;
+    return (
+      isNonEmpty(phoneNumberId) && phoneNumberId === this.agentPhoneNumberId
+    );
   }
 
   async handleInbound(value: WhatsappChangeValue): Promise<void> {
@@ -99,7 +96,9 @@ export class WhatsappAgentService {
       await this.routeMessage({ message, phoneE164, fromPhone });
     } catch (error) {
       this.debug('handler-error', { error: errorMessage(error) });
-      this.logger.error(`WhatsApp agent inbound failed: ${errorMessage(error)}`);
+      this.logger.error(
+        `WhatsApp agent inbound failed: ${errorMessage(error)}`,
+      );
       await this.sendText(
         fromPhone,
         'Sorry — something went wrong on my side. Try again in a moment.',
@@ -122,14 +121,14 @@ export class WhatsappAgentService {
 
     if (!userWorkspace) {
       this.debug('unknown-phone', { phoneE164 });
-      await this.sendText(
-        fromPhone,
-        'Arxena is invite-only. Ask your admin to invite this number — they will need the email you sign in with.',
-      );
+      await this.sendSignupLink({ phoneE164, fromPhone });
       return;
     }
 
-    if (userWorkspace.whatsappStatus === 'PAUSED' || userWorkspace.whatsappStatus === 'BLOCKED') {
+    if (
+      userWorkspace.whatsappStatus === 'PAUSED' ||
+      userWorkspace.whatsappStatus === 'BLOCKED'
+    ) {
       return;
     }
 
@@ -138,7 +137,9 @@ export class WhatsappAgentService {
     });
 
     if (!workspace) {
-      this.debug('workspace-missing', { workspaceId: userWorkspace.workspaceId });
+      this.debug('workspace-missing', {
+        workspaceId: userWorkspace.workspaceId,
+      });
       return;
     }
 
@@ -176,9 +177,9 @@ export class WhatsappAgentService {
     const pendingQuestion = await this.getPendingQuestion(threadId);
 
     if (pendingQuestion) {
-      const answers = buildAnswers(text, pendingQuestion.questions);
+      const answer = buildAnswer(text, pendingQuestion.questions);
 
-      if (answers.length === 0) {
+      if (answer === null) {
         await this.sendText(
           fromPhone,
           renderPendingQuestionPrompt(pendingQuestion.questions),
@@ -188,19 +189,22 @@ export class WhatsappAgentService {
 
       this.debug('answering-question', {
         threadId,
-        answers: JSON.stringify(answers),
+        answer: JSON.stringify(answer),
       });
 
-      await this.agentChatStreamingService.answerPendingQuestionAndResumeStream({
+      await this.agentChatStreamingService.answerToolCallAndResumeStream({
         threadId,
-        messageId: pendingQuestion.messageId,
-        answers,
+        toolCallId: pendingQuestion.toolCallId,
+        response: answer,
         userWorkspaceId: userWorkspace.id,
         workspace,
         modelId,
       });
 
-      const answeredReply = await this.waitForReply({ threadId, since: startedAt });
+      const answeredReply = await this.waitForReply({
+        threadId,
+        since: startedAt,
+      });
 
       if (isNonEmpty(answeredReply)) {
         await this.sendFormattedReply({
@@ -219,7 +223,9 @@ export class WhatsappAgentService {
       userWorkspaceId: userWorkspace.id,
       workspace,
       text,
-      browsingContext: null,
+      // Marks the transport. It is persisted on the thread and replayed on
+      // resumed turns, which is what keeps replies short after an ask_question.
+      browsingContext: { type: 'whatsapp' },
       messageId: randomUUID(),
     });
 
@@ -277,33 +283,35 @@ export class WhatsappAgentService {
 
   private async getPendingQuestion(
     threadId: string,
-  ): Promise<{ messageId: string; questions: AskQuestionItem[] } | null> {
-    const threadRows: Array<{ pendingQuestionMessageId: string | null }> =
+  ): Promise<{ toolCallId: string; questions: AskQuestionItem[] } | null> {
+    const threadRows: Array<{ pendingToolCallId: string | null }> =
       await this.dataSource.query(
-        `SELECT "pendingQuestionMessageId" FROM core."agentChatThread" WHERE id = $1`,
+        `SELECT "pendingToolCallId" FROM core."agentChatThread" WHERE id = $1`,
         [threadId],
       );
 
-    const messageId = threadRows[0]?.pendingQuestionMessageId;
+    const toolCallId = threadRows[0]?.pendingToolCallId;
 
-    if (!isNonEmpty(messageId)) {
+    if (!isNonEmpty(toolCallId)) {
       return null;
     }
 
     const partRows: Array<{ toolOutput: StoredToolOutput }> =
       await this.dataSource.query(
         `SELECT "toolOutput" FROM core."agentMessagePart"
-         WHERE "messageId" = $1 AND type LIKE '%ask_questions%' LIMIT 1`,
-        [messageId],
+         WHERE "toolCallId" = $1 AND type LIKE '%ask_question%' LIMIT 1`,
+        [toolCallId],
       );
 
-    const questions = partRows[0]?.toolOutput?.result?.questions ?? [];
+    // One question per call now, so a WhatsApp reply answers the single
+    // question the call asked
+    const question = partRows[0]?.toolOutput?.result?.question;
 
-    if (questions.length === 0) {
+    if (!question) {
       return null;
     }
 
-    return { messageId, questions };
+    return { toolCallId, questions: [question] };
   }
 
   private async waitForReply({
@@ -380,7 +388,8 @@ export class WhatsappAgentService {
 
     // Keep linking to the project once the agent has committed to it, even when a later
     // progress message no longer mentions the name.
-    const projectUrl = matchedUrl ?? this.threadProjectUrls.get(threadId) ?? null;
+    const projectUrl =
+      matchedUrl ?? this.threadProjectUrls.get(threadId) ?? null;
 
     await this.sendText(
       to,
@@ -410,55 +419,50 @@ export class WhatsappAgentService {
           row.name.length > 3 &&
           lowered.includes(row.name.toLowerCase()),
       )
-      .sort((left, right) => (right.name ?? '').length - (left.name ?? '').length)[0];
+      .sort(
+        (left, right) => (right.name ?? '').length - (left.name ?? '').length,
+      )[0];
 
     if (!match) {
       return null;
     }
 
     return this.workspaceDomainsService
-      .buildWorkspaceURL({ workspace, pathname: `/objects/projects/${match.id}` })
+      .buildWorkspaceURL({
+        workspace,
+        pathname: `/objects/projects/${match.id}`,
+      })
       .toString();
   }
 
-  private async sendText(to: string, body: string): Promise<void> {
-    if (!isNonEmpty(this.agentPhoneNumberId) || !isNonEmpty(this.apiToken)) {
-      this.debug('send-skipped-no-config', {});
+  private async sendSignupLink({
+    phoneE164,
+    fromPhone,
+  }: {
+    phoneE164: string;
+    fromPhone: string;
+  }): Promise<void> {
+    const frontendUrl = process.env.FRONTEND_URL?.trim();
+    const signupRef = createWhatsappSignupRef(phoneE164);
+
+    if (!frontendUrl || !signupRef) {
+      await this.sendText(
+        fromPhone,
+        'Arxena is invite-only. Ask your admin to invite this number — they will need the email you sign in with.',
+      );
       return;
     }
 
-    for (const chunk of chunkText(body, MAX_WHATSAPP_TEXT_LENGTH)) {
-      const response = await fetch(
-        `https://graph.facebook.com/${this.graphVersion}/${this.agentPhoneNumberId}/messages`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${this.apiToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            to,
-            type: 'text',
-            text: { body: chunk, preview_url: false },
-          }),
-        },
-      );
+    const signupUrl = `${frontendUrl.replace(/\/$/, '')}/welcome?ref=${signupRef.ref}&sig=${signupRef.sig}`;
 
-      if (!response.ok) {
-        const errorBody = await response.text();
+    await this.sendText(
+      fromPhone,
+      `Hey — I don't have an Arxena account for this number yet. Sign up (or sign in) here and I'll connect this WhatsApp to your workspace:\n\n${signupUrl}`,
+    );
+  }
 
-        this.debug('send-failed', {
-          status: response.status,
-          body: errorBody.slice(0, 300),
-        });
-        this.logger.error(
-          `WhatsApp send failed (${response.status}): ${errorBody.slice(0, 300)}`,
-        );
-      } else {
-        this.debug('sent', { to, length: chunk.length });
-      }
-    }
+  private async sendText(to: string, body: string): Promise<void> {
+    await this.whatsappCloudSenderService.sendText(to, body);
   }
 
   private isDuplicate(wamid: string): boolean {
@@ -519,103 +523,57 @@ const extractText = (message: WhatsappInboundMessage): string | null => {
   return null;
 };
 
-const chunkText = (text: string, limit: number): string[] => {
-  const trimmed = text.trim();
-
-  if (trimmed.length <= limit) {
-    return [trimmed];
-  }
-
-  const chunks: string[] = [];
-  let remaining = trimmed;
-
-  while (remaining.length > limit) {
-    const window = remaining.slice(0, limit);
-    const breakAt = Math.max(
-      window.lastIndexOf('\n\n'),
-      window.lastIndexOf('\n'),
-      window.lastIndexOf('. '),
-    );
-    const cut = breakAt > limit * 0.5 ? breakAt + 1 : limit;
-
-    chunks.push(remaining.slice(0, cut).trim());
-    remaining = remaining.slice(cut).trim();
-  }
-
-  if (remaining.length > 0) {
-    chunks.push(remaining);
-  }
-
-  return chunks;
-};
-
-const buildAnswers = (
+const buildAnswer = (
   text: string,
   questions: AskQuestionItem[],
-): AskQuestionAnswer[] => {
+): AskQuestionResponse | null => {
+  const question = questions[0];
+
+  if (!question) {
+    return null;
+  }
+
   const tokens = text
     .split(/[,;\n]+|\band\b/gi)
     .map((token) => token.trim())
     .filter((token) => token.length > 0);
 
-  const answers: AskQuestionAnswer[] = [];
-  let questionIndex = 0;
+  const numeric = /^\d+$/.test(text.trim())
+    ? Number.parseInt(text.trim(), 10)
+    : null;
 
-  for (const token of tokens) {
-    if (questionIndex >= questions.length) {
-      break;
-    }
-
-    const question = questions[questionIndex];
-    const numeric = /^\d+$/.test(token) ? Number.parseInt(token, 10) : null;
-
-    if (
-      numeric !== null &&
-      numeric >= 1 &&
-      numeric <= question.options.length
-    ) {
-      answers.push({
-        questionIndex,
-        selectedOptionIndices: [numeric - 1],
-      });
-      questionIndex += 1;
-      continue;
-    }
-
-    const lowered = token.toLowerCase();
-    const matchingIndex = question.options.findIndex(
-      (option) =>
-        option.label.toLowerCase() === lowered ||
-        option.label.toLowerCase().startsWith(lowered),
-    );
-
-    if (matchingIndex >= 0) {
-      answers.push({ questionIndex, selectedOptionIndices: [matchingIndex] });
-      questionIndex += 1;
-      continue;
-    }
-
-    if (question.allowFreeText) {
-      answers.push({
-        questionIndex,
-        selectedOptionIndices: [],
-        freeText: token,
-      });
-      questionIndex += 1;
-    }
+  if (numeric !== null && numeric >= 1 && numeric <= question.options.length) {
+    return { selectedOptionIndices: [numeric - 1] };
   }
 
-  return answers;
+  const matchingIndices = tokens
+    .map((token) =>
+      question.options.findIndex(
+        (option) =>
+          option.label.toLowerCase() === token.toLowerCase() ||
+          option.label.toLowerCase().startsWith(token.toLowerCase()),
+      ),
+    )
+    .filter((index) => index >= 0);
+
+  if (matchingIndices.length > 0) {
+    return question.allowMultiSelect === true
+      ? { selectedOptionIndices: [...new Set(matchingIndices)] }
+      : { selectedOptionIndices: [matchingIndices[0]] };
+  }
+
+  // The user can always type an answer, so free text is the fallback rather
+  // than a failure
+  return text.trim().length > 0
+    ? { selectedOptionIndices: [], freeText: text.trim() }
+    : null;
 };
 
 const renderPendingQuestionPrompt = (questions: AskQuestionItem[]): string => {
-  const lines = [
-    'I need a quick answer before I can run this:',
-    '',
-  ];
+  const lines = ['I need a quick answer before I can run this:', ''];
 
-  questions.forEach((question, questionIndex) => {
-    lines.push(`${questionIndex + 1}. ${question.question}`);
+  questions.forEach((question) => {
+    lines.push(question.question);
     question.options.forEach((option, optionIndex) => {
       lines.push(
         `   ${optionIndex + 1}) ${option.label}${option.isRecommended ? ' (recommended)' : ''}`,
@@ -624,7 +582,7 @@ const renderPendingQuestionPrompt = (questions: AskQuestionItem[]): string => {
     lines.push('');
   });
 
-  lines.push(`Reply like "1, 1" — one number per question.`);
+  lines.push(`Reply with the number of your choice, or type your own answer.`);
 
   return lines.join('\n');
 };
@@ -666,5 +624,8 @@ export const formatForWhatsapp = (markdown: string): string => {
     );
   }
 
-  return output.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return output
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 };

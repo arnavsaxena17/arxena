@@ -5,15 +5,7 @@ import { type LanguageModel } from 'ai';
 import { isDefined } from 'twenty-shared/utils';
 
 import { TitleExpansionService } from 'src/engine/core-modules/title-taxonomy/title-expansion.service';
-import { BrightDataBusinessSearchService } from 'src/engine/core-modules/bright-data/services/bright-data-business-search.service';
-import { withProviderCallContext } from 'src/engine/core-modules/provider-call-log/storage/provider-call-context.storage';
-import {
-  BRIGHT_DATA_ESTIMATE_BUDGET_USD,
-  BRIGHT_DATA_ESTIMATE_SAMPLE_SIZE,
-  BRIGHT_DATA_LUDICROUS_MAX_SHARDS,
-  BRIGHT_DATA_LUDICROUS_SHARD_CONCURRENCY,
-} from 'src/engine/core-modules/bright-data/ludicrous/constants/bright-data-ludicrous-pricing.const';
-import { BRIGHT_DATA_LUDICROUS_DEFAULT_VIEW_FIELDS } from 'src/engine/core-modules/bright-data/ludicrous/constants/bright-data-ludicrous-field-registry.const';
+import { BRIGHT_DATA_LUDICROUS_MAX_SHARDS } from 'src/engine/core-modules/bright-data/ludicrous/constants/bright-data-ludicrous-pricing.const';
 import {
   specialtyPhrasesFor,
   splitTaxonomyTitles,
@@ -22,28 +14,7 @@ import {
   brightDataLudicrousPlanLlmSchema,
   type BrightDataLudicrousPlanLlmOutput,
 } from 'src/engine/core-modules/bright-data/ludicrous/schemas/bright-data-ludicrous-plan-llm.schema';
-import {
-  isToolIoLoggingEnabled,
-  truncateForLog,
-} from 'src/engine/core-modules/tool-provider/utils/format-tool-call-log.util';
-import {
-  type BrightDataLudicrousEntity,
-  type BrightDataLudicrousPlan,
-  type BrightDataLudicrousRubric,
-  type BrightDataLudicrousSampleDocument,
-  type BrightDataLudicrousShard,
-  type BrightDataLudicrousShardEstimate,
-} from 'src/engine/core-modules/bright-data/ludicrous/types/bright-data-ludicrous.types';
-import {
-  costForRecordsUsd,
-  fetchableRecordsForMatched,
-  recordsAffordableForBudget,
-  roundUsd,
-} from 'src/engine/core-modules/bright-data/ludicrous/utils/bright-data-ludicrous-pricing.util';
-import { compileShardFilter } from 'src/engine/core-modules/bright-data/ludicrous/utils/bright-data-ludicrous-shard-compiler.util';
-import { BrightDataBillingService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-billing.service';
-import { BrightDataLudicrousPlanStoreService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-plan-store.service';
-import { BrightDataLudicrousRelevanceJudgeService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-relevance-judge.service';
+import { type BrightDataLudicrousEntity } from 'src/engine/core-modules/bright-data/ludicrous/types/bright-data-ludicrous.types';
 import {
   buildBrightDataLudicrousPlannerPrompt,
   buildBrightDataLudicrousPlannerSystemPrompt,
@@ -67,8 +38,8 @@ const EMPTY_TITLE_RUBRIC = {
 
 export type BrightDataLudicrousEstimateInput = {
   workspaceId: string;
-  // The project is the plan handle; one active plan per project and entity
-  projectId: string;
+  // For the provider call log only; planning writes nothing to a project
+  projectId?: string;
   entity: BrightDataLudicrousEntity;
   rawQuery: string;
   targetCount?: number;
@@ -94,23 +65,11 @@ export type BrightDataLudicrousEstimateInput = {
 const escapeRegExp = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const toRubric = (
-  rubric: BrightDataLudicrousPlanLlmOutput['rubric'],
-): BrightDataLudicrousRubric => ({
-  ...rubric,
-  countryCodes: rubric.countryCodes.map((code) => code.toUpperCase()),
-  companySizeFromBuckets: rubric.companySizeFromBuckets.map(Number),
-});
-
 @Injectable()
 export class BrightDataLudicrousPlannerService {
   private readonly logger = new Logger(BrightDataLudicrousPlannerService.name);
 
   constructor(
-    private readonly brightDataBusinessSearchService: BrightDataBusinessSearchService,
-    private readonly planStore: BrightDataLudicrousPlanStoreService,
-    private readonly relevanceJudge: BrightDataLudicrousRelevanceJudgeService,
-    private readonly billing: BrightDataBillingService,
     @Optional()
     private readonly aiModelRegistryService?: AiModelRegistryService,
     @Optional()
@@ -119,13 +78,13 @@ export class BrightDataLudicrousPlannerService {
     private readonly titleExpansionService?: TitleExpansionService,
   ) {}
 
-  // Generates shards, compiles them, then spends a few cents sampling each one
-  // so the user sees real match counts, costs and precision before paying more.
-  async createPlan(
+  // The natural-language request as shard filters, nothing fetched or
+  // stored: the planner's model reads the sentence and code owns the title,
+  // industry and company filters it was given. run_sourcing_query and the
+  // Bright Data tool run these filters through the shared sourcing pipeline.
+  async planShardFilters(
     input: BrightDataLudicrousEstimateInput,
-  ): Promise<BrightDataLudicrousPlan> {
-    await this.billing.validateCreditsOrThrow(input.workspaceId);
-
+  ): Promise<BrightDataLudicrousPlanLlmOutput> {
     const generated = await this.generateShards(input);
 
     // A role set resolved by the taxonomy is a boolean title filter, not a
@@ -164,122 +123,13 @@ export class BrightDataLudicrousPlannerService {
       });
     }
 
-    const { shards, compileErrors } = this.compileShards(
-      input.entity,
-      generated,
-    );
-
-    if (shards.length === 0) {
-      throw new Error(
-        `The planner produced no valid shards${compileErrors.length ? `: ${compileErrors.join('; ')}` : ''}`,
-      );
-    }
-
-    const fields = BRIGHT_DATA_LUDICROUS_DEFAULT_VIEW_FIELDS[input.entity];
-    const rubric = toRubric(generated.rubric);
-    const { estimates, sampleDocuments, estimateCostUsd } =
-      await this.probeShards({
-        input,
-        projectId: input.projectId,
-        shards,
-        generated,
-        rubric,
-      });
-
-    const live = estimates.filter((estimate) => !estimate.error);
-    const totalFetchableRecords = live.reduce(
-      (sum, estimate) => sum + estimate.fetchableRecords,
-      0,
-    );
-    const sampleIds = Object.values(sampleDocuments).flat();
-    const overlapRatio =
-      sampleIds.length > 0
-        ? 1 -
-          new Set(sampleIds.map((doc) => doc.brightId)).size / sampleIds.length
-        : 0;
-    const estimatedUniqueRecords = Math.round(
-      totalFetchableRecords * (1 - overlapRatio),
-    );
-    const estimatedAccurateRecords = Math.round(
-      live.reduce(
-        (sum, estimate) =>
-          sum + estimate.fetchableRecords * (estimate.samplePrecision ?? 0.7),
-        0,
-      ) *
-        (1 - overlapRatio),
-    );
-
-    const plan: BrightDataLudicrousPlan = {
-      projectId: input.projectId,
-      workspaceId: input.workspaceId,
-      entity: input.entity,
-      rawQuery: input.rawQuery,
-      intentSummary: generated.intentSummary,
-      relevanceCriteria: generated.relevanceCriteria,
-      needsSemanticCheck: generated.needsSemanticCheck,
-      rubric,
-      shards,
-      estimates,
-      sampleDocuments,
-      fields,
-      totalFetchableRecords,
-      estimatedUniqueRecords,
-      estimatedAccurateRecords,
-      totalEstimatedCostUsd: costForRecordsUsd(estimatedUniqueRecords),
-      estimateCostUsd,
-      createdAt: new Date().toISOString(),
+    // Most relevant slices first, capped like the old plans were
+    return {
+      ...generated,
+      shards: [...generated.shards]
+        .sort((left, right) => left.priority - right.priority)
+        .slice(0, BRIGHT_DATA_LUDICROUS_MAX_SHARDS),
     };
-
-    await this.planStore.save(plan);
-
-    if (isToolIoLoggingEnabled()) {
-      this.logger.log(this.formatPlanLog(plan, compileErrors));
-    }
-
-    return plan;
-  }
-
-  // Readable record of how the raw request became queries: the planner's
-  // reading of intent, each compiled shard query and what sampling found.
-  private formatPlanLog(
-    plan: BrightDataLudicrousPlan,
-    compileErrors: string[],
-  ): string {
-    const shardLines = plan.shards.map((shard) => {
-      const estimate = plan.estimates.find(
-        (candidate) => candidate.shardKey === shard.key,
-      );
-      const stats = estimate
-        ? estimate.error
-          ? `ERROR ${estimate.error}`
-          : `matched=${estimate.matched} fetchable=${estimate.fetchableRecords} precision=${estimate.samplePrecision ?? 'n/a'}`
-        : 'not sampled';
-
-      return [
-        `  [p${shard.priority}] ${shard.key} — ${stats}`,
-        `    why: ${shard.rationale}`,
-        '    query:',
-        truncateForLog(shard.query, 1_200)
-          .split('\n')
-          .map((line) => `      ${line}`)
-          .join('\n'),
-      ].join('\n');
-    });
-
-    return [
-      `Bright Data plan project=${plan.projectId} (${plan.entity})`,
-      `  raw query: ${plan.rawQuery}`,
-      `  intent: ${plan.intentSummary}`,
-      `  relevance: ${plan.relevanceCriteria}`,
-      `  rubric: ${truncateForLog(plan.rubric, 600)}`,
-      ...shardLines,
-      compileErrors.length > 0
-        ? `  dropped shards: ${compileErrors.join('; ')}`
-        : null,
-      `  estimate cost $${plan.estimateCostUsd}, unique records ~${plan.estimatedUniqueRecords}`,
-    ]
-      .filter((line): line is string => line !== null)
-      .join('\n');
   }
 
   // The model names the titles it can think of; the job-title taxonomy adds the
@@ -566,202 +416,5 @@ export class BrightDataLudicrousPlannerService {
     });
 
     return brightDataLudicrousPlanLlmSchema.parse(result.object);
-  }
-
-  private compileShards(
-    entity: BrightDataLudicrousEntity,
-    generated: BrightDataLudicrousPlanLlmOutput,
-  ): { shards: BrightDataLudicrousShard[]; compileErrors: string[] } {
-    const compileErrors: string[] = [];
-    const shards: BrightDataLudicrousShard[] = [];
-    const seenQueries = new Set<string>();
-
-    for (const shard of [...generated.shards].sort(
-      (a, b) => a.priority - b.priority,
-    )) {
-      try {
-        const { query } = compileShardFilter({ entity, filter: shard.filter });
-        const fingerprint = JSON.stringify(query);
-
-        // Identical compiled queries would be bought twice for the same rows
-        if (seenQueries.has(fingerprint)) {
-          continue;
-        }
-
-        seenQueries.add(fingerprint);
-        shards.push({
-          key: shard.key,
-          rationale: shard.rationale,
-          priority: shard.priority,
-          query,
-        });
-      } catch (error) {
-        compileErrors.push(
-          `${shard.key}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
-
-    return {
-      shards: shards.slice(0, BRIGHT_DATA_LUDICROUS_MAX_SHARDS),
-      compileErrors,
-    };
-  }
-
-  private async probeShards({
-    input,
-    projectId,
-    shards,
-    generated,
-    rubric,
-  }: {
-    input: BrightDataLudicrousEstimateInput;
-    projectId: string;
-    shards: BrightDataLudicrousShard[];
-    generated: BrightDataLudicrousPlanLlmOutput;
-    rubric: BrightDataLudicrousRubric;
-  }): Promise<{
-    estimates: BrightDataLudicrousShardEstimate[];
-    sampleDocuments: Record<string, BrightDataLudicrousSampleDocument[]>;
-    estimateCostUsd: number;
-  }> {
-    const sampleDocuments: Record<string, BrightDataLudicrousSampleDocument[]> =
-      {};
-    const estimates: BrightDataLudicrousShardEstimate[] = [];
-    let spentRecords = 0;
-    const affordable = recordsAffordableForBudget(
-      BRIGHT_DATA_ESTIMATE_BUDGET_USD,
-    );
-
-    for (
-      let start = 0;
-      start < shards.length;
-      start += BRIGHT_DATA_LUDICROUS_SHARD_CONCURRENCY
-    ) {
-      const batch = shards.slice(
-        start,
-        start + BRIGHT_DATA_LUDICROUS_SHARD_CONCURRENCY,
-      );
-      const sampleSize = Math.max(
-        1,
-        Math.min(
-          BRIGHT_DATA_ESTIMATE_SAMPLE_SIZE,
-          Math.floor((affordable - spentRecords) / batch.length),
-        ),
-      );
-
-      if (affordable - spentRecords < batch.length) {
-        break;
-      }
-
-      const results = await Promise.all(
-        batch.map(async (shard) => {
-          try {
-            // The paid sample belongs to the workspace that is paying for the
-            // estimate, so its archived response must be scoped to it
-            const page = await withProviderCallContext(
-              { stage: 'bright-data-estimate', subject: shard.key },
-              () =>
-                this.brightDataBusinessSearchService.searchPage({
-                  entity: input.entity,
-                  query: shard.query,
-                  offset: 0,
-                  limit: sampleSize,
-                  workspaceId: input.workspaceId,
-                }),
-            );
-
-            // A sample replayed from the cache was paid for by an earlier
-            // estimate of the same shard, so nothing is billed again
-            if (!page.fromCache) {
-              await this.billing.billRecords({
-                workspaceId: input.workspaceId,
-                recordCount: page.documents.length,
-                entity: input.entity,
-                projectId,
-                userWorkspaceId: input.userWorkspaceId,
-              });
-            }
-
-            const judgement = await this.relevanceJudge.judge({
-              entity: input.entity,
-              documents: page.documents,
-              relevanceCriteria: generated.relevanceCriteria,
-              rubric,
-            });
-
-            return { shard, page, judgement };
-          } catch (error) {
-            return {
-              shard,
-              error: error instanceof Error ? error.message : String(error),
-            };
-          }
-        }),
-      );
-
-      for (const result of results) {
-        if ('error' in result) {
-          this.logger.warn(
-            `Shard ${result.shard.key} probe failed: ${result.error}`,
-          );
-          estimates.push({
-            shardKey: result.shard.key,
-            rationale: result.shard.rationale,
-            priority: result.shard.priority,
-            matched: 0,
-            coveragePercent: 0,
-            fetchableRecords: 0,
-            estimatedCostUsd: 0,
-            sampleSize: 0,
-            samplePrecision: null,
-            error: result.error,
-          });
-          continue;
-        }
-
-        // A replayed sample was paid for by an earlier estimate, so it is not
-        // part of what this estimate cost
-        if (!result.page.fromCache) {
-          spentRecords += result.page.documents.length;
-        }
-        // Keep the judge's per-row verdict with the sample, so a probe row can
-        // be written to the tab with relevant=Yes/No instead of a bare match.
-        const relevantById = new Map(
-          result.judgement.verdicts.map((verdict) => [
-            verdict.brightId,
-            verdict.relevant,
-          ]),
-        );
-        sampleDocuments[result.shard.key] = result.page.documents.map(
-          (document) => ({
-            ...document,
-            relevant: relevantById.get(document.brightId) ?? null,
-            shardKey: result.shard.key,
-          }),
-        );
-
-        // Zero-match shards are kept in the report but never fetched
-        const fetchable = fetchableRecordsForMatched(result.page.matched);
-
-        estimates.push({
-          shardKey: result.shard.key,
-          rationale: result.shard.rationale,
-          priority: result.shard.priority,
-          matched: result.page.matched,
-          coveragePercent: result.page.coveragePercent,
-          fetchableRecords: fetchable,
-          estimatedCostUsd: costForRecordsUsd(fetchable),
-          sampleSize: result.page.documents.length,
-          samplePrecision: result.judgement.precision,
-        });
-      }
-    }
-
-    return {
-      estimates,
-      sampleDocuments,
-      estimateCostUsd: roundUsd(costForRecordsUsd(spentRecords)),
-    };
   }
 }

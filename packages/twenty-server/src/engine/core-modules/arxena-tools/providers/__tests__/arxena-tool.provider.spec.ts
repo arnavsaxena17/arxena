@@ -1,4 +1,5 @@
 import { ArxenaToolProvider } from 'src/engine/core-modules/arxena-tools/providers/arxena-tool.provider';
+import { SourcingService } from 'src/engine/core-modules/sourcing/sourcing.service';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
 
 const buildProvider = () => {
@@ -26,17 +27,22 @@ const buildProvider = () => {
       .mockResolvedValue({ token: 'api-key-token' }),
   };
 
-  const sourcingLedgerService = { append: jest.fn(async () => undefined) };
+  const sourcingLedgerService = {
+    append: jest.fn(async () => undefined),
+    read: jest.fn(async () => []),
+  };
   const writeService = {
-    write: jest.fn(async ({ rows }: { rows: unknown[]; projectId?: string }) => ({
-      resultSetId: 'result-set-1',
-      written: rows.length,
-      total: rows.length,
-      newRows: rows.length,
-      alreadyOnTab: 0,
-      writtenRowIds: [],
-      summary: `${rows.length} new rows added to the people tab; 0 rows were already there. Report newRows, not the tab total.`,
-    })),
+    write: jest.fn(
+      async ({ rows }: { rows: unknown[]; projectId?: string }) => ({
+        resultSetId: 'result-set-1',
+        written: rows.length,
+        total: rows.length,
+        newRows: rows.length,
+        alreadyOnTab: 0,
+        writtenRowIds: [],
+        summary: `${rows.length} new rows added to the people tab; 0 rows were already there. Report newRows, not the tab total.`,
+      }),
+    ),
   };
 
   const provider = new ArxenaToolProvider(
@@ -44,9 +50,8 @@ const buildProvider = () => {
     twentyConfigService as never,
     accessTokenService as never,
     apiKeyService as never,
-    sourcingLedgerService as never,
+    new SourcingService(sourcingLedgerService as never, writeService as never),
     { forContext: jest.fn(() => undefined) } as never,
-    writeService as never,
   );
 
   return {

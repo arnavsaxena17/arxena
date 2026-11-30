@@ -1,0 +1,541 @@
+import { Sandbox } from '@e2b/desktop';
+import { Logger } from '@nestjs/common';
+
+import { COMPUTER_SESSION_METADATA_KEY } from 'src/engine/core-modules/computer/constants/computer-session-metadata-key.constant';
+import {
+  COMPUTER_ACTION_SETTLE_MS,
+  COMPUTER_DISPLAY_HEIGHT,
+  COMPUTER_DISPLAY_WIDTH,
+  COMPUTER_NAVIGATE_SETTLE_MS,
+} from 'src/engine/core-modules/computer/constants/computer.constants';
+import {
+  type ComputerActionRequest,
+  type ComputerDriver,
+  type ComputerExecutionContext,
+  type ComputerExecutionResult,
+} from 'src/engine/core-modules/computer/drivers/interfaces/computer-driver.interface';
+import { getOrCreateComputerSandbox } from 'src/engine/core-modules/computer/drivers/utils/get-or-create-computer-sandbox.util';
+import {
+  readActiveWindowTitle,
+  readScreenText,
+} from 'src/engine/core-modules/computer/drivers/utils/read-screen-text.util';
+import { releaseComputerSandboxes } from 'src/engine/core-modules/computer/drivers/utils/release-computer-sandboxes.util';
+import { sweepExpiredComputerSandboxes } from 'src/engine/core-modules/computer/drivers/utils/sweep-expired-computer-sandboxes.util';
+
+export type E2BComputerDriverOptions = {
+  apiKey: string;
+  timeoutMs: number;
+  idleTimeoutMs: number;
+};
+
+const CHROME_BINARY = 'google-chrome';
+const CHROME_CDP_PORT = 9222;
+
+// Chrome must run detached: awaiting the launch command would block until the
+// browser exits, which is longer than any command timeout.
+const launchChromeCommand = () =>
+  `(setsid ${CHROME_BINARY} --remote-debugging-port=${CHROME_CDP_PORT} ` +
+  '--user-data-dir=/tmp/computer-profile --no-first-run ' +
+  '--no-default-browser-check --no-sandbox --start-maximized ' +
+  'about:blank >/tmp/computer-chrome.log 2>&1 &); echo launched';
+
+export class E2BComputerDriver implements ComputerDriver {
+  private readonly logger = new Logger(E2BComputerDriver.name);
+
+  constructor(private readonly options: E2BComputerDriverOptions) {}
+
+  isEnabled(): boolean {
+    return this.options.apiKey.length > 0;
+  }
+
+  async execute(
+    request: ComputerActionRequest,
+    context?: ComputerExecutionContext,
+  ): Promise<ComputerExecutionResult> {
+    const sessionId = context?.sessionId;
+    const timeoutMs = this.options.timeoutMs;
+    const idleTimeoutMs = this.options.idleTimeoutMs;
+
+    const { sandbox } = sessionId
+      ? await getOrCreateComputerSandbox({
+          sandboxApi: Sandbox,
+          apiKey: this.options.apiKey,
+          sessionId,
+          timeoutMs,
+          idleTimeoutMs,
+          createSandbox: (
+            sandboxApi,
+            apiKey,
+            sandboxSessionId,
+            aliveTimeoutMs,
+          ) =>
+            sandboxApi.create({
+              apiKey,
+              timeoutMs: aliveTimeoutMs,
+              resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
+              metadata: {
+                [COMPUTER_SESSION_METADATA_KEY]: sandboxSessionId,
+              },
+            }),
+        })
+      : {
+          sandbox: await Sandbox.create({
+            apiKey: this.options.apiKey,
+            timeoutMs,
+            resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
+          }),
+        };
+
+    // Without a session the desktop must not outlive this call
+    const keepWarm = Boolean(sessionId);
+
+    try {
+      return await this.performAction(sandbox, request);
+    } finally {
+      if (!keepWarm) {
+        await sandbox.kill().catch(() => undefined);
+      }
+    }
+  }
+
+  private async performAction(
+    sandbox: Sandbox,
+    request: ComputerActionRequest,
+  ): Promise<ComputerExecutionResult> {
+    const { action } = request;
+
+    switch (action) {
+      case 'open': {
+        if (!request.url) {
+          return {
+            summary: 'open requires a url',
+            files: [],
+            error: 'missing url',
+          };
+        }
+
+        // websocket-client is not in the desktop image, and the DOM text path
+        // needs it. Best effort: without it we fall back to the window title.
+        await sandbox.commands
+          .run(
+            'python3 -c "import websocket" 2>/dev/null || pip3 install --quiet websocket-client',
+            { timeoutMs: 120_000 },
+          )
+          .catch(() => undefined);
+
+        const cdpUp = await this.isCdpReachable(sandbox);
+
+        if (!cdpUp) {
+          await sandbox.commands.run(launchChromeCommand(), {
+            timeoutMs: 10_000,
+          });
+        }
+
+        await this.waitForCdp(sandbox);
+
+        // A new tab, so an already-running browser keeps its cookies and logins
+        await sandbox.commands
+          .run(
+            `curl -s --max-time 10 -X PUT "http://127.0.0.1:${CHROME_CDP_PORT}/json/new?${encodeURIComponent(request.url)}" -o /dev/null`,
+            { timeoutMs: 15_000 },
+          )
+          .catch(() => undefined);
+
+        await sandbox.wait(COMPUTER_NAVIGATE_SETTLE_MS);
+
+        return this.describeScreen(sandbox, `Opened ${request.url}`);
+      }
+
+      case 'click': {
+        if (request.x === undefined || request.y === undefined) {
+          return {
+            summary: 'click requires x and y',
+            files: [],
+            error: 'missing coordinates',
+          };
+        }
+
+        await sandbox.leftClick(request.x, request.y);
+        await sandbox.wait(COMPUTER_ACTION_SETTLE_MS);
+
+        return this.describeScreen(
+          sandbox,
+          `Clicked at (${request.x}, ${request.y})`,
+        );
+      }
+
+      case 'move': {
+        if (request.x === undefined || request.y === undefined) {
+          return {
+            summary: 'move requires x and y',
+            files: [],
+            error: 'missing coordinates',
+          };
+        }
+
+        await sandbox.moveMouse(request.x, request.y);
+
+        return { summary: `Moved to (${request.x}, ${request.y})`, files: [] };
+      }
+
+      case 'type': {
+        if (!request.text) {
+          return {
+            summary: 'type requires text',
+            files: [],
+            error: 'missing text',
+          };
+        }
+
+        // Chunked so long text does not drop characters
+        await sandbox.write(request.text, { chunkSize: 50, delayInMs: 10 });
+        await sandbox.wait(COMPUTER_ACTION_SETTLE_MS);
+
+        return this.describeScreen(
+          sandbox,
+          `Typed ${request.text.length} characters`,
+        );
+      }
+
+      case 'key': {
+        if (!request.keys?.length) {
+          return {
+            summary: 'key requires keys',
+            files: [],
+            error: 'missing keys',
+          };
+        }
+
+        await sandbox.press(request.keys);
+        await sandbox.wait(COMPUTER_ACTION_SETTLE_MS);
+
+        return this.describeScreen(
+          sandbox,
+          `Pressed ${request.keys.join('+')}`,
+        );
+      }
+
+      case 'scroll': {
+        const amount = Math.abs(request.amount ?? 5);
+        const direction = (request.amount ?? 0) < 0 ? 'down' : 'up';
+
+        await sandbox.scroll(direction, amount);
+        await sandbox.wait(COMPUTER_ACTION_SETTLE_MS);
+
+        return this.describeScreen(
+          sandbox,
+          `Scrolled ${direction} by ${amount}`,
+        );
+      }
+
+      case 'wait': {
+        const durationMs = Math.min(request.durationMs ?? 2_000, 30_000);
+
+        await sandbox.wait(durationMs);
+
+        return this.describeScreen(sandbox, `Waited ${durationMs}ms`);
+      }
+
+      case 'exec': {
+        if (!request.command) {
+          return {
+            summary: 'exec requires a command',
+            files: [],
+            error: 'missing command',
+          };
+        }
+
+        // A shell command is the only way to install software in the sandbox,
+        // which some logins require (a desktop launcher, for example).
+        const execution = await sandbox.commands
+          .run(request.command, { timeoutMs: this.options.timeoutMs })
+          .catch((error: unknown) => ({
+            exitCode: -1,
+            stdout: '',
+            stderr: error instanceof Error ? error.message : String(error),
+          }));
+
+        const stdout = (execution.stdout ?? '').trim();
+        const stderr = (execution.stderr ?? '').trim();
+        const exitCode = execution.exitCode ?? -1;
+
+        // Output is capped so one noisy command cannot flood the context
+        const output = [
+          `exit ${exitCode}`,
+          stdout ? `stdout:\n${stdout.slice(0, 8_000)}` : '',
+          stderr ? `stderr:\n${stderr.slice(0, 4_000)}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        return {
+          summary: `Ran command (exit ${exitCode})`,
+          text: output,
+          files: [],
+          error: exitCode === 0 ? undefined : `command exited ${exitCode}`,
+        };
+      }
+
+      case 'eval': {
+        if (!request.expression) {
+          return {
+            summary: 'eval requires an expression',
+            files: [],
+            error: 'missing expression',
+          };
+        }
+
+        // Clicking by pixel is guesswork; evaluating a selector in the page is
+        // exact. This is the reliable path for finding and activating elements.
+        const evaluation = await this.evaluateInPage(
+          sandbox,
+          request.expression,
+        );
+
+        if (evaluation.error) {
+          return {
+            summary: 'Page evaluation failed',
+            text: evaluation.error,
+            files: [],
+            error: evaluation.error,
+          };
+        }
+
+        await sandbox.wait(COMPUTER_ACTION_SETTLE_MS);
+
+        const screen = await this.describeScreen(
+          sandbox,
+          `Evaluated expression in page`,
+        );
+
+        return {
+          ...screen,
+          text: [
+            evaluation.value ? `result:\n${evaluation.value}` : '',
+            screen.text ? `page text:\n${screen.text}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+        };
+      }
+
+      case 'read_text': {
+        return this.describeScreen(sandbox, 'Read the screen');
+      }
+
+      case 'screenshot': {
+        return this.describeScreen(sandbox, 'Took a screenshot', {
+          includeScreenshot: true,
+        });
+      }
+
+      default: {
+        return {
+          summary: `Unsupported action`,
+          files: [],
+          error: `unknown action`,
+        };
+      }
+    }
+  }
+
+  private async isCdpReachable(sandbox: Sandbox): Promise<boolean> {
+    try {
+      const execution = await sandbox.commands.run(
+        `curl -s --max-time 3 http://127.0.0.1:${CHROME_CDP_PORT}/json/version`,
+        { timeoutMs: 8_000 },
+      );
+
+      return (execution.stdout ?? '').includes('Browser');
+    } catch {
+      return false;
+    }
+  }
+
+  // Runs an expression in the frontmost page over CDP. The script is
+  // base64-encoded so no shell quoting can mangle the user's JavaScript.
+  private async evaluateInPage(
+    sandbox: Sandbox,
+    expression: string,
+  ): Promise<{ value?: string; error?: string }> {
+    const script = `
+import json
+import sys
+import urllib.request
+
+try:
+    targets = json.load(urllib.request.urlopen("http://127.0.0.1:${CHROME_CDP_PORT}/json", timeout=5))
+except Exception as error:
+    print("CDP_UNAVAILABLE:" + str(error)[:200])
+    sys.exit(0)
+
+pages = [target for target in targets if target.get("type") == "page"]
+if not pages:
+    print("CDP_NO_PAGE")
+    sys.exit(0)
+
+page = pages[0]
+
+try:
+    import websocket
+except ImportError:
+    print("CDP_NO_WEBSOCKET")
+    sys.exit(0)
+
+try:
+    connection = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=30)
+    connection.send(json.dumps({
+        "id": 1,
+        "method": "Runtime.evaluate",
+        "params": {
+            "expression": ${JSON.stringify(expression)},
+            "returnByValue": True,
+            "awaitPromise": True,
+        },
+    }))
+
+    while True:
+        message = json.loads(connection.recv())
+        if message.get("id") != 1:
+            continue
+
+        result = message.get("result", {})
+
+        if "exceptionDetails" in result:
+            details = result["exceptionDetails"]
+            text = details.get("exception", {}).get("description") or details.get("text") or "unknown error"
+            print("EXCEPTION:" + str(text)[:2000])
+            break
+
+        value = result.get("result", {}).get("value")
+        print("VALUE:" + json.dumps(value)[:20000])
+        break
+
+    connection.close()
+except Exception as error:
+    print("CDP_ERROR:" + str(error)[:500])
+`;
+
+    const encodedScript = Buffer.from(script, 'utf8').toString('base64');
+
+    try {
+      const execution = await sandbox.commands.run(
+        `echo ${encodedScript} | base64 -d | python3 -`,
+        { timeoutMs: 60_000 },
+      );
+
+      const stdout = execution.stdout ?? '';
+
+      if (stdout.includes('CDP_UNAVAILABLE')) {
+        return { error: 'The browser is not running with remote debugging.' };
+      }
+
+      if (stdout.includes('CDP_NO_PAGE')) {
+        return { error: 'No page is open in the browser.' };
+      }
+
+      if (stdout.includes('CDP_NO_WEBSOCKET')) {
+        return { error: 'websocket-client is not installed in the sandbox.' };
+      }
+
+      const exceptionLine = stdout
+        .split('\n')
+        .find((line) => line.startsWith('EXCEPTION:'));
+
+      if (exceptionLine) {
+        return { error: exceptionLine.slice('EXCEPTION:'.length) };
+      }
+
+      const valueLine = stdout
+        .split('\n')
+        .find((line) => line.startsWith('VALUE:'));
+
+      if (valueLine) {
+        return { value: valueLine.slice('VALUE:'.length) };
+      }
+
+      const errorLine = stdout
+        .split('\n')
+        .find((line) => line.startsWith('CDP_ERROR:'));
+
+      return {
+        error: errorLine
+          ? errorLine.slice('CDP_ERROR:'.length)
+          : 'The page evaluation returned no result.',
+      };
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  // Chrome needs several seconds to open the debugging port; polling beats a
+  // fixed sleep that is either too short (empty text) or too slow.
+  private async waitForCdp(sandbox: Sandbox): Promise<boolean> {
+    try {
+      await sandbox.commands.run(
+        `for attempt in $(seq 1 40); do ` +
+          `curl -s --max-time 2 http://127.0.0.1:${CHROME_CDP_PORT}/json/version ` +
+          '>/dev/null 2>&1 && exit 0; sleep 1; done; exit 1',
+        { timeoutMs: 60_000 },
+      );
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Every action answers with the same observation shape: what happened plus the
+  // current screen text. The model only pays for an image when it asks for one.
+  private async describeScreen(
+    sandbox: Sandbox,
+    summary: string,
+    options?: { includeScreenshot?: boolean },
+  ): Promise<ComputerExecutionResult> {
+    const screen = await readScreenText(sandbox);
+    const windowTitle =
+      screen.windowTitle ?? (await readActiveWindowTitle(sandbox));
+
+    const files = options?.includeScreenshot
+      ? [await this.takeScreenshot(sandbox)]
+      : [];
+
+    const textNote = screen.text
+      ? undefined
+      : screen.reason === 'cdp_unavailable'
+        ? 'Screen text unavailable: the browser was not started with remote debugging. Use screenshot to see the page.'
+        : 'Screen text unavailable. Use screenshot to see the page.';
+
+    return {
+      summary: textNote ? `${summary}. ${textNote}` : summary,
+      text: screen.text,
+      windowTitle,
+      files,
+    };
+  }
+
+  private async takeScreenshot(sandbox: Sandbox) {
+    const raw = await sandbox.screenshot();
+
+    return {
+      filename: `screen-${Date.now()}.png`,
+      // screenshot() returns a Uint8Array, not a Buffer
+      content: Buffer.from(raw),
+      mimeType: 'image/png',
+    };
+  }
+
+  async releaseSession(sessionId: string): Promise<void> {
+    await releaseComputerSandboxes(Sandbox, this.options.apiKey, sessionId);
+  }
+
+  async sweepExpiredSessions(maxAgeMs: number): Promise<number> {
+    return sweepExpiredComputerSandboxes(
+      Sandbox,
+      this.options.apiKey,
+      maxAgeMs,
+    );
+  }
+}

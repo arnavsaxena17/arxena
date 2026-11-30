@@ -14,7 +14,7 @@ import {
   readRowProfile,
   type RowProfile,
 } from 'src/engine/core-modules/candidate-sourcing/services/profile-fetch/profile-row-fields.util';
-import { BrightDataPersonFitFilterService } from 'src/engine/core-modules/bright-data/services/bright-data-person-fit-filter.service';
+import { SourcingJudgeService } from 'src/engine/core-modules/judge/sourcing-judge.service';
 import { profileMatchesCompany } from 'src/engine/core-modules/tool/tools/fetch-profiles-tool/utils/profile-match.util';
 import {
   LinkedinProfileResolverService,
@@ -149,7 +149,7 @@ export class FetchProfilesService {
     @Optional()
     private readonly linkedinProfileResolverService?: LinkedinProfileResolverService,
     @Optional()
-    private readonly personFitFilterService?: BrightDataPersonFitFilterService,
+    private readonly sourcingJudgeService?: SourcingJudgeService,
   ) {}
 
   async fetch(input: FetchProfilesInput): Promise<FetchProfilesResult> {
@@ -518,14 +518,15 @@ export class FetchProfilesService {
   }): Promise<ResolvedLinkedinProfile | undefined> {
     const companyName = target.companyName ?? '';
 
-    if (isDefined(this.personFitFilterService)) {
+    if (isDefined(this.sourcingJudgeService)) {
       try {
-        const judgements = await this.personFitFilterService.judge({
-          workspaceId,
-          company: companyName,
-          alternateNames: [],
-          roles: [target.title ?? ''].filter((role) => role !== ''),
-          candidates: profiles.map((profile) => ({
+        const judgements = await this.sourcingJudgeService.judge({
+          entity: 'people',
+          target: {
+            company: companyName,
+            roles: [target.title ?? ''].filter((role) => role !== ''),
+          },
+          subjects: profiles.map((profile) => ({
             id: profile.linkedinUrl,
             name: target.name,
             title: profile.title,

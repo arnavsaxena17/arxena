@@ -5,6 +5,8 @@ import { isNonEmptyString } from '@sniptt/guards';
 import { LinkedinProfileResolverService } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/linkedin-profile-resolver.service';
 import {
   ResolveLinkedinUrlToolInputZodSchema,
+  linkedinResolutionFlags,
+  resolveLinkedinResolutionOrder,
   type ResolveLinkedinUrlToolInput,
 } from 'src/engine/core-modules/tool/tools/resolve-linkedin-url-tool/types/resolve-linkedin-url-tool-input.type';
 import { type ToolExecutionContext } from 'src/engine/core-modules/tool/types/tool-execution-context.type';
@@ -21,7 +23,7 @@ export class ResolveLinkedinUrlTool implements Tool {
   ) {}
 
   description =
-    'Resolve a person to their LinkedIn URL from a name and company (optionally a title). Use it for rows that only have a name, or when a snapshot has no LinkedIn URL. Returns candidate profiles with linkedinUrl, title, companyName, relation (current / past / unknown), via (bright_data / google) and evidence; it does NOT fetch the full profile. Prefer a current-relation candidate; a past candidate is an alumnus, not the current role holder, so do not present one as the current contact without saying so.';
+    'Resolve a person to their LinkedIn URL from a name and company (optionally a title). Use it for rows that only have a name, or when a snapshot has no LinkedIn URL. Returns candidate profiles with linkedinUrl, title, companyName, relation (current / past / unknown), via (bright_data / google) and evidence; it does NOT fetch the full profile. Prefer a current-relation candidate; a past candidate is an alumnus, not the current role holder, so do not present one as the current contact without saying so. Pass order to choose the provider: bright_data_first (default) asks SERP only when Bright Data finds nobody, serp_first skips Bright Data, both runs the two in parallel at full cost.';
   inputSchema = ResolveLinkedinUrlToolInputZodSchema;
 
   async execute(
@@ -55,11 +57,13 @@ export class ResolveLinkedinUrlTool implements Tool {
     }
 
     try {
+      const order = resolveLinkedinResolutionOrder(input.order);
       const { profiles, spentUsd, errors } =
         await this.linkedinProfileResolverService.resolve({
           name: input.name,
           companyNames: companies,
           title: input.title,
+          ...linkedinResolutionFlags(order),
         });
       const current = profiles.filter(
         (profile) => profile.companyRelation !== 'past',
@@ -76,6 +80,7 @@ export class ResolveLinkedinUrlTool implements Tool {
           name: input.name,
           company: companies[0],
           title: input.title ?? '',
+          order,
           bestLinkedinUrl: best?.linkedinUrl ?? '',
           currentCount: current.length,
           pastCount: profiles.length - current.length,

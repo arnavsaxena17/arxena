@@ -39,4 +39,10 @@ export type BrowsingContextType =
       functionRoot: string | null;
       titleQuery: string | null;
       searchTerm: string | null;
+    }
+  // Not a page the user is looking at: this marks the transport. It rides in
+  // browsingContext because that value is already persisted on the thread and
+  // replayed on every resumed turn, which is what keeps the channel sticky.
+  | {
+      type: 'whatsapp';
     };

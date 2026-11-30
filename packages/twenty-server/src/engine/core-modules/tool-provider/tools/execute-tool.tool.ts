@@ -1,5 +1,6 @@
 import { MCP_TOOL_DESCRIPTIONS } from 'src/engine/core-modules/arxena-tools/constants/mcp-tool-descriptions.const';
 import { jsonSchema } from 'ai';
+import { type ToolResultOutput } from '@ai-sdk/provider-utils';
 import { type JSONSchema7 } from 'json-schema';
 import { z } from 'zod';
 
@@ -10,6 +11,30 @@ import { coerceExecuteToolArguments } from 'src/engine/core-modules/tool-provide
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 
 export const EXECUTE_TOOL_TOOL_NAME = 'execute_tool';
+
+// Loads the bytes of a file a tool produced, so an image can be handed to the
+// model instead of a URL it cannot open.
+export type ToolImageLoader = (args: {
+  fileId: string;
+  mimeType: string;
+}) => Promise<{ data: string; mediaType: string } | null>;
+
+type ToolOutputFile = {
+  fileId?: string;
+  mimeType?: string;
+  filename?: string;
+};
+
+const collectImageFiles = (output: ToolOutput): ToolOutputFile[] => {
+  const result = output.result as { files?: ToolOutputFile[] } | undefined;
+
+  return (result?.files ?? []).filter(
+    (file) =>
+      typeof file.fileId === 'string' &&
+      typeof file.mimeType === 'string' &&
+      file.mimeType.startsWith('image/'),
+  );
+};
 
 const executeToolInputZodSchema = z.object({
   toolName: z.string().describe('Exact tool name. Do not guess.'),
@@ -57,6 +82,9 @@ export const createExecuteToolTool = (
     excludeTools?: Set<string>;
     compactOutput?: boolean;
     spillLargeOutput?: boolean;
+    // When set, image files in a tool result are sent to the model as image
+    // parts. Without it the model only sees a file URL it cannot open.
+    loadImage?: ToolImageLoader;
   },
 ) => ({
   description: MCP_TOOL_DESCRIPTIONS.execute_tool,
@@ -86,4 +114,59 @@ export const createExecuteToolTool = (
         }),
     );
   },
+  // A tool reached through execute_tool (the computer tool, for example) has
+  // its own toModelOutput bypassed, so images are lifted here instead.
+  ...(options?.loadImage && {
+    toModelOutput: async ({
+      output,
+    }: {
+      output: ToolOutput;
+    }): Promise<ToolResultOutput> => {
+      const imageFiles = collectImageFiles(output);
+      const content: Array<
+        | { type: 'text'; text: string }
+        | { type: 'image-data'; data: string; mediaType: string }
+      > = [];
+
+      const summary = [
+        output.message,
+        output.error ? `error: ${output.error}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      content.push({ type: 'text', text: summary });
+
+      const result = output.result as
+        | { text?: string; summary?: string }
+        | undefined;
+
+      if (result?.text) {
+        content.push({ type: 'text', text: result.text });
+      }
+
+      for (const file of imageFiles) {
+        const loaded = await options.loadImage!({
+          fileId: file.fileId!,
+          mimeType: file.mimeType!,
+        });
+
+        if (!loaded) {
+          content.push({
+            type: 'text',
+            text: `[image ${file.filename ?? file.fileId} could not be loaded]`,
+          });
+          continue;
+        }
+
+        content.push({
+          type: 'image-data',
+          data: loaded.data,
+          mediaType: loaded.mediaType,
+        });
+      }
+
+      return { type: 'content', value: content };
+    },
+  }),
 });

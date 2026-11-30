@@ -63,6 +63,7 @@ import {
   DEFAULT_RECOMMENDED_MODELS,
   DEFAULT_SMART_MODELS,
 } from 'src/engine/metadata-modules/ai/ai-models/utils/load-default-model-preferences.util';
+import { DEFAULT_DECISION_WIRE_MODEL } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
 
 export class ConfigVariables {
   @ConfigVariablesMetadata({
@@ -791,6 +792,45 @@ export class ConfigVariables {
   @IsOptional()
   @CastToPositiveNumber()
   CODE_INTERPRETER_SESSION_MAX_AGE_MS = 86_400_000;
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.COMPUTER_CONFIG,
+    description:
+      'Enable the computer tool: a sandboxed graphical desktop with a browser the agent can operate',
+    type: ConfigVariableType.BOOLEAN,
+  })
+  @IsOptional()
+  COMPUTER_ENABLED = false;
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.COMPUTER_CONFIG,
+    description:
+      'Timeout in milliseconds for a single desktop action (default: 120000)',
+    type: ConfigVariableType.NUMBER,
+  })
+  @IsOptional()
+  @CastToPositiveNumber()
+  COMPUTER_TIMEOUT_MS = 120_000;
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.COMPUTER_CONFIG,
+    description:
+      'Idle lifetime in milliseconds for a reused desktop; refreshed on each action and reclaimed after this period of inactivity (default: 300000)',
+    type: ConfigVariableType.NUMBER,
+  })
+  @IsOptional()
+  @CastToPositiveNumber()
+  COMPUTER_IDLE_TIMEOUT_MS = 300_000;
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.COMPUTER_CONFIG,
+    description:
+      'Maximum age in milliseconds a reused desktop is kept before garbage collection reclaims it (default: 3600000, one hour, well under the E2B sandbox lifetime cap)',
+    type: ConfigVariableType.NUMBER,
+  })
+  @IsOptional()
+  @CastToPositiveNumber()
+  COMPUTER_SESSION_MAX_AGE_MS = 3_600_000;
 
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.ANALYTICS_CONFIG,
@@ -1832,11 +1872,20 @@ export class ConfigVariables {
     group: ConfigVariablesGroup.LLM,
     isSensitive: true,
     description:
-      'API key for OpenRouter (openai-compatible gateway and TypeSafe Jev decisions)',
+      'API key for OpenRouter (openai-compatible gateway and the decisions API)',
     type: ConfigVariableType.STRING,
   })
   @IsOptional()
   OPENROUTER_API_KEY?: string;
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.LLM,
+    description:
+      'Decision model slug used by the decisions API (e.g. typesafe/jev-1.14, cloudflare/clef-flash, inception/mercury-decide, liquid/d1.2). Callers store the "decisions" pseudo id, so changing this needs no data migration.',
+    type: ConfigVariableType.STRING,
+  })
+  @IsOptional()
+  DECISIONS_MODEL: string = DEFAULT_DECISION_WIRE_MODEL;
 
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.LLM,
@@ -2555,7 +2604,9 @@ export class ConfigVariables {
     type: ConfigVariableType.BOOLEAN,
   })
   @IsOptional()
-  IS_SEARCH_EXA_ENABLED = true;
+  // Off until Exa is wired into run_sourcing_query; set true to expose the
+  // app's tool to the agent again
+  IS_SEARCH_EXA_ENABLED = false;
 
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.ARXENA,

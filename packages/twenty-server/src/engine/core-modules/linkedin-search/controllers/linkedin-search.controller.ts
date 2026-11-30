@@ -11,16 +11,12 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import {
-  parseWorkspaceMemberLinkedinProfile,
-  workspaceMemberLinkedinProfileMatchesAccountId,
-  type LinkedInSearchType,
-} from 'twenty-shared';
+import { type LinkedInSearchType } from 'twenty-shared';
 
 import { LinkedinParameterResolver } from 'src/engine/core-modules/candidate-search/utils/linkedin-parameter-resolver.util';
+import type { SearchQuerySet } from 'src/engine/core-modules/linkedin-query-generation/types/linkedin-query-generation.types';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
 import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
-import type { SearchQuerySet } from 'src/engine/core-modules/linkedin-query-generation/types/linkedin-query-generation.types';
 
 import { WorkspaceMemberUnipileService } from '../../arx-chat/services/workspace-member-unipile.service';
 import { WorkspaceQueryService } from '../../workspace-modifications/workspace-modifications.service';
@@ -47,23 +43,15 @@ import {
   type LinkedInSearchUrlCategory,
 } from '../utils/classify-linkedin-search-url.util';
 import {
-  formatUnavailableLinkedinSearchModeMessage,
-  isLinkedinSearchMode,
-  resolveLinkedinSearchMode,
+  LinkedinSearchModeUnavailableError,
   type LinkedinSearchCategory,
-  type LinkedinSearchModeAvailability,
+  type ResolvedLinkedinSearchMode,
 } from '../utils/linkedin-search-mode.util';
 import {
   mapLinkedinQuerySetToSearchParameters,
   splitLinkedinFacetDisplay,
 } from '../utils/map-linkedin-query-set-to-search-parameters.util';
 import { type UnipileUserRelationsList } from '../utils/unipile-user-relations.util';
-
-type ResolvedLinkedinSearchMode = {
-  accountId: string;
-  mode: LinkedInSearchType;
-  availability: LinkedinSearchModeAvailability;
-};
 
 @Controller('linkedin-search')
 export class LinkedInSearchController {
@@ -130,7 +118,7 @@ export class LinkedInSearchController {
       }
 
       return linkedinAccountId;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(
         `Error getting LinkedIn account ID from token: ${error}`,
       );
@@ -175,7 +163,7 @@ export class LinkedInSearchController {
         `LinkedIn search completed successfully. Found ${result.items.length} results.`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('LinkedIn search failed', error);
       if (error instanceof HttpException) {
         throw error;
@@ -189,100 +177,36 @@ export class LinkedInSearchController {
 
   // Seats come from the stored workspace member profile (`linkedinProfile.me`)
   // of the member who owns the account, so no Unipile call is made here
-  private async findStoredLinkedinProfile(
-    accountId: string,
-    headers: any,
-  ): Promise<unknown> {
-    const apiToken = this.extractApiToken(headers);
-    if (!apiToken) {
-      return null;
-    }
-
-    try {
-      const workspaceId =
-        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-      if (!workspaceId) {
-        return null;
-      }
-
-      const profiles =
-        await this.workspaceQueryService.listWorkspaceMemberLinkedinUnipileProfiles(
-          workspaceId,
-        );
-      const owner = profiles.find(
-        (profile) => profile.linkedinUnipileAccountId === accountId,
-      );
-      const stored = parseWorkspaceMemberLinkedinProfile(
-        owner?.linkedinProfile,
-      );
-
-      // A profile fetched for an earlier account says nothing about this one
-      return workspaceMemberLinkedinProfileMatchesAccountId(stored, accountId)
-        ? stored
-        : null;
-    } catch (error) {
-      this.logger.warn(
-        `LinkedIn search mode: stored profile lookup failed for account ${accountId}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-
-      return null;
-    }
-  }
-
+  // Mode resolution lives in LinkedInSearchService so non-HTTP callers share
+  // it; here a refusal becomes a 400
   private async resolveSearchModeOrThrow(
     accountId: string | undefined,
     headers: any,
     category: LinkedinSearchCategory,
     requestedSearchType: unknown,
   ): Promise<ResolvedLinkedinSearchMode> {
-    if (
-      requestedSearchType !== undefined &&
-      requestedSearchType !== null &&
-      !isLinkedinSearchMode(requestedSearchType)
-    ) {
-      throw new HttpException(
-        `searchType must be one of classic, sales_navigator, recruiter (got "${String(requestedSearchType)}")`,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
     const resolvedAccountId = await this.getAccountId(accountId, headers);
-    const linkedinProfile = await this.findStoredLinkedinProfile(
-      resolvedAccountId,
-      headers,
-    );
-    const resolution = resolveLinkedinSearchMode({
-      requested: requestedSearchType ?? undefined,
-      linkedinProfile,
-      category,
-    });
+    const apiToken = this.extractApiToken(headers);
+    const workspaceId = apiToken
+      ? await this.workspaceQueryService
+          .getWorkspaceIdFromToken(apiToken)
+          .catch(() => undefined)
+      : undefined;
 
-    if (!resolution.ok) {
-      throw new HttpException(
-        formatUnavailableLinkedinSearchModeMessage(
-          resolution.requested,
-          category,
-          resolution.availability,
-        ),
-        HttpStatus.BAD_REQUEST,
-      );
+    try {
+      return await this.linkedInSearchService.resolveSearchMode({
+        workspaceId: workspaceId ?? undefined,
+        accountId: resolvedAccountId,
+        category,
+        requestedSearchType,
+      });
+    } catch (error) {
+      if (error instanceof LinkedinSearchModeUnavailableError) {
+        throw new HttpException(error.message, HttpStatus.BAD_REQUEST);
+      }
+
+      throw error;
     }
-
-    return {
-      accountId: resolvedAccountId,
-      mode: resolution.mode,
-      availability: resolution.availability,
-    };
-  }
-
-  private toSearchBody(
-    searchParameters: Record<string, unknown> | undefined,
-  ): Record<string, unknown> {
-    const { api: _api, category: _category, ...rest } = searchParameters ?? {};
-
-    return splitLinkedinFacetDisplay(rest).searchParameters;
   }
 
   /**
@@ -343,44 +267,19 @@ export class LinkedInSearchController {
         'people',
         body?.searchType,
       );
-    const request = this.toSearchBody(body?.searchParameters);
-    const options = { cursor, limit };
-
     this.logger.log(
       `Searching people on LinkedIn (${mode}) for account: ${resolvedAccountId}`,
     );
 
     try {
-      const result =
-        mode === 'sales_navigator'
-          ? await this.linkedInSearchService.searchPeopleSalesNavigator(
-              request as Omit<
-                LinkedInSalesNavigatorPeopleSearchRequest,
-                'api' | 'category'
-              >,
-              resolvedAccountId,
-              options,
-            )
-          : mode === 'recruiter'
-            ? await this.linkedInSearchService.searchPeopleRecruiter(
-                request as Omit<
-                  LinkedInRecruiterPeopleSearchRequest,
-                  'api' | 'category'
-                >,
-                resolvedAccountId,
-                options,
-              )
-            : await this.linkedInSearchService.searchPeopleClassic(
-                request as Omit<
-                  LinkedInClassicPeopleSearchRequest,
-                  'api' | 'category'
-                >,
-                resolvedAccountId,
-                options,
-              );
-
-      return { ...result, searchType: mode };
-    } catch (error) {
+      return await this.linkedInSearchService.searchPeopleAuto({
+        accountId: resolvedAccountId,
+        mode,
+        searchParameters: body?.searchParameters,
+        cursor,
+        limit,
+      });
+    } catch (error: any) {
       this.logger.error(`LinkedIn ${mode} people search failed`, error);
       if (error instanceof HttpException) {
         throw error;
@@ -415,35 +314,19 @@ export class LinkedInSearchController {
         'companies',
         body?.searchType,
       );
-    const request = this.toSearchBody(body?.searchParameters);
-    const options = { cursor, limit };
-
     this.logger.log(
       `Searching companies on LinkedIn (${mode}) for account: ${resolvedAccountId}`,
     );
 
     try {
-      const result =
-        mode === 'sales_navigator'
-          ? await this.linkedInSearchService.searchCompaniesSalesNavigator(
-              request as Omit<
-                LinkedInSalesNavigatorCompaniesSearchRequest,
-                'api' | 'category'
-              >,
-              resolvedAccountId,
-              options,
-            )
-          : await this.linkedInSearchService.searchCompanies(
-              request as Omit<
-                LinkedInClassicCompaniesSearchRequest,
-                'api' | 'category'
-              >,
-              resolvedAccountId,
-              options,
-            );
-
-      return { ...result, searchType: mode };
-    } catch (error) {
+      return await this.linkedInSearchService.searchCompaniesAuto({
+        accountId: resolvedAccountId,
+        mode,
+        searchParameters: body?.searchParameters,
+        cursor,
+        limit,
+      });
+    } catch (error: any) {
       this.logger.error(`LinkedIn ${mode} company search failed`, error);
       if (error instanceof HttpException) {
         throw error;
@@ -664,7 +547,7 @@ export class LinkedInSearchController {
         `People search completed successfully. Found ${result.items.length} results.`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('LinkedIn people search failed', error);
       if (error instanceof HttpException) {
         throw error;
@@ -723,7 +606,7 @@ export class LinkedInSearchController {
       );
 
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(
         'LinkedIn classic vs raw people search comparison failed',
         error,
@@ -786,7 +669,7 @@ export class LinkedInSearchController {
         `Companies search completed successfully. Found ${result.items.length} results.`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('LinkedIn companies search failed', error);
       if (error instanceof HttpException) {
         throw error;
@@ -830,7 +713,7 @@ export class LinkedInSearchController {
         `Posts search completed successfully. Found ${result.items.length} results.`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('LinkedIn posts search failed', error);
       if (error instanceof HttpException) {
         throw error;
@@ -873,7 +756,7 @@ export class LinkedInSearchController {
         `Projects search completed successfully. Found ${result.items.length} results.`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('LinkedIn jobs search failed', error);
       if (error instanceof HttpException) {
         throw error;
@@ -933,7 +816,7 @@ export class LinkedInSearchController {
         `Sales Navigator people search completed successfully. Found ${result.items.length} results.`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('LinkedIn Sales Navigator people search failed', error);
       if (error instanceof HttpException) {
         throw error;
@@ -996,7 +879,7 @@ export class LinkedInSearchController {
         `Sales Navigator companies search completed successfully. Found ${result.items.length} results.`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(
         'LinkedIn Sales Navigator companies search failed',
         error,
@@ -1055,7 +938,7 @@ export class LinkedInSearchController {
         `Recruiter people search completed successfully. Found ${result.items.length} results.`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('LinkedIn Recruiter people search failed', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1102,7 +985,7 @@ export class LinkedInSearchController {
         `URL search completed successfully. Found ${result.items.length} results.`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('LinkedIn URL search failed', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1148,7 +1031,7 @@ export class LinkedInSearchController {
         `Cursor search completed successfully. Found ${result.items.length} results.`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('LinkedIn cursor search failed', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1190,7 +1073,7 @@ export class LinkedInSearchController {
 
       this.logger.log(`Retrieved ${result.items.length} LinkedIn relations.`);
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('Failed to list LinkedIn relations', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1230,7 +1113,7 @@ export class LinkedInSearchController {
 
       this.logger.log(`Retrieved ${result.items.length} location parameters`);
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('Failed to get LinkedIn location parameters', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1270,7 +1153,7 @@ export class LinkedInSearchController {
 
       this.logger.log(`Retrieved ${result.items.length} industry parameters`);
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('Failed to get LinkedIn industry parameters', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1310,7 +1193,7 @@ export class LinkedInSearchController {
 
       this.logger.log(`Retrieved ${result.items.length} company parameters`);
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('Failed to get LinkedIn company parameters', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1350,7 +1233,7 @@ export class LinkedInSearchController {
 
       this.logger.log(`Retrieved ${result.items.length} school parameters`);
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('Failed to get LinkedIn school parameters', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1390,7 +1273,7 @@ export class LinkedInSearchController {
 
       this.logger.log(`Retrieved ${result.items.length} job title parameters`);
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('Failed to get LinkedIn job title parameters', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1430,7 +1313,7 @@ export class LinkedInSearchController {
 
       this.logger.log(`Retrieved ${result.items.length} skill parameters`);
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('Failed to get LinkedIn skill parameters', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1471,7 +1354,7 @@ export class LinkedInSearchController {
         `Retrieved ${result.items.length} saved searches parameters`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(
         'Failed to get LinkedIn saved searches parameters',
         error,
@@ -1515,7 +1398,7 @@ export class LinkedInSearchController {
         `Retrieved ${result.items.length} recent searches parameters`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(
         'Failed to get LinkedIn recent searches parameters',
         error,
@@ -1557,7 +1440,7 @@ export class LinkedInSearchController {
 
       this.logger.log(`Retrieved ${result.items.length} lead lists`);
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('Failed to get LinkedIn lead lists', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1596,7 +1479,7 @@ export class LinkedInSearchController {
 
       this.logger.log(`Retrieved ${result.items.length} account lists`);
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('Failed to get LinkedIn account lists', error);
       if (error instanceof HttpException) {
         throw error;
@@ -1664,7 +1547,7 @@ export class LinkedInSearchController {
         `Retrieved ${result.items.length} parameters for type: ${apiType}`,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error('Failed to get LinkedIn search parameters', error);
       if (error instanceof HttpException) {
         throw error;

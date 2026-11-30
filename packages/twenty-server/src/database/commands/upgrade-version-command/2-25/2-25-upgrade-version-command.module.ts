@@ -136,6 +136,7 @@ import { EnsureClassifyAndUpsertLocalPlacesLogicFunctionCommand } from 'src/data
 import { SeedClassifyAndUpsertLocalPlacesWorkflowCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000144-seed-classify-and-upsert-local-places-workflow.command';
 import { ResyncClassifyAndUpsertLocalPlacesCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000145-resync-classify-and-upsert-local-places.command';
 import { SetOutreachCalendarSlotsToThirtyMinutesCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000146-set-outreach-calendar-slots-to-thirty-minutes.command';
+import { RenameJevModelToDecisionsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000193-rename-jev-model-to-decisions.command';
 import { ResyncOutreachReplyProfileFetchCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000147-resync-outreach-reply-profile-fetch.command';
 import { StampProspectEnrichmentOnLinkedinProfileFetchCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000148-stamp-prospect-enrichment-on-linkedin-profile-fetch.command';
 import { SyncWorkspaceMemberExtensionPresenceFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000149-sync-workspace-member-extension-presence-fields.command';
@@ -154,6 +155,7 @@ import { SyncSearchSkillListBuildingCommand } from 'src/database/commands/upgrad
 import { SyncSearchSkillBrightDataLudicrousOnlyCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000172-sync-search-skill-bright-data-ludicrous-only.command';
 import { AddCompanyOtherFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000170-add-company-other-fields.command';
 import { SyncStandardSkillsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000181-sync-standard-skills.command';
+import { SyncStandardSkillsRunSourcingQueryCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793900000000-sync-standard-skills-run-sourcing-query.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
 import { SyncSearchPeopleForCompanyIcpDescriptionCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000185-sync-search-people-for-company-icp-description.command';
 import { AddCompanyGoogleMapsLinkCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000186-add-company-google-maps-link.command';
@@ -339,6 +341,7 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     SeedClassifyAndUpsertLocalPlacesWorkflowCommand,
     ResyncClassifyAndUpsertLocalPlacesCommand,
     SetOutreachCalendarSlotsToThirtyMinutesCommand,
+    RenameJevModelToDecisionsCommand,
     ResyncOutreachReplyProfileFetchCommand,
     StampProspectEnrichmentOnLinkedinProfileFetchCommand,
     SyncWorkspaceMemberExtensionPresenceFieldsCommand,
@@ -377,6 +380,7 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     SyncSpreadsheetImportSkillCommand,
     StandardSkillSyncService,
     SyncStandardSkillsCommand,
+    SyncStandardSkillsRunSourcingQueryCommand,
     AddGenerateSampleLinkedinMessageCommandMenuItemsCommand,
     AddOutreachDraftTemplatesCommand,
     RenameSearchSkillToSourcingCommand,

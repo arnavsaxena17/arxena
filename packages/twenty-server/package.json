@@ -37,6 +37,7 @@
     "@blocknote/server-util": "^0.51.4",
     "@clickhouse/client": "^1.18.1",
     "@e2b/code-interpreter": "^2.6.0",
+    "@e2b/desktop": "^2.5.0",
     "@elastic/elasticsearch": "^8.17.0",
     "@envelop/core": "4.0.3",
     "@faker-js/faker": "9.8.0",

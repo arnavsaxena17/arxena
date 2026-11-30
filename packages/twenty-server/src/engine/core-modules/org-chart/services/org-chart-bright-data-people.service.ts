@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 
 import { BrightDataBusinessSearchService } from 'src/engine/core-modules/bright-data/services/bright-data-business-search.service';
 import { mapBrightDataPersonToSearchItem } from 'src/engine/core-modules/bright-data/utils/bright-data-business-search.util';
-import { BrightDataLudicrousSearchService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-search.service';
 import { matchesBrightDataCompanyName } from 'src/engine/core-modules/org-chart/utils/match-bright-data-company-name.util';
 
 export type OrgChartBrightDataPeopleInput = {
@@ -28,7 +27,6 @@ export type OrgChartBrightDataPeopleResult = {
 export class OrgChartBrightDataPeopleService {
   constructor(
     private readonly brightDataBusinessSearchService: BrightDataBusinessSearchService,
-    private readonly brightDataLudicrousSearchService: BrightDataLudicrousSearchService,
   ) {}
 
   async findPeopleAtCompany(
@@ -40,16 +38,14 @@ export class OrgChartBrightDataPeopleService {
 
     const documents =
       mode === 'ludicrous'
-        ? (
-            await this.brightDataLudicrousSearchService.searchNaturalLanguage({
-              workspaceId: input.workspaceId,
-              projectId: 'org-chart',
-              entity: 'people',
-              rawQuery: request,
-              maxBudgetUsd: input.maxBudgetUsd ?? 0.5,
-              targetCount: limit,
-            })
-          ).result
+        ? await this.brightDataBusinessSearchService.searchNaturalLanguage({
+            workspaceId: input.workspaceId,
+            projectId: 'org-chart',
+            entity: 'people',
+            rawQuery: request,
+            maxBudgetUsd: input.maxBudgetUsd ?? 0.5,
+            targetCount: limit,
+          })
         : await this.brightDataBusinessSearchService.search({
             entity: 'people',
             mode,

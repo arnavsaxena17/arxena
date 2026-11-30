@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 
 import { type ToolSet, jsonSchema } from 'ai';
+import { type ToolResultOutput } from '@ai-sdk/provider-utils';
 import { type APP_LOCALES } from 'twenty-shared/translations';
 
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
@@ -196,6 +197,41 @@ export class ToolRegistryService {
         execute: options?.wrapWithErrorContext
           ? wrapWithErrorHandler(descriptor.name, executeFn)
           : executeFn,
+        // Media-producing tools (screenshots) must reach the model as bytes.
+        // The SDK sends a plain JSON result otherwise, which drops the image.
+        ...(descriptor.toModelOutput && {
+          toModelOutput: async ({
+            output,
+          }: {
+            output: ToolOutput;
+          }): Promise<ToolResultOutput> => {
+            const content = await descriptor.toModelOutput!(output, {
+              workspaceId: context.workspaceId,
+              roleId: context.roleId,
+              userId: context.userId,
+              userWorkspaceId: context.userWorkspaceId,
+              threadId: context.threadId,
+              turnId: context.turnId,
+              projectId: context.projectId,
+              onCodeExecutionUpdate: context.onCodeExecutionUpdate,
+              onToolProgress: context.onToolProgress,
+              toolConfigs: context.toolConfigs,
+            });
+
+            return {
+              type: 'content',
+              value: content.map((item) =>
+                item.type === 'image'
+                  ? {
+                      type: 'image-data' as const,
+                      data: item.data,
+                      mediaType: item.mediaType,
+                    }
+                  : { type: 'text' as const, text: item.text },
+              ),
+            };
+          },
+        }),
       };
     }
 

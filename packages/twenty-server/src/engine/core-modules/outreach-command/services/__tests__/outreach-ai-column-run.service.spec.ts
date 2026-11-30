@@ -16,7 +16,7 @@ const buildRow = (
 const FILTER = {
   name: 'Is CEO',
   prompt: 'CEO?',
-  selectedModel: 'jev',
+  selectedModel: 'decisions',
   fields: [{ name: 'isCeo', type: 'boolean' as const }],
   selectedMetadataFields: ['name', 'jobTitle'],
 };

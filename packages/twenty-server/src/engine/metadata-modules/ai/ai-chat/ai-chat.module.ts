@@ -32,6 +32,7 @@ import { WorkflowToolsModule } from 'src/modules/workflow/workflow-tools/workflo
 
 import { AgentChatThreadEntity } from './entities/agent-chat-thread.entity';
 import { StreamAgentChatJob } from './jobs/stream-agent-chat.job';
+import { ResumeWaitingAgentRunJob } from './jobs/resume-waiting-agent-run.job';
 import { AgentChatResolver } from './resolvers/agent-chat.resolver';
 import { AgentChatSubscriptionResolver } from './resolvers/agent-chat-subscription.resolver';
 import { AgentChatCancelSubscriberService } from './services/agent-chat-cancel-subscriber.service';
@@ -84,6 +85,7 @@ import { SystemPromptBuilderService } from './services/system-prompt-builder.ser
     AgentTitleGenerationService,
     ChatExecutionService,
     MessagePruningService,
+    ResumeWaitingAgentRunJob,
     StreamAgentChatJob,
     SystemPromptBuilderService,
     AiGraphqlApiExceptionInterceptor,

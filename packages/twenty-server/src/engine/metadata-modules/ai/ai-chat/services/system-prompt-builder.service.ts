@@ -8,7 +8,6 @@ import {
 
 import { LinkedinUnipileRequestService } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile-request.service';
 import { COMMON_PRELOAD_TOOLS } from 'src/engine/core-modules/tool-provider/constants/common-preload-tools.const';
-import { ToolCategory } from 'twenty-shared/ai';
 import { ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import {
   EXECUTE_TOOL_TOOL_NAME,
@@ -23,10 +22,11 @@ import {
   AgentActorContextService,
   type UserContext,
 } from 'src/engine/metadata-modules/ai/ai-agent-execution/services/agent-actor-context.service';
+import { introLead } from 'src/engine/metadata-modules/ai/ai-chat/constants/campaign-find-rules.const';
 import { CHAT_SYSTEM_PROMPTS } from 'src/engine/metadata-modules/ai/ai-chat/constants/chat-system-prompts.const';
 import { type FlatSkill } from 'src/engine/metadata-modules/flat-skill/types/flat-skill.type';
 import { SkillService } from 'src/engine/metadata-modules/skill/skill.service';
-import { introLead } from 'src/engine/metadata-modules/ai/ai-chat/constants/campaign-find-rules.const';
+import { ToolCategory } from 'twenty-shared/ai';
 
 export type SystemPromptSection = {
   title: string;
@@ -224,12 +224,20 @@ export class SystemPromptBuilderService {
     }>,
     workspaceInstructions?: string,
     userContext?: UserContext,
+    channel?: 'whatsapp',
   ): string {
     const parts: string[] = [
       CHAT_SYSTEM_PROMPTS.CORE,
       CHAT_SYSTEM_PROMPTS.CHAT_UI,
       CHAT_SYSTEM_PROMPTS.RESPONSE_FORMAT,
     ];
+
+    // Channel-specific rules go last so they win over the general formatting
+    // guidance above. Only WhatsApp sets this today; the in-app prompt is
+    // byte-identical to before.
+    if (channel === 'whatsapp') {
+      parts.push(CHAT_SYSTEM_PROMPTS.WHATSAPP);
+    }
     const contextSection = this.buildContextSection({
       userContext,
       workspaceInstructions,

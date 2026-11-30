@@ -1,6 +1,9 @@
 import { type ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/tool-context.type';
-import { createExecuteToolTool } from 'src/engine/core-modules/tool-provider/tools/execute-tool.tool';
+import {
+  createExecuteToolTool,
+  type ToolImageLoader,
+} from 'src/engine/core-modules/tool-provider/tools/execute-tool.tool';
 import { createLearnToolsTool } from 'src/engine/core-modules/tool-provider/tools/learn-tools.tool';
 import {
   createLoadSkillTool,
@@ -11,12 +14,18 @@ import { type SkillService } from 'src/engine/metadata-modules/skill/skill.servi
 type BuildCoreToolSetArgs = {
   toolRegistry: ToolRegistryService;
   toolContext: ToolContext;
-  skillService: Pick<SkillService, 'findFlatSkillsByNames' | 'findAllFlatSkills'>;
+  skillService: Pick<
+    SkillService,
+    'findFlatSkillsByNames' | 'findAllFlatSkills'
+  >;
   workspaceId: string;
   excludeTools: Set<string>;
   skillNote?: SkillNoteFunction;
   // Ask AI compacts and spills large outputs; MCP returns them as-is
   outputOptions?: { compactOutput?: boolean; spillLargeOutput?: boolean };
+  // Lets a tool reached through execute_tool (the computer tool) hand its
+  // screenshots to the model as image parts
+  loadImage?: ToolImageLoader;
 };
 
 // The discovery/execution core shared by Ask AI and the MCP endpoint. Callers add
@@ -29,6 +38,7 @@ export const buildCoreToolSet = ({
   excludeTools,
   skillNote,
   outputOptions,
+  loadImage,
 }: BuildCoreToolSetArgs) => ({
   learnTools: createLearnToolsTool(toolRegistry, toolContext, {
     excludeTools,
@@ -38,6 +48,7 @@ export const buildCoreToolSet = ({
     excludeTools,
     compactOutput: outputOptions?.compactOutput,
     spillLargeOutput: outputOptions?.spillLargeOutput,
+    loadImage,
   }),
   loadSkills: createLoadSkillTool(
     (skillNames) => skillService.findFlatSkillsByNames(skillNames, workspaceId),

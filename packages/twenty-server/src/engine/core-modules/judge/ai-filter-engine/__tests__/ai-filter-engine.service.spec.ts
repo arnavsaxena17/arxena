@@ -55,18 +55,24 @@ const openAiReply = (userContent: string, drop: string[] = []) => ({
 });
 
 const buildEngine = ({
-  jevConfigured = false,
+  decisionsConfigured = false,
   evaluate = jest.fn(),
 }: {
-  jevConfigured?: boolean;
+  decisionsConfigured?: boolean;
   evaluate?: jest.Mock;
 } = {}) => {
-  const jev = { isConfigured: () => jevConfigured, evaluate };
-  const service = new AiFilterEngineService(jev as never);
+  const decisions = {
+    isConfigured: () => decisionsConfigured,
+    resolveWireModel: (model?: string) => model ?? 'typesafe/jev-1.14',
+    evaluate,
+  };
+  const service = new AiFilterEngineService(decisions as never);
   const create = jest.fn();
 
+  // gpt6luna resolves to a deepseek/ slug, which routes through the OpenRouter
+  // client, so stub the client seam rather than one concrete provider.
   jest
-    .spyOn(service as never, 'getOpenAiClient')
+    .spyOn(service as never, 'getChatClient')
     .mockReturnValue({ chat: { completions: { create } } } as never);
 
   return { service, create, evaluate };
@@ -76,19 +82,19 @@ describe('AiFilterEngineService', () => {
   afterEach(() => jest.useRealTimers());
 
   describe('engine choice', () => {
-    it('uses jev only when configured and all required fields are boolean/enum', () => {
-      const { service } = buildEngine({ jevConfigured: true });
+    it('uses decisions only when configured and all required fields are boolean/enum', () => {
+      const { service } = buildEngine({ decisionsConfigured: true });
 
-      expect(
-        service.resolveEngine(baseSpec({ model: 'typesafe-ai/jev' })),
-      ).toBe('jev');
+      expect(service.resolveEngine(baseSpec({ model: 'decisions' }))).toBe(
+        'decisions',
+      );
       expect(service.resolveEngine(baseSpec({ model: 'gpt6luna' }))).toBe(
         'openai',
       );
       expect(
         service.resolveEngine(
           baseSpec({
-            model: 'typesafe-ai/jev',
+            model: 'decisions',
             fields: [{ name: 'note', type: 'text' }],
             keepField: 'note',
           }),
@@ -96,12 +102,12 @@ describe('AiFilterEngineService', () => {
       ).toBe('openai');
     });
 
-    it('falls back to OpenAI when jev has no key', () => {
-      const { service } = buildEngine({ jevConfigured: false });
+    it('falls back to OpenAI when the decisions API has no key', () => {
+      const { service } = buildEngine({ decisionsConfigured: false });
 
-      expect(
-        service.resolveEngine(baseSpec({ model: 'typesafe-ai/jev' })),
-      ).toBe('openai');
+      expect(service.resolveEngine(baseSpec({ model: 'decisions' }))).toBe(
+        'openai',
+      );
     });
   });
 
@@ -249,9 +255,9 @@ describe('AiFilterEngineService', () => {
     });
   });
 
-  describe('jev adapter', () => {
-    const jevAnswer = (id: string) => ({
-      model: 'typesafe-ai/jev',
+  describe('decisions adapter', () => {
+    const decisionAnswer = (id: string) => ({
+      model: 'typesafe/jev-1.14',
       answers: {
         keep: { type: 'boolean', probability: decide(id).keep ? 0.9 : 0.1 },
         confidence: {
@@ -264,16 +270,18 @@ describe('AiFilterEngineService', () => {
 
     it('asks only the required boolean/enum questions, one call per record', async () => {
       const evaluate = jest.fn(async ({ state }) =>
-        jevAnswer(String(state.candidate).includes('Intern') ? 'p1' : 'p0'),
+        decisionAnswer(
+          String(state.candidate).includes('Intern') ? 'p1' : 'p0',
+        ),
       );
-      const { service } = buildEngine({ jevConfigured: true, evaluate });
+      const { service } = buildEngine({ decisionsConfigured: true, evaluate });
 
       const { verdicts, stats } = await service.run(
         people(4),
-        baseSpec({ model: 'typesafe-ai/jev' }),
+        baseSpec({ model: 'decisions' }),
       );
 
-      expect(stats.engine).toBe('jev');
+      expect(stats.engine).toBe('decisions');
       expect(evaluate).toHaveBeenCalledTimes(4);
       expect(Object.keys(evaluate.mock.calls[0][0].questions)).toEqual([
         'keep',
@@ -291,14 +299,14 @@ describe('AiFilterEngineService', () => {
     it('fails only the record whose call errored', async () => {
       const evaluate = jest
         .fn()
-        .mockResolvedValueOnce(jevAnswer('p0'))
+        .mockResolvedValueOnce(decisionAnswer('p0'))
         .mockRejectedValueOnce(new Error('timeout'))
-        .mockResolvedValueOnce(jevAnswer('p2'));
-      const { service } = buildEngine({ jevConfigured: true, evaluate });
+        .mockResolvedValueOnce(decisionAnswer('p2'));
+      const { service } = buildEngine({ decisionsConfigured: true, evaluate });
 
       const { verdicts } = await service.run(
         people(3),
-        baseSpec({ model: 'typesafe-ai/jev', concurrency: 1 }),
+        baseSpec({ model: 'decisions', concurrency: 1 }),
       );
 
       expect(verdicts.map((verdict) => verdict.status)).toEqual([
@@ -311,12 +319,12 @@ describe('AiFilterEngineService', () => {
 
   // The point of the contract: swap the model and the node's output keeps the
   // same shape and, for the same decisions, the same keep/reject split.
-  it('produces the same keep decisions and verdict shape on jev and OpenAI', async () => {
+  it('produces the same keep decisions and verdict shape on decisions and OpenAI', async () => {
     const records = people(6);
-    const jevEngine = buildEngine({
-      jevConfigured: true,
+    const decisionsEngine = buildEngine({
+      decisionsConfigured: true,
       evaluate: jest.fn(async ({ state }) => ({
-        model: 'jev',
+        model: 'typesafe/jev-1.14',
         answers: {
           keep: {
             type: 'boolean',
@@ -338,16 +346,16 @@ describe('AiFilterEngineService', () => {
       openAiReply(messages[1].content),
     );
 
-    const viaJev = await jevEngine.service.run(
+    const viaDecisions = await decisionsEngine.service.run(
       records,
-      baseSpec({ model: 'typesafe-ai/jev' }),
+      baseSpec({ model: 'decisions' }),
     );
     const viaOpenAi = await openAiEngine.service.run(records, baseSpec());
 
-    expect(viaJev.verdicts.map((verdict) => verdict.keep)).toEqual(
+    expect(viaDecisions.verdicts.map((verdict) => verdict.keep)).toEqual(
       viaOpenAi.verdicts.map((verdict) => verdict.keep),
     );
-    for (const verdict of [...viaJev.verdicts, ...viaOpenAi.verdicts]) {
+    for (const verdict of [...viaDecisions.verdicts, ...viaOpenAi.verdicts]) {
       expect(Object.keys(verdict).sort()).toEqual(
         expect.arrayContaining(['id', 'status', 'answers', 'keep']),
       );

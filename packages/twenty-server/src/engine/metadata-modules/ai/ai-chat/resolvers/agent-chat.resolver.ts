@@ -24,7 +24,6 @@ import { WorkspaceAuthGuard } from 'src/engine/guards/workspace-auth.guard';
 import { AgentMessageDTO } from 'src/engine/metadata-modules/ai/ai-agent-execution/dtos/agent-message.dto';
 import { type BrowsingContextType } from 'src/engine/metadata-modules/ai/ai-agent/types/browsingContext.type';
 import { UndoChatOutreachService } from 'src/engine/core-modules/outreach-command/services/undo-chat-outreach.service';
-import { AgentChatQuestionAnswerInput } from 'src/engine/metadata-modules/ai/ai-chat/dtos/agent-chat-question-answer.input';
 import { AgentChatThreadDTO } from 'src/engine/metadata-modules/ai/ai-chat/dtos/agent-chat-thread.dto';
 import { FileAttachmentInput } from 'src/engine/metadata-modules/ai/ai-chat/dtos/file-attachment.input';
 import { AiSystemPromptPreviewDTO } from 'src/engine/metadata-modules/ai/ai-chat/dtos/ai-system-prompt-preview.dto';
@@ -214,7 +213,7 @@ export class AgentChatResolver {
 
     if (
       isDefined(thread.activeStreamId) ||
-      isDefined(thread.pendingQuestionMessageId)
+      isDefined(thread.pendingToolCallId)
     ) {
       const queuedMessage = await this.agentChatService.queueMessage({
         threadId,
@@ -311,11 +310,11 @@ export class AgentChatResolver {
   }
 
   @Mutation(() => SendChatMessageResultDTO)
-  async answerAgentChatQuestion(
+  async answerToolCall(
     @Args('threadId', { type: () => UUIDScalarType }) threadId: string,
-    @Args('messageId', { type: () => UUIDScalarType }) messageId: string,
-    @Args('answers', { type: () => [AgentChatQuestionAnswerInput] })
-    answers: AgentChatQuestionAnswerInput[],
+    @Args('toolCallId', { type: () => String }) toolCallId: string,
+    @Args('response', { type: () => GraphQLJSON })
+    response: Record<string, unknown>,
     @Args('modelId', { type: () => String, nullable: true })
     modelId: string | undefined,
     @AuthUserWorkspaceId() userWorkspaceId: string,
@@ -345,16 +344,14 @@ export class AgentChatResolver {
     }
 
     const { streamId, turnId } =
-      await this.agentChatStreamingService.answerPendingQuestionAndResumeStream(
-        {
-          threadId,
-          messageId,
-          answers,
-          userWorkspaceId,
-          workspace,
-          modelId,
-        },
-      );
+      await this.agentChatStreamingService.answerToolCallAndResumeStream({
+        threadId,
+        toolCallId,
+        response,
+        userWorkspaceId,
+        workspace,
+        modelId,
+      });
 
     tagAiChatStreamScope({
       streamId,
@@ -363,7 +360,7 @@ export class AgentChatResolver {
       workspaceId: workspace.id,
     });
 
-    return { messageId, queued: false, streamId };
+    return { messageId: threadId, queued: false, streamId };
   }
 
   @Mutation(() => Boolean)

@@ -12,9 +12,10 @@ import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.
 
 export const LEARN_TOOLS_TOOL_NAME = 'learn_tools';
 
-// Tool schemas are instructions the model needs whole, not data to navigate:
-// a spilled schema costs an extra hop and clips argument hints. Spill only
-// when the batch is far beyond the general 16 KB inline limit.
+// The inline result is always the compact call contract, never the raw JSON
+// Schema, so this budget only decides when the full schema is also spilled to
+// a file. Spill only when the batch is far beyond the general 16 KB inline
+// limit, since the compact entries are already small.
 export const LEARN_TOOLS_MAX_INLINE_BYTES = 64000;
 
 const learnToolsAspectSchema = z.enum(['description', 'schema']);
@@ -127,8 +128,20 @@ export const createLearnToolsTool = (
           : 'No matching tools found.',
     };
 
+    // The raw JSON Schema is never sent inline. It is mostly $defs/$ref
+    // boilerplate the model cannot resolve, and the compact entry already
+    // carries the call contract: arg keys, types, enum values and composite
+    // filter shapes. The full schema is only spilled to a file for the rare
+    // case a long description is needed.
+    const compactResult: LearnToolsResult = {
+      ...learnToolsResult,
+      tools: learnToolsResult.tools.map((tool) =>
+        buildCompactLearnToolsEntry(tool),
+      ),
+    };
+
     if (options?.spillLargeOutput !== true) {
-      return learnToolsResult;
+      return compactResult;
     }
 
     const spillCandidate: ToolOutput = {
@@ -141,7 +154,7 @@ export const createLearnToolsTool = (
       Buffer.byteLength(JSON.stringify(spillCandidate)) <=
       LEARN_TOOLS_MAX_INLINE_BYTES
     ) {
-      return learnToolsResult;
+      return compactResult;
     }
 
     const spillOutcome = await toolRegistry.spillToolOutputIfTooLarge(
@@ -151,14 +164,14 @@ export const createLearnToolsTool = (
     );
 
     if (spillOutcome === spillCandidate) {
-      return learnToolsResult;
+      return compactResult;
     }
 
-    // Keep compact inline summaries so the agent still sees arg names and
-    // composite filter shapes after the full schemas are spilled to a file.
     return {
-      ...learnToolsResult,
-      tools: learnToolsResult.tools.map(buildCompactLearnToolsEntry),
+      ...compactResult,
+      tools: learnToolsResult.tools.map((tool) =>
+        buildCompactLearnToolsEntry(tool, { schemaSpilled: true }),
+      ),
       ...(isDefined(spillOutcome.result) && {
         spilledTools: spillOutcome.result,
       }),

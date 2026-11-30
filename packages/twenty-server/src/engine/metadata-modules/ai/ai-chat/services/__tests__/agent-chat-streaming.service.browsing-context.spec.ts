@@ -28,7 +28,7 @@ describe('AgentChatStreamingService browsing context', () => {
     conversationSize: 0,
     activeStreamId: null,
     lastStreamError: null,
-    pendingQuestionMessageId: null as string | null,
+    pendingToolCallId: null as string | null,
     lastBrowsingContext: null as BrowsingContextType | null,
   };
 
@@ -46,11 +46,11 @@ describe('AgentChatStreamingService browsing context', () => {
       notifyThreadActivityUpdated: jest.fn().mockResolvedValue(undefined),
       getMessagesForThread: jest.fn().mockResolvedValue([]),
       hasQueuedMessages: jest.fn().mockResolvedValue(false),
-      resolvePendingQuestion: jest.fn().mockResolvedValue({
+      answerToolCall: jest.fn().mockResolvedValue({
         turnId: 'turn-id',
         rollback: { partId: 'part-id', previousOutput: {} },
       }),
-      restorePendingQuestion: jest.fn().mockResolvedValue(undefined),
+      restorePendingToolCall: jest.fn().mockResolvedValue(undefined),
     };
     const streamHeartbeatService = {
       markClaimed: jest.fn().mockResolvedValue(undefined),
@@ -145,14 +145,14 @@ describe('AgentChatStreamingService browsing context', () => {
   it('should resume an answered question with the saved browsing context', async () => {
     const { service, messageQueueService } = buildService({
       ...baseThread,
-      pendingQuestionMessageId: 'question-message-id',
+      pendingToolCallId: 'tool-call-id',
       lastBrowsingContext: outreachContext,
     });
 
-    await service.answerPendingQuestionAndResumeStream({
+    await service.answerToolCallAndResumeStream({
       threadId: 'thread-id',
-      messageId: 'question-message-id',
-      answers: [{ questionIndex: 0, selectedOptionIndices: [0] }],
+      toolCallId: 'tool-call-id',
+      response: { selectedOptionIndices: [0] },
       userWorkspaceId: 'user-workspace-id',
       workspace,
     });
@@ -169,13 +169,13 @@ describe('AgentChatStreamingService browsing context', () => {
   it('should resume with no browsing context when the thread never had one', async () => {
     const { service, messageQueueService } = buildService({
       ...baseThread,
-      pendingQuestionMessageId: 'question-message-id',
+      pendingToolCallId: 'tool-call-id',
     });
 
-    await service.answerPendingQuestionAndResumeStream({
+    await service.answerToolCallAndResumeStream({
       threadId: 'thread-id',
-      messageId: 'question-message-id',
-      answers: [{ questionIndex: 0, selectedOptionIndices: [0] }],
+      toolCallId: 'tool-call-id',
+      response: { selectedOptionIndices: [0] },
       userWorkspaceId: 'user-workspace-id',
       workspace,
     });

@@ -11,7 +11,7 @@
 // The golden sets are synthetic and labelled against the contexts in campaign-context.ts;
 // extend them with real approved/rejected records from the campaign.
 import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
-import { JevEvaluationService } from 'src/engine/metadata-modules/ai/ai-evaluation/services/jev-evaluation.service';
+import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { OUTREACH_WORKFLOW_GRAPH_TEMPLATES } from 'src/engine/workspace-manager/standard-objects-prefill-data/data/outreach-workflow-graphs';
 import { WorkflowAiFilteringService } from 'src/modules/workflow/workflow-executor/workflow-actions/ai-filtering/workflow-ai-filtering.service';
 
@@ -61,10 +61,10 @@ const loadSeededFilter = (graphName: string) => {
 };
 
 const buildService = () => {
-  const jev = new JevEvaluationService({
+  const decisions = new DecisionsService({
     get: (key: string) => process.env[key],
   } as never);
-  const engine = new AiFilterEngineService(jev);
+  const engine = new AiFilterEngineService(decisions);
 
   return new WorkflowAiFilteringService(
     engine,

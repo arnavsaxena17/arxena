@@ -103,3 +103,13 @@ export const splitLinkedinFacetDisplay = (
 
   return { searchParameters, display };
 };
+
+// The search body a Unipile search endpoint takes: api and category are set
+// by the endpoint, and facet display names stay out of the request
+export const toLinkedinSearchBody = (
+  searchParameters: Record<string, unknown> | undefined,
+): Record<string, unknown> => {
+  const { api: _api, category: _category, ...rest } = searchParameters ?? {};
+
+  return splitLinkedinFacetDisplay(rest).searchParameters;
+};

@@ -132,11 +132,13 @@ describe('createLearnToolsTool', () => {
       .fn()
       .mockImplementation((output) => Promise.resolve(output));
     const toolRegistry = {
-      getToolInfo: jest
-        .fn()
-        .mockResolvedValue([
-          { name: 'find_many_people', inputSchema: { type: 'object' }, padding: oversizedPadding },
-        ]),
+      getToolInfo: jest.fn().mockResolvedValue([
+        {
+          name: 'find_many_people',
+          inputSchema: { type: 'object' },
+          padding: oversizedPadding,
+        },
+      ]),
       suggestSimilarToolNames: jest.fn(),
       spillToolOutputIfTooLarge,
     } as unknown as ToolRegistryService;
@@ -156,7 +158,11 @@ describe('createLearnToolsTool', () => {
         message: 'Learned 1 tool: find_many_people.',
         result: {
           tools: [
-            { name: 'find_many_people', inputSchema: { type: 'object' }, padding: oversizedPadding },
+            {
+              name: 'find_many_people',
+              inputSchema: { type: 'object' },
+              padding: oversizedPadding,
+            },
           ],
         },
       },
@@ -164,8 +170,14 @@ describe('createLearnToolsTool', () => {
       'learn_tools',
     );
     expect(result.tools).toEqual([
-      { name: 'find_many_people', inputSchema: { type: 'object' }, padding: oversizedPadding },
+      {
+        name: 'find_many_people',
+        schemaNote: expect.stringContaining(
+          'inputShape above is the call contract',
+        ),
+      },
     ]);
+    expect(result.tools[0]).not.toHaveProperty('inputSchema');
     expect(result.spilledTools).toBeUndefined();
     expect(result.warnings).toBeUndefined();
   });
@@ -240,7 +252,9 @@ describe('createLearnToolsTool', () => {
         compositeFilterHints: {
           name: expect.stringContaining('firstName|lastName'),
         },
-        schemaNote: expect.stringContaining('inputShape above is the call contract'),
+        schemaNote: expect.stringContaining(
+          'inputShape above is the call contract',
+        ),
       },
     ]);
     expect(result.tools[0]).not.toHaveProperty('inputSchema');
@@ -263,11 +277,13 @@ describe('createLearnToolsTool', () => {
       warnings: ['Large output spill failed; the output was truncated inline.'],
     });
     const toolRegistry = {
-      getToolInfo: jest
-        .fn()
-        .mockResolvedValue([
-          { name: 'find_many_people', inputSchema: { type: 'object' }, padding: oversizedPadding },
-        ]),
+      getToolInfo: jest.fn().mockResolvedValue([
+        {
+          name: 'find_many_people',
+          inputSchema: { type: 'object' },
+          padding: oversizedPadding,
+        },
+      ]),
       suggestSimilarToolNames: jest.fn(),
       spillToolOutputIfTooLarge,
     } as unknown as ToolRegistryService;
@@ -299,28 +315,72 @@ describe('createLearnToolsTool', () => {
 });
 
 describe('createLearnToolsTool inline budget', () => {
-  it('keeps full schemas inline and skips the spill service below the learn_tools limit', async () => {
+  it('returns the compact contract and skips the spill service below the learn_tools limit', async () => {
     const spillToolOutputIfTooLarge = jest.fn();
     const toolRegistry = {
       getToolInfo: jest.fn().mockResolvedValue([
         {
           name: 'find_many_people',
           description: 'x'.repeat(30000),
-          inputSchema: { type: 'object' },
+          inputSchema: {
+            type: 'object',
+            properties: {
+              limit: { type: 'number' },
+              select: { type: 'array' },
+            },
+          },
         },
       ]),
       suggestSimilarToolNames: jest.fn(),
       spillToolOutputIfTooLarge,
     } as unknown as ToolRegistryService;
 
-    const result = await createLearnToolsTool(
-      toolRegistry,
-      {} as ToolContext,
-      { spillLargeOutput: true },
-    ).execute({ toolNames: ['find_many_people'], aspects: ['schema'] });
+    const result = await createLearnToolsTool(toolRegistry, {} as ToolContext, {
+      spillLargeOutput: true,
+    }).execute({ toolNames: ['find_many_people'], aspects: ['schema'] });
 
     expect(spillToolOutputIfTooLarge).not.toHaveBeenCalled();
     expect(result.spilledTools).toBeUndefined();
-    expect(result.tools[0]).toHaveProperty('inputSchema');
+    expect(result.tools[0]).not.toHaveProperty('inputSchema');
+    expect(result.tools[0]).toMatchObject({
+      name: 'find_many_people',
+      inputArgKeys: ['limit', 'select'],
+      inputShape: expect.stringContaining('limit?: number'),
+    });
+  });
+
+  it('never sends the raw JSON Schema, even for a small single tool', async () => {
+    const toolRegistry = {
+      getToolInfo: jest.fn().mockResolvedValue([
+        {
+          name: 'find_many_projects',
+          description: 'Search projects',
+          inputSchema: {
+            type: 'object',
+            $defs: { __schema0: { type: 'object' } },
+            properties: {
+              limit: { type: 'number' },
+              isActive: { $ref: '#/$defs/__schema0' },
+            },
+          },
+        },
+      ]),
+      suggestSimilarToolNames: jest.fn(),
+    } as unknown as ToolRegistryService;
+
+    const result = await createLearnToolsTool(
+      toolRegistry,
+      {} as ToolContext,
+    ).execute({ toolNames: ['find_many_projects'] });
+
+    const serialized = JSON.stringify(result);
+
+    expect(serialized).not.toContain('$defs');
+    expect(serialized).not.toContain('$ref');
+    expect(result.tools[0]).toMatchObject({
+      name: 'find_many_projects',
+      description: 'Search projects',
+      inputArgKeys: ['limit', 'isActive'],
+    });
   });
 });

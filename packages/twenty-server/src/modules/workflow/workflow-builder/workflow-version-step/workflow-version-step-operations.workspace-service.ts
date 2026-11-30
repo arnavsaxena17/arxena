@@ -875,7 +875,7 @@ export class WorkflowVersionStepOperationsWorkspaceService {
                 candidates: '',
                 name: '',
                 prompt: '',
-                selectedModel: 'typesafe-ai/jev',
+                selectedModel: 'decisions',
                 selectedMetadataFields: [
                   'name',
                   'title',

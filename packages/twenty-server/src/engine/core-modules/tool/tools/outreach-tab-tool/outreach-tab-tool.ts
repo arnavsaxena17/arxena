@@ -67,6 +67,11 @@ export class OutreachTabTool implements Tool {
     });
     const listRows = outreachTabRowsToListRows(entity, rows);
 
+    this.logger.log(`rows from outreach tab tool: ${JSON.stringify(rows)}`);
+    this.logger.log(
+      `listRows from outreach tab tool: ${JSON.stringify(listRows)}`,
+    );
+
     if (input.action === 'export') {
       const file = await this.exportService.export({
         workspaceId: context.workspaceId,

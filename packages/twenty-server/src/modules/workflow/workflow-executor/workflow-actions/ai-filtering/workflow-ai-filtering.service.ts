@@ -8,6 +8,7 @@ import {
   type FilterSpec,
 } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-contract';
 import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
+import { DECISION_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
 import { AiFilterContextService } from 'src/modules/workflow/workflow-executor/workflow-actions/ai-filtering/ai-filter-context.service';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
@@ -116,7 +117,7 @@ export class WorkflowAiFilteringService {
       filter: {
         name: input.name || 'AiFiltering',
         prompt: input.prompt,
-        selectedModel: input.selectedModel || 'typesafe-ai/jev',
+        selectedModel: input.selectedModel || DECISION_MODEL_ID,
         selectedMetadataFields: input.selectedMetadataFields || [],
         includeResume: input.includeResume === true,
         fields: input.fields,
@@ -196,7 +197,7 @@ export class WorkflowAiFilteringService {
         .join('\n'),
       fields,
       keepField,
-      model: input.filter.selectedModel || 'typesafe-ai/jev',
+      model: input.filter.selectedModel || DECISION_MODEL_ID,
       metadataFields:
         metadataFields.length > 0
           ? metadataFields

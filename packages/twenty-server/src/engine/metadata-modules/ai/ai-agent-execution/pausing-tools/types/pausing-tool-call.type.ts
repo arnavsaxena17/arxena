@@ -1,0 +1,23 @@
+import { type PausingToolCompletion } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/types/pausing-tool-completion.type';
+import { type PausingToolCompletionContext } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/types/pausing-tool-completion-context.type';
+
+export type PausingToolValidation =
+  | { isValid: true; output: Record<string, unknown> }
+  | { isValid: false; errorMessage: string };
+
+export type PausingToolCall = {
+  validate: (output: unknown) => PausingToolValidation;
+  // Takes an output validate accepted
+  complete: (args: {
+    output: Record<string, unknown>;
+    context: PausingToolCompletionContext;
+  }) => Promise<PausingToolCompletion>;
+  toSkippedToolResult: () => Record<string, unknown>;
+  // An answer that runs something is recorded as running first, so it can never
+  // be given twice, and closes as interrupted when its outcome never got
+  // recorded, without running it again
+  toRunningToolResult?: (
+    output: Record<string, unknown>,
+  ) => Record<string, unknown> | undefined;
+  toInterruptedToolResult?: () => Record<string, unknown>;
+};

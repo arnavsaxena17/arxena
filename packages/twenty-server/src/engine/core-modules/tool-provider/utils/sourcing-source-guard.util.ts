@@ -1,9 +1,16 @@
 import { isNonEmptyString } from '@sniptt/guards';
 
 import {
+  GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME,
+  RUN_SOURCING_QUERY_TOOL_NAME,
+  SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
   SEARCH_HARVEST_ACCOUNTS_TOOL_NAME,
   SEARCH_HARVEST_LEADS_TOOL_NAME,
+  SEARCH_LINKEDIN_COMPANIES_TOOL_NAME,
   SEARCH_LINKEDIN_CONTINUE_TOOL_NAME,
+  SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME,
+  SEARCH_LINKEDIN_PEOPLE_TOOL_NAME,
+  SEARCH_SERP_TOOL_NAME,
 } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
 import { SOURCING_SOURCES } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/sourcing-sources.constant';
 
@@ -13,6 +20,7 @@ const CHOOSABLE_SOURCE_KEYS = [
   'internal-index',
   'bright-data',
   'serp',
+  'web-llm',
   'harvest',
   'linkedin',
   'apollo',
@@ -21,9 +29,18 @@ const CHOOSABLE_SOURCE_KEYS = [
 ];
 
 // Tools a source entry does not list for learn_tools but that still call it
+// The per-source search tools run_sourcing_query replaced are listed here:
+// they are no longer learned from a source, but internal and REST callers
+// still run them, so the budget and the source pick must still see them.
 const EXTRA_TOOLS_BY_SOURCE: Record<string, string[]> = {
   harvest: [SEARCH_HARVEST_LEADS_TOOL_NAME, SEARCH_HARVEST_ACCOUNTS_TOOL_NAME],
+  'bright-data': [SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME],
+  serp: [SEARCH_SERP_TOOL_NAME],
   linkedin: [
+    SEARCH_LINKEDIN_PEOPLE_TOOL_NAME,
+    SEARCH_LINKEDIN_COMPANIES_TOOL_NAME,
+    SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME,
+    GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME,
     SEARCH_LINKEDIN_CONTINUE_TOOL_NAME,
     'search_linkedin_from_url',
     'search_linkedin_jobs',
@@ -73,6 +90,8 @@ const PEOPLE_API_AUTO_SOURCE_KEYS = ['linkedin', 'internal-index'];
 
 const buildSourceKeyByToolName = (): Map<string, string> => {
   const map = new Map<string, string>();
+  // run_sourcing_query is learned under every source; sourceKeysOfCall reads
+  // its source from the arguments instead
 
   for (const source of SOURCING_SOURCES) {
     if (!CHOOSABLE_SOURCE_KEYS.includes(source.key)) {
@@ -84,7 +103,9 @@ const buildSourceKeyByToolName = (): Map<string, string> => {
       ...(source.companies?.learnTools ?? []),
       ...(EXTRA_TOOLS_BY_SOURCE[source.key] ?? []),
     ]) {
-      map.set(toolName, source.key);
+      if (toolName !== RUN_SOURCING_QUERY_TOOL_NAME) {
+        map.set(toolName, source.key);
+      }
     }
   }
 
@@ -101,6 +122,12 @@ export const sourceKeysOfCall = (
   toolName: string,
   args: Record<string, unknown> | undefined,
 ): string[] => {
+  // One tool for every source: the source is an argument. A cursor call
+  // carries its source inside the cursor, which run_sourcing_query checks.
+  if (toolName === RUN_SOURCING_QUERY_TOOL_NAME) {
+    return typeof args?.source === 'string' ? [args.source] : [];
+  }
+
   if (!PEOPLE_API_TOOL_NAMES.includes(toolName)) {
     const sourceKey = sourceKeyOfTool(toolName);
 
@@ -143,6 +170,18 @@ export const sourceRefusalFor = (
     !isNonEmptyString(args?.dataSource)
   ) {
     return `${toolName} without dataSource may use LinkedIn or the internal index, and not both were picked (picked: ${allowedSources.join(', ')}). Pass dataSource for a picked source.`;
+  }
+
+  return sourceRefusalForKey(sourceKey, allowedSources);
+};
+
+// The same refusal for a call that names its source directly
+export const sourceRefusalForKey = (
+  sourceKey: string,
+  allowedSources: string[] | undefined,
+): string | undefined => {
+  if (allowedSources === undefined || allowedSources.includes(sourceKey)) {
+    return undefined;
   }
 
   const label =

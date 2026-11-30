@@ -9,8 +9,8 @@ import {
 } from 'ai';
 import { isDefined } from 'twenty-shared/utils';
 
-import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
 import { formatValueForLog } from 'src/engine/core-modules/tool-provider/utils/format-value-for-log.util';
+import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
 import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
 import { type ModelId } from 'src/engine/metadata-modules/ai/ai-models/types/model-id.type';
 

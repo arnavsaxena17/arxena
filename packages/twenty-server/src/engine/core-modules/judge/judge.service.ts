@@ -5,7 +5,7 @@ import {
   type FilterSubject,
 } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-contract';
 import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
-import { JEV_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-evaluation/constants/jev.const';
+import { DECISION_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
 import {
   type FitmentCriterion,
   type FitmentResult,
@@ -32,7 +32,7 @@ export type JudgementSpec = {
   context?: string;
   // A caller may raise the bar, never lower it below the server's
   threshold?: number;
-  // Omit for the jev fast path
+  // Omit for the decisions fast path
   model?: string;
   webSearch?: boolean;
   // Which fields of each row the model reads
@@ -45,7 +45,11 @@ export type JudgementSpec = {
 };
 
 export type JudgementOutcome = FitmentResult & {
+  // Per criterion, mapped onto pass / fail / unknown
   verdicts: Record<string, string>;
+  // The model's own answers before that mapping ("same", "related", true),
+  // for callers that need more than pass or fail
+  answers?: Record<string, unknown>;
   reason: string;
 };
 
@@ -58,7 +62,7 @@ export type JudgementRun = {
 // Judges rows at one stage against one rubric. Stage is a parameter, not a
 // service: it decides whether an unknown criterion means "needs the profile"
 // (snapshot) or "fails" (every later stage). The model is the engine's
-// decision: jev for boolean/enum criteria, an LLM for prose or web search.
+// decision: decisions models for boolean/enum criteria, an LLM for prose or web search.
 @Injectable()
 export class JudgeService {
   constructor(private readonly aiFilterEngineService: AiFilterEngineService) {}
@@ -73,8 +77,8 @@ export class JudgeService {
       return {
         results: new Map(),
         stats: {
-          engine: 'jev',
-          model: spec.model ?? JEV_MODEL_ID,
+          engine: 'decisions',
+          model: spec.model ?? DECISION_MODEL_ID,
           calls: 0,
           retriedRecords: 0,
           durationMs: 0,
@@ -102,7 +106,7 @@ export class JudgeService {
       // Fitment is an enrichment: the outcome comes from the score, never from
       // a keep field the model could set
       keepField: undefined,
-      model: spec.model ?? JEV_MODEL_ID,
+      model: spec.model ?? DECISION_MODEL_ID,
       metadataFields: spec.metadataFields,
       allowUnknown: true,
       probabilityThreshold: threshold,
@@ -144,6 +148,7 @@ export class JudgeService {
       results.set(verdict.id, {
         ...result,
         verdicts: criterionVerdicts,
+        answers: verdict.answers,
         reason: evidence === '' ? description : `${description}. ${evidence}`,
       });
     }

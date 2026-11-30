@@ -1,13 +1,11 @@
 import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
-import { type KeyboardEvent, useContext, useMemo, useState } from 'react';
-import { type AskQuestionAnswer, type AskQuestionItem } from 'twenty-shared/ai';
+import { type KeyboardEvent, useContext, useState } from 'react';
+import { type AskQuestionResponse } from 'twenty-shared/ai';
 import { isDefined } from 'twenty-shared/utils';
 import { AppTooltip, TooltipDelay } from 'twenty-ui/surfaces';
 import {
   IconArrowUp,
-  IconChevronLeft,
-  IconChevronRightPipe,
   IconInfoCircle,
   type IconComponent,
   IconSquareNumber1,
@@ -32,10 +30,10 @@ import { AiChatContextUsageButton } from '@/ai/components/internal/AiChatContext
 import { TextWithRecordLinks } from '@/ai/components/TextWithRecordLinks';
 import { useAgentChatModelId } from '@/ai/hooks/useAgentChatModelId';
 import { useAiModelOptions } from '@/ai/hooks/useAiModelOptions';
-import { useSubmitQuestionAnswer } from '@/ai/hooks/useSubmitQuestionAnswer';
+import { useSubmitToolCallResponse } from '@/ai/hooks/useSubmitToolCallResponse';
 import { useWorkspaceAiModelAvailability } from '@/ai/hooks/useWorkspaceAiModelAvailability';
 import { agentChatUserSelectedModelState } from '@/ai/states/agentChatUserSelectedModelState';
-import { type AgentChatPendingQuestion } from '@/ai/types/AgentChatPendingQuestion';
+import { type AgentChatPendingQuestion } from '@/ai/types/AgentChatPendingPausingTool';
 import { Select } from '@/ui/input/components/Select';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
 
@@ -77,6 +75,12 @@ const StyledQuestionHeaderRow = styled.div`
   padding-left: ${themeCssVariables.spacing[1]};
 `;
 
+const StyledQuestionHeader = styled.span`
+  color: ${themeCssVariables.font.color.light};
+  font-size: ${themeCssVariables.font.size.xs};
+  font-weight: ${themeCssVariables.font.weight.semiBold};
+`;
+
 const StyledQuestionText = styled.p`
   color: ${themeCssVariables.font.color.primary};
   flex: 1 0 0;
@@ -86,18 +90,6 @@ const StyledQuestionText = styled.p`
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
-`;
-
-const StyledPager = styled.div`
-  align-items: center;
-  display: flex;
-  flex-shrink: 0;
-  gap: ${themeCssVariables.spacing[1]};
-`;
-
-const StyledPagerLabel = styled.span`
-  color: ${themeCssVariables.font.color.light};
-  font-size: ${themeCssVariables.font.size.sm};
 `;
 
 const StyledOptionsList = styled.div`
@@ -206,16 +198,17 @@ const StyledRightActions = styled.div`
   gap: ${themeCssVariables.spacing[1]};
 `;
 
-const areAllQuestionsAnswered = (
-  questions: AskQuestionItem[],
-  selectedByQuestion: Record<number, number[]>,
-  freeTextByQuestion: Record<number, string>,
-) =>
-  questions.every(
-    (_, index) =>
-      (selectedByQuestion[index]?.length ?? 0) > 0 ||
-      (freeTextByQuestion[index] ?? '').trim().length > 0,
-  );
+const buildAnswer = (
+  selectedOptionIndices: number[],
+  freeText: string,
+): AskQuestionResponse => {
+  const trimmedFreeText = freeText.trim();
+
+  return {
+    selectedOptionIndices,
+    ...(trimmedFreeText.length > 0 ? { freeText: trimmedFreeText } : {}),
+  };
+};
 
 type AiChatQuestionCardProps = {
   pendingQuestion: AgentChatPendingQuestion;
@@ -228,16 +221,17 @@ export const AiChatQuestionCard = ({
   const { theme } = useContext(ThemeContext);
   const { messageId, toolCallId, questions } = pendingQuestion;
 
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [selectedByQuestion, setSelectedByQuestion] = useState<
-    Record<number, number[]>
-  >({});
-  const [freeTextByQuestion, setFreeTextByQuestion] = useState<
-    Record<number, string>
-  >({});
+  // A question call carries one question; older plural calls are answered by
+  // their first question only
+  const question = questions[0];
+
+  const [selectedOptionIndices, setSelectedOptionIndices] = useState<number[]>(
+    [],
+  );
+  const [freeText, setFreeText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const { submitAnswer } = useSubmitQuestionAnswer();
+  const { submitResponse } = useSubmitToolCallResponse();
 
   const { options: modelOptions, pinnedOption } = useAiModelOptions({
     variant: 'pinned-default',
@@ -251,94 +245,45 @@ export const AiChatQuestionCard = ({
   const defaultPinnedOption: SelectOption<string | null> | undefined =
     pinnedOption ? { ...pinnedOption, value: null } : undefined;
 
-  const currentQuestion = questions[currentIndex];
-  const hasMultipleQuestions = questions.length > 1;
-  const isLastQuestion = currentIndex === questions.length - 1;
+  const isAnswered =
+    selectedOptionIndices.length > 0 || freeText.trim().length > 0;
 
-  const buildAnswers = (
-    selected: Record<number, number[]>,
-  ): AskQuestionAnswer[] =>
-    questions.map((_, index) => {
-      const trimmedFreeText = (freeTextByQuestion[index] ?? '').trim();
-
-      return {
-        questionIndex: index,
-        selectedOptionIndices: selected[index] ?? [],
-        freeText: trimmedFreeText.length > 0 ? trimmedFreeText : undefined,
-      };
-    });
-
-  const submit = async (answers: AskQuestionAnswer[]) => {
-    if (isSubmitting) {
+  const submit = async () => {
+    if (isSubmitting || !isAnswered) {
       return;
     }
 
     setIsSubmitting(true);
-    await submitAnswer({ messageId, toolCallId, answers });
+
+    const answer = buildAnswer(selectedOptionIndices, freeText);
+
+    await submitResponse({
+      messageId,
+      toolCallId,
+      response: answer as unknown as Record<string, unknown>,
+      optimisticResult: { status: 'answered', answer },
+    });
     setIsSubmitting(false);
   };
 
   const handleSelectOption = (optionIndex: number) => {
-    if (currentQuestion.allowMultiSelect === true) {
-      setSelectedByQuestion((previous) => {
-        const current = previous[currentIndex] ?? [];
-        const next = current.includes(optionIndex)
-          ? current.filter((value) => value !== optionIndex)
-          : [...current, optionIndex];
-
-        return { ...previous, [currentIndex]: next };
-      });
+    if (question.allowMultiSelect === true) {
+      setSelectedOptionIndices((previous) =>
+        previous.includes(optionIndex)
+          ? previous.filter((value) => value !== optionIndex)
+          : [...previous, optionIndex],
+      );
 
       return;
     }
 
-    const nextSelected = {
-      ...selectedByQuestion,
-      [currentIndex]: [optionIndex],
-    };
-
-    setSelectedByQuestion(nextSelected);
-
-    if (!isLastQuestion) {
-      setCurrentIndex(currentIndex + 1);
-
-      return;
-    }
-
-    if (areAllQuestionsAnswered(questions, nextSelected, freeTextByQuestion)) {
-      void submit(buildAnswers(nextSelected));
-    }
-  };
-
-  const allQuestionsAnswered = useMemo(
-    () =>
-      areAllQuestionsAnswered(
-        questions,
-        selectedByQuestion,
-        freeTextByQuestion,
-      ),
-    [questions, selectedByQuestion, freeTextByQuestion],
-  );
-
-  const handleSend = () => {
-    if (!allQuestionsAnswered) {
-      return;
-    }
-
-    void submit(buildAnswers(selectedByQuestion));
+    setSelectedOptionIndices([optionIndex]);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
-
-      if (!isLastQuestion) {
-        setCurrentIndex(currentIndex + 1);
-
-        return;
-      }
-
-      handleSend();
+      void submit();
     }
   };
 
@@ -347,48 +292,25 @@ export const AiChatQuestionCard = ({
       <StyledQuestionSection>
         <StyledQuestionHeaderRow>
           <StyledQuestionText>
-            <TextWithRecordLinks text={currentQuestion.question} />
+            <TextWithRecordLinks text={question.question} />
           </StyledQuestionText>
-          {hasMultipleQuestions && (
-            <StyledPager>
-              <LightIconButton
-                Icon={IconChevronLeft}
-                size="small"
-                disabled={currentIndex === 0}
-                onClick={() =>
-                  setCurrentIndex((index) => Math.max(0, index - 1))
-                }
-              />
-              <StyledPagerLabel>
-                {currentIndex + 1}/{questions.length}
-              </StyledPagerLabel>
-              <LightIconButton
-                Icon={IconChevronRightPipe}
-                size="small"
-                disabled={isLastQuestion}
-                onClick={() =>
-                  setCurrentIndex((index) =>
-                    Math.min(questions.length - 1, index + 1),
-                  )
-                }
-              />
-            </StyledPager>
-          )}
         </StyledQuestionHeaderRow>
 
+        {question.header.length > 0 && (
+          <StyledQuestionHeader>{question.header}</StyledQuestionHeader>
+        )}
+
         <StyledOptionsList>
-          {currentQuestion.options.map((option, optionIndex) => {
+          {question.options.map((option, optionIndex) => {
             const NumberIcon =
               NUMBER_ICONS[optionIndex] ??
               NUMBER_ICONS[NUMBER_ICONS.length - 1];
-            const isSelected = (
-              selectedByQuestion[currentIndex] ?? []
-            ).includes(optionIndex);
-            const hasSelection =
-              (selectedByQuestion[currentIndex] ?? []).length > 0;
+            const isSelected = selectedOptionIndices.includes(optionIndex);
             const isHighlighted =
-              isSelected || (!hasSelection && option.isRecommended === true);
-            const tooltipId = `ask-question-option-${toolCallId}-${currentIndex}-${optionIndex}`;
+              isSelected ||
+              (selectedOptionIndices.length === 0 &&
+                option.isRecommended === true);
+            const tooltipId = `ask-question-option-${toolCallId}-${optionIndex}`;
 
             return (
               <StyledOptionRow
@@ -450,14 +372,9 @@ export const AiChatQuestionCard = ({
 
       <StyledComposerSection>
         <StyledFreeTextArea
-          value={freeTextByQuestion[currentIndex] ?? ''}
+          value={freeText}
           placeholder={t`Type anything to do differently.`}
-          onChange={(event) =>
-            setFreeTextByQuestion((previous) => ({
-              ...previous,
-              [currentIndex]: event.target.value,
-            }))
-          }
+          onChange={(event) => setFreeText(event.target.value)}
           onKeyDown={handleKeyDown}
           autoFocus
         />
@@ -482,8 +399,8 @@ export const AiChatQuestionCard = ({
             <RoundedIconButton
               Icon={IconArrowUp}
               size="medium"
-              onClick={handleSend}
-              disabled={!allQuestionsAnswered || isSubmitting}
+              onClick={() => void submit()}
+              disabled={!isAnswered || isSubmitting}
             />
           </StyledRightActions>
         </StyledActionsRow>

@@ -2,7 +2,6 @@ import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { getLinkedInUnipileSearchPageLimit } from 'twenty-shared';
 
 import { BrightDataBusinessSearchService } from 'src/engine/core-modules/bright-data/services/bright-data-business-search.service';
-import { BrightDataLudicrousSearchService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-search.service';
 import { mapBrightDataCompanyToSearchHit } from 'src/engine/core-modules/bright-data/utils/bright-data-business-search.util';
 import { LinkedinParameterResolver } from 'src/engine/core-modules/candidate-search/utils/linkedin-parameter-resolver.util';
 import { LinkedInSearchService } from 'src/engine/core-modules/linkedin-search/services/linkedin-search.service';
@@ -50,7 +49,6 @@ export class CompanyApiService {
     private readonly companySearchHitTransformer: CompanySearchHitTransformer,
     private readonly linkedinParameterResolver: LinkedinParameterResolver,
     private readonly brightDataBusinessSearchService: BrightDataBusinessSearchService,
-    private readonly brightDataLudicrousSearchService: BrightDataLudicrousSearchService,
   ) {}
 
   getDataSourcesStatus(): CompanyDataSourcesStatusResponse {
@@ -100,8 +98,8 @@ export class CompanyApiService {
     const requestedMode = body.mode ?? 'ludicrous';
 
     if (requestedMode === 'ludicrous' && options?.workspaceId) {
-      const { summary, result } =
-        await this.brightDataLudicrousSearchService.searchNaturalLanguage({
+      const result =
+        await this.brightDataBusinessSearchService.searchNaturalLanguage({
           workspaceId: options.workspaceId,
           projectId: 'company-api',
           entity: 'company',
@@ -113,7 +111,7 @@ export class CompanyApiService {
       return {
         status: 'ok',
         dataSource: 'bright_data',
-        total: summary.estimatedUniqueRecords,
+        total: result.matched,
         items: result.documents.map((document) =>
           mapBrightDataCompanyToSearchHit(document),
         ),

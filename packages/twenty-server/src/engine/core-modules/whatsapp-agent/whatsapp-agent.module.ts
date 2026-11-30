@@ -9,6 +9,9 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
 import { AiModelsModule } from 'src/engine/metadata-modules/ai/ai-models/ai-models.module';
 
 import { WhatsappAgentService } from './whatsapp-agent.service';
+import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
+import { WhatsappPhoneBindingResolver } from './whatsapp-phone-binding.resolver';
+import { WhatsappPhoneBindingService } from './whatsapp-phone-binding.service';
 
 @Module({
   imports: [
@@ -18,7 +21,12 @@ import { WhatsappAgentService } from './whatsapp-agent.service';
     AiBillingModule,
     TypeOrmModule.forFeature([UserWorkspaceEntity, WorkspaceEntity]),
   ],
-  providers: [WhatsappAgentService],
-  exports: [WhatsappAgentService],
+  providers: [
+    WhatsappCloudSenderService,
+    WhatsappAgentService,
+    WhatsappPhoneBindingService,
+    WhatsappPhoneBindingResolver,
+  ],
+  exports: [WhatsappAgentService, WhatsappCloudSenderService],
 })
 export class WhatsappAgentModule {}

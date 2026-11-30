@@ -144,6 +144,7 @@ import { AddWorkspaceBillingTreatmentOverridesFastInstanceCommand } from './2-25
 import { CreateProviderCallCoreTableFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1793432153731-create-provider-call-core-table';
 import { AddUserWorkspaceWhatsappColumnsFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1793600000000-add-user-workspace-whatsapp-columns';
 import { AddLastBrowsingContextToAgentChatThreadFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1793700000000-add-last-browsing-context-to-agent-chat-thread';
+import { AddPendingToolCallToAgentChatThreadFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1793800000000-add-pending-tool-call-to-agent-chat-thread';
 
 export const INSTANCE_COMMANDS = [
   AddViewFieldGroupIdIndexOnViewFieldFastInstanceCommand,
@@ -290,4 +291,5 @@ export const INSTANCE_COMMANDS = [
   CreateProviderCallCoreTableFastInstanceCommand,
   AddUserWorkspaceWhatsappColumnsFastInstanceCommand,
   AddLastBrowsingContextToAgentChatThreadFastInstanceCommand,
+  AddPendingToolCallToAgentChatThreadFastInstanceCommand,
 ];

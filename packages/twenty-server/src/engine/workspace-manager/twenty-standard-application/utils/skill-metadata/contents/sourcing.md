@@ -71,7 +71,8 @@ The user waits on every step. Fewer, bigger steps beat careful small ones.
 - No narration between calls; run independent calls in the same step. One call per list, not per company or per person.
 - Ask once, up front: count, caps, rubric. Inside the approved caps the first yes stands; a company list you built or narrowed is the one thing confirmed before `find_people_by_company`.
 - Score the whole list with one `run_ai_column` after one 10-row preview; one preview per column. Status checks follow `ai-filter-enrich`.
-- A long LinkedIn search is one `search_linkedin_continue` call with `maxPages` (up to 50), not a call per page.
+- Every search is `run_sourcing_query`: one source, one query, `want` rows. Probe with about 25, read the result's `advice`, then page with its `cursor` and a larger `want`. Never read rows into chat; the result carries the counts, the judge's precision and fail reasons, and a sample.
+- Follow `advice`: `refine` (tighten with the fail reasons, or slice a `capped` query), `broaden`, `switch_source`, `continue`, `stop`. A `refused` result says how to fix the query and cost nothing.
 - Fetch profiles only for rows a snapshot leaves undecided (`fetch_profiles`), again only while `remaining` is above 0.
 - A source that errors or returns nothing: take the next one in Source order in the same turn.
 - Best effort: stop as soon as the target is met at the fitment threshold. Exhaustive: stop only when the frontier has no unattempted query and every pair is terminal, or the run cap is spent; never stop on a target.
@@ -139,4 +140,4 @@ Search results never come back as rows. Every search writes the project tab dire
 
 In the app, search tools fill `projectId` from the page the user is on and write the tab themselves; you need not pass it. Pass it only to write to another project, or when the browsing context has no project. There, resolve it before any fetch as the system prompt says: never guess, never pick the closest name, never skip the write.
 
-When the user confirms Save to CRM, call `save_outreach_targets_to_crm` (omit ids to save the whole tab). Bulk LinkedIn lists: paginate with `search_linkedin_continue`. Do not print multi-KB JSON into chat.
+When the user confirms Save to CRM, call `save_outreach_targets_to_crm` (omit ids to save the whole tab). Bulk lists: page with the `cursor` `run_sourcing_query` returns. Do not print multi-KB JSON into chat.

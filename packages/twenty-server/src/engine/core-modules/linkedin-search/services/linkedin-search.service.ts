@@ -5,6 +5,11 @@ import {
   Optional,
   forwardRef,
 } from '@nestjs/common';
+import {
+  parseWorkspaceMemberLinkedinProfile,
+  workspaceMemberLinkedinProfileMatchesAccountId,
+  type LinkedInSearchType,
+} from 'twenty-shared';
 import { ApifyLinkedInCompanyProfileTransformerService } from 'src/engine/core-modules/candidate-data-sources/services/data-sources/apify-linkedin-company-profile-transformer.service';
 import type { CandidateTableRow } from 'src/engine/core-modules/candidate-data-sources/services/data-sources/linkedin-search-transformer.service';
 import {
@@ -60,6 +65,15 @@ import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archiv
 
 import { ProviderQueryCacheService } from 'src/engine/core-modules/cache-storage/services/provider-query-cache.service';
 import { UnipileV2AccountResolver } from './unipile-v2-account.resolver';
+import {
+  formatUnavailableLinkedinSearchModeMessage,
+  isLinkedinSearchMode,
+  LinkedinSearchModeUnavailableError,
+  resolveLinkedinSearchMode,
+  type LinkedinSearchCategory,
+  type ResolvedLinkedinSearchMode,
+} from '../utils/linkedin-search-mode.util';
+import { toLinkedinSearchBody } from '../utils/map-linkedin-query-set-to-search-parameters.util';
 
 // v2 keys the search by company identity, so two spellings of one employer
 // share one Unipile search instead of paying for both.
@@ -180,6 +194,178 @@ export class LinkedInSearchService {
       1000,
       Number(process.env.LINKEDIN_REQUEST_DELAY_MS ?? 1000),
     );
+  }
+
+  // The stored profile of the member who owns this account, if it is still
+  // that account's profile. Null when unknown: every mode is then allowed.
+  async findStoredLinkedinProfile(
+    workspaceId: string | undefined,
+    accountId: string,
+  ): Promise<unknown> {
+    if (!workspaceId) {
+      return null;
+    }
+
+    try {
+      const profiles =
+        await this.workspaceQueryService.listWorkspaceMemberLinkedinUnipileProfiles(
+          workspaceId,
+        );
+      const owner = profiles.find(
+        (profile) => profile.linkedinUnipileAccountId === accountId,
+      );
+      const stored = parseWorkspaceMemberLinkedinProfile(
+        owner?.linkedinProfile,
+      );
+
+      // A profile fetched for an earlier account says nothing about this one
+      return workspaceMemberLinkedinProfileMatchesAccountId(stored, accountId)
+        ? stored
+        : null;
+    } catch (error) {
+      this.logger.warn(
+        `LinkedIn search mode: stored profile lookup failed for account ${accountId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+
+      return null;
+    }
+  }
+
+  // The search type to use for this account: the requested one if its seat
+  // has it, else the account's best. Throws LinkedinSearchModeUnavailableError.
+  async resolveSearchMode({
+    workspaceId,
+    accountId,
+    category,
+    requestedSearchType,
+  }: {
+    workspaceId: string | undefined;
+    accountId: string;
+    category: LinkedinSearchCategory;
+    requestedSearchType: unknown;
+  }): Promise<ResolvedLinkedinSearchMode> {
+    if (
+      requestedSearchType !== undefined &&
+      requestedSearchType !== null &&
+      !isLinkedinSearchMode(requestedSearchType)
+    ) {
+      throw new LinkedinSearchModeUnavailableError(
+        `searchType must be one of classic, sales_navigator, recruiter (got "${String(requestedSearchType)}")`,
+      );
+    }
+
+    const linkedinProfile = await this.findStoredLinkedinProfile(
+      workspaceId,
+      accountId,
+    );
+    const resolution = resolveLinkedinSearchMode({
+      requested: requestedSearchType ?? undefined,
+      linkedinProfile,
+      category,
+    });
+
+    if (!resolution.ok) {
+      throw new LinkedinSearchModeUnavailableError(
+        formatUnavailableLinkedinSearchModeMessage(
+          resolution.requested,
+          category,
+          resolution.availability,
+        ),
+      );
+    }
+
+    return {
+      accountId,
+      mode: resolution.mode,
+      availability: resolution.availability,
+    };
+  }
+
+  // People search in an already-resolved mode
+  async searchPeopleAuto({
+    accountId,
+    mode,
+    searchParameters,
+    cursor,
+    limit,
+  }: {
+    accountId: string;
+    mode: LinkedInSearchType;
+    searchParameters: Record<string, unknown> | undefined;
+    cursor?: string;
+    limit?: number;
+  }): Promise<LinkedInSearchResponse & { searchType: LinkedInSearchType }> {
+    const request = toLinkedinSearchBody(searchParameters);
+    const options = { cursor, limit };
+    const result =
+      mode === 'sales_navigator'
+        ? await this.searchPeopleSalesNavigator(
+            request as Omit<
+              LinkedInSalesNavigatorPeopleSearchRequest,
+              'api' | 'category'
+            >,
+            accountId,
+            options,
+          )
+        : mode === 'recruiter'
+          ? await this.searchPeopleRecruiter(
+              request as Omit<
+                LinkedInRecruiterPeopleSearchRequest,
+                'api' | 'category'
+              >,
+              accountId,
+              options,
+            )
+          : await this.searchPeopleClassic(
+              request as Omit<
+                LinkedInClassicPeopleSearchRequest,
+                'api' | 'category'
+              >,
+              accountId,
+              options,
+            );
+
+    return { ...result, searchType: mode };
+  }
+
+  // Company search in an already-resolved mode (Recruiter has none)
+  async searchCompaniesAuto({
+    accountId,
+    mode,
+    searchParameters,
+    cursor,
+    limit,
+  }: {
+    accountId: string;
+    mode: LinkedInSearchType;
+    searchParameters: Record<string, unknown> | undefined;
+    cursor?: string;
+    limit?: number;
+  }): Promise<LinkedInSearchResponse & { searchType: LinkedInSearchType }> {
+    const request = toLinkedinSearchBody(searchParameters);
+    const options = { cursor, limit };
+    const result =
+      mode === 'sales_navigator'
+        ? await this.searchCompaniesSalesNavigator(
+            request as Omit<
+              LinkedInSalesNavigatorCompaniesSearchRequest,
+              'api' | 'category'
+            >,
+            accountId,
+            options,
+          )
+        : await this.searchCompanies(
+            request as Omit<
+              LinkedInClassicCompaniesSearchRequest,
+              'api' | 'category'
+            >,
+            accountId,
+            options,
+          );
+
+    return { ...result, searchType: mode };
   }
 
   /**

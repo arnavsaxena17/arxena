@@ -11,6 +11,8 @@ export const DEFAULT_FAST_MODELS = [
 ];
 
 export const DEFAULT_SMART_MODELS = [
+  // Vision + text, so the computer tool's screenshots reach the model
+  'openrouter/deepseek/deepseek-v4.1-flash-1017',
   'openai/gpt-5.2',
   'anthropic/claude-sonnet-4-6',
   'google/gemini-3.1-pro-preview',

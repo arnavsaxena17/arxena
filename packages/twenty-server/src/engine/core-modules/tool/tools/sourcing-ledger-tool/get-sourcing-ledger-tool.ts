@@ -28,6 +28,10 @@ import { type Tool } from 'src/engine/core-modules/tool/types/tool.type';
 
 const MAX_SEARCHES = 15;
 const MAX_EVENTS = 20;
+// What a compact read keeps. A steering loop reads counts, not history, so the
+// event log goes and the recent searches shrink to the last ten.
+const COMPACT_MAX_SEARCHES = 10;
+const COMPACT_MAX_FRONTIER_QUERIES = 20;
 
 const SOURCE_KEYS = SOURCING_SOURCES.map((source) => source.key) as [
   string,
@@ -209,11 +213,17 @@ export const GetSourcingLedgerInputZodSchema = z.object({
     .describe(
       'Pass this when you stop short of the target: one sentence on why (a source hit its cap, the last round added too few, the budget ran out). It is written to the ledger and returned with the table.',
     ),
+  detail: z
+    .enum(['compact', 'full'])
+    .optional()
+    .describe(
+      'How much history to return. "full" (default) returns every event and up to 15 searches. "compact" drops the event log and brief text, keeps the last 10 searches, and trims the frontier to counts plus the first 20 unattempted queries: it is the right read when deciding the next search, because the funnel, shortfall and budget are the whole signal.',
+    ),
 });
 
 @Injectable()
 export class GetSourcingLedgerTool implements Tool {
-  description = `The sourcing run so far, as one small table built from data and not from memory: every search recorded for the project (source, query, rows returned, in-query duplicates, rows new to the tab, rows already there, spend), every scoring run and profile fetch, and the funnel now (rows, with a LinkedIn URL, with a profile, pass / unknown / fail, qualified = passed on the full profile, awaiting a profile). For a company x role run it returns the pairs for the requested roles: counts by final state (found, none_found, ambiguous, unresolvable, excluded), by rung and by source, cost, top reasons, and the coverage line. For an exhaustive run it also returns the frontier: each planned query, whether it ran, and the unattempted ones; and the run budget (cap, spent, remaining). Pass target to get the shortfall, roles to measure one role set, and brief once when the requirements are settled, including coverage "exhaustive", universe, queries and capsUsd.run. Call it before deciding whether to search again and when you stop short: pass stoppedBecause then, and write the final report from this result. Pass newRun to start a new budget window for a new exhaustive run; raising a cap mid-run keeps the spend. Searches appear once they run.`;
+  description = `The sourcing run so far, as one small table built from data and not from memory: every search recorded for the project (source, query, rows returned, in-query duplicates, rows new to the tab, rows already there, spend), every scoring run and profile fetch, and the funnel now (rows, with a LinkedIn URL, with a profile, pass / unknown / fail, qualified = passed on the full profile, awaiting a profile). For a company x role run it returns the pairs for the requested roles: counts by final state (found, none_found, ambiguous, unresolvable, excluded), by rung and by source, cost, top reasons, and the coverage line. For an exhaustive run it also returns the frontier: each planned query, whether it ran, and the unattempted ones; and the run budget (cap, spent, remaining). Pass target to get the shortfall, roles to measure one role set, and brief once when the requirements are settled, including coverage "exhaustive", universe, queries and capsUsd.run. Call it before deciding whether to search again and when you stop short: pass stoppedBecause then, and write the final report from this result. Pass newRun to start a new budget window for a new exhaustive run; raising a cap mid-run keeps the spend. Searches appear once they run. Pass detail "compact" while you are still working, to keep only the funnel, shortfall, budget and the next queries.`;
 
   inputSchema = GetSourcingLedgerInputZodSchema;
 
@@ -330,6 +340,37 @@ export class GetSourcingLedgerTool implements Tool {
         });
       }
 
+      // newRun with no brief still opens a fresh budget window: the caller is
+      // restarting on an existing list, and every row must survive while the
+      // spend starts again from zero.
+      if (newRun === true && briefDraft === undefined) {
+        const startedBrief = latestBriefForThread(
+          await this.sourcingLedgerService.read(workspaceId, projectId),
+          context.threadId,
+        );
+        const runCapUsd = startedBrief?.capsUsd?.run;
+
+        if (isDefined(startedBrief) && runCapUsd !== undefined) {
+          const budgetRunId = randomUUID();
+
+          await this.sourcingLedgerService.append(workspaceId, projectId, {
+            ...startedBrief,
+            kind: 'brief',
+            at: new Date().toISOString(),
+            ...(isNonEmptyString(context.threadId) && {
+              threadId: context.threadId,
+            }),
+            budgetRunId,
+          });
+          await this.sourcingBudgetService?.configure({
+            workspaceId,
+            projectId,
+            runCapUsd,
+            budgetRunId,
+          });
+        }
+      }
+
       const events = await this.sourcingLedgerService.read(
         workspaceId,
         projectId,
@@ -349,7 +390,9 @@ export class GetSourcingLedgerTool implements Tool {
         (event): event is Extract<SourcingLedgerEvent, { kind: 'search' }> =>
           event.kind === 'search',
       );
-      const recentSearches = [...searchEvents].reverse().slice(0, MAX_SEARCHES);
+      const compact = parsed.data.detail === 'compact';
+      const maxSearches = compact ? COMPACT_MAX_SEARCHES : MAX_SEARCHES;
+      const recentSearches = [...searchEvents].reverse().slice(0, maxSearches);
       const searches = recentSearches.map((event) => {
         const runDuplicateShare =
           event.fetched > 0
@@ -488,7 +531,15 @@ export class GetSourcingLedgerTool implements Tool {
         success: true,
         message: messageParts.join(' '),
         result: {
-          ...(latestBrief ? { brief: latestBrief } : {}),
+          ...(latestBrief
+            ? {
+                // A compact read keeps the brief's facts but not the prose the
+                // model already wrote
+                brief: compact
+                  ? { ...latestBrief, briefText: undefined }
+                  : latestBrief,
+              }
+            : {}),
           // An earlier request's brief is named, not shown: its sources and
           // assumptions are not this request's plan
           ...(isDefined(otherThreadBrief) && {
@@ -506,7 +557,27 @@ export class GetSourcingLedgerTool implements Tool {
                   ...(latestBrief?.universe !== undefined && {
                     universe: latestBrief.universe,
                   }),
-                  ...(frontier !== undefined && { frontier }),
+                  ...(frontier !== undefined && {
+                    // Compact keeps the proof of coverage and the next queries
+                    // to run, not the full matrix of what already ran
+                    frontier: compact
+                      ? {
+                          coverage: frontier.coverage,
+                          attempted: frontier.attempted,
+                          unattempted: frontier.unattempted,
+                          unplannedSearches: frontier.unplannedSearches,
+                          complete: frontier.complete,
+                          coverageLine: frontier.coverageLine,
+                          unattemptedQueries: frontier.unattemptedQueries.slice(
+                            0,
+                            COMPACT_MAX_FRONTIER_QUERIES,
+                          ),
+                          unattemptedTruncated:
+                            frontier.unattemptedQueries.length >
+                            COMPACT_MAX_FRONTIER_QUERIES,
+                        }
+                      : frontier,
+                  }),
                 },
               }
             : {}),
@@ -514,20 +585,25 @@ export class GetSourcingLedgerTool implements Tool {
           ...(dedupe !== undefined ? { dedupe } : {}),
           ...(shortfall ? { shortfall } : {}),
           searches,
-          searchesNotShown: Math.max(0, searchEvents.length - MAX_SEARCHES),
+          searchesNotShown: Math.max(0, searchEvents.length - maxSearches),
           searchSpendUsd: Number(
             searchEvents
               .reduce((sum, event) => sum + event.spentUsd, 0)
               .toFixed(3),
           ),
-          events: events
-            .filter(
-              (event) =>
-                event.kind !== 'brief' ||
-                !isNonEmptyString(context.threadId) ||
-                event.threadId === context.threadId,
-            )
-            .slice(-MAX_EVENTS),
+          // The event log is history, not steering: compact leaves it out
+          ...(compact
+            ? {}
+            : {
+                events: events
+                  .filter(
+                    (event) =>
+                      event.kind !== 'brief' ||
+                      !isNonEmptyString(context.threadId) ||
+                      event.threadId === context.threadId,
+                  )
+                  .slice(-MAX_EVENTS),
+              }),
         },
       };
     } catch (error) {

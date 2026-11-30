@@ -34,7 +34,7 @@ describe('WorkflowAiFilteringTestService', () => {
 
     const result = await service.test({
       prompt: 'Senior GTM only',
-      selectedModel: 'typesafe-ai/jev',
+      selectedModel: 'decisions',
       fields: [{ name: 'isSeniorGtm', type: 'boolean' }],
     });
 

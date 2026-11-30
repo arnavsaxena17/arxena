@@ -6,6 +6,8 @@ export type OutreachSource =
   | 'linkedin'
   | 'harvest'
   | 'exa'
+  | 'serp'
+  | 'web_llm'
   | 'other';
 
 // One normalized row, whatever the provider. Providers differ a lot, so

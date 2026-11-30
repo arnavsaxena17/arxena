@@ -36,7 +36,7 @@ const StyledTabListContainer = styled.div`
   padding-left: ${themeCssVariables.spacing[2]};
 `;
 
-const isJevCompatibleField = (field: {
+const isDecisionCompatibleField = (field: {
   type: string;
   enumValues?: string[];
 }): boolean => {
@@ -72,18 +72,20 @@ export const WorkflowEditActionAiFiltering = ({
 
   const input = action.settings.input;
   const fields = input.fields ?? [];
-  const selectedModel = input.selectedModel || 'typesafe-ai/jev';
-  const isJevModel =
-    selectedModel === 'typesafe-ai/jev' || selectedModel === 'jev';
+  const selectedModel = input.selectedModel || 'decisions';
+  const isDecisionModel =
+    selectedModel === 'decisions' ||
+    selectedModel === 'jev' ||
+    selectedModel === 'typesafe-ai/jev';
   const hasPrompt = Boolean(input.prompt?.trim());
   const hasFields = fields.length > 0;
-  const jevFieldsOk = fields.every(isJevCompatibleField);
-  const jevHint =
-    isJevModel && hasFields && !jevFieldsOk
-      ? t`Jev requires all structured fields to be boolean or enum with at least 2 values. Switch field types or pick an OpenAI model.`
+  const decisionFieldsOk = fields.every(isDecisionCompatibleField);
+  const decisionHint =
+    isDecisionModel && hasFields && !decisionFieldsOk
+      ? t`Decision models require all structured fields to be boolean or enum with at least 2 values. Switch field types or pick an OpenAI model.`
       : null;
   const canTest =
-    hasPrompt && hasFields && (!isJevModel || jevFieldsOk) && !readonly;
+    hasPrompt && hasFields && (!isDecisionModel || decisionFieldsOk) && !readonly;
 
   const tabs: SingleTabProps[] = [
     {
@@ -105,7 +107,7 @@ export const WorkflowEditActionAiFiltering = ({
 
     await testAiFiltering({
       prompt: input.prompt || '',
-      selectedModel: isJevModel ? 'typesafe-ai/jev' : selectedModel,
+      selectedModel: isDecisionModel ? 'decisions' : selectedModel,
       name: input.name,
       selectedMetadataFields: input.selectedMetadataFields,
       includeResume: input.includeResume,
@@ -128,7 +130,7 @@ export const WorkflowEditActionAiFiltering = ({
             isTesting={isTesting}
             testData={testData}
             canTest={canTest}
-            jevHint={jevHint}
+            decisionHint={decisionHint}
           />
         ) : (
           <WorkflowAiFilteringConfigureTab

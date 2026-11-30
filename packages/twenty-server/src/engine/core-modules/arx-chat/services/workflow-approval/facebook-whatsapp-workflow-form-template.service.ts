@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import axios, { type AxiosRequestConfig } from 'axios';
 
+import { postWhatsappMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+
 import { FacebookWhatsappWorkflowFormFlowService } from './facebook-whatsapp-workflow-form-flow.service';
 import {
   formatWhatsappFlowDetailsBody,
@@ -753,11 +755,13 @@ export class FacebookWhatsappWorkflowFormTemplateService {
       },
     };
 
-    const response = await axios.post(
-      `${GRAPH_API_BASE}/${credentials.phoneNumberId}/messages`,
+    const response = await postWhatsappMessage({
+      credentials: {
+        phoneNumberId: credentials.phoneNumberId,
+        apiToken: credentials.apiToken,
+      },
       payload,
-      { headers: this.getAuthHeaders(credentials) },
-    );
+    });
 
     return { status: 'sent', data: response.data };
   }
@@ -801,11 +805,13 @@ export class FacebookWhatsappWorkflowFormTemplateService {
       },
     };
 
-    const response = await axios.post(
-      `${GRAPH_API_BASE}/${credentials.phoneNumberId}/messages`,
+    const response = await postWhatsappMessage({
+      credentials: {
+        phoneNumberId: credentials.phoneNumberId,
+        apiToken: credentials.apiToken,
+      },
       payload,
-      { headers: this.getAuthHeaders(credentials) },
-    );
+    });
 
     return { status: 'sent_flow', data: response.data };
   }
@@ -869,11 +875,13 @@ export class FacebookWhatsappWorkflowFormTemplateService {
         },
       };
 
-      const response = await axios.post(
-        `${GRAPH_API_BASE}/${credentials.phoneNumberId}/messages`,
+      const response = await postWhatsappMessage({
+        credentials: {
+          phoneNumberId: credentials.phoneNumberId,
+          apiToken: credentials.apiToken,
+        },
         payload,
-        { headers: this.getAuthHeaders(credentials) },
-      );
+      });
 
       return { status: 'sent', data: response.data };
     }

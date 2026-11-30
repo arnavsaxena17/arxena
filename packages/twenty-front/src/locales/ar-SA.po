@@ -1244,6 +1244,11 @@ msgstr "إضافة مجموعة"
 msgid "Add a new company we're in touch with (e.g. name, website, industry). Details: "
 msgstr "أضِف شركة جديدة نتواصل معها (مثلاً: الاسم، الموقع الإلكتروني، القطاع). التفاصيل: "
 
+#. js-lingui-id: d7VKJt
+#: src/modules/ai/components/AiChatToolCallApprovalCard.tsx
+msgid "Add a note for the agent (optional)"
+msgstr ""
+
 #. js-lingui-id: Zf1mdk
 #: src/modules/workflow/workflow-steps/workflow-actions/ai-filtering-action/components/WorkflowAiFilteringTestTab.tsx
 msgid "Add a prompt and at least one structured output field before testing."
@@ -1259,9 +1264,9 @@ msgstr "إضافة سجل"
 msgid "Add a step"
 msgstr "أضف خطوة"
 
-#. js-lingui-id: zC5s3V
+#. js-lingui-id: yNCKiF
 #: src/modules/workflow/workflow-steps/workflow-actions/ai-agent-action/components/WorkflowAiAgentOutputValidationConfig.tsx
-msgid "Add a text output field to choose what Jev checks."
+msgid "Add a text output field to choose what the decision model checks."
 msgstr ""
 
 #. js-lingui-id: KKfos4
@@ -2468,11 +2473,6 @@ msgstr "و"
 msgid "Annual"
 msgstr "سنوي"
 
-#. js-lingui-id: +qygei
-#: src/modules/ai/components/AiChatQuestionStatusRenderer.tsx
-msgid "Answers"
-msgstr ""
-
 #. js-lingui-id: 9BhGWn
 #. placeholder {0}: fieldLabel ?? ''
 #: src/modules/object-record/advanced-filter/components/AdvancedFilterCompositeSubFieldSelectMenu.tsx
@@ -2752,6 +2752,7 @@ msgid "Apply{progressText}"
 msgstr "تطبيق{progressText}"
 
 #. js-lingui-id: Z7ZXbT
+#: src/modules/ai/components/AiChatToolCallApprovalCard.tsx
 #: src/modules/workflow/workflow-steps/workflow-actions/form-action/components/WorkflowEditActionFormFiller.tsx
 msgid "Approve"
 msgstr ""
@@ -2914,8 +2915,13 @@ msgstr "اسأل الذكاء الاصطناعي"
 msgid "Ask, search or make anything..."
 msgstr "اسأل، ابحث، أو أنشئ أي شيء..."
 
+#. js-lingui-id: e5OnbI
+#: src/modules/ai/components/AiChatPausingToolStatusRenderer.tsx
+msgid "Asking a question..."
+msgstr ""
+
 #. js-lingui-id: QVL/hg
-#: src/modules/ai/components/AiChatQuestionStatusRenderer.tsx
+#: src/modules/ai/components/AiChatPausingToolStatusRenderer.tsx
 msgid "Asking questions..."
 msgstr "جارٍ طرح الأسئلة..."
 
@@ -3865,9 +3871,9 @@ msgstr "لا يمكن عرض الرسالة"
 msgid "Cannot impersonate selected user"
 msgstr "لا يمكن التظاهر بالمستخدم المحدد"
 
-#. js-lingui-id: r3gMVf
+#. js-lingui-id: kxdDK9
 #: src/modules/workflow/workflow-steps/workflow-actions/ai-filtering-action/components/WorkflowAiFilteringTestTab.tsx
-msgid "Cannot run with Jev"
+msgid "Cannot run with a decision model"
 msgstr ""
 
 #. js-lingui-id: H1Ddy9
@@ -4736,6 +4742,11 @@ msgstr ""
 #: src/modules/settings/admin-panel/health-status/components/SettingsAdminWorkspacesStatusSummaryCard.tsx
 msgid "Computed at"
 msgstr "حُسب في"
+
+#. js-lingui-id: 9lzViG
+#: src/modules/settings/roles/role-permissions/permission-flags/hooks/useActionRolePermissionFlagConfig.ts
+msgid "Computer"
+msgstr ""
 
 #. js-lingui-id: PLbVix
 #: src/pages/settings/applications/tabs/SettingsApplicationCommandMenuItemSettingsTab.tsx
@@ -6623,6 +6634,11 @@ msgstr ""
 msgid "Decide which Sub-address fields you want to display"
 msgstr "قرر أي حقول العناوين الفرعية تريد عرضها"
 
+#. js-lingui-id: qJBcw0
+#: src/modules/workflow/workflow-steps/workflow-actions/ai-filtering-action/components/WorkflowEditActionAiFiltering.tsx
+msgid "Decision models require all structured fields to be boolean or enum with at least 2 values. Switch field types or pick an OpenAI model."
+msgstr ""
+
 #. js-lingui-id: j8ivvY
 #: src/modules/billing/components/LicenceQuantityStepper.tsx
 msgid "Decrease licences"
@@ -7627,9 +7643,9 @@ msgstr "على سبيل المثال، ملخص، حالة، تعداد"
 msgid "Each index speeds up reads on the fields it covers, but slows down every insert and update, and uses disk space. Only add an index when you know which queries it serves."
 msgstr "كل فهرس يسرّع عمليات القراءة على الحقول التي يغطيها، لكنه يبطئ كل عملية إدخال وتحديث، ويستخدم مساحة على القرص. أضف فهرسًا فقط عندما تعرف الاستعلامات التي سيخدمها."
 
-#. js-lingui-id: RZllTN
+#. js-lingui-id: 8coQ89
 #: src/modules/workflow/workflow-steps/workflow-actions/ai-agent-action/components/WorkflowAiAgentOutputValidationConfig.tsx
-msgid "Each selected field is judged with the checks below. Jev rejects the draft when its yes score is 0.50 or higher. Reject when is a yes. Allow when is a no. Template tokens are always rejected in code. A failed field is rewritten, up to three drafts."
+msgid "Each selected field is judged with the checks below. The decision model rejects the draft when its yes score is 0.50 or higher. Reject when is a yes. Allow when is a no. Template tokens are always rejected in code. A failed field is rewritten, up to three drafts."
 msgstr ""
 
 #. js-lingui-id: 79hamt
@@ -8236,6 +8252,11 @@ msgstr ""
 #: src/modules/object-record/record-field/ui/form-types/components/FormUuidFieldInput.tsx
 msgid "Enter a UUID"
 msgstr "أدخل UUID"
+
+#. js-lingui-id: 0AYT5C
+#: src/modules/ai/components/AiChatFormCard.tsx
+msgid "Enter a value"
+msgstr ""
 
 #. js-lingui-id: oiVP/+
 #: src/modules/settings/admin-panel/config-variables/components/ConfigVariableValueInput.tsx
@@ -10520,6 +10541,28 @@ msgstr ""
 msgid "h3"
 msgstr ""
 
+#. js-lingui-id: kSosY3
+#. placeholder {0}: parsed.data.name
+#: src/modules/ai/utils/tool-display/get-tool-display-message.ts
+msgid "Handed off to {0}"
+msgstr ""
+
+#. js-lingui-id: /yCtb0
+#: src/modules/ai/utils/tool-display/get-tool-display-message.ts
+msgid "Handed off to a subagent"
+msgstr ""
+
+#. js-lingui-id: D7QqOS
+#. placeholder {0}: parsed.data.name
+#: src/modules/ai/utils/tool-display/get-tool-display-message.ts
+msgid "Handing off to {0}"
+msgstr ""
+
+#. js-lingui-id: fiWIkj
+#: src/modules/ai/utils/tool-display/get-tool-display-message.ts
+msgid "Handing off to a subagent"
+msgstr ""
+
 #. js-lingui-id: Nf7oXL
 #: src/pages/settings/applications/SettingsApplicationConnectionDetail.tsx
 msgid "Handle"
@@ -11781,23 +11824,6 @@ msgstr "اليابانية"
 #: src/modules/settings/mcp-and-apis/utils/buildMcpSetupCategories.tsx
 msgid "JetBrains AI / Junie"
 msgstr "JetBrains AI / Junie"
-
-#. js-lingui-id: vpeAJ2
-#: src/modules/workflow/workflow-run/observability/WorkflowRunStepLogsAiAgentDetail.tsx
-#: src/modules/workflow/workflow-steps/workflow-actions/ai-agent-action/components/AiAgentExecutionResult.tsx
-msgid "Jev cleared this draft"
-msgstr ""
-
-#. js-lingui-id: 8vocJv
-#: src/modules/workflow/workflow-run/observability/WorkflowRunStepLogsAiAgentDetail.tsx
-#: src/modules/workflow/workflow-steps/workflow-actions/ai-agent-action/components/AiAgentExecutionResult.tsx
-msgid "Jev did not clear this draft"
-msgstr ""
-
-#. js-lingui-id: A1+Im+
-#: src/modules/workflow/workflow-steps/workflow-actions/ai-filtering-action/components/WorkflowEditActionAiFiltering.tsx
-msgid "Jev requires all structured fields to be boolean or enum with at least 2 values. Switch field types or pick an OpenAI model."
-msgstr ""
 
 #. js-lingui-id: q1Vgs9
 #: src/modules/settings/admin-panel/components/SettingsAdminUsers.tsx
@@ -15743,6 +15769,11 @@ msgstr "تم الفتح"
 msgid "Operand"
 msgstr "مُعامل"
 
+#. js-lingui-id: QUwzGe
+#: src/modules/settings/roles/role-permissions/permission-flags/hooks/useActionRolePermissionFlagConfig.ts
+msgid "Operate a sandboxed desktop with a browser"
+msgstr ""
+
 #. js-lingui-id: 8m1COB
 #: src/modules/settings/admin-panel/health-status/components/SettingsAdminHealthStatusRightContainer.tsx
 msgid "Operational"
@@ -17454,6 +17485,7 @@ msgid "Registered as a development instance. This instance will not be billed."
 msgstr "تم التسجيل كمثيل تطوير. لن تتم فوترة هذا المثيل."
 
 #. js-lingui-id: 1t/NnN
+#: src/modules/ai/components/AiChatToolCallApprovalCard.tsx
 #: src/modules/workflow/workflow-steps/workflow-actions/form-action/components/WorkflowEditActionFormFiller.tsx
 msgid "Reject"
 msgstr ""
@@ -18207,9 +18239,9 @@ msgstr ""
 msgid "Runs the agent with its tools"
 msgstr ""
 
-#. js-lingui-id: 4Dn7tz
+#. js-lingui-id: H3AOsn
 #: src/modules/workflow/workflow-steps/workflow-actions/ai-filtering-action/components/WorkflowAiFilteringTestTab.tsx
-msgid "Runs the configured prompt on a fixed sample of 2 candidates using TypeSafe Jev by default. Does not write CRM fields or enqueue a workflow run."
+msgid "Runs the configured prompt on a fixed sample of 2 candidates using the decision model by default. Does not write CRM fields or enqueue a workflow run."
 msgstr ""
 
 #. js-lingui-id: nji0/X
@@ -20734,6 +20766,18 @@ msgstr ""
 msgid "The Data Processing Agreement could not be loaded. Please try again."
 msgstr "تعذّر تحميل اتفاقية معالجة البيانات. يُرجى المحاولة مرة أخرى."
 
+#. js-lingui-id: pQIYeK
+#: src/modules/workflow/workflow-run/observability/WorkflowRunStepLogsAiAgentDetail.tsx
+#: src/modules/workflow/workflow-steps/workflow-actions/ai-agent-action/components/AiAgentExecutionResult.tsx
+msgid "The decision model cleared this draft"
+msgstr ""
+
+#. js-lingui-id: v+GgjP
+#: src/modules/workflow/workflow-run/observability/WorkflowRunStepLogsAiAgentDetail.tsx
+#: src/modules/workflow/workflow-steps/workflow-actions/ai-agent-action/components/AiAgentExecutionResult.tsx
+msgid "The decision model did not clear this draft"
+msgstr ""
+
 #. js-lingui-id: n+CCXl
 #: src/pages/settings/ai/components/SettingsAiModelsTab.tsx
 msgid "The default AI model used for chats, agents, and workflows"
@@ -22687,6 +22731,11 @@ msgstr "يستخدم للمحادثات والوكلاء والاستدلال ا
 msgid "Used for lightweight tasks like title generation"
 msgstr "يستخدم للمهام الخفيفة مثل إنشاء العناوين"
 
+#. js-lingui-id: 2dJppF
+#: src/modules/ai/constants/action-tool-status-labels.constant.ts
+msgid "Used the computer"
+msgstr ""
+
 #. js-lingui-id: AQVj2A
 #: src/modules/settings/data-model/objects/forms/components/SettingsDataModelObjectAboutForm.tsx
 msgid "Useful for pivot/junction tables"
@@ -22800,6 +22849,11 @@ msgstr "يتم استخدام قيمة التطبيق الافتراضية. قم
 msgid "Using default value. Set a custom value to override."
 msgstr "يتم استخدام القيمة الافتراضية. اضبط قيمة مخصصة للتجاوز."
 
+#. js-lingui-id: eWSXbm
+#: src/modules/ai/constants/action-tool-status-labels.constant.ts
+msgid "Using the computer"
+msgstr ""
+
 #. js-lingui-id: zzp4XX
 #: src/pages/settings/enterprise/SettingsEnterprise.tsx
 #: src/pages/settings/enterprise/SettingsEnterprise.tsx
@@ -22811,10 +22865,10 @@ msgstr "صالح حتى"
 msgid "Validate Data"
 msgstr "تحقق من البيانات"
 
-#. js-lingui-id: I6qF05
+#. js-lingui-id: qJfm6p
 #: src/modules/workflow/workflow-steps/workflow-actions/ai-agent-action/components/WorkflowAiAgentOutputValidationConfig.tsx
 #: src/modules/workflow/workflow-steps/workflow-actions/ai-agent-action/components/WorkflowAiAgentOutputValidationConfig.tsx
-msgid "Validate outputs with Jev"
+msgid "Validate outputs with a decision model"
 msgstr ""
 
 #. js-lingui-id: PWZBIT
@@ -23238,6 +23292,31 @@ msgstr ""
 #. js-lingui-id: QaOfxp
 #: src/modules/workflow/workflow-steps/workflow-actions/form-action/components/WorkflowFormNotifyTestResult.tsx
 msgid "Waiting for WhatsApp / form reply"
+msgstr ""
+
+#. js-lingui-id: 9mJBHv
+#: src/modules/ai/components/AiChatPausingToolStatusRenderer.tsx
+msgid "Waiting for your approval..."
+msgstr ""
+
+#. js-lingui-id: d1lrQw
+#: src/modules/ai/components/AiChatPausingToolStatusRenderer.tsx
+msgid "Waiting for your form..."
+msgstr ""
+
+#. js-lingui-id: I+BNNy
+#: src/modules/ai/components/AiChatPausingToolStatusRenderer.tsx
+msgid "Waiting for your input..."
+msgstr ""
+
+#. js-lingui-id: 5fClDt
+#: src/modules/ai/components/AiChatWaitStatusRenderer.tsx
+msgid "Waiting until {resumeAtLabel}…"
+msgstr ""
+
+#. js-lingui-id: 4B7+Ft
+#: src/modules/ai/components/AiChatWaitStatusRenderer.tsx
+msgid "Waiting…"
 msgstr ""
 
 #. js-lingui-id: r6y+jM

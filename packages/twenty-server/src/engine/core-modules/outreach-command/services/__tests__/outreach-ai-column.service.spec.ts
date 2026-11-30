@@ -241,7 +241,7 @@ describe('fitment columns', () => {
         },
       ],
       stats: {
-        engine: 'jev' as const,
+        engine: 'decisions' as const,
         model: spec.model,
         calls: 3,
         retriedRecords: 0,
@@ -269,7 +269,7 @@ describe('fitment columns', () => {
   it('should build the column from the criteria without a design call', () => {
     const filter = buildFitmentFilter({ stage: 'snapshot', criteria });
 
-    expect(filter.selectedModel).toBe('jev');
+    expect(filter.selectedModel).toBe('decisions');
     expect(filter.fitment).toMatchObject({ stage: 'snapshot', threshold: 0.5 });
     expect(filter.fields.map((field) => field.name)).toEqual([
       'fitmentOutcome',

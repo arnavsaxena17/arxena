@@ -1,11 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import {
-  ASK_QUESTIONS_TOOL_NAME,
-  type AskQuestionAnswer,
-  type AskQuestionItem,
-  type AskQuestionsToolResult,
   ExtendedUIMessage,
+  WAIT_FOR_DURATION_TOOL_NAME,
 } from 'twenty-shared/ai';
 import { isDefined } from 'twenty-shared/utils';
 import { In, IsNull, Not } from 'typeorm';
@@ -15,6 +12,11 @@ import type { UIDataTypes, UIMessagePart, UITools } from 'ai';
 
 import { CodeInterpreterService } from 'src/engine/core-modules/code-interpreter/code-interpreter.service';
 import { FileEntity } from 'src/engine/core-modules/file/entities/file.entity';
+import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/tool-context.type';
+import { ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
+import { AgentActorContextService } from 'src/engine/metadata-modules/ai/ai-agent-execution/services/agent-actor-context.service';
+import { findAwaitingPausingTool } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/utils/find-awaiting-pausing-tool.util';
+import { isAwaitingPausingToolOutput } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/utils/is-awaiting-pausing-tool-output.util';
 import { AgentMessagePartEntity } from 'src/engine/metadata-modules/ai/ai-agent-execution/entities/agent-message-part.entity';
 import {
   AgentMessageEntity,
@@ -75,6 +77,8 @@ export class AgentChatService {
     private readonly titleGenerationService: AgentTitleGenerationService,
     private readonly workspaceEventBroadcaster: WorkspaceEventBroadcaster,
     private readonly codeInterpreterService: CodeInterpreterService,
+    private readonly toolRegistryService: ToolRegistryService,
+    private readonly agentActorContextService: AgentActorContextService,
   ) {}
 
   async createThread({
@@ -543,113 +547,229 @@ export class AgentChatService {
     return savedTurnId;
   }
 
-  async resolvePendingQuestion({
+  async answerToolCall({
     threadId,
-    messageId,
-    answers,
+    toolCallId,
+    response,
     streamId,
     workspaceId,
   }: {
     threadId: string;
-    messageId: string;
-    answers: AskQuestionAnswer[];
+    toolCallId: string;
+    response: Record<string, unknown>;
     streamId: string;
     workspaceId: string;
   }): Promise<{
     turnId: string | null;
     rollback: { partId: string; previousOutput: Record<string, unknown> };
   }> {
-    const message = await this.messageRepository.findOne(workspaceId, {
-      where: { id: messageId, threadId },
-      relations: ['parts'],
+    const pendingPart = await this.messagePartRepository.findOne(workspaceId, {
+      where: { toolCallId },
+      order: { createdAt: 'DESC' },
     });
 
-    if (!message) {
+    if (!pendingPart) {
       throw new AiException(
-        'Question message not found',
+        'The tool call to answer could not be found',
         AiExceptionCode.MESSAGE_NOT_FOUND,
       );
     }
 
-    const pendingPart = (message.parts ?? []).find(
-      (part) =>
-        part.toolName === ASK_QUESTIONS_TOOL_NAME &&
-        (part.toolOutput as { result?: AskQuestionsToolResult } | null)?.result
-          ?.status === 'pending',
+    const pausingTool = findAwaitingPausingTool({
+      toolName: pendingPart.toolName,
+      toolOutput: pendingPart.toolOutput,
+    });
+
+    if (!pausingTool) {
+      throw new AiException(
+        'No pending tool call to answer',
+        AiExceptionCode.QUESTION_NOT_PENDING,
+      );
+    }
+
+    const pausingToolCall = pausingTool.parseCall(
+      pendingPart.toolInput,
+      pendingPart.toolOutput,
     );
 
-    if (!pendingPart) {
+    if (!pausingToolCall) {
       throw new AiException(
-        'No pending question to answer',
+        'The tool call to answer could not be read',
         AiExceptionCode.QUESTION_NOT_PENDING,
+      );
+    }
+
+    const validation = pausingToolCall.validate(response);
+
+    if (!validation.isValid) {
+      throw new AiException(
+        validation.errorMessage,
+        AiExceptionCode.INVALID_QUESTION_ANSWER,
+      );
+    }
+
+    const message = await this.messageRepository.findOne(workspaceId, {
+      where: { id: pendingPart.messageId, threadId },
+    });
+
+    if (!message) {
+      throw new AiException(
+        'Message not found',
+        AiExceptionCode.MESSAGE_NOT_FOUND,
       );
     }
 
     const previousOutput =
       (pendingPart.toolOutput as Record<string, unknown> | null) ?? {};
-    const previousResult = previousOutput.result as
-      | AskQuestionsToolResult
-      | undefined;
-    const questions = previousResult?.questions ?? [];
-
-    this.validateQuestionAnswers(answers, questions);
 
     const claim = await this.threadRepository.update(
       workspaceId,
-      { id: threadId, pendingQuestionMessageId: messageId },
-      { pendingQuestionMessageId: null, activeStreamId: streamId },
+      { id: threadId, pendingToolCallId: toolCallId },
+      { pendingToolCallId: null, activeStreamId: streamId },
     );
 
     if ((claim.affected ?? 0) === 0) {
       throw new AiException(
-        'No pending question to answer',
+        'No pending tool call to answer',
         AiExceptionCode.QUESTION_NOT_PENDING,
       );
     }
 
+    // An answer that runs something is recorded as running first, so a failure
+    // below can never leave it answerable a second time
+    const runningOutput = pausingToolCall.toRunningToolResult?.(validation.output);
+
     try {
+      if (isDefined(runningOutput)) {
+        await this.messagePartRepository.update(
+          workspaceId,
+          { id: pendingPart.id },
+          { toolOutput: runningOutput },
+        );
+      }
+
+      const completion = await pausingToolCall.complete({
+        output: validation.output,
+        context: {
+          // The answer runs with the answering person's permissions
+          executeTool: ({ toolName, args }) =>
+            this.buildAnsweringToolContext({
+              workspaceId,
+              threadId,
+            }).then((toolContext) =>
+              this.toolRegistryService.resolveAndExecute(
+                toolName,
+                args,
+                toolContext,
+              ),
+            ),
+        },
+      });
+
       await this.messagePartRepository.update(
         workspaceId,
         { id: pendingPart.id },
-        {
-          toolOutput: {
-            ...previousOutput,
-            success: true,
-            message: 'User answered the questions.',
-            result: {
-              questions,
-              status: 'answered',
-              answers,
-            },
-          },
-        },
+        { toolOutput: completion.toolResult },
       );
+
+      return {
+        turnId: message.turnId,
+        rollback: { partId: pendingPart.id, previousOutput },
+      };
     } catch (error) {
       await this.threadRepository
         .update(
           workspaceId,
           { id: threadId, activeStreamId: streamId },
-          { pendingQuestionMessageId: messageId, activeStreamId: null },
+          { pendingToolCallId: toolCallId, activeStreamId: null },
         )
         .catch(() => {});
+
+      if (isDefined(runningOutput)) {
+        await this.messagePartRepository
+          .update(
+            workspaceId,
+            { id: pendingPart.id },
+            { toolOutput: pausingToolCall.toInterruptedToolResult?.() },
+          )
+          .catch(() => {});
+      }
+
       throw error;
     }
-
-    return {
-      turnId: message.turnId,
-      rollback: { partId: pendingPart.id, previousOutput },
-    };
   }
 
-  async restorePendingQuestion({
+  // A TIME wait needs no answer: once its time has passed the call closes on
+  // its own and the turn resumes
+  async resumeWaitedToolCall({
     threadId,
-    messageId,
+    toolCallId,
+    streamId,
+    workspaceId,
+  }: {
+    threadId: string;
+    toolCallId: string;
+    streamId: string;
+    workspaceId: string;
+  }): Promise<{ turnId: string | null } | null> {
+    const pendingPart = await this.messagePartRepository.findOne(workspaceId, {
+      where: { toolCallId },
+      order: { createdAt: 'DESC' },
+    });
+
+    if (!pendingPart || pendingPart.toolName !== WAIT_FOR_DURATION_TOOL_NAME) {
+      return null;
+    }
+
+    if (!isAwaitingPausingToolOutput(pendingPart.toolOutput)) {
+      return null;
+    }
+
+    const claim = await this.threadRepository.update(
+      workspaceId,
+      { id: threadId, pendingToolCallId: toolCallId },
+      { pendingToolCallId: null, activeStreamId: streamId },
+    );
+
+    if ((claim.affected ?? 0) === 0) {
+      return null;
+    }
+
+    const previousOutput =
+      (pendingPart.toolOutput as Record<string, unknown> | null) ?? {};
+
+    await this.messagePartRepository.update(
+      workspaceId,
+      { id: pendingPart.id },
+      {
+        toolOutput: {
+          ...previousOutput,
+          success: true,
+          message: 'The wait is over; continuing.',
+          result: {
+            ...((previousOutput.result as Record<string, unknown>) ?? {}),
+            status: 'answered',
+          },
+        },
+      },
+    );
+
+    const message = await this.messageRepository.findOne(workspaceId, {
+      where: { id: pendingPart.messageId, threadId },
+    });
+
+    return { turnId: message?.turnId ?? null };
+  }
+
+  async restorePendingToolCall({
+    threadId,
+    toolCallId,
     streamId,
     workspaceId,
     rollback,
   }: {
     threadId: string;
-    messageId: string;
+    toolCallId: string;
     streamId: string;
     workspaceId: string;
     rollback: { partId: string; previousOutput: Record<string, unknown> };
@@ -666,47 +786,39 @@ export class AgentChatService {
       .update(
         workspaceId,
         { id: threadId, activeStreamId: streamId },
-        { pendingQuestionMessageId: messageId, activeStreamId: null },
+        { pendingToolCallId: toolCallId, activeStreamId: null },
       )
       .catch(() => {});
   }
 
-  private validateQuestionAnswers(
-    answers: AskQuestionAnswer[],
-    questions: AskQuestionItem[],
-  ): void {
-    for (const answer of answers) {
-      const question = questions[answer.questionIndex];
+  private buildAnsweringToolContext({
+    workspaceId,
+    threadId,
+  }: {
+    workspaceId: string;
+    threadId: string;
+  }): Promise<ToolContext> {
+    return this.threadRepository
+      .findOneOrFail(workspaceId, {
+        where: { id: threadId },
+        select: ['id', 'userWorkspaceId'],
+      })
+      .then(async (thread) => {
+        const { actorContext, roleId, userId } =
+          await this.agentActorContextService.buildUserAndAgentActorContext(
+            thread.userWorkspaceId,
+            workspaceId,
+          );
 
-      if (!isDefined(question)) {
-        throw new AiException(
-          'Answer references an unknown question.',
-          AiExceptionCode.INVALID_QUESTION_ANSWER,
-        );
-      }
-
-      const hasInvalidOption = answer.selectedOptionIndices.some(
-        (optionIndex) =>
-          optionIndex < 0 || optionIndex >= question.options.length,
-      );
-
-      if (hasInvalidOption) {
-        throw new AiException(
-          'Answer references an unknown option.',
-          AiExceptionCode.INVALID_QUESTION_ANSWER,
-        );
-      }
-
-      if (
-        question.allowMultiSelect !== true &&
-        answer.selectedOptionIndices.length > 1
-      ) {
-        throw new AiException(
-          'This question allows only one selection.',
-          AiExceptionCode.INVALID_QUESTION_ANSWER,
-        );
-      }
-    }
+        return {
+          workspaceId,
+          roleId,
+          actorContext,
+          userId,
+          userWorkspaceId: thread.userWorkspaceId,
+          threadId,
+        };
+      });
   }
 
   async updateThreadTitle({

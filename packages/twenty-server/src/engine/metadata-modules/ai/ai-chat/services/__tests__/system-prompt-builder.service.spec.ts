@@ -169,6 +169,28 @@ describe('SystemPromptBuilderService', () => {
       expect(prompt).not.toContain('`search_people_api`');
       expect(prompt).not.toContain('prospecting');
     });
+
+    it('adds the WhatsApp brevity rules only when the channel is whatsapp', () => {
+      const service = buildService();
+
+      const inAppPrompt = service.buildFullPrompt([], [], []);
+      const whatsappPrompt = service.buildFullPrompt(
+        [],
+        [],
+        [],
+        undefined,
+        undefined,
+        undefined,
+        'whatsapp',
+      );
+
+      expect(inAppPrompt).not.toContain('## WhatsApp channel');
+      expect(whatsappPrompt).toContain('## WhatsApp channel');
+      expect(whatsappPrompt).toContain('No capability menus');
+      expect(whatsappPrompt).toContain('Hard limit: 4,000 characters');
+      // The channel section is additive: everything else is still there
+      expect(whatsappPrompt).toContain(CHAT_SYSTEM_PROMPTS.CORE);
+    });
   });
 
   describe('buildMcpCompactToolCatalogSection', () => {

@@ -262,6 +262,31 @@ export class SkillService {
   }
 
   async findAllFlatSkills(workspaceId: string): Promise<FlatSkill[]> {
+    // Skills removed from code but still stored in the workspace. Their rows are
+    // not deleted by any sync command, so the catalog filters them out by name.
+    const removedSkills = [
+      'code-interpreter',
+      'ai-filter-enrich',
+      'custom-objects-cleanup',
+      'dashboard-building',
+      'data-manipulation',
+      'xlsx',
+      'metadata-building',
+      'org-structure-insights',
+      'outreach',
+      'pdf',
+      'pptx',
+      'research',
+      'setup',
+      'spreadsheet-import',
+      'validate-profiles',
+      'view-building',
+      'view-filters-and-sorts',
+      'docx',
+      'workflow-building',
+      'workspace-demo-seeding',
+    ];
+
     const { flatSkillMaps } =
       await this.workspaceManyOrAllFlatEntityMapsCacheService.getOrRecomputeManyOrAllFlatEntityMaps(
         {
@@ -274,7 +299,10 @@ export class SkillService {
       workspaceId,
       Object.values(flatSkillMaps.byUniversalIdentifier).filter(isDefined),
     )
-      .filter((flatSkill) => flatSkill.isActive)
+      .filter(
+        (flatSkill) =>
+          flatSkill.isActive && !removedSkills.includes(flatSkill.name),
+      )
       .map((flatSkill) => this.readSkill(flatSkill))
       .sort((a, b) => a.label.localeCompare(b.label));
   }

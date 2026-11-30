@@ -16,6 +16,7 @@ const ModelGeneratedLabelSchema = z.object({
 });
 const LearnToolsSchema = z.object({ toolNames: z.array(z.string()) });
 const LoadSkillsSchema = z.object({ skillNames: z.array(z.string()) });
+const RunSubagentSchema = z.object({ name: z.string() });
 
 export const getToolDisplayMessage = ({
   input,
@@ -103,6 +104,23 @@ const buildToolDisplayMessage = ({
         completedLabel: (formattedNames) => t`Loaded ${formattedNames}`,
         loadingFallback: t`Loading skills...`,
         completedFallback: t`Loaded skills`,
+      });
+    }
+    case 'run_subagent': {
+      const parsed = RunSubagentSchema.safeParse(input);
+
+      if (parsed.success && isNonEmptyString(parsed.data.name)) {
+        return pickStatusLabel({
+          isFinished,
+          completedLabel: t`Handed off to ${parsed.data.name}`,
+          loadingLabel: t`Handing off to ${parsed.data.name}`,
+        });
+      }
+
+      return pickStatusLabel({
+        isFinished,
+        completedLabel: t`Handed off to a subagent`,
+        loadingLabel: t`Handing off to a subagent`,
       });
     }
     case 'code_interpreter': {

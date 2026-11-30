@@ -12,7 +12,11 @@ import {
   type ToolSet,
   zodSchema,
 } from 'ai';
-import { type ExtendedUIMessage, ToolCategory } from 'twenty-shared/ai';
+import {
+  type ExtendedUIMessage,
+  PAUSING_TOOL_NAMES,
+  ToolCategory,
+} from 'twenty-shared/ai';
 import { type APP_LOCALES } from 'twenty-shared/translations';
 import { AppPath, FileFolder } from 'twenty-shared/types';
 import { isNonEmptyString } from '@sniptt/guards';
@@ -29,7 +33,7 @@ import { type CodeExecutionStreamEmitter } from 'src/engine/core-modules/tool-pr
 
 import { CodeInterpreterService } from 'src/engine/core-modules/code-interpreter/code-interpreter.service';
 import {
-  getDisabledSearchToolNames,
+  getAgentHiddenSearchToolNames,
   resolveSearchToolsConfig,
 } from 'src/engine/core-modules/arxena-tools/utils/search-tools-config.util';
 import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
@@ -55,6 +59,10 @@ import { type WorkspaceEntity } from 'src/engine/core-modules/workspace/workspac
 import { AgentActorContextService } from 'src/engine/metadata-modules/ai/ai-agent-execution/services/agent-actor-context.service';
 import { finalizeDanglingToolParts } from 'src/engine/metadata-modules/ai/ai-agent-execution/utils/finalize-dangling-tool-parts.util';
 import { guideUncallableToolCallsToMetaTool } from 'src/engine/metadata-modules/ai/ai-agent-execution/utils/guide-uncallable-tool-calls-to-meta-tool.util';
+import {
+  RUN_SUBAGENT_TOOL_NAME,
+  createRunSubagentTool,
+} from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/run-subagent.tool';
 import { AGENT_CONFIG } from 'src/engine/metadata-modules/ai/ai-agent/constants/agent-config.const';
 import { BrowsingContextType } from 'src/engine/metadata-modules/ai/ai-agent/types/browsingContext.type';
 import { repairToolCall } from 'src/engine/metadata-modules/ai/ai-agent/utils/repair-tool-call.util';
@@ -78,9 +86,22 @@ import {
   type InputTokenBreakdown,
 } from 'src/engine/metadata-modules/ai/ai-chat/utils/build-input-token-breakdown.util';
 import {
-  ASK_QUESTIONS_TOOL_NAME,
-  createAskQuestionsTool,
-} from 'src/engine/metadata-modules/ai/ai-chat/tools/ask-questions.tool';
+  ASK_QUESTION_TOOL_NAME,
+  createAskQuestionTool,
+} from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/ask-question.pausing-tool';
+import {
+  PROPOSE_TOOL_CALL_TOOL_NAME,
+  createProposeToolCallTool,
+} from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/propose-tool-call.pausing-tool';
+import {
+  REQUEST_FORM_TOOL_NAME,
+  createRequestFormTool,
+} from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/request-form.pausing-tool';
+import {
+  createWaitForDurationTool,
+  type AgentWaitSlot,
+  WAIT_FOR_DURATION_TOOL_NAME,
+} from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/wait-tools/create-wait-for-duration.tool';
 import { type ExtractedFile } from 'src/engine/metadata-modules/ai/ai-chat/types/extracted-file.type';
 import { extractCodeInterpreterFiles } from 'src/engine/metadata-modules/ai/ai-chat/utils/extract-code-interpreter-files.util';
 import {
@@ -231,8 +252,10 @@ export class ChatExecutionService {
     const searchToolsConfig = resolveSearchToolsConfig(
       this.twentyConfigService,
     );
+    // Disabled and superseded search tools: the agent searches through
+    // run_sourcing_query
     const disabledSearchToolNames = new Set(
-      getDisabledSearchToolNames(searchToolsConfig),
+      getAgentHiddenSearchToolNames(searchToolsConfig),
     );
     const preloadedToolNameList = getPreloadToolNames(disabledSearchToolNames);
 
@@ -298,10 +321,7 @@ export class ChatExecutionService {
       ...nativeTools,
     };
 
-    this.logger.log(
-      `[AI_CHAT] preloadedTools count=${Object.keys(preloadedTools).length} ` +
-        `names=[${Object.keys(preloadedTools).join(', ')}]\n${formatToolSetForLog(preloadedTools)}`,
-    );
+
 
     this.logger.log(
       `[AI_CHAT] nativeTools count=${Object.keys(nativeTools).length} ` +
@@ -311,16 +331,13 @@ export class ChatExecutionService {
     const preloadedToolNames = [
       ...Object.keys(preloadedTools),
       ...Object.keys(nativeTools),
-      ASK_QUESTIONS_TOOL_NAME,
+      ASK_QUESTION_TOOL_NAME,
+      // Listed so the model knows delegation exists without a discovery hop
+      RUN_SUBAGENT_TOOL_NAME,
     ];
 
-    this.logger.log(
-      `[AI_CHAT] directTools count=${Object.keys(directTools).length} ` +
-        `names=[${Object.keys(directTools).join(', ')}]\n${formatToolSetForLog(directTools)}`,
-    );
-    this.logger.log(
-      `[AI_CHAT] directTools count=${directTools.length} names=[${Object.keys(directTools).join(', ')}]`,
-    );
+
+
     // ToolSet is constant for the entire conversation — no mutation.
     // learn_tools returns schemas as text; execute_tool dispatches via the registry.
     const coreTools = buildCoreToolSet({
@@ -342,6 +359,24 @@ export class ChatExecutionService {
           ),
       ),
       outputOptions: { compactOutput: true, spillLargeOutput: true },
+      // A screenshot from the computer tool is useless to the model as a URL;
+      // hand it the bytes so it can actually see the page.
+      loadImage: async ({ fileId, mimeType }) => {
+        const fileContent = await this.fileService.getFileContentById({
+          fileId,
+          workspaceId: workspace.id,
+          fileFolder: FileFolder.AgentChat,
+        });
+
+        if (!fileContent) {
+          return null;
+        }
+
+        return {
+          data: fileContent.buffer.toString('base64'),
+          mediaType: fileContent.mimeType || mimeType,
+        };
+      },
     });
 
     // this.logger.log(
@@ -378,9 +413,53 @@ export class ChatExecutionService {
 
     // Direct tools is the search help center tool.
 
+    const waitSlot: AgentWaitSlot = { isTaken: false };
+
+    // A proposed call runs with the answering person's permissions, through the
+    // same registry every other tool goes through
+    const executeTool = (args: {
+      toolName: string;
+      args: Record<string, unknown>;
+    }) =>
+      this.toolRegistry.resolveAndExecute(
+        args.toolName,
+        args.args,
+        toolContext,
+      );
+
     const activeTools: ToolSet = {
       // ...directTools,
-      [ASK_QUESTIONS_TOOL_NAME]: createAskQuestionsTool(),
+      [ASK_QUESTION_TOOL_NAME]: createAskQuestionTool(),
+      [REQUEST_FORM_TOOL_NAME]: createRequestFormTool(),
+      [PROPOSE_TOOL_CALL_TOOL_NAME]: createProposeToolCallTool({
+        findTool: async (toolName) =>
+          toolCatalog.find((entry) => entry.name === toolName),
+        executeTool,
+      }),
+      [WAIT_FOR_DURATION_TOOL_NAME]: createWaitForDurationTool(waitSlot),
+      // A delegated subagent runs its own tool loop and hands back one answer,
+      // so a long narrow job does not spend this conversation's context
+      [RUN_SUBAGENT_TOOL_NAME]: createRunSubagentTool({
+        toolRegistry: this.toolRegistry,
+        toolContext,
+        skillService: this.skillService,
+        aiBillingService: this.aiBillingService,
+        resolveModel: async (requestedModelId) =>
+          isDefined(requestedModelId)
+            ? this.aiModelRegistryService.resolveModelForAgentInWorkspace(
+                { modelId: requestedModelId },
+                workspace.id,
+              )
+            : registeredModel,
+        getProviderOptions: (model) =>
+          getCallLevelProviderOptions({
+            sdkPackage: model.sdkPackage,
+            providerOptions:
+              this.aiModelConfigService.getReasoningProviderOptions(model),
+            promptCacheKey: `${threadId ?? 'subagent'}:${RUN_SUBAGENT_TOOL_NAME}`,
+          }),
+        excludeTools: disabledSearchToolNames,
+      }),
       // The prompt tells the model to browse with get_tool_catalog, so Ask AI
       // must expose it like the MCP endpoint does.
       [GET_TOOL_CATALOG_TOOL_NAME]: getToolCatalogTool,
@@ -467,6 +546,7 @@ export class ChatExecutionService {
       storedFiles,
       workspace.aiAdditionalInstructions ?? undefined,
       userContext,
+      browsingContext?.type === 'whatsapp' ? 'whatsapp' : undefined,
     );
 
     const providerOptions = getCacheProviderOptions(registeredModel.sdkPackage);
@@ -716,14 +796,18 @@ export class ChatExecutionService {
       maxOutputTokens: modelConfig.maxOutputTokens,
       stopWhen: (step) => {
         const hitMaxSteps = stepCountIs(AGENT_CONFIG.MAX_STEPS)(step);
-        const askedQuestions = hasToolCall(ASK_QUESTIONS_TOOL_NAME)(step);
+        // Any pausing tool suspends the turn: the conversation resumes only
+        // once something answers the call
+        const pausedOnToolCall = [...PAUSING_TOOL_NAMES].some(
+          (toolName) => hasToolCall(toolName)(step) === true,
+        );
         const shouldStop =
-          hitMaxSteps || askedQuestions || hasNoMoreAvailableCredits;
+          hitMaxSteps || pausedOnToolCall || hasNoMoreAvailableCredits;
 
         if (shouldStop) {
           this.logger.log(
             `[AI_CHAT] stopWhen hitMaxSteps=${hitMaxSteps} ` +
-              `askedQuestions=${askedQuestions} ` +
+              `pausedOnToolCall=${pausedOnToolCall} ` +
               `hasNoMoreAvailableCredits=${hasNoMoreAvailableCredits}`,
           );
         }

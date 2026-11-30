@@ -10,7 +10,7 @@ import { isDefined } from 'twenty-shared/utils';
 
 import { applyDefaultProjectId } from 'src/engine/core-modules/arxena-tools/utils/apply-default-project-id.util';
 import {
-  getDisabledSearchToolNames,
+  getAgentHiddenSearchToolNames,
   isSearchToolEnabled,
   resolveSearchToolsConfig,
 } from 'src/engine/core-modules/arxena-tools/utils/search-tools-config.util';
@@ -18,13 +18,9 @@ import { ArxenaInProcessRestTransportService } from 'src/engine/core-modules/arx
 import { ArxenaMcpBridgeService } from 'src/engine/core-modules/arxena-tools/services/arxena-mcp-bridge.service';
 
 import { SourcingBudgetService } from 'src/engine/core-modules/outreach-command/services/sourcing-budget.service';
-import { SourcingLedgerService } from 'src/engine/core-modules/outreach-command/services/sourcing-ledger.service';
+import { SOURCING_PAID_SOURCE_KEYS } from 'src/engine/core-modules/sourcing/constants/sourcing-paid-source-keys.const';
+import { SourcingService } from 'src/engine/core-modules/sourcing/sourcing.service';
 import { sourceKeyOfTool } from 'src/engine/core-modules/tool-provider/utils/sourcing-source-guard.util';
-import {
-  buildEmptyTabShape,
-  isOutreachTabSourceTool,
-  normalizeToolOutputToTabRows,
-} from 'src/engine/core-modules/outreach-command/rows/utils/outreach-rows-normalizers.util';
 import { ApiKeyService } from 'src/engine/core-modules/api-key/services/api-key.service';
 import { AccessTokenService } from 'src/engine/core-modules/auth/token/services/access-token.service';
 import { type ApiKeyWorkspaceAuthContext } from 'src/engine/core-modules/auth/types/workspace-auth-context.type';
@@ -33,7 +29,6 @@ import { type ToolProvider } from 'src/engine/core-modules/tool-provider/interfa
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
 import { type ToolDescriptor } from 'src/engine/core-modules/tool-provider/types/tool-descriptor.type';
 import { type ToolIndexEntry } from 'src/engine/core-modules/tool-provider/types/tool-index-entry.type';
-import { WriteSearchRowsToProjectTabService } from 'src/engine/core-modules/tool/tools/outreach-tab-tool/write-search-rows-to-project-tab.service';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 import { AuthProviderEnum } from 'src/engine/core-modules/workspace/types/workspace.type';
@@ -48,10 +43,8 @@ export type ArxenaToolExecutionContext = Pick<
   | 'userWorkspaceId'
   | 'actorContext'
   | 'projectId'
+  | 'threadId'
 >;
-
-// Sources that bill per call or per record and must ask the run budget first
-const PAID_SOURCE_KEYS = new Set(['bright-data', 'harvest', 'apollo', 'serp']);
 
 const extractTextFromMcpResult = (result: unknown): string => {
   if (!isDefined(result) || typeof result !== 'object') {
@@ -85,9 +78,8 @@ export class ArxenaToolProvider implements ToolProvider {
     private readonly twentyConfigService: TwentyConfigService,
     private readonly accessTokenService: AccessTokenService,
     private readonly apiKeyService: ApiKeyService,
-    private readonly sourcingLedgerService: SourcingLedgerService,
+    private readonly sourcingService: SourcingService,
     private readonly arxenaInProcessRestTransportService: ArxenaInProcessRestTransportService,
-    private readonly writeSearchRowsToProjectTabService: WriteSearchRowsToProjectTabService,
     @Optional()
     private readonly sourcingBudgetService?: SourcingBudgetService,
   ) {}
@@ -140,8 +132,9 @@ export class ArxenaToolProvider implements ToolProvider {
     const searchToolsConfig = resolveSearchToolsConfig(
       this.twentyConfigService,
     );
+    // Catalog only: superseded tools stay callable, they are just not listed
     const disabledSearchToolNames = new Set(
-      getDisabledSearchToolNames(searchToolsConfig),
+      getAgentHiddenSearchToolNames(searchToolsConfig),
     );
     const catalogEntries = ARXENA_TOOL_CATALOG.filter(
       (entry) =>
@@ -233,7 +226,7 @@ export class ArxenaToolProvider implements ToolProvider {
 
     if (
       sourceKey !== undefined &&
-      PAID_SOURCE_KEYS.has(sourceKey) &&
+      SOURCING_PAID_SOURCE_KEYS.has(sourceKey) &&
       isNonEmptyString(context.projectId)
     ) {
       const budget = await this.sourcingBudgetService?.check({
@@ -255,35 +248,15 @@ export class ArxenaToolProvider implements ToolProvider {
     }
 
     try {
-      // Handlers expect a workspace member id; a userWorkspaceId is a different id
-      const result = await this.arxenaMcpBridgeService.callTool(
+      const { parsed, text, isError } = await this.callArxenaHandler(
         apiToken,
-        context.actorContext?.workspaceMemberId ?? undefined,
         toolName,
         args,
-        this.arxenaInProcessRestTransportService.forContext({
-          workspaceId: context.workspaceId,
-          userId: context.userId,
-          userWorkspaceId: context.userWorkspaceId,
-          projectId: context.projectId,
-        }),
+        context,
       );
-      const text = extractTextFromMcpResult(result);
-      let parsed: object = { raw: text };
-
-      try {
-        parsed = JSON.parse(text) as object;
-      } catch {
-        parsed = { raw: text };
-      }
-
-      const isError =
-        typeof result === 'object' &&
-        isDefined(result) &&
-        (result as { isError?: boolean }).isError === true;
 
       if (!isError) {
-        const listed = await this.routeResultsToTab(
+        const listed = await this.sourcingService.recordSearchResults(
           toolName,
           args,
           parsed,
@@ -291,8 +264,6 @@ export class ArxenaToolProvider implements ToolProvider {
         );
 
         if (isDefined(listed)) {
-          await this.recordSearchSpend(listed, context);
-
           return {
             success: true,
             message: `Arxena tool ${toolName} completed`,
@@ -322,172 +293,41 @@ export class ArxenaToolProvider implements ToolProvider {
     }
   }
 
-  // Search results never go back to the model. Providers that return rows are
-  // written to the project tab and recorded as a search event; the model gets
-  // counts, paging and a next step. A project is required.
-  private async routeResultsToTab(
+  // Runs one Arxena handler and parses its text result. No tab routing, no
+  // budget: callers that record search results do that themselves.
+  async callArxenaHandler(
+    apiToken: string,
     toolName: string,
     args: Record<string, unknown>,
-    parsed: object,
     context: ArxenaToolExecutionContext,
-  ): Promise<Record<string, unknown> | undefined> {
-    if (!isOutreachTabSourceTool(toolName)) {
-      return undefined;
-    }
-
-    const workspaceId = context.workspaceId;
+  ): Promise<{ parsed: object; text: string; isError: boolean }> {
+    // Handlers expect a workspace member id; a userWorkspaceId is a different id
+    const result = await this.arxenaMcpBridgeService.callTool(
+      apiToken,
+      context.actorContext?.workspaceMemberId ?? undefined,
+      toolName,
+      args,
+      this.arxenaInProcessRestTransportService.forContext({
+        workspaceId: context.workspaceId,
+        userId: context.userId,
+        userWorkspaceId: context.userWorkspaceId,
+        projectId: context.projectId,
+      }),
+    );
+    const text = extractTextFromMcpResult(result);
+    let parsed: object = { raw: text };
 
     try {
-      const normalized =
-        normalizeToolOutputToTabRows(toolName, args, parsed) ??
-        buildEmptyTabShape(toolName, args, parsed);
-
-      if (!isDefined(normalized)) {
-        return undefined;
-      }
-
-      const paging = this.extractPaging(parsed);
-      const projectId = isNonEmptyString(args.projectId)
-        ? args.projectId.trim()
-        : '';
-
-      if (projectId === '') {
-        return {
-          error:
-            'projectId is required. Open the project whose tab should receive the rows, then retry.',
-          entity: normalized.entity,
-          source: normalized.source,
-          fetched: normalized.rows.length,
-          added: 0,
-          duplicates: 0,
-          total: 0,
-          ephemeralWritten: 0,
-          ...paging,
-          nextStep:
-            'Nothing was written. Open or name a project, then run the search again.',
-        };
-      }
-
-      const rows = normalized.rows;
-      const uniqueKeys = new Set(
-        rows.map((row) =>
-          (
-            row.domain ||
-            row.linkedinUrl ||
-            row.email ||
-            row.name ||
-            ''
-          ).toLowerCase(),
-        ),
-      );
-      const duplicates = Math.max(0, rows.length - uniqueKeys.size);
-      const tab = await this.writeSearchRowsToProjectTabService.write({
-        projectId,
-        entity: normalized.entity,
-        rows,
-        context: { workspaceId },
-      });
-
-      await this.sourcingLedgerService.append(workspaceId, projectId, {
-        kind: 'search',
-        at: new Date().toISOString(),
-        source: normalized.source,
-        entity: normalized.entity,
-        query: normalized.label || toolName,
-        fetched: rows.length,
-        duplicates,
-        newUnique: tab.newRows,
-        alreadyKnown: tab.alreadyOnTab,
-        spentUsd: normalized.spentUsd ?? 0,
-      });
-
-      const emptyResult = rows.length === 0;
-      const nextStep = emptyResult
-        ? 'The search returned no rows. It is recorded for coverage; the tab is unchanged.'
-        : tab.error === undefined
-          ? `${tab.summary} To create CRM records call save_outreach_targets_to_crm with the same projectId. Use get_outreach_tab to read the tab.`
-          : `The search returned rows but the tab write failed: ${tab.error}. Retry the search.`;
-
-      return {
-        entity: normalized.entity,
-        source: normalized.source,
-        fetched: rows.length,
-        duplicates,
-        resultSetId: tab.resultSetId,
-        written: tab.written,
-        // Rows new to the project tab vs rows that merged into one already
-        // there: only newRows are this search's finds
-        newRows: tab.newRows,
-        alreadyOnTab: tab.alreadyOnTab,
-        ...(emptyResult && { emptyResult: true }),
-        ...(normalized.spentUsd !== undefined
-          ? { costUsd: normalized.spentUsd }
-          : {}),
-        ...(tab.error !== undefined && { ephemeralError: tab.error }),
-        ...paging,
-        nextStep,
-      };
-    } catch (error) {
-      this.logger.warn(
-        `Could not route ${toolName} results to the project tab: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-
-      return undefined;
-    }
-  }
-
-  // The provider reports what it billed; add it to the run's spend so the
-  // next paid tool sees the smaller remainder
-  private async recordSearchSpend(
-    listed: Record<string, unknown>,
-    context: ArxenaToolExecutionContext,
-  ): Promise<void> {
-    const costUsd = listed.costUsd;
-
-    if (
-      typeof costUsd !== 'number' ||
-      costUsd <= 0 ||
-      !isNonEmptyString(context.projectId)
-    ) {
-      return;
+      parsed = JSON.parse(text) as object;
+    } catch {
+      parsed = { raw: text };
     }
 
-    await this.sourcingBudgetService
-      ?.recordSpend({
-        workspaceId: context.workspaceId,
-        projectId: context.projectId,
-        usd: costUsd,
-      })
-      .catch(() => undefined);
-  }
+    const isError =
+      typeof result === 'object' &&
+      isDefined(result) &&
+      (result as { isError?: boolean }).isError === true;
 
-  // Small paging fields the model needs to ask for the next page
-  private extractPaging(parsed: object): Record<string, unknown> {
-    const root = (parsed as { result?: unknown }).result ?? parsed;
-
-    if (typeof root !== 'object' || root === null) {
-      return {};
-    }
-
-    const record = root as Record<string, unknown>;
-    const organizations = record.organizations as
-      | { pagination?: unknown }
-      | undefined;
-    const searchResults = record.searchResults as
-      | { paging?: unknown; cursor?: unknown }
-      | undefined;
-
-    return {
-      ...(typeof record.cursor === 'string' ? { cursor: record.cursor } : {}),
-      // Pages the server followed for a maxPages call, and why it stopped
-      ...(record.autoContinue ? { autoContinue: record.autoContinue } : {}),
-      ...(record.paging ? { paging: record.paging } : {}),
-      ...(organizations?.pagination
-        ? { paging: organizations.pagination }
-        : {}),
-      ...(searchResults?.paging ? { paging: searchResults.paging } : {}),
-    };
+    return { parsed, text, isError };
   }
 }

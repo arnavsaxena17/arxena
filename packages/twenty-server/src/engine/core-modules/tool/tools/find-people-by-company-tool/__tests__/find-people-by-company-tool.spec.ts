@@ -102,9 +102,12 @@ const buildTool = ({
   organic: Array<{ title: string; link: string; description?: string }>;
   upsertSucceeds?: boolean;
 }) => {
-  const searchNaturalLanguage = jest.fn().mockResolvedValue({
-    result: { documents: brightDataDocuments, spentUsd: brightDataSpentUsd },
-  });
+  const searchNaturalLanguage = jest
+    .fn()
+    .mockResolvedValue({
+      documents: brightDataDocuments,
+      spentUsd: brightDataSpentUsd,
+    });
   const requestSerpGoogleJson = jest.fn().mockResolvedValue({ organic });
   // The instant engine answers two different questions: the people search
   // (a natural phrase) and the per-profile enrichment lookup (a LinkedIn URL).
@@ -269,12 +272,11 @@ const buildTool = ({
       }
     : undefined;
   const cascade = new FindPeopleCascadeService(
-    { searchNaturalLanguage } as never,
     new FindPeopleGoogleSearchService({
       isConfigured: () => true,
       requestSerpGoogleJson,
     } as never),
-    { search } as never,
+    { search, searchNaturalLanguage } as never,
     { extract } as never,
     {
       judge: judgeCandidates,
