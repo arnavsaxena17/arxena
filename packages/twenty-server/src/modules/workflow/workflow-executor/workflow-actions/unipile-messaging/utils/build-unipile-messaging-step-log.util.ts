@@ -42,9 +42,19 @@ export const buildUnipileMessagingStepLog = ({
       subject,
       bodyPreview,
       error: output.error,
+      ...(output.alreadyDone ? { alreadyDone: true } : {}),
       durationMs,
     },
-    entries: [],
+    entries: output.alreadyDone
+      ? [
+          {
+            timestamp: new Date().toISOString(),
+            level: 'info',
+            message:
+              'Skipped: this recipient was already contacted recently, so nothing new was sent.',
+          },
+        ]
+      : [],
     sizeBytes: 0,
   };
 };

@@ -234,11 +234,20 @@ export abstract class UnipileMessagingWorkflowActionBase<
     }
     const durationMs = Date.now() - startedAt;
 
+    // `alreadyDone` means the provider refused a duplicate (e.g. an invitation
+    // sent recently). The step's goal is already met, so we report success but
+    // skip the transcript row and the pacing stamp — otherwise the dashboard
+    // would double-count the send. We still materialize the candidate event so
+    // the candidate leaves QUEUED; otherwise the next run retries the same
+    // invite and hits the same provider error forever.
+    const isAlreadyDone = toolOutput.success && toolOutput.alreadyDone === true;
+
     if (toolOutput.success) {
       const transcriptChannel = this.getTranscriptChannel();
       const materializeEvent = this.getMaterializeEvent();
 
       if (
+        !isAlreadyDone &&
         isDefined(transcriptChannel) &&
         isDefined(this.gtmOutreachMessagePersistService)
       ) {
@@ -303,7 +312,7 @@ export abstract class UnipileMessagingWorkflowActionBase<
       }
     }
 
-    if (toolOutput.success && !skipPacing && pacingChannel) {
+    if (toolOutput.success && !isAlreadyDone && !skipPacing && pacingChannel) {
       await this.gtmUnipilePacingService.stampSuccess({
         workspaceId: runInfo.workspaceId,
         workspaceMemberId: resolvedInput.workspaceMemberId ?? '',

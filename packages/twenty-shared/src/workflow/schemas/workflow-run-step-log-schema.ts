@@ -153,6 +153,9 @@ const unipileMessagingStepLogDetailsSchema = z.object({
   subject: z.string().optional(),
   bodyPreview: z.string().optional(),
   error: z.string().optional(),
+  // The provider refused a duplicate (e.g. an invitation sent recently). The
+  // step succeeds without sending anything new.
+  alreadyDone: z.boolean().optional(),
   durationMs: z.number(),
 });
 

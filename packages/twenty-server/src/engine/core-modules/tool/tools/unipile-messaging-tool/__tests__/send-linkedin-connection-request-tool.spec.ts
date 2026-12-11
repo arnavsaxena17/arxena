@@ -1,5 +1,6 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 
+import { AxiosError } from 'axios';
 import { FeatureFlagKey } from 'twenty-shared/types';
 
 import { FeatureFlagService } from 'src/engine/core-modules/feature-flag/services/feature-flag.service';
@@ -66,7 +67,7 @@ describe('SendLinkedinConnectionRequestTool', () => {
     tool = module.get(SendLinkedinConnectionRequestTool);
   });
 
-  it('does not send when outreachSequenceStage is already CONNECTION_SENT', async () => {
+  it('reports a benign no-op when outreachSequenceStage is already CONNECTION_SENT', async () => {
     findCandidate.mockResolvedValue({
       id: 'cand-1',
       outreachSequenceStage: 'CONNECTION_SENT',
@@ -83,12 +84,91 @@ describe('SendLinkedinConnectionRequestTool', () => {
     );
 
     expect(result).toEqual({
-      success: false,
-      message: 'Failed to send LinkedIn connection request',
-      error: 'A connection request has already been sent to this recipient.',
+      success: true,
+      alreadyDone: true,
+      message: 'LinkedIn connection request was already sent to this recipient',
+      result: {
+        alreadyInvited: true,
+        unipileAccountId: 'acc-1',
+        linkedinProfileId: 'jane-doe',
+        message: 'Hi',
+      },
     });
     expect(sendInvitation).not.toHaveBeenCalled();
     expect(resolveForSend).not.toHaveBeenCalled();
+  });
+
+  it('reports a benign no-op when Unipile says the recipient was already invited recently', async () => {
+    sendInvitation.mockRejectedValue(
+      new AxiosError(
+        'Request failed with status code 422',
+        'ERR_BAD_REQUEST',
+        undefined,
+        undefined,
+        {
+          status: 422,
+          statusText: 'Unprocessable Entity',
+          headers: {},
+          config: {} as AxiosError['config'],
+          data: {
+            status: 422,
+            type: 'errors/already_invited_recently',
+            title: 'Should delay new invitation to this recipient',
+            detail:
+              'An invitation has already been sent recently to this recipient. Please try again later.',
+          },
+        },
+      ),
+    );
+
+    const result = await tool.execute(
+      {
+        unipileAccountId: 'acc-1',
+        linkedinProfileId: 'jane-doe',
+        candidateId: 'cand-1',
+        message: 'Hi',
+      },
+      { workspaceId: 'ws-1' },
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.alreadyDone).toBe(true);
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual(
+      expect.objectContaining({ alreadyInvited: true }),
+    );
+  });
+
+  it('still fails on unrelated Unipile errors', async () => {
+    sendInvitation.mockRejectedValue(
+      new AxiosError(
+        'Request failed with status code 500',
+        'ERR_BAD_RESPONSE',
+        undefined,
+        undefined,
+        {
+          status: 500,
+          statusText: 'Internal Server Error',
+          headers: {},
+          config: {} as AxiosError['config'],
+          data: { status: 500, type: 'errors/internal_error' },
+        },
+      ),
+    );
+
+    const result = await tool.execute(
+      {
+        unipileAccountId: 'acc-1',
+        linkedinProfileId: 'jane-doe',
+        candidateId: 'cand-1',
+        message: 'Hi',
+      },
+      { workspaceId: 'ws-1' },
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.alreadyDone).toBeUndefined();
+    expect(result.error).toBeDefined();
   });
 
   it('sends when the candidate is still QUEUED', async () => {

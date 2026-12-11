@@ -17,6 +17,7 @@ import { buildOutreachMockUnipileConnectionResponseId } from 'src/engine/core-mo
 import {
   createLinkedinUnipileMessagingServiceForTools,
   getUnipileToolErrorMessage,
+  isUnipileAlreadyInvitedError,
   truncateLinkedinConnectionRequestMessage,
 } from 'src/engine/core-modules/tool/tools/unipile-messaging-tool/utils/unipile-messaging-tool.util';
 import { type ToolExecutionContext } from 'src/engine/core-modules/tool/types/tool-execution-context.type';
@@ -67,17 +68,24 @@ export class SendLinkedinConnectionRequestTool implements Tool {
     }
 
     try {
-      const alreadySentError = await this.getAlreadySentError({
+      const alreadySent = await this.hasAlreadySentConnectionRequest({
         workspaceId: context.workspaceId,
         candidateId: input.candidateId,
         linkedinProfileId,
       });
 
-      if (isNonEmptyString(alreadySentError)) {
+      if (alreadySent) {
         return {
-          success: false,
-          message: 'Failed to send LinkedIn connection request',
-          error: alreadySentError,
+          success: true,
+          alreadyDone: true,
+          message:
+            'LinkedIn connection request was already sent to this recipient',
+          result: {
+            alreadyInvited: true,
+            unipileAccountId,
+            linkedinProfileId,
+            message,
+          },
         };
       }
 
@@ -150,6 +158,29 @@ export class SendLinkedinConnectionRequestTool implements Tool {
       if (isAccountRateLimitDeferredError(error)) {
         throw error;
       }
+
+      // Unipile refuses a second invite to the same recipient within its
+      // cooldown window. The recipient is already invited, so the step's goal
+      // is met — report it as a benign no-op instead of failing the run.
+      if (isUnipileAlreadyInvitedError(error)) {
+        this.logger.warn(
+          `LinkedIn connection request already sent to ${linkedinProfileId}: ${getUnipileToolErrorMessage(error)}`,
+        );
+
+        return {
+          success: true,
+          alreadyDone: true,
+          message:
+            'LinkedIn connection request was already sent to this recipient',
+          result: {
+            alreadyInvited: true,
+            unipileAccountId,
+            linkedinProfileId,
+            message,
+          },
+        };
+      }
+
       this.logger.error(
         `Failed to send LinkedIn connection request: ${getUnipileToolErrorMessage(error)}`,
       );
@@ -162,7 +193,7 @@ export class SendLinkedinConnectionRequestTool implements Tool {
     }
   }
 
-  private async getAlreadySentError({
+  private async hasAlreadySentConnectionRequest({
     workspaceId,
     candidateId,
     linkedinProfileId,
@@ -170,7 +201,7 @@ export class SendLinkedinConnectionRequestTool implements Tool {
     workspaceId: string;
     candidateId?: string;
     linkedinProfileId: string;
-  }): Promise<string | undefined> {
+  }): Promise<boolean> {
     try {
       const candidate = await this.linkedinProviderIdStore.findCandidate({
         workspaceId,
@@ -183,17 +214,14 @@ export class SendLinkedinConnectionRequestTool implements Tool {
           candidate?.outreachSequenceStage,
         )
       ) {
-        return undefined;
+        return false;
       }
 
-      const error =
-        'A connection request has already been sent to this recipient.';
-
       this.logger.warn(
-        `Skipping LinkedIn connection request for candidate ${candidate?.id}: ${error}`,
+        `Skipping LinkedIn connection request for candidate ${candidate?.id}: a connection request has already been sent to this recipient.`,
       );
 
-      return error;
+      return true;
     } catch (error) {
       this.logger.warn(
         `Could not check prior LinkedIn connection request: ${
@@ -201,7 +229,7 @@ export class SendLinkedinConnectionRequestTool implements Tool {
         }`,
       );
 
-      return undefined;
+      return false;
     }
   }
 }
