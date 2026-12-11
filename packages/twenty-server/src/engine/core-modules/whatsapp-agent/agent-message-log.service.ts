@@ -1,0 +1,219 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+
+import { DataSource, type ObjectLiteral } from 'typeorm';
+
+import { buildCreatedByFromSystem } from 'src/engine/core-modules/actor/utils/build-created-by-from-system.util';
+import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
+import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
+import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
+
+import {
+  AGENT_INBOUND_MESSAGE_TYPE,
+  AGENT_MESSAGE_TYPE_PREFIX,
+  AGENT_OUTBOUND_MESSAGE_TYPE,
+} from 'src/engine/core-modules/whatsapp-agent/constants/agent-chat-message-types.constant';
+
+export type AgentMessageRoute =
+  | 'swipe_reply'
+  | 'pending_question'
+  | 'focus'
+  | 'name_match'
+  | 'desk'
+  | 'agent';
+
+export type AgentMessageObj = {
+  threadId: string | null;
+  replyToMessageId: string | null;
+  routedBy: AgentMessageRoute;
+};
+
+export type AgentMessageRow = {
+  id: string;
+  projectId: string | null;
+  createdAt: Date;
+  messageObj: AgentMessageObj | null;
+};
+
+type ChatMessageRecord = ObjectLiteral & { id: string };
+
+// The recruiter ↔ agent WhatsApp log lives in chatMessage (A1), next to the
+// candidate chats, as agent_in / agent_out rows with no candidate.
+@Injectable()
+export class AgentMessageLogService {
+  private readonly logger = new Logger(AgentMessageLogService.name);
+
+  constructor(
+    @InjectDataSource()
+    private readonly dataSource: DataSource,
+    private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
+  ) {}
+
+  async findRecruiterWorkspaceMemberId(
+    workspaceId: string,
+    userId: string,
+  ): Promise<string | null> {
+    const rows: Array<{ id: string }> = await this.dataSource.query(
+      `SELECT id FROM "${getWorkspaceSchemaName(workspaceId)}"."workspaceMember"
+       WHERE "userId" = $1 AND "deletedAt" IS NULL LIMIT 1`,
+      [userId],
+    );
+
+    return rows[0]?.id ?? null;
+  }
+
+  async existsByExternalMessageId(
+    workspaceId: string,
+    externalMessageId: string,
+  ): Promise<boolean> {
+    const rows: Array<{ id: string }> = await this.dataSource.query(
+      `SELECT id FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
+       WHERE "externalMessageId" = $1 AND "typeOfMessage" LIKE '${AGENT_MESSAGE_TYPE_PREFIX}%'
+       LIMIT 1`,
+      [externalMessageId],
+    );
+
+    return rows.length > 0;
+  }
+
+  async findOutboundByExternalMessageId(
+    workspaceId: string,
+    externalMessageId: string,
+  ): Promise<AgentMessageRow | null> {
+    const rows: AgentMessageRow[] = await this.dataSource.query(
+      `SELECT id, "projectId", "createdAt", "messageObj"
+       FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
+       WHERE "externalMessageId" = $1 AND "typeOfMessage" = $2 AND "deletedAt" IS NULL
+       LIMIT 1`,
+      [externalMessageId, AGENT_OUTBOUND_MESSAGE_TYPE],
+    );
+
+    return rows[0] ?? null;
+  }
+
+  async findLatestForRecruiter(
+    workspaceId: string,
+    recruiterId: string,
+  ): Promise<AgentMessageRow | null> {
+    const rows: AgentMessageRow[] = await this.dataSource.query(
+      `SELECT id, "projectId", "createdAt", "messageObj"
+       FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
+       WHERE "recruiterId" = $1 AND "typeOfMessage" IN ($2, $3) AND "deletedAt" IS NULL
+       ORDER BY "createdAt" DESC LIMIT 1`,
+      [recruiterId, AGENT_INBOUND_MESSAGE_TYPE, AGENT_OUTBOUND_MESSAGE_TYPE],
+    );
+
+    return rows[0] ?? null;
+  }
+
+  async log({
+    workspaceId,
+    direction,
+    recruiterId,
+    projectId,
+    phoneFrom,
+    phoneTo,
+    text,
+    externalMessageId,
+    messageObj,
+  }: {
+    workspaceId: string;
+    direction: 'in' | 'out';
+    recruiterId: string | null;
+    projectId: string | null;
+    phoneFrom: string;
+    phoneTo: string;
+    text: string;
+    externalMessageId: string | null;
+    messageObj: AgentMessageObj;
+  }): Promise<string | null> {
+    try {
+      return await this.globalWorkspaceOrmManager.executeInWorkspaceContext(
+        async () => {
+          const repository =
+            await this.globalWorkspaceOrmManager.getRepository<ChatMessageRecord>(
+              workspaceId,
+              'chatMessage',
+              { shouldBypassPermissionChecks: true },
+            );
+          const systemActor = buildCreatedByFromSystem();
+          // Plain object, not repository.create(): create() drops the
+          // composite createdBy
+          const saved = await repository.save({
+            name: `WhatsApp agent ${direction}`,
+            createdBy: systemActor,
+            updatedBy: systemActor,
+            message: text,
+            messageObj,
+            phoneFrom,
+            phoneTo,
+            typeOfMessage:
+              direction === 'in'
+                ? AGENT_INBOUND_MESSAGE_TYPE
+                : AGENT_OUTBOUND_MESSAGE_TYPE,
+            externalMessageId,
+            whatsappDeliveryStatus: direction === 'in' ? 'received' : 'sent',
+            whatsappProvider: 'whatsapp-official',
+            recruiterId,
+            projectId,
+          });
+
+          return (saved as ChatMessageRecord).id;
+        },
+        buildSystemAuthContext(workspaceId),
+      );
+    } catch (error) {
+      // A missing log row must not stop the reply
+      this.logger.error(
+        `Failed to log WhatsApp agent ${direction} message: ${error instanceof Error ? error.message : String(error)}`,
+      );
+
+      return null;
+    }
+  }
+
+  async setProject({
+    workspaceId,
+    messageId,
+    projectId,
+    messageObj,
+  }: {
+    workspaceId: string;
+    messageId: string;
+    projectId: string | null;
+    messageObj: AgentMessageObj;
+  }): Promise<void> {
+    await this.dataSource.query(
+      `UPDATE "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
+       SET "projectId" = $2, "messageObj" = $3 WHERE id = $1`,
+      [messageId, projectId, JSON.stringify(messageObj)],
+    );
+  }
+
+  // Status webhooks name only the recipient, so every workspace that phone is
+  // bound to is checked; the message ID matches in exactly one
+  async updateDeliveryStatus({
+    workspaceIds,
+    externalMessageId,
+    status,
+  }: {
+    workspaceIds: string[];
+    externalMessageId: string;
+    status: string;
+  }): Promise<boolean> {
+    for (const workspaceId of workspaceIds) {
+      const result: [unknown[], number] = await this.dataSource.query(
+        `UPDATE "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
+         SET "whatsappDeliveryStatus" = $2
+         WHERE "externalMessageId" = $1 AND "typeOfMessage" = $3`,
+        [externalMessageId, status, AGENT_OUTBOUND_MESSAGE_TYPE],
+      );
+
+      if (Array.isArray(result) && result[1] > 0) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+}

@@ -43,6 +43,7 @@ import { AgentChatService } from './services/agent-chat.service';
 import { AgentTitleGenerationService } from './services/agent-title-generation.service';
 import { ChatExecutionService } from './services/chat-execution.service';
 import { MessagePruningService } from './services/message-pruning.service';
+import { ProjectThreadContextService } from './services/project-thread-context.service';
 import { SystemPromptBuilderService } from './services/system-prompt-builder.service';
 
 @Module({
@@ -85,6 +86,7 @@ import { SystemPromptBuilderService } from './services/system-prompt-builder.ser
     AgentTitleGenerationService,
     ChatExecutionService,
     MessagePruningService,
+    ProjectThreadContextService,
     ResumeWaitingAgentRunJob,
     StreamAgentChatJob,
     SystemPromptBuilderService,

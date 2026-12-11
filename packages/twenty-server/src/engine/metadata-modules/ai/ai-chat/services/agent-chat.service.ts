@@ -54,6 +54,7 @@ const serializeThreadForBroadcast = (
   totalInputCredits: toDisplayCredits(thread.totalInputCredits),
   totalOutputCredits: toDisplayCredits(thread.totalOutputCredits),
   deletedAt: thread.deletedAt,
+  projectId: thread.projectId ?? null,
   lastMessageAt,
   createdAt: thread.createdAt,
   updatedAt: thread.updatedAt,
@@ -84,12 +85,18 @@ export class AgentChatService {
   async createThread({
     userWorkspaceId,
     workspaceId,
+    projectId,
+    title,
   }: {
     userWorkspaceId: string;
     workspaceId: string;
+    projectId?: string | null;
+    title?: string | null;
   }) {
     const savedThread = await this.threadRepository.save(workspaceId, {
       userWorkspaceId,
+      ...(isDefined(projectId) ? { projectId } : {}),
+      ...(isDefined(title) ? { title } : {}),
     });
 
     await this.workspaceEventBroadcaster.broadcast({
@@ -108,6 +115,36 @@ export class AgentChatService {
     });
 
     return savedThread;
+  }
+
+  // One live thread per recruiter and project, shared by WhatsApp and the web
+  // app. projectId is written only here, at creation.
+  async getOrCreateProjectThread({
+    userWorkspaceId,
+    workspaceId,
+    projectId,
+    title,
+  }: {
+    userWorkspaceId: string;
+    workspaceId: string;
+    projectId: string;
+    title?: string | null;
+  }): Promise<AgentChatThreadEntity> {
+    const existing = await this.threadRepository.findOne(workspaceId, {
+      where: { userWorkspaceId, projectId, deletedAt: IsNull() },
+      order: { createdAt: 'DESC' },
+    });
+
+    if (isDefined(existing)) {
+      return existing;
+    }
+
+    return this.createThread({
+      userWorkspaceId,
+      workspaceId,
+      projectId,
+      title,
+    });
   }
 
   async getThreadById({
@@ -637,7 +674,9 @@ export class AgentChatService {
 
     // An answer that runs something is recorded as running first, so a failure
     // below can never leave it answerable a second time
-    const runningOutput = pausingToolCall.toRunningToolResult?.(validation.output);
+    const runningOutput = pausingToolCall.toRunningToolResult?.(
+      validation.output,
+    );
 
     try {
       if (isDefined(runningOutput)) {

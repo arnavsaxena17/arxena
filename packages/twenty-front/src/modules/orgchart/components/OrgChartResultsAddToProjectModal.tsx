@@ -52,7 +52,7 @@ export const OrgChartResultsAddToProjectModal = ({
   contextModalMode,
   selectedNodeFunction,
   selectedNodeGrade,
-  queueStartChatAfter = true,
+  queueStartChatAfter = false,
   onSuccess,
 }: OrgChartResultsAddToProjectModalProps) => {
   useDisableConflictingHotkeysWhileActive({

@@ -1,4 +1,8 @@
 import {
+  isWithinCandidateSendWindow,
+  resolveCandidateTimeZone,
+} from 'src/engine/core-modules/arx-chat/utils/candidate-send-window.util';
+import {
   CandidateNode,
   ChatControlsObjType,
   type CandidateFlagFilterSpec,
@@ -378,25 +382,23 @@ export class ChatFlowConfigBuilder {
           'is::',
           candidate.updatedAt,
         );
-        const istTime = new Date(
-          new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }),
+        // E3: quiet hours in the candidate's zone, not the server's
+        const candidateTimeZone = resolveCandidateTimeZone(
+          candidate as Parameters<typeof resolveCandidateTimeZone>[0],
         );
-        console.log('istTime for candidate::', candidate.name, 'is::', istTime);
-        if (istTime.getHours() >= 23 || istTime.getHours() < 7) {
-          console.log(
-            `Current time ${istTime.toLocaleString()} is between 11 PM and 7 AM IST, not messaging`,
-          );
+
+        if (!isWithinCandidateSendWindow({ timeZone: candidateTimeZone })) {
           console.log(
             'Candidate::',
             candidate.name,
-            'is not eligible for engagement because current time is between 11 PM and 7 AM IST',
+            `is not eligible for engagement: it is between 11 PM and 7 AM in ${candidateTimeZone}`,
           );
           return false;
         }
         console.log(
           'Candidate::',
           candidate.name,
-          'is eligible for engagement because current time is not between 11 PM and 7 AM IST',
+          `is eligible for engagement: outside quiet hours in ${candidateTimeZone}`,
         );
         const waitingPeriodInMinutes =
           TimeManagement.timeDifferentials
@@ -578,18 +580,14 @@ export class ChatFlowConfigBuilder {
     chatFlowOrder: chatControlType[],
   ): ChatFlowConfig['statusUpdate'] => {
     const baseStatusUpdate = {
-      isWithinAllowedTime: () => {
-        console.log('isWithinAllowedTime');
-        const hours = new Date().getHours();
-        console.log('hours', hours);
-        console.log(
-          'isWithinAllowedTime:: hours >= 8 && hours < 21 hours::',
-          hours,
-          ' :: ',
-          hours >= 8 && hours < 21,
-        );
-        return hours >= 8 && hours < 21;
-      },
+      // Not called anywhere today; kept on the workspace zone rather than the
+      // server clock so it is right if it is wired in
+      isWithinAllowedTime: () =>
+        isWithinCandidateSendWindow({
+          timeZone: resolveCandidateTimeZone(null),
+          startHour: 8,
+          endHour: 21,
+        }),
       filter: {} as CandidateFlagFilterSpec,
       orderBy: [] as Array<Record<string, any>>,
     };

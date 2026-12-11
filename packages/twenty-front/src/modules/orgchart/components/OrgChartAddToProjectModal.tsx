@@ -266,7 +266,7 @@ export const OrgChartAddToProjectModal = ({
   onClose,
   node,
   companyName,
-  queueStartChatAfter = true,
+  queueStartChatAfter = false,
   onSuccess,
 }: OrgChartAddToProjectModalProps) => {
   useDisableConflictingHotkeysWhileActive({

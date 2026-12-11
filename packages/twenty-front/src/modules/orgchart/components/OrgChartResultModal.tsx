@@ -1130,7 +1130,7 @@ export const OrgChartResultModal = ({
     ContextResultItem[] | null
   >(null);
   const [addToJobQueueStartChatAfter, setAddToJobQueueStartChatAfter] =
-    useState(true);
+    useState(false);
   const [addToJobViewTitle, setAddToJobViewTitle] = useState('Add to job');
   const [fetchContactsPrompt, setFetchContactsPrompt] = useState<{
     item: ContextResultItem;
@@ -1167,7 +1167,7 @@ export const OrgChartResultModal = ({
         addToJobInlineContext.contextModalMode ?? '',
         addToJobInlineContext.selectedNodeFunction ?? '',
         addToJobInlineContext.selectedNodeGrade ?? '',
-        String(addToJobInlineContext.queueStartChatAfter ?? true),
+        String(addToJobInlineContext.queueStartChatAfter ?? false),
       ].join('|')
     : '';
 
@@ -1419,7 +1419,7 @@ export const OrgChartResultModal = ({
                 openAddToJobView({
                   panelResults: results,
                   queueStartChatAfter:
-                    addToJobInlineContext?.queueStartChatAfter ?? true,
+                    addToJobInlineContext?.queueStartChatAfter ?? false,
                   viewTitle: t`Add to job`,
                 })
               }
@@ -1461,7 +1461,7 @@ export const OrgChartResultModal = ({
           openAddToJobView({
             panelResults: [fetchContactsPrompt.item],
             queueStartChatAfter:
-              addToJobInlineContext?.queueStartChatAfter ?? true,
+              addToJobInlineContext?.queueStartChatAfter ?? false,
             viewTitle: t`Add to job`,
           });
         }}

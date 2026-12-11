@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { TypeORMModule } from 'src/database/typeorm/typeorm.module';
 import { ArxChatAgentModule } from 'src/engine/core-modules/arx-chat/arx-chat-agent.module';
+import { RecruiterAgentModule } from 'src/engine/core-modules/recruiter-agent/recruiter-agent.module';
 import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
 import { BillingModule } from 'src/engine/core-modules/billing/billing.module';
 import { CandidateSearchModule } from 'src/engine/core-modules/candidate-search/candidate-search.module';
@@ -78,6 +79,7 @@ import { WorkflowModule } from 'src/modules/workflow/workflow.module';
     CandidateSearchModule,
     CandidateSourcingModule,
     ArxChatAgentModule,
+    RecruiterAgentModule,
     LinkedinXrayModule,
     UserWorkspaceModule,
     WorkspaceModule,

@@ -204,6 +204,23 @@ export class WhatsappWebhook {
       return;
     }
 
+    // A3: statuses for messages the agent number sent. They carry no
+    // candidate, so they must not reach the candidate path below.
+    if (
+      hasStatuses &&
+      !hasMessages &&
+      this.whatsappAgentService.isAgentNumber(
+        value?.metadata?.phone_number_id as string | undefined,
+      )
+    ) {
+      response.sendStatus(200);
+      void this.whatsappAgentService.handleStatuses(value).catch((error) => {
+        this.logger.error('WhatsApp agent status update failed', error as Error);
+      });
+
+      return;
+    }
+
     if (!hasMessages && !hasStatuses) {
       console.log('Response 200 sent to whatsapp webhook for message:');
       response.sendStatus(200);

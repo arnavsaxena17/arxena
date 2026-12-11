@@ -185,6 +185,12 @@ export type { CandidateEngagementNode } from './candidate';
 export type {
   CandidateBooleanFlagKey,
   CandidateChatStartControlField,
+  CandidateWakeUpKind,
+  CandidateWakeUp,
+  CandidateAwaitingHuman,
+  CandidateInterviewSlot,
+  CandidateInterviewRound,
+  CandidateBookedSlot,
   CandidateFlags,
   CandidateWithFlags,
   CandidateFlagFilterOperator,
@@ -193,6 +199,7 @@ export type {
 export {
   CANDIDATE_BOOLEAN_FLAG_KEYS,
   CANDIDATE_CHAT_START_CONTROL_FIELDS,
+  CANDIDATE_WAKE_UP_KINDS,
   parseCandidateFlags,
   resolveCandidateFlags,
   getCandidateFlag,

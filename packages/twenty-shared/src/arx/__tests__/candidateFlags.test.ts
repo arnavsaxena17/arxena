@@ -119,3 +119,50 @@ describe('candidateFlags', () => {
     ).toBe(true);
   });
 });
+
+describe('candidateFlags recruiter-agent state', () => {
+  const wakeUp = {
+    kind: 'nudge_no_reply' as const,
+    at: '2026-12-12T10:00:00.000Z',
+    scheduledAt: '2026-12-11T10:00:00.000Z',
+    stage: 'startChat',
+    note: null,
+  };
+  const awaitingHuman = {
+    state: 'awaiting_human' as const,
+    question: 'Is the role remote?',
+    askedAt: '2026-12-11T10:00:00.000Z',
+  };
+  const interviewRound = {
+    roundId: 'r1',
+    slots: [
+      {
+        start: '2026-12-15T05:30:00.000Z',
+        end: '2026-12-15T06:00:00.000Z',
+        timeZone: 'Asia/Kolkata',
+      },
+    ],
+  };
+
+  it('should keep wake-ups, awaiting-human and slot state when other flags change', () => {
+    const merged = mergeCandidateFlags(
+      { wakeUps: [wakeUp], awaitingHuman, interviewRound },
+      { stopChat: true },
+    );
+
+    expect(merged.stopChat).toBe(true);
+    expect(merged.wakeUps).toEqual([wakeUp]);
+    expect(merged.awaitingHuman).toEqual(awaitingHuman);
+    expect(merged.interviewRound).toEqual(interviewRound);
+  });
+
+  it('should drop malformed entries instead of keeping them', () => {
+    const parsed = parseCandidateFlags({
+      wakeUps: [wakeUp, { kind: 'unknown', at: 'x', scheduledAt: 'y' }],
+      awaitingHuman: { state: 'something_else' },
+    });
+
+    expect(parsed?.wakeUps).toEqual([wakeUp]);
+    expect(parsed?.awaitingHuman).toBeNull();
+  });
+});

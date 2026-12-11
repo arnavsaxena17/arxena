@@ -17,6 +17,7 @@ import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/cand
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { ScheduledJobService } from 'src/engine/core-modules/arx-chat/services/scheduled-job.service';
+import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import {
@@ -92,6 +93,14 @@ export class ToolCallingAgents {
         chatControl: ChatControlsObjType,
         apiToken: string,
       ) => this.shareInterviewLink(inputs, candidate, candidateJob, apiToken),
+
+      escalate_to_recruiter: (
+        inputs: { question?: string },
+        candidate: CandidateNode,
+        candidateJob: Project,
+        chatControl: ChatControlsObjType,
+        apiToken: string,
+      ) => this.escalateToRecruiter(inputs, candidate, apiToken),
     };
   }
 
@@ -330,6 +339,17 @@ export class ToolCallingAgents {
       },
     };
 
+    // D6: only an offered, still-free slot can be booked
+    const slotCheck = await this.bookInterviewSlot(
+      candidate,
+      gptInputs?.startDateTime,
+      apiToken,
+    );
+
+    if (slotCheck) {
+      return slotCheck;
+    }
+
     if (!this.calendarEmailService) {
       throw new Error(
         'CalendarEmailService is not available for schedule_meeting',
@@ -347,9 +367,77 @@ export class ToolCallingAgents {
       gptInputs?.startDateTime,
       gptInputs?.endDateTime,
       apiToken,
+      gptInputs?.timeZone,
     );
 
     return 'scheduleMeeting the candidate meeting.';
+  }
+
+  // Returns a message for the model when the slot cannot be booked, null when
+  // it is booked or no slot round was set up for this candidate
+  private async bookInterviewSlot(
+    candidate: CandidateNode,
+    startDateTime: string | undefined,
+    apiToken: string,
+  ): Promise<string | null> {
+    const candidateLane = getCandidateLane();
+
+    if (!candidateLane || !candidate?.id || !startDateTime) {
+      return null;
+    }
+
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+    if (!workspaceId) {
+      return null;
+    }
+
+    const booking = await candidateLane.bookInterviewSlot({
+      workspaceId,
+      candidateId: candidate.id,
+      start: startDateTime,
+    });
+
+    if (booking.booked) {
+      return null;
+    }
+
+    const freeSlots = booking.freeSlots
+      .map((slot) => `${slot.start} (${slot.timeZone})`)
+      .join(', ');
+
+    return `Not booked: ${booking.reason}. ${freeSlots ? `Offer one of these free slots instead: ${freeSlots}.` : 'No offered slots are free; tell the candidate the recruiter will share new times.'}`;
+  }
+
+  // D8: a question only the recruiter or client can answer. The candidate
+  // gets a holding reply from the model; the main agent is told.
+  async escalateToRecruiter(
+    inputs: { question?: string },
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<string> {
+    const question = inputs?.question?.trim();
+    const candidateLane = getCandidateLane();
+
+    if (!question || !candidateLane || !candidate?.id) {
+      return 'Could not reach the recruiter. Tell the candidate you will check and come back.';
+    }
+
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+    if (!workspaceId) {
+      return 'Could not reach the recruiter. Tell the candidate you will check and come back.';
+    }
+
+    await candidateLane.markAwaitingHuman({
+      workspaceId,
+      candidateId: candidate.id,
+      question,
+    });
+
+    return 'The recruiter has been asked. Tell the candidate, briefly, that you are checking and will come back to them. Do not guess an answer.';
   }
 
   private async scheduleReminderNotifications(
@@ -358,7 +446,25 @@ export class ToolCallingAgents {
     meetingStartDateTime: string,
     meetingEndDateTime: string,
     apiToken: string,
+    timeZone?: string,
   ) {
+    // E2/D7: reminders are delayed jobs that survive restarts; only the
+    // meeting closure below still runs on an in-memory timer
+    const candidateLane = getCandidateLane();
+    const workspaceId = candidateLane
+      ? await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken)
+      : null;
+
+    if (candidateLane && workspaceId && candidate?.id) {
+      await candidateLane.scheduleInterviewReminders({
+        workspaceId,
+        candidateId: candidate.id,
+        startDateTime: meetingStartDateTime,
+        timeZone,
+      });
+    }
+
+    const remindersAreDurable = !!(candidateLane && workspaceId);
     // Import the ScheduledJobService
     const scheduledJobService = new ScheduledJobService(
       new SchedulerRegistry(),
@@ -428,27 +534,31 @@ export class ToolCallingAgents {
 
     // Schedule the reminders/ tasks
     if (process.env.NODE_ENV === 'production') {
-      scheduledJobService.scheduleJobForSpecificTime(
-        firstReminderData,
-        nightBeforeMeeting,
-      );
-      scheduledJobService.scheduleJobForSpecificTime(
-        secondReminderData,
-        twoHoursBeforeMeeting,
-      );
+      if (!remindersAreDurable) {
+        scheduledJobService.scheduleJobForSpecificTime(
+          firstReminderData,
+          nightBeforeMeeting,
+        );
+        scheduledJobService.scheduleJobForSpecificTime(
+          secondReminderData,
+          twoHoursBeforeMeeting,
+        );
+      }
       scheduledJobService.scheduleJobForSpecificTime(
         meetingClosureData,
         afterMeetingEndTime,
       );
     } else {
-      scheduledJobService.scheduleJobForSpecificTime(
-        firstReminderData,
-        twoMinutesFromNow,
-      );
-      scheduledJobService.scheduleJobForSpecificTime(
-        secondReminderData,
-        fourMinutesFromNow,
-      );
+      if (!remindersAreDurable) {
+        scheduledJobService.scheduleJobForSpecificTime(
+          firstReminderData,
+          twoMinutesFromNow,
+        );
+        scheduledJobService.scheduleJobForSpecificTime(
+          secondReminderData,
+          fourMinutesFromNow,
+        );
+      }
       scheduledJobService.scheduleJobForSpecificTime(
         meetingClosureData,
         sixMinutesFromNow,
@@ -558,6 +668,24 @@ export class ToolCallingAgents {
           },
         },
       },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'escalate_to_recruiter',
+          description:
+            'The candidate asked something only the recruiter or the client can answer (e.g. exact salary approval, client policy, notice-period buyout). Call this instead of guessing, then tell the candidate you are checking.',
+          parameters: {
+            type: 'object',
+            properties: {
+              question: {
+                type: 'string',
+                description: "The candidate's question, in one sentence",
+              },
+            },
+            required: ['question'],
+          },
+        },
+      },
     ];
 
     return tools;
@@ -651,6 +779,24 @@ export class ToolCallingAgents {
               },
             },
             required: ['question', 'answer'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'escalate_to_recruiter',
+          description:
+            'The candidate asked something only the recruiter or the client can answer (e.g. exact salary approval, client policy, notice-period buyout). Call this instead of guessing, then tell the candidate you are checking.',
+          parameters: {
+            type: 'object',
+            properties: {
+              question: {
+                type: 'string',
+                description: "The candidate's question, in one sentence",
+              },
+            },
+            required: ['question'],
           },
         },
       },
