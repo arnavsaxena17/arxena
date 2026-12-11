@@ -55,6 +55,8 @@ export type CandidateAwaitingHuman = {
   state: 'awaiting_human';
   question: string;
   askedAt: string;
+  // The conversation status before the question, restored once answered
+  previousConversationStatus?: string | null;
 };
 
 export type CandidateInterviewSlot = {

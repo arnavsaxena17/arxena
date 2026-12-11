@@ -1,8 +1,10 @@
 import { ChatCompletionMessageParam } from 'openai/resources';
+import { ChatHistoryItem } from 'twenty-shared';
 import {
-  allStatusesArray,
-  ChatHistoryItem,
-} from 'twenty-shared';
+  buildCandidateConversationStatusGlossary,
+  CLASSIFIABLE_CANDIDATE_CONVERSATION_STATUS_VALUES,
+  type CandidateConversationStatus,
+} from 'twenty-shared/arx';
 import { z } from 'zod';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
@@ -12,8 +14,22 @@ import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-ch
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 const conversationStageSchema = z.object({
-  stageOfTheConversation: z.enum(allStatusesArray),
+  stageOfTheConversation: z.enum(
+    CLASSIFIABLE_CANDIDATE_CONVERSATION_STATUS_VALUES,
+  ),
 });
+
+// Project prompts were copied onto each project with the status list of the
+// time. This section is generated from the shared list, so new statuses reach
+// every project without rewriting stored prompts.
+const STATUS_LIST_SECTION = `
+
+## Status list (authoritative)
+This list replaces any status list above. Return exactly one of these values. Where rules above disagree with a description here, the description here wins.
+
+${buildCandidateConversationStatusGlossary({ classifiableOnly: true })}
+
+Priority when several fit: CANDIDATE_OPTED_OUT > WRONG_CONTACT > CANDIDATE_DECLINED_OPPORTUNITY > CANDIDATE_SALARY_OUT_OF_RANGE > CANDIDATE_REFUSES_TO_RELOCATE > INTERVIEW_RESCHEDULE_REQUESTED > INTERVIEW_SCHEDULED > CANDIDATE_HAS_QUESTION_FOR_RECRUITER > CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT > CONVERSATION_CLOSED_TO_BE_CONTACTED > the rest.`;
 
 export class StageWiseClassification {
   constructor(
@@ -35,7 +51,7 @@ export class StageWiseClassification {
     candidateId: string,
     projectId: string,
     apiToken: string,
-  ) {
+  ): Promise<CandidateConversationStatus | null> {
     // const stagePrompt = await new PromptingAgents(this.workspaceQueryService).getStagePrompt();
     console.log('Getting stage from projectIdy:::', projectId);
     console.log('Getting stage from candidateId:::', candidateId);
@@ -73,7 +89,7 @@ export class StageWiseClassification {
     const messagesToLLM: ChatCompletionMessageParam[] = [
       {
         role: 'system',
-        content: localStagePrompt,
+        content: `${localStagePrompt ?? ''}${STATUS_LIST_SECTION}`,
       },
       {
         role: 'user',
@@ -88,7 +104,7 @@ export class StageWiseClassification {
 
     if (!llmClients || !llmClients.openAIclient) {
       console.error('OpenAI client not initialized properly');
-      return 'ONLY_ADDED_NO_CONVERSATION';
+      return null;
     }
 
     const { openAIclient } = llmClients;
@@ -105,19 +121,21 @@ export class StageWiseClassification {
 
       if (!completion || !completion.choices || !completion.choices[0]) {
         console.error('Invalid completion response from OpenAI');
-        return 'ONLY_ADDED_NO_CONVERSATION';
+        return null;
       }
 
       const content = completion.choices[0].message.content;
 
       if (!content) {
         console.log('No content in completion response');
-        return 'ONLY_ADDED_NO_CONVERSATION';
+        return null;
       }
 
       try {
+        // A failed or empty classification returns null so the stored status
+        // is kept; it used to reset the candidate to "No Conversation"
         const conversationStage = JSON.parse(content) as {
-          stageOfTheConversation: string;
+          stageOfTheConversation: CandidateConversationStatus;
         };
 
         if (conversationStage && conversationStage.stageOfTheConversation) {
@@ -129,15 +147,15 @@ export class StageWiseClassification {
           return conversationStage.stageOfTheConversation;
         } else {
           console.log('Invalid conversation stage structure');
-          return 'ONLY_ADDED_NO_CONVERSATION';
+          return null;
         }
       } catch (parseError) {
         console.error('Error parsing conversation stage JSON:', parseError);
-        return 'ONLY_ADDED_NO_CONVERSATION';
+        return null;
       }
     } catch (error) {
       console.error('Error calling OpenAI API for stage classification:', error);
-      return 'ONLY_ADDED_NO_CONVERSATION';
+      return null;
     }
   }
 }

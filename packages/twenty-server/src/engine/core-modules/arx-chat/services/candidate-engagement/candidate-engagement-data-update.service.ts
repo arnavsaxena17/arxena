@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { render } from '@react-email/render';
 import { InsufficientCreditsEmail } from 'twenty-emails';
-import { allStatuses, buildCandidateFlagsPatchUpdate, CandidateNode, CandidatesEdge, graphqlQueryToCreateOneNewChatMessage, graphqlToFetchAllCandidateData, graphQltoUpdateOneCandidate, PageInfo, whatappUpdateMessageObjType, workspaceMemberDisplayName, workspaceMemberEmail } from 'twenty-shared';
+import { buildCandidateFlagsPatchUpdate, CandidateNode, CandidatesEdge, graphqlQueryToCreateOneNewChatMessage, graphqlToFetchAllCandidateData, graphQltoUpdateOneCandidate, PageInfo, whatappUpdateMessageObjType, workspaceMemberDisplayName, workspaceMemberEmail } from 'twenty-shared';
+import {
+  getCandidateConversationStatusDefinition,
+  parseCandidateFlags,
+  resolveNextCandidateConversationStatus,
+} from 'twenty-shared/arx';
 import { v4 as uuidv4 } from 'uuid';
 import { StageWiseClassification } from 'src/engine/core-modules/arx-chat/services/llm-agents/stage-classification';
 import { Semaphore } from 'src/engine/core-modules/arx-chat/utils/semaphore';
@@ -168,11 +173,14 @@ export class CandidateEngagementDataUpdateService {
       allCandidates?.length,
     );
     if (candidateIds && Array.isArray(candidateIds)) {
+      // Screening-complete candidates are reclassified too: their chat goes on
+      // into video interviews and scheduling. Only closed conversations stop.
       allCandidates = allCandidates.filter(
         (candidate) =>
           candidateIds.includes(candidate.id) &&
-          candidate.candConversationStatus !==
-            'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+          getCandidateConversationStatusDefinition(
+            candidate.candConversationStatus,
+          )?.isTerminal !== true,
       );
     } else {
       console.log('Candidate Ids are not present in the request');
@@ -223,7 +231,7 @@ export class CandidateEngagementDataUpdateService {
               candidateId,
               projectId,
               apiToken,
-            ) as Promise<allStatuses>,
+            ),
           ]);
 
           // console.log(
@@ -265,33 +273,46 @@ export class CandidateEngagementDataUpdateService {
     const validResults = results.filter((result) => result !== null);
     // Batch update the candidate statuses
     const updatePromises = validResults.map(async (result) => {
-      if (!result) return;
-      const updateCandidateObjectVariables = {
-        idToUpdate: result.candidateId,
-        input: { candConversationStatus: result.candidateStatus },
-      };
-      const graphqlQueryObj = JSON.stringify({
-        query: graphQltoUpdateOneCandidate,
-        variables: updateCandidateObjectVariables,
+      if (!result || !result.candidateStatus) return;
+      const candidateRecord = allCandidates.find(
+        (candidateItem) => candidateItem.id === result.candidateId,
+      );
+      const currentFlags = parseCandidateFlags(candidateRecord?.candidateFlags);
+      // Hard facts (an open recruiter question, a booking) win over what the
+      // classifier infers from the transcript
+      const nextStatus = resolveNextCandidateConversationStatus({
+        current: candidateRecord?.candConversationStatus,
+        proposed: result.candidateStatus,
+        hasOpenRecruiterQuestion: !!currentFlags?.awaitingHuman,
+        hasBookedInterview: !!currentFlags?.bookedSlot,
       });
 
-      // if (['CONVERSATION_CLOSED_TO_BE_CONTACTED', 'CANDIDATE_IS_KEEN_TO_CHAT'].includes(result.candidateStatus)){
-      if (
-        ['CONVERSATION_CLOSED_TO_BE_CONTACTED'].includes(result.candidateStatus)
-      ) {
+      result.candidateStatus = nextStatus;
+
+      if (nextStatus === candidateRecord?.candConversationStatus) {
+        return;
+      }
+
+      const updateCandidateObjectVariables = {
+        idToUpdate: result.candidateId,
+        input: { candConversationStatus: nextStatus },
+      };
+
+      // Screening done moves the candidate to the next chat stage; a
+      // do-not-contact or wrong-number answer stops the chat
+      const flagsPatch =
+        nextStatus === 'CONVERSATION_CLOSED_TO_BE_CONTACTED'
+          ? { startChatCompleted: true }
+          : nextStatus === 'CANDIDATE_OPTED_OUT' ||
+              nextStatus === 'WRONG_CONTACT'
+            ? { stopChat: true, wakeUps: [] }
+            : null;
+
+      if (flagsPatch) {
         const updateCandidateVariables = {
           idToUpdate: result.candidateId,
-          input: buildCandidateFlagsPatchUpdate(
-            allCandidates.find(
-              (candidateItem) => candidateItem.id === result.candidateId,
-            ),
-            { startChatCompleted: true },
-          ),
+          input: buildCandidateFlagsPatchUpdate(candidateRecord, flagsPatch),
         };
-        const graphqlQueryObjForUpdationForCandidateStatus = JSON.stringify({
-          query: graphQltoUpdateOneCandidate,
-          variables: updateCandidateVariables,
-        });
 
         try {
           await this.staticGraphQLService.executeGraphQL(

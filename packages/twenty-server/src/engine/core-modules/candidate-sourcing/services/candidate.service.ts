@@ -76,6 +76,27 @@ import { ProcessCandidatesService } from '../jobs/process-candidates.service';
 import { CandidateWorkspaceGraphQLService } from './candidate-workspace-graphql.service';
 import { OtherFieldsService } from './other-fields.service';
 import { PersonService } from './person.service';
+import {
+  CANDIDATE_CONVERSATION_STATUS_LABELS,
+  CANDIDATE_CONVERSATION_STATUS_VALUES,
+} from 'twenty-shared/arx';
+
+const LEGACY_CANDIDATE_CONVERSATION_STATUS_LABELS_REVERSE: Record<
+  string,
+  string
+> = {
+  'No Conversation': 'ONLY_ADDED_NO_CONVERSATION',
+  'Started, No Response': 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
+  'Shared JD, No Response': 'SHARED_JD_HAS_NOT_RESPONDED',
+  'Refuses Relocation': 'CANDIDATE_REFUSES_TO_RELOCATE',
+  'Stopped Responding': 'STOPPED_RESPONDING_ON_QUESTIONS',
+  'Salary Out of Range': 'CANDIDATE_SALARY_OUT_OF_RANGE',
+  'Keen to Chat': 'CANDIDATE_IS_KEEN_TO_CHAT',
+  'Declined Opportunity': 'CANDIDATE_DECLINED_OPPORTUNITY',
+  'Followed Up': 'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT',
+  'Reluctant on Compensation': 'CANDIDATE_IS_RELUCTANT_TO_DISCUSS_COMPENSATION',
+  'Closed to Contact': 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+};
 
 // Forward reference type to avoid circular dependency
 type ProcessCandidatesServiceRef = ProcessCandidatesService;
@@ -2480,19 +2501,21 @@ export class CandidateService {
         fieldName === 'candConversationStatus' &&
         typeof formattedValue === 'string'
       ) {
-        const CANDIDATE_CONVERSATION_STATUS_LABELS_REVERSE = {
-          'No Conversation': 'ONLY_ADDED_NO_CONVERSATION',
-          'Started, No Response': 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-          'Shared JD, No Response': 'SHARED_JD_HAS_NOT_RESPONDED',
-          'Refuses Relocation': 'CANDIDATE_REFUSES_TO_RELOCATE',
-          'Stopped Responding': 'STOPPED_RESPONDING_ON_QUESTIONS',
-          'Salary Out of Range': 'CANDIDATE_SALARY_OUT_OF_RANGE',
-          'Keen to Chat': 'CANDIDATE_IS_KEEN_TO_CHAT',
-          'Declined Opportunity': 'CANDIDATE_DECLINED_OPPORTUNITY',
-          'Followed Up': 'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT',
-          'Reluctant on Compensation':
-            'CANDIDATE_IS_RELUCTANT_TO_DISCUSS_COMPENSATION',
-          'Closed to Contact': 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+        // Current labels from the shared list, plus the labels older sheets
+        // and exports still carry, plus the raw values
+        const CANDIDATE_CONVERSATION_STATUS_LABELS_REVERSE: Record<
+          string,
+          string
+        > = {
+          ...LEGACY_CANDIDATE_CONVERSATION_STATUS_LABELS_REVERSE,
+          ...Object.fromEntries(
+            Object.entries(CANDIDATE_CONVERSATION_STATUS_LABELS).map(
+              ([value, label]) => [label, value],
+            ),
+          ),
+          ...Object.fromEntries(
+            CANDIDATE_CONVERSATION_STATUS_VALUES.map((value) => [value, value]),
+          ),
         };
 
         const statusKey =

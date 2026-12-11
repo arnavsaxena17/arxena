@@ -9,7 +9,9 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import {
   type CandidateAwaitingHuman,
+  type CandidateConversationStatus,
   type CandidateFlags,
+  isCandidateConversationStatus,
   type CandidateInterviewSlot,
   type CandidateWakeUp,
   type CandidateWakeUpKind,
@@ -63,6 +65,7 @@ const ONE_HOUR_MS = 60 * 60 * 1000;
 type CandidateRecord = ObjectLiteral & {
   id: string;
   name?: string | null;
+  candConversationStatus?: string | null;
   projectId?: string | null;
   candidateFlags?: unknown;
   deletedAt?: string | Date | null;
@@ -148,9 +151,12 @@ export class CandidateLaneService
       const roundId = randomUUID();
 
       for (const candidate of candidates) {
-        await this.updateFlags(workspaceId, candidate, {
-          interviewRound: { roundId, slots: interviewSlots },
-        });
+        await this.updateFlags(
+          workspaceId,
+          candidate,
+          { interviewRound: { roundId, slots: interviewSlots } },
+          'INTERVIEW_SLOTS_SHARED',
+        );
       }
     }
 
@@ -397,10 +403,17 @@ export class CandidateLaneService
       state: 'awaiting_human',
       question,
       askedAt: new Date().toISOString(),
+      previousConversationStatus: candidate.candConversationStatus ?? null,
     };
 
-    // The candidate listener (D4) sees this change and wakes the main agent
-    await this.updateFlags(workspaceId, candidate, { awaitingHuman });
+    // The candidate listener (D4) sees the status change and wakes the main
+    // agent
+    await this.updateFlags(
+      workspaceId,
+      candidate,
+      { awaitingHuman },
+      'CANDIDATE_HAS_QUESTION_FOR_RECRUITER',
+    );
 
     await this.scheduleWakeUp({
       workspaceId,
@@ -443,12 +456,24 @@ export class CandidateLaneService
       });
     }
 
-    await this.updateFlags(workspaceId, candidate, {
-      awaitingHuman: null,
-      wakeUps: (flags.wakeUps ?? []).filter(
-        (entry) => entry.kind !== 'awaiting_human_holding',
-      ),
-    });
+    const previousStatus = flags.awaitingHuman?.previousConversationStatus;
+
+    await this.updateFlags(
+      workspaceId,
+      candidate,
+      {
+        awaitingHuman: null,
+        wakeUps: (flags.wakeUps ?? []).filter(
+          (entry) => entry.kind !== 'awaiting_human_holding',
+        ),
+      },
+      // Back to where the conversation was before the question
+      candidate.candConversationStatus ===
+        'CANDIDATE_HAS_QUESTION_FOR_RECRUITER' &&
+        isCandidateConversationStatus(previousStatus)
+        ? previousStatus
+        : undefined,
+    );
 
     const apiToken = await this.recruiterApiTokenService.getToken({
       workspaceId,
@@ -543,13 +568,18 @@ export class CandidateLaneService
 
       // Written through the ORM, still under the lock, so the candidate
       // listener sees the booking (D4) and the next booker sees it committed
-      await this.updateFlags(workspaceId, candidate, {
-        bookedSlot: {
-          ...offered,
-          roundId: round.roundId,
-          bookedAt: new Date().toISOString(),
+      await this.updateFlags(
+        workspaceId,
+        candidate,
+        {
+          bookedSlot: {
+            ...offered,
+            roundId: round.roundId,
+            bookedAt: new Date().toISOString(),
+          },
         },
-      });
+        'INTERVIEW_SCHEDULED',
+      );
 
       return { booked: true as const, slot: offered };
     });
@@ -694,6 +724,7 @@ export class CandidateLaneService
     workspaceId: string,
     candidate: CandidateRecord,
     patch: Partial<CandidateFlags>,
+    conversationStatus?: CandidateConversationStatus,
   ): Promise<void> {
     await this.withRepository<CandidateRecord>(
       workspaceId,
@@ -701,16 +732,67 @@ export class CandidateLaneService
       async (repository) => {
         const fresh = await repository.findOne({ where: { id: candidate.id } });
         const merged = mergeCandidateFlags(
-          parseCandidateFlags(
-            fresh?.candidateFlags ?? candidate.candidateFlags,
-          ),
+          parseCandidateFlags(fresh?.candidateFlags ?? candidate.candidateFlags),
           patch,
         );
 
-        await repository.update(candidate.id, { candidateFlags: merged });
+        await repository.update(candidate.id, {
+          candidateFlags: merged,
+          ...(conversationStatus
+            ? { candConversationStatus: conversationStatus }
+            : {}),
+        });
         candidate.candidateFlags = merged;
+
+        if (conversationStatus) {
+          candidate.candConversationStatus = conversationStatus;
+        }
       },
     );
+  }
+
+  // Sets the status for candidates of a project; the agent's tool and the
+  // candidate lane use it for facts the transcript classifier cannot see
+  async setConversationStatus({
+    workspaceId,
+    projectId,
+    candidateIds,
+    status,
+  }: {
+    workspaceId: string;
+    projectId?: string | null;
+    candidateIds: string[];
+    status: CandidateConversationStatus;
+  }): Promise<{ updated: string[]; skipped: string[] }> {
+    const candidates = await this.withRepository<
+      CandidateRecord,
+      CandidateRecord[]
+    >(workspaceId, 'candidate', (repository) =>
+      repository.find({
+        where: projectId
+          ? { id: In(candidateIds), projectId }
+          : { id: In(candidateIds) },
+      }),
+    );
+    const updated: string[] = [];
+    const stopsChat = status === 'CANDIDATE_OPTED_OUT' || status === 'WRONG_CONTACT';
+
+    for (const candidate of candidates) {
+      await this.updateFlags(
+        workspaceId,
+        candidate,
+        stopsChat ? { stopChat: true, wakeUps: [] } : {},
+        status,
+      );
+      updated.push(candidate.id);
+    }
+
+    const updatedSet = new Set(updated);
+
+    return {
+      updated,
+      skipped: candidateIds.filter((id) => !updatedSet.has(id)),
+    };
   }
 
   private async withRepository<TRecord extends ObjectLiteral, TResult = void>(

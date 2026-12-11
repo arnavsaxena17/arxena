@@ -1,3 +1,4 @@
+import { CANDIDATE_CONVERSATION_STATUS_DEFINITIONS } from 'twenty-shared/arx';
 import { type SpreadsheetImportField } from '@/spreadsheet-import/types';
 import { type IconComponent } from 'twenty-ui/icon';
 import { FieldMetadataType } from '~/generated-metadata/graphql';
@@ -50,52 +51,12 @@ export const getCandidateSpecificImportFields = (
       key: 'candConversationStatus',
       fieldType: {
         type: 'select',
-        options: [
-          {
-            label: 'Conversation Closed To Be Contacted',
-            value: 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
-          },
-          {
-            label: 'Candidate Is Keen To Chat',
-            value: 'CANDIDATE_IS_KEEN_TO_CHAT',
-          },
-          {
-            label: 'Candidate Has Followed Up To Setup Chat',
-            value: 'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT',
-          },
-          {
-            label: 'Candidate Is Reluctant To Discuss Compensation',
-            value: 'CANDIDATE_IS_RELUCTANT_TO_DISCUSS_COMPENSATION',
-          },
-          {
-            label: 'Candidate Salary Out of Range',
-            value: 'CANDIDATE_SALARY_OUT_OF_RANGE',
-          },
-          {
-            label: 'Candidate Refuses To Relocate',
-            value: 'CANDIDATE_REFUSES_TO_RELOCATE',
-          },
-          {
-            label: 'Shared JD Has Not Responded',
-            value: 'SHARED_JD_HAS_NOT_RESPONDED',
-          },
-          {
-            label: 'Stopped Responding On Questions',
-            value: 'STOPPED_RESPONDING_ON_QUESTIONS',
-          },
-          {
-            label: 'Candidate Declined Opportunity',
-            value: 'CANDIDATE_DECLINED_OPPORTUNITY',
-          },
-          {
-            label: 'Conversation Started Has Not Responded',
-            value: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-          },
-          {
-            label: 'Only Added No Conversation',
-            value: 'ONLY_ADDED_NO_CONVERSATION',
-          },
-        ],
+        options: CANDIDATE_CONVERSATION_STATUS_DEFINITIONS.map(
+          (definition) => ({
+            label: definition.label,
+            value: definition.value,
+          }),
+        ),
       },
       fieldMetadataType: FieldMetadataType.SELECT,
     }),

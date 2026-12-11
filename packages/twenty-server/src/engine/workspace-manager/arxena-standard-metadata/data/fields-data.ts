@@ -1,3 +1,4 @@
+import { CANDIDATE_CONVERSATION_STATUS_DEFINITIONS } from 'twenty-shared/arx';
 import { type ArxenaFieldWithObject } from 'src/engine/workspace-manager/arxena-standard-metadata/data/arxena-metadata-types';
 import {
   getOutreachCommandFieldsData,
@@ -111,75 +112,15 @@ const getAllFieldsData = (
         icon: 'IconUsers',
         label: 'candConversationStatus',
         name: 'candConversationStatus',
-        options: [
-          {
-            color: 'blue',
-            label: 'Conversation Closed To Be Contacted',
-            position: 0,
-            value: 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
-          },
-          {
-            color: 'green',
-            label: 'Candidate Is Keen To Chat',
-            position: 1,
-            value: 'CANDIDATE_IS_KEEN_TO_CHAT',
-          },
-          {
-            color: 'turquoise',
-            label: 'Candidate Has Followed Up To Setup Chat',
-            position: 2,
-            value: 'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT',
-          },
-          {
-            color: 'sky',
-            label: 'Candidate Is Reluctant To Discuss Compensation',
-            position: 3,
-            value: 'CANDIDATE_IS_RELUCTANT_TO_DISCUSS_COMPENSATION',
-          },
-          {
-            color: 'turquoise',
-            label: 'Candidate Salary Out of Range',
-            position: 4,
-            value: 'CANDIDATE_SALARY_OUT_OF_RANGE',
-          },
-          {
-            color: 'turquoise',
-            label: 'Candidate Refuses To Relocate',
-            position: 5,
-            value: 'CANDIDATE_REFUSES_TO_RELOCATE',
-          },
-          {
-            color: 'orange',
-            label: 'Shared JD Has Not Responded',
-            position: 6,
-            value: 'SHARED_JD_HAS_NOT_RESPONDED',
-          },
-          {
-            color: 'turquoise',
-            label: 'Stopped Responding On Questions',
-            position: 7,
-            value: 'STOPPED_RESPONDING_ON_QUESTIONS',
-          },
-          {
-            color: 'red',
-            label: 'Candidate Declined Opportunity',
-            position: 8,
-            value: 'CANDIDATE_DECLINED_OPPORTUNITY',
-          },
-          {
-            color: 'green',
-            label: 'Conversation Started Has Not Responded',
-            position: 9,
-            value: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-          },
-
-          {
-            color: 'red',
-            label: 'Only Added No Conversation',
-            position: 10,
-            value: 'ONLY_ADDED_NO_CONVERSATION',
-          },
-        ],
+        // One list for options, classifier and agent: see twenty-shared/arx
+        options: CANDIDATE_CONVERSATION_STATUS_DEFINITIONS.map(
+          (definition, position) => ({
+            color: definition.color,
+            label: definition.label,
+            position,
+            value: definition.value,
+          }),
+        ),
         objectMetadataId: objectsNameIdMap.candidate,
         type: 'SELECT',
       },

@@ -6,7 +6,7 @@ import { type FastInstanceCommand } from 'src/engine/core-modules/upgrade/interf
 // A WhatsApp recruiter works on several jobs at once, so each project gets its
 // own thread. lastBrowsingContext can't hold this: it is replaced by every
 // message's context and cleared by a message with none.
-@RegisteredInstanceCommand('2.25.0', 1793900000000)
+@RegisteredInstanceCommand('2.25.0', 1793910000000)
 export class AddProjectIdToAgentChatThreadFastInstanceCommand implements FastInstanceCommand {
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(

@@ -1,4 +1,7 @@
-import { parseCandidateFlags } from 'twenty-shared/arx';
+import {
+  getCandidateConversationStatusDefinition,
+  parseCandidateFlags,
+} from 'twenty-shared/arx';
 
 export type CandidateNewsSnapshot = {
   id?: string;
@@ -16,29 +19,16 @@ export type CandidateNews = {
   line: string;
 };
 
-const NOTE_STATUSES: Record<string, string> = {
-  INTERESTED: 'is interested',
-  NOT_INTERESTED: 'is not interested',
+// The pipeline status is mostly the recruiter's own; only what the candidate
+// bot sets is worth a note
+const PIPELINE_NOTE_STATUSES: Record<string, string> = {
+  INTERESTED: 'marked interested',
+  NOT_INTERESTED: 'marked not interested',
+  CV_RECEIVED: 'sent their CV',
 };
 
-const TURN_STATUSES: Record<string, string> = {
-  RECRUITER_INTERVIEW: 'moved to recruiter interview',
-  CLIENT_INTERVIEW: 'moved to client interview',
-};
-
-// The conversation statuses the candidate bot sets. None of them means
-// "interview scheduled" or "needs a human"; those come from bookedSlot and
-// awaitingHuman in candidateFlags.
-const NOTE_CONVERSATION_STATUSES: Record<string, string> = {
-  CANDIDATE_IS_KEEN_TO_CHAT: 'is keen to chat',
-  CANDIDATE_DECLINED_OPPORTUNITY: 'declined the opportunity',
-  CONVERSATION_STARTED_HAS_NOT_RESPONDED: 'has not replied',
-  SHARED_JD_HAS_NOT_RESPONDED: 'has not replied after the JD',
-  STOPPED_RESPONDING_ON_QUESTIONS: 'stopped replying to the questions',
-  CANDIDATE_SALARY_OUT_OF_RANGE: 'is out of the salary range',
-  CANDIDATE_REFUSES_TO_RELOCATE: 'refuses to relocate',
-};
-
+// D4: what the agent hears is decided by each conversation status's
+// attention level in twenty-shared/arx/candidateConversationStatus.ts
 export const classifyCandidateNews = (
   before: CandidateNewsSnapshot | undefined,
   after: CandidateNewsSnapshot | undefined,
@@ -50,48 +40,54 @@ export const classifyCandidateNews = (
   const who = `${after.name?.trim() || 'A candidate'} (candidateId: ${after.id})`;
   const news: CandidateNews[] = [];
 
-  const beforeFlags = parseCandidateFlags(before?.candidateFlags) ?? {};
-  const afterFlags = parseCandidateFlags(after.candidateFlags) ?? {};
-
-  if (afterFlags.awaitingHuman && !beforeFlags.awaitingHuman) {
-    news.push({
-      kind: 'turn',
-      line: `${who} asked something only the recruiter or client can answer: "${afterFlags.awaitingHuman.question}". They got a holding reply.`,
-    });
-  }
+  const conversationStatus = after.candConversationStatus ?? null;
+  const definition =
+    getCandidateConversationStatusDefinition(conversationStatus);
 
   if (
-    afterFlags.bookedSlot &&
-    afterFlags.bookedSlot.start !== beforeFlags.bookedSlot?.start
+    definition &&
+    conversationStatus !== (before?.candConversationStatus ?? null) &&
+    definition.attention !== 'none'
   ) {
     news.push({
-      kind: 'turn',
-      line: `${who} booked an interview for ${afterFlags.bookedSlot.start} (${afterFlags.bookedSlot.timeZone}).`,
+      kind: definition.attention,
+      line: `${who} is now "${definition.label}" (${definition.value})${describeDetail(definition.value, after)}.`,
     });
   }
 
   const status = after.status ?? null;
 
-  if (status && status !== (before?.status ?? null)) {
-    if (TURN_STATUSES[status]) {
-      news.push({ kind: 'turn', line: `${who} ${TURN_STATUSES[status]}.` });
-    } else if (NOTE_STATUSES[status]) {
-      news.push({ kind: 'note', line: `${who} ${NOTE_STATUSES[status]}.` });
-    }
-  }
-
-  const conversationStatus = after.candConversationStatus ?? null;
-
   if (
-    conversationStatus &&
-    conversationStatus !== (before?.candConversationStatus ?? null) &&
-    NOTE_CONVERSATION_STATUSES[conversationStatus]
+    status &&
+    status !== (before?.status ?? null) &&
+    PIPELINE_NOTE_STATUSES[status]
   ) {
     news.push({
       kind: 'note',
-      line: `${who} ${NOTE_CONVERSATION_STATUSES[conversationStatus]}.`,
+      line: `${who} ${PIPELINE_NOTE_STATUSES[status]}.`,
     });
   }
 
   return news;
+};
+
+// The facts behind a status that the agent needs to act on it
+const describeDetail = (
+  conversationStatus: string,
+  candidate: CandidateNewsSnapshot,
+): string => {
+  const flags = parseCandidateFlags(candidate.candidateFlags);
+
+  if (
+    conversationStatus === 'CANDIDATE_HAS_QUESTION_FOR_RECRUITER' &&
+    flags?.awaitingHuman
+  ) {
+    return `: they asked "${flags.awaitingHuman.question}" and got a holding reply`;
+  }
+
+  if (conversationStatus === 'INTERVIEW_SCHEDULED' && flags?.bookedSlot) {
+    return `: ${flags.bookedSlot.start} (${flags.bookedSlot.timeZone})`;
+  }
+
+  return '';
 };

@@ -1,19 +1,34 @@
+import {
+  CANDIDATE_CONVERSATION_STATUS_DEFINITIONS,
+  type CandidateConversationStatusGroup,
+} from 'twenty-shared/arx';
 import { type BaseSortField, type CustomSortState } from '../types/sortTypes';
 
-// Define the priority order for conversation status
-const CONVERSATION_STATUS_PRIORITY: Record<string, number> = {
-  'CANDIDATE_IS_KEEN_TO_CHAT': 1,
-  'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT': 2,
-  'CONVERSATION_STARTED_HAS_NOT_RESPONDED': 3,
-  'SHARED_JD_HAS_NOT_RESPONDED': 4,
-  'CANDIDATE_IS_RELUCTANT_TO_DISCUSS_COMPENSATION': 5,
-  'CANDIDATE_SALARY_OUT_OF_RANGE': 6,
-  'STOPPED_RESPONDING_ON_QUESTIONS': 7,
-  'CANDIDATE_REFUSES_TO_RELOCATE': 8,
-  'CANDIDATE_DECLINED_OPPORTUNITY': 9,
-  'CONVERSATION_CLOSED_TO_BE_CONTACTED': 10,
-  'ONLY_ADDED_NO_CONVERSATION': 11,
+// Conversations that need the recruiter first, then interviews, then the
+// rest of the funnel, furthest along first; closed ones last
+const CONVERSATION_STATUS_GROUP_ORDER: Record<
+  CandidateConversationStatusGroup,
+  number
+> = {
+  needs_recruiter: 0,
+  interview: 1,
+  in_progress: 2,
+  awaiting_reply: 3,
+  not_started: 4,
+  closed: 5,
 };
+
+const CONVERSATION_STATUS_PRIORITY: Record<string, number> =
+  Object.fromEntries(
+    [...CANDIDATE_CONVERSATION_STATUS_DEFINITIONS]
+      .sort(
+        (left, right) =>
+          CONVERSATION_STATUS_GROUP_ORDER[left.group] -
+            CONVERSATION_STATUS_GROUP_ORDER[right.group] ||
+          right.rank - left.rank,
+      )
+      .map((definition, index) => [definition.value, index + 1]),
+  );
 
 // Define the priority order for boolean fields (true first, then false)
 const BOOLEAN_PRIORITY = {

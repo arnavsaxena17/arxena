@@ -158,6 +158,19 @@ export class ToolCallingAgents {
       sendVideoInterviewLinkResponse,
     );
 
+    const candidateLane = getCandidateLane();
+    const workspaceId = candidateLane
+      ? await this.workspaceQueryService.getWorkspaceIdFromToken(twenty_token)
+      : null;
+
+    if (candidateLane && workspaceId && candidate?.id) {
+      await candidateLane.setConversationStatus({
+        workspaceId,
+        candidateIds: [candidate.id],
+        status: 'VIDEO_INTERVIEW_SHARED',
+      });
+    }
+
     return 'Interview link shared successfully.';
   }
 

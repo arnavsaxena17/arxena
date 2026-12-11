@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
+import { getCandidateConversationStatusDefinition } from 'twenty-shared/arx';
 import { DataSource } from 'typeorm';
 
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
@@ -82,6 +83,12 @@ export class ProjectThreadContextService {
         );
       }
 
+      const pipeline = await this.summarisePipeline(schema, projectId);
+
+      if (pipeline) {
+        lines.push(pipeline);
+      }
+
       const tasks = await this.findOpenTasks(schema, projectId);
 
       if (tasks.length > 0) {
@@ -107,6 +114,42 @@ export class ProjectThreadContextService {
 
       return '';
     }
+  }
+
+  // Where every candidate conversation on the project stands, grouped the
+  // way the recruiter acts on them
+  private async summarisePipeline(
+    schema: string,
+    projectId: string,
+  ): Promise<string | null> {
+    const rows: Array<{ status: string | null; count: string }> =
+      await this.dataSource.query(
+        `SELECT "candConversationStatus"::text AS status, COUNT(*)::text AS count
+         FROM "${schema}"."_candidate"
+         WHERE "projectId" = $1 AND "deletedAt" IS NULL
+         GROUP BY 1`,
+        [projectId],
+      );
+
+    if (rows.length === 0) {
+      return null;
+    }
+
+    const total = rows.reduce((sum, row) => sum + Number(row.count), 0);
+    const counts = rows
+      .map((row) => {
+        const definition = getCandidateConversationStatusDefinition(row.status);
+
+        return {
+          count: Number(row.count),
+          rank: definition?.rank ?? -1,
+          text: `${row.count} ${definition ? `${definition.label} (${definition.value})` : 'no status'}`,
+        };
+      })
+      .sort((left, right) => right.rank - left.rank)
+      .map((entry) => entry.text);
+
+    return `Candidates on this project: ${total}. By conversation status: ${counts.join('; ')}.`;
   }
 
   private async findOpenTasks(

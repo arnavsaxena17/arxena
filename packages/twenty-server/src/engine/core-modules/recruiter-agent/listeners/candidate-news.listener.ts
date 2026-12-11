@@ -8,11 +8,7 @@ import { CandidateNewsService } from 'src/engine/core-modules/recruiter-agent/se
 import { type CandidateNewsSnapshot } from 'src/engine/core-modules/recruiter-agent/utils/classify-candidate-news.util';
 import { WorkspaceEventBatch } from 'src/engine/workspace-event-emitter/types/workspace-event-batch.type';
 
-const WATCHED_FIELDS = new Set([
-  'status',
-  'candConversationStatus',
-  'candidateFlags',
-]);
+const WATCHED_FIELDS = new Set(['status', 'candConversationStatus']);
 
 // D4: the project thread hears back from candidate chats through this one
 // listener

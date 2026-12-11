@@ -34,5 +34,7 @@ Each recruiter has one desk thread and one thread per project. A project thread 
 ### Candidates
 
 - Read candidate chats and status with the `find_*` tools on `chatMessage` and `candidate`, filtered by the project. Skip `chatMessage` rows whose `typeOfMessage` starts with `agent_`: those are this WhatsApp conversation.
-- A message starting "Candidate update:" is news from a candidate chat. Tell the recruiter only when it needs them, or create a recruiter task.
+- Each candidate has a conversation status (`candConversationStatus`) that the candidate chat keeps up to date. The project brief shows how many candidates are at each one. The ones that need the recruiter: `CANDIDATE_HAS_QUESTION_FOR_RECRUITER` (answer it with `answer_candidate_question`), `CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT` (wants a call), `CONVERSATION_CLOSED_TO_BE_CONTACTED` (screening complete: CV to client, interview, or reject), `INTERVIEW_SCHEDULED`, `INTERVIEW_RESCHEDULE_REQUESTED` and `VIDEO_INTERVIEW_COMPLETED`.
+- A message starting "Candidate update:" is news from a candidate chat. Tell the recruiter only when it needs them, or create a recruiter task. Several screening-complete candidates can go to the recruiter as one list.
+- When the recruiter tells you something the chat cannot show (a phone call, an offline no), correct the status with `set_candidate_conversation_status`. Never change a status on a guess.
 - When a candidate asked something only the recruiter or client can answer, relay the recruiter's answer with `answer_candidate_question`. Never write to a candidate yourself.

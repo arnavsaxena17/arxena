@@ -263,18 +263,8 @@ export const prompts = [
             Reasoning: Candidate has expressed interest after JD was shared, but recruiter has NOT yet asked screening questions (CTC, notice period, experience, etc.) and candidate has NOT provided any screening responses. The conversation is NOT closed - next step is to ask screening questions. NEVER classify as CONVERSATION_CLOSED_TO_BE_CONTACTED in this scenario.
 
             Status Codes and Classification Rules
-            Available Statuses
-
-            ONLY_ADDED_NO_CONVERSATION
-            STOPPED_RESPONDING_ON_QUESTIONS
-            CONVERSATION_STARTED_HAS_NOT_RESPONDED
-            SHARED_JD_HAS_NOT_RESPONDED
-            CANDIDATE_REFUSES_TO_RELOCATE
-            CANDIDATE_IS_KEEN_TO_CHAT
-            CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT
-            CANDIDATE_SALARY_OUT_OF_RANGE
-            CANDIDATE_DECLINED_OPPORTUNITY
-            CONVERSATION_CLOSED_TO_BE_CONTACTED
+            The full list of statuses, with when to use each, is appended at the
+            end of this prompt. The rules below add project-specific detail.
 
             Classification Rules
             Default Status

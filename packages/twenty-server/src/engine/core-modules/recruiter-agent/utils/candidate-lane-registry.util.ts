@@ -1,4 +1,7 @@
-import { type CandidateInterviewSlot } from 'twenty-shared/arx';
+import {
+  type CandidateConversationStatus,
+  type CandidateInterviewSlot,
+} from 'twenty-shared/arx';
 
 // What the candidate-lane tool code (built with `new`, outside Nest DI) needs
 // from CandidateLaneService. A dependency-free registry, so arx-chat files can
@@ -18,6 +21,12 @@ export type CandidateLaneBridge = {
     startDateTime: string;
     timeZone?: string | null;
   }): Promise<void>;
+  setConversationStatus(input: {
+    workspaceId: string;
+    projectId?: string | null;
+    candidateIds: string[];
+    status: CandidateConversationStatus;
+  }): Promise<{ updated: string[]; skipped: string[] }>;
   markAwaitingHuman(input: {
     workspaceId: string;
     candidateId: string;

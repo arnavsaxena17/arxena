@@ -183,6 +183,23 @@ export {
 } from './ArxChatTypes';
 export type { CandidateEngagementNode } from './candidate';
 export type {
+  CandidateConversationStatusGroup,
+  CandidateConversationStatusAttention,
+  CandidateConversationStatusDefinition,
+  CandidateConversationStatus,
+} from './candidateConversationStatus';
+export {
+  CANDIDATE_CONVERSATION_STATUS_DEFINITIONS,
+  CANDIDATE_CONVERSATION_STATUS_VALUES,
+  CLASSIFIABLE_CANDIDATE_CONVERSATION_STATUS_VALUES,
+  DEFAULT_CANDIDATE_CONVERSATION_STATUS,
+  CANDIDATE_CONVERSATION_STATUS_LABELS,
+  isCandidateConversationStatus,
+  getCandidateConversationStatusDefinition,
+  resolveNextCandidateConversationStatus,
+  buildCandidateConversationStatusGlossary,
+} from './candidateConversationStatus';
+export type {
   CandidateBooleanFlagKey,
   CandidateChatStartControlField,
   CandidateWakeUpKind,

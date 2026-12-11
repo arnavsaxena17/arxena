@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
 import { type ToolSet } from 'ai';
+import {
+  buildCandidateConversationStatusGlossary,
+  CANDIDATE_CONVERSATION_STATUS_VALUES,
+} from 'twenty-shared/arx';
 import { z } from 'zod';
 
 import {
@@ -54,6 +58,16 @@ const answerCandidateQuestionSchema = z.object({
     .describe(
       'True when the answer holds for every candidate on the project (e.g. salary range, location). It is then saved on the project.',
     ),
+});
+
+const setCandidateConversationStatusSchema = z.object({
+  projectId: z.string().uuid(),
+  candidateIds: z.array(z.string().uuid()).min(1).max(500),
+  status: z.enum(CANDIDATE_CONVERSATION_STATUS_VALUES),
+  reason: z
+    .string()
+    .min(1)
+    .describe('Why, in a few words, e.g. "recruiter says she joined elsewhere"'),
 });
 
 const failure = (message: string, error?: unknown): ToolOutput => ({
@@ -158,6 +172,31 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
             };
           } catch (error) {
             return failure('stop_candidate_chats failed', error);
+          }
+        },
+      },
+      set_candidate_conversation_status: {
+        description: `Correct where a candidate conversation stands (candConversationStatus) when the recruiter tells you something the chat does not show, e.g. a call happened offline or the candidate said no on the phone. The candidate chat sets these itself from the transcript; do not overwrite them on a guess. CANDIDATE_OPTED_OUT and WRONG_CONTACT also stop the chat.\n\nStatuses:\n${buildCandidateConversationStatusGlossary()}`,
+        inputSchema: setCandidateConversationStatusSchema,
+        execute: async (
+          input: z.infer<typeof setCandidateConversationStatusSchema>,
+        ) => {
+          try {
+            const { updated, skipped } =
+              await this.candidateLaneService.setConversationStatus({
+                workspaceId: context.workspaceId,
+                projectId: input.projectId,
+                candidateIds: input.candidateIds,
+                status: input.status,
+              });
+
+            return {
+              success: updated.length > 0,
+              message: `Set ${input.status} on ${updated.length} candidate(s)${skipped.length > 0 ? `; ${skipped.length} not on this project` : ''}.`,
+              result: { updated, skipped, reason: input.reason },
+            };
+          } catch (error) {
+            return failure('set_candidate_conversation_status failed', error);
           }
         },
       },
