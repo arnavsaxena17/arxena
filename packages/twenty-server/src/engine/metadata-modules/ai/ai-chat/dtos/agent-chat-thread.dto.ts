@@ -40,6 +40,9 @@ export class AgentChatThreadDTO {
   @Field(() => Date, { nullable: true })
   lastMessageAt: Date | null;
 
+  @Field(() => String, { nullable: true })
+  projectId: string | null;
+
   @HideField()
   userWorkspaceId: string;
 }

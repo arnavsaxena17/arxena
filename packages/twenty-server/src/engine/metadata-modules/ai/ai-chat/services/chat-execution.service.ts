@@ -131,6 +131,7 @@ import {
   AiExceptionCode,
 } from 'src/engine/metadata-modules/ai/ai.exception';
 import { SkillService } from 'src/engine/metadata-modules/skill/skill.service';
+import { ProjectThreadContextService } from 'src/engine/metadata-modules/ai/ai-chat/services/project-thread-context.service';
 
 export type ChatExecutionOptions = {
   workspace: WorkspaceEntity;
@@ -174,6 +175,7 @@ export class ChatExecutionService {
     private readonly metricsService: MetricsService,
     private readonly fileService: FileService,
     private readonly twentyConfigService: TwentyConfigService,
+    private readonly projectThreadContextService: ProjectThreadContextService,
   ) {}
 
   async streamChat({
@@ -321,8 +323,6 @@ export class ChatExecutionService {
       ...nativeTools,
     };
 
-
-
     this.logger.log(
       `[AI_CHAT] nativeTools count=${Object.keys(nativeTools).length} ` +
         `names=[${Object.keys(nativeTools).join(', ')}]\n${formatToolSetForLog(nativeTools)}`,
@@ -335,8 +335,6 @@ export class ChatExecutionService {
       // Listed so the model knows delegation exists without a discovery hop
       RUN_SUBAGENT_TOOL_NAME,
     ];
-
-
 
     // ToolSet is constant for the entire conversation — no mutation.
     // learn_tools returns schemas as text; execute_tool dispatches via the registry.
@@ -532,6 +530,31 @@ export class ChatExecutionService {
         contextString,
         browsingContext.type,
       );
+    }
+
+    // WhatsApp project threads carry no page, so the project is read from the
+    // thread itself on every turn, resumed and scheduled turns included
+    if (browsingContext?.type === 'whatsapp' && isDefined(threadId)) {
+      const threadProjectId =
+        await this.projectThreadContextService.getThreadProjectId(threadId);
+
+      if (isDefined(threadProjectId)) {
+        const projectContext = [
+          this.buildRecordPageContext(workspace, 'project', threadProjectId),
+          await this.projectThreadContextService.buildProjectBrief(
+            workspace.id,
+            threadProjectId,
+          ),
+        ]
+          .filter((part) => part.length > 0)
+          .join('\n\n');
+
+        processedMessages = this.injectBrowsingContextIntoLastUserMessage(
+          processedMessages,
+          projectContext,
+          'recordPage',
+        );
+      }
     }
 
     processedMessages = injectMessageTimestamps(

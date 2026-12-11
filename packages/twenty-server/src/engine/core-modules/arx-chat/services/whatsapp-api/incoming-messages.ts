@@ -25,6 +25,7 @@ import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-gra
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
+import { EXCLUDE_AGENT_CHAT_MESSAGES_SQL } from 'src/engine/core-modules/whatsapp-agent/constants/agent-chat-message-types.constant';
 import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
@@ -769,6 +770,7 @@ export class IncomingWhatsappMessages {
 
     const recentMessageConditions = [
       `("_chatMessage"."phoneFrom" ILIKE '%${escapeForLike(incomingSenderIdentifierId)}%' OR "_chatMessage"."phoneTo" ILIKE '%${escapeForLike(incomingSenderIdentifierId)}%')`,
+      EXCLUDE_AGENT_CHAT_MESSAGES_SQL,
     ];
 
     if (safeChatId) {
@@ -1042,11 +1044,13 @@ export class IncomingWhatsappMessages {
           if (incomingSenderIdentifierId.includes('linkedin')) {
             recentMessageQuery = `SELECT * FROM ${dataSourceSchema}."_chatMessage"
              WHERE ("_chatMessage"."phoneFrom" ILIKE '%${incomingSenderIdentifierId}%' OR "_chatMessage"."phoneTo" ILIKE '%${incomingSenderIdentifierId}%')
+              AND ${EXCLUDE_AGENT_CHAT_MESSAGES_SQL}
              ORDER BY "updatedAt" DESC
              LIMIT 1`;
           } else {
             recentMessageQuery = `SELECT * FROM ${dataSourceSchema}."_chatMessage"
             WHERE ("_chatMessage"."phoneFrom" ILIKE '%${incomingSenderIdentifierId}%' OR "_chatMessage"."phoneTo" ILIKE '%${incomingSenderIdentifierId}%')
+              AND ${EXCLUDE_AGENT_CHAT_MESSAGES_SQL}
             ORDER BY "updatedAt" DESC
             LIMIT 1`;
           }
@@ -1276,6 +1280,7 @@ export class IncomingWhatsappMessages {
 
     const recentMessageQuery = `SELECT * FROM ${dataSourceSchema}."_chatMessage"
       WHERE ("_chatMessage"."phoneFrom" ILIKE '%${phoneNumberForLookup}%' OR "_chatMessage"."phoneTo" ILIKE '%${phoneNumberForLookup}%')
+              AND ${EXCLUDE_AGENT_CHAT_MESSAGES_SQL}
       ORDER BY "updatedAt" DESC
       LIMIT 1`;
 

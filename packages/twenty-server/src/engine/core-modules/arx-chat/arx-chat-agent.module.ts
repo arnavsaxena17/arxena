@@ -209,6 +209,8 @@ const conditionalImports = isWorker
     IcpOutreachMessageService,
   ],
   exports: [
+    // The recruiter agent queues candidate chats through the same service
+    UpdateChat,
     ExtSockWhatsappService,
     CandidateEngagementArx,
     WhatsAppMonitoringUnifiedService,

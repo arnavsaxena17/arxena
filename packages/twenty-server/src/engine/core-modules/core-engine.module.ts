@@ -16,6 +16,7 @@ import { ApplicationModule } from 'src/engine/core-modules/application/applicati
 import { PreInstalledAppsModule } from 'src/engine/core-modules/application/pre-installed-apps/pre-installed-apps.module';
 import { ApprovedAccessDomainModule } from 'src/engine/core-modules/approved-access-domain/approved-access-domain.module';
 import { ArxChatAgentModule } from 'src/engine/core-modules/arx-chat/arx-chat-agent.module';
+import { RecruiterAgentModule } from 'src/engine/core-modules/recruiter-agent/recruiter-agent.module';
 import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
 import { BillingWebhookModule } from 'src/engine/core-modules/billing-webhook/billing-webhook.module';
 import { AppBillingModule } from 'src/engine/core-modules/billing/app-billing/app-billing.module';
@@ -241,6 +242,7 @@ import { FileModule } from './file/file.module';
     PostsApiModule,
     OutreachCommandModule,
     ArxChatAgentModule,
+    RecruiterAgentModule,
     GoogleCalendarModule,
     GoogleDriveModule,
     MailerModule,

@@ -798,6 +798,8 @@ ${introLead}
         return 'People and company search';
       case ToolCategory.EXTERNAL_MCP:
         return 'Connected apps (workspace MCP servers)';
+      case ToolCategory.RECRUITER:
+        return 'Recruiter agent (project focus, candidate chats, scheduled follow-ups)';
       default:
         return assertUnreachable(category);
     }

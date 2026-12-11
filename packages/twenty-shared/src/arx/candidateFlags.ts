@@ -26,6 +26,59 @@ export const CANDIDATE_CHAT_START_CONTROL_FIELDS = [
 export type CandidateChatStartControlField =
   (typeof CANDIDATE_CHAT_START_CONTROL_FIELDS)[number];
 
+// A follow-up the candidate lane owes this candidate. Each entry has its own
+// delayed job; the job re-checks this list when it fires.
+export const CANDIDATE_WAKE_UP_KINDS = [
+  'nudge_no_reply',
+  'chase_screening_question',
+  'interview_reminder_night_before',
+  'interview_reminder_1h',
+  'awaiting_human_holding',
+] as const;
+
+export type CandidateWakeUpKind = (typeof CANDIDATE_WAKE_UP_KINDS)[number];
+
+export type CandidateWakeUp = {
+  kind: CandidateWakeUpKind;
+  // ISO time the wake-up fires
+  at: string;
+  // ISO time it was scheduled; a candidate reply after this cancels a nudge
+  scheduledAt: string;
+  // The chat stage it belongs to; a stage change cancels it
+  stage?: string | null;
+  note?: string | null;
+};
+
+// A question only the recruiter or client can answer. The candidate got a
+// holding reply; the main agent answers through answer_candidate_question.
+export type CandidateAwaitingHuman = {
+  state: 'awaiting_human';
+  question: string;
+  askedAt: string;
+  // The conversation status before the question, restored once answered
+  previousConversationStatus?: string | null;
+};
+
+export type CandidateInterviewSlot = {
+  // ISO start and end, with the zone the recruiter gave them in
+  start: string;
+  end: string;
+  timeZone: string;
+};
+
+// D6: the slots offered to this candidate in one scheduling round. Which slots
+// are taken is read across the project's candidates (bookedSlot), so two
+// candidates never get the same one.
+export type CandidateInterviewRound = {
+  roundId: string;
+  slots: CandidateInterviewSlot[];
+};
+
+export type CandidateBookedSlot = CandidateInterviewSlot & {
+  roundId: string | null;
+  bookedAt: string;
+};
+
 export type CandidateFlags = {
   isProfilePurchased?: boolean;
   engagementStatus?: boolean;
@@ -39,6 +92,10 @@ export type CandidateFlags = {
   startOutreach?: boolean;
   stopOutreach?: boolean;
   lastEngagementChatControl?: chatControlType | null;
+  wakeUps?: CandidateWakeUp[];
+  awaitingHuman?: CandidateAwaitingHuman | null;
+  interviewRound?: CandidateInterviewRound | null;
+  bookedSlot?: CandidateBookedSlot | null;
 };
 
 export type CandidateWithFlags = {
@@ -107,7 +164,96 @@ export const parseCandidateFlags = (
         : null;
   }
 
+  if (Array.isArray(record.wakeUps)) {
+    flags.wakeUps = record.wakeUps.filter(isCandidateWakeUp);
+  }
+
+  if ('awaitingHuman' in record) {
+    flags.awaitingHuman = isCandidateAwaitingHuman(record.awaitingHuman)
+      ? record.awaitingHuman
+      : null;
+  }
+
+  if ('interviewRound' in record) {
+    flags.interviewRound = isCandidateInterviewRound(record.interviewRound)
+      ? record.interviewRound
+      : null;
+  }
+
+  if ('bookedSlot' in record) {
+    flags.bookedSlot = isCandidateBookedSlot(record.bookedSlot)
+      ? record.bookedSlot
+      : null;
+  }
+
   return flags;
+};
+
+const isCandidateInterviewSlot = (
+  value: unknown,
+): value is CandidateInterviewSlot => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const entry = value as Record<string, unknown>;
+
+  return (
+    typeof entry.start === 'string' &&
+    typeof entry.end === 'string' &&
+    typeof entry.timeZone === 'string'
+  );
+};
+
+const isCandidateInterviewRound = (
+  value: unknown,
+): value is CandidateInterviewRound => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const entry = value as Record<string, unknown>;
+
+  return (
+    typeof entry.roundId === 'string' &&
+    Array.isArray(entry.slots) &&
+    entry.slots.every(isCandidateInterviewSlot)
+  );
+};
+
+const isCandidateBookedSlot = (value: unknown): value is CandidateBookedSlot =>
+  isCandidateInterviewSlot(value) &&
+  typeof (value as Record<string, unknown>).bookedAt === 'string';
+
+const isCandidateWakeUp = (value: unknown): value is CandidateWakeUp => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const entry = value as Record<string, unknown>;
+
+  return (
+    typeof entry.kind === 'string' &&
+    (CANDIDATE_WAKE_UP_KINDS as readonly string[]).includes(entry.kind) &&
+    typeof entry.at === 'string' &&
+    typeof entry.scheduledAt === 'string'
+  );
+};
+
+const isCandidateAwaitingHuman = (
+  value: unknown,
+): value is CandidateAwaitingHuman => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const entry = value as Record<string, unknown>;
+
+  return (
+    entry.state === 'awaiting_human' &&
+    typeof entry.question === 'string' &&
+    typeof entry.askedAt === 'string'
+  );
 };
 
 export const resolveCandidateFlags = (

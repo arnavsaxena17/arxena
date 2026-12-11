@@ -143,7 +143,19 @@ export class AgentChatResolver {
   async createChatThread(
     @AuthUserWorkspaceId() userWorkspaceId: string,
     @AuthWorkspace() workspace: WorkspaceEntity,
+    // From a project page: reuse the project's thread so WhatsApp and the web
+    // app continue the same conversation
+    @Args('projectId', { type: () => UUIDScalarType, nullable: true })
+    projectId?: string | null,
   ) {
+    if (typeof projectId === 'string' && projectId.length > 0) {
+      return this.agentChatService.getOrCreateProjectThread({
+        userWorkspaceId,
+        workspaceId: workspace.id,
+        projectId,
+      });
+    }
+
     return this.agentChatService.createThread({
       userWorkspaceId,
       workspaceId: workspace.id,

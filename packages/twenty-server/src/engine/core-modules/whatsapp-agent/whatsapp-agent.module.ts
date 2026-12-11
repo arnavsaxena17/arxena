@@ -8,6 +8,8 @@ import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-bi
 import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.module';
 import { AiModelsModule } from 'src/engine/metadata-modules/ai/ai-models/ai-models.module';
 
+import { AgentMessageLogService } from './agent-message-log.service';
+import { WhatsappAgentRouterService } from './whatsapp-agent-router.service';
 import { WhatsappAgentService } from './whatsapp-agent.service';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
 import { WhatsappPhoneBindingResolver } from './whatsapp-phone-binding.resolver';
@@ -23,10 +25,17 @@ import { WhatsappPhoneBindingService } from './whatsapp-phone-binding.service';
   ],
   providers: [
     WhatsappCloudSenderService,
+    AgentMessageLogService,
+    WhatsappAgentRouterService,
     WhatsappAgentService,
     WhatsappPhoneBindingService,
     WhatsappPhoneBindingResolver,
   ],
-  exports: [WhatsappAgentService, WhatsappCloudSenderService],
+  exports: [
+    WhatsappAgentService,
+    WhatsappCloudSenderService,
+    WhatsappAgentRouterService,
+    AgentMessageLogService,
+  ],
 })
 export class WhatsappAgentModule {}

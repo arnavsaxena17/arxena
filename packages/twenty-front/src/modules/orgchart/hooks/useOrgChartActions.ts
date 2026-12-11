@@ -630,7 +630,7 @@ export const useOrgChartActions = ({
   const [isAddToJobModalOpen, setIsAddToJobModalOpen] = useState(false);
   const [addToProjectNode, setAddToProjectNode] =
     useState<OrgChartNodeData | null>(null);
-  const [addToJobQueueStartChat, setAddToJobQueueStartChat] = useState(true);
+  const [addToJobQueueStartChat, setAddToJobQueueStartChat] = useState(false);
 
   const closeAddToJobModal = useCallback(() => {
     setIsAddToJobModalOpen(false);

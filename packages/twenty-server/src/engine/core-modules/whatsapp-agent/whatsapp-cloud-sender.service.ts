@@ -7,6 +7,16 @@ const MAX_WHATSAPP_TEXT_LENGTH = 4000;
 const isNonEmpty = (value?: string | null): value is string =>
   typeof value === 'string' && value.trim().length > 0;
 
+export type SentWhatsappChunk = { text: string; messageId: string | null };
+
+export const extractWhatsappMessageId = (data: unknown): string | null => {
+  const messages = (data as { messages?: Array<{ id?: unknown }> } | null)
+    ?.messages;
+  const id = Array.isArray(messages) ? messages[0]?.id : undefined;
+
+  return typeof id === 'string' && id.length > 0 ? id : null;
+};
+
 export const chunkWhatsappText = (text: string, limit: number): string[] => {
   const trimmed = text.trim();
 
@@ -57,16 +67,20 @@ export class WhatsappCloudSenderService {
     return this.agentPhoneNumberId;
   }
 
-  async sendText(to: string, body: string): Promise<void> {
+  // Returns the WhatsApp message ID of each chunk that was accepted, so the
+  // caller can log it and match delivery statuses and swipe-replies to it
+  async sendText(to: string, body: string): Promise<SentWhatsappChunk[]> {
     if (!this.isConfigured()) {
       this.logger.warn('WhatsApp send skipped: agent number is not configured');
 
-      return;
+      return [];
     }
+
+    const sent: SentWhatsappChunk[] = [];
 
     for (const chunk of chunkWhatsappText(body, MAX_WHATSAPP_TEXT_LENGTH)) {
       try {
-        await postWhatsappMessage({
+        const response = await postWhatsappMessage({
           credentials: {
             phoneNumberId: this.agentPhoneNumberId,
             apiToken: this.apiToken,
@@ -79,6 +93,10 @@ export class WhatsappCloudSenderService {
             text: { body: chunk, preview_url: false },
           },
         });
+
+        const messageId = extractWhatsappMessageId(response?.data);
+
+        sent.push({ text: chunk, messageId });
       } catch (error) {
         this.logger.error(
           `WhatsApp send failed: ${
@@ -87,5 +105,7 @@ export class WhatsappCloudSenderService {
         );
       }
     }
+
+    return sent;
   }
 }

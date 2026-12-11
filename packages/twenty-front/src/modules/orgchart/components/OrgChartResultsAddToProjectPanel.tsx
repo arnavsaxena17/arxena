@@ -116,7 +116,7 @@ export const OrgChartResultsAddToProjectPanel = ({
   contextModalMode,
   selectedNodeFunction,
   selectedNodeGrade,
-  queueStartChatAfter = true,
+  queueStartChatAfter = false,
   initialSelectedIds,
   onCancel,
   onComplete,

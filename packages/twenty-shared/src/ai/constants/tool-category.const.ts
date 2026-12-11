@@ -12,4 +12,6 @@ export enum ToolCategory {
   ARXENA = 'ARXENA',
   // Tools from workspace-registered remote MCP servers
   EXTERNAL_MCP = 'EXTERNAL_MCP',
+  // Recruiter agent: project focus, candidate chat stages, awaiting-human answers
+  RECRUITER = 'RECRUITER',
 }

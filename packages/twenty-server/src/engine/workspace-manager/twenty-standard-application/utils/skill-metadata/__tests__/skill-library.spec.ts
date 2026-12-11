@@ -29,6 +29,7 @@ describe('skill library', () => {
       'ai-filter-enrich',
       'dashboard-building',
       'data-manipulation',
+      'hiring-funnel',
       'metadata-building',
       'org-structure-insights',
       'outreach',
@@ -204,7 +205,7 @@ describe('skill front matter and playbooks', () => {
   });
 
   it('should auto-register playbook files with front matter', () => {
-    expect(listPlaybookNames()).toEqual(['validate-profiles']);
+    expect(listPlaybookNames()).toEqual(['hiring-funnel', 'validate-profiles']);
     expect(listRoutedSkillNames()).toContain('validate-profiles');
     expect(listRoutedSkillNames()).not.toContain('find-people-by-company');
   });

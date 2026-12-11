@@ -1,3 +1,4 @@
+import { RECRUITER_AGENT_TOOL_NAMES } from 'src/engine/core-modules/tool-provider/constants/recruiter-agent-tool-names.const';
 import {
   ARXENA_INTERNAL_TOOL_NAMES,
   ARXENA_TOOL_CATALOG,
@@ -123,6 +124,7 @@ describe('standard skill content', () => {
       ...ACTION_TOOL_IDS,
       ...OTHER_KNOWN_TOOLS,
       ...APP_TOOL_NAMES,
+      ...RECRUITER_AGENT_TOOL_NAMES,
       // Hidden from the catalog; a skill may mention them to say not to call them
       ...ARXENA_INTERNAL_TOOL_NAMES,
     ]);

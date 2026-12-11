@@ -415,9 +415,15 @@ export class VideoInterviewController {
 
       const updateCandidateVariables = {
         idToUpdate: interviewData.candidate.id,
-        input: buildCandidateFlagsPatchUpdate(interviewData.candidate, {
-          startVideoInterviewChatCompleted: true,
-        }),
+        input: {
+          ...buildCandidateFlagsPatchUpdate(interviewData.candidate, {
+            startVideoInterviewChatCompleted: true,
+          }),
+          // The recruiter agent is told once the last answer is in
+          ...(req.body.responseData.isLastQuestion
+            ? { candConversationStatus: 'VIDEO_INTERVIEW_COMPLETED' }
+            : {}),
+        },
       };
 
       const graphqlQueryObjForUpdationForCandidateStatus = JSON.stringify({

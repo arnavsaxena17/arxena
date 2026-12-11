@@ -1,3 +1,4 @@
+import { CANDIDATE_CONVERSATION_STATUS_VALUES } from './candidateConversationStatus';
 import type { OtherFieldsRecord } from '../utils/otherFields';
 import type { WorkspaceMemberArxGraphqlNode } from '../utils/workspaceMemberArxGraphql';
 import type { CandidateFlags } from './candidateFlags';
@@ -1607,19 +1608,9 @@ export interface ChatControlNode {
     evaluator: (candidate: CandidateNode) => boolean;
   }[];
 }
-export const allStatusesArray: [string, ...string[]] = [
-  'ONLY_ADDED_NO_CONVERSATION',
-  'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-  'SHARED_JD_HAS_NOT_RESPONDED',
-  'CANDIDATE_REFUSES_TO_RELOCATE',
-  'STOPPED_RESPONDING_ON_QUESTIONS',
-  'CANDIDATE_SALARY_OUT_OF_RANGE',
-  'CANDIDATE_IS_KEEN_TO_CHAT',
-  'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT',
-  'CANDIDATE_IS_RELUCTANT_TO_DISCUSS_COMPENSATION',
-  'CANDIDATE_DECLINED_OPPORTUNITY',
-  'CONVERSATION_CLOSED_TO_BE_CONTACTED',
-];
+// Kept for existing imports; the list lives in candidateConversationStatus.ts
+export const allStatusesArray: [string, ...string[]] =
+  CANDIDATE_CONVERSATION_STATUS_VALUES;
 
 export type allStatuses = (typeof allStatusesArray)[number];
 export type statuses = (typeof statusesArray)[number];
