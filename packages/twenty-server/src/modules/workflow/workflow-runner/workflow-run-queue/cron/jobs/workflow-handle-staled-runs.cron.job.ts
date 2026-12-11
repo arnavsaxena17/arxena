@@ -3,7 +3,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
 import { isDefined } from 'twenty-shared/utils';
 import { WorkspaceActivationStatus } from 'twenty-shared/workspace';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
@@ -56,9 +56,14 @@ export class WorkflowHandleStaledRunsCronJob {
   async handle() {
     this.logger.log('Starting WorkflowHandleStaledRunsCronJob cron');
 
+    // CREATED workspaces are usable (sign-in allows them) and can hold staled
+    // runs; skipping them leaves those runs stuck forever.
     const allActiveWorkspaces = await this.workspaceRepository.find({
       where: {
-        activationStatus: WorkspaceActivationStatus.ACTIVE,
+        activationStatus: In([
+          WorkspaceActivationStatus.ACTIVE,
+          WorkspaceActivationStatus.CREATED,
+        ]),
       },
       select: ['id'],
       order: { id: 'ASC' },

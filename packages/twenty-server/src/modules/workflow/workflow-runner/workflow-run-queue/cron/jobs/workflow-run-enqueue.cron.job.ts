@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
 import { WorkspaceActivationStatus } from 'twenty-shared/workspace';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
@@ -51,9 +51,16 @@ export class WorkflowRunEnqueueCronJob {
   async handle() {
     this.logger.log('Starting WorkflowRunEnqueueCronJob cron');
 
+    // CREATED is a fully usable workspace (sign-in explicitly allows it) that
+    // simply had no subscription at activation time. Restricting this cron to
+    // ACTIVE strands the NOT_STARTED backlog of every such workspace forever,
+    // because the cache-mode enqueue job only fires when a new run is created.
     const allActiveWorkspaces = await this.workspaceRepository.find({
       where: {
-        activationStatus: WorkspaceActivationStatus.ACTIVE,
+        activationStatus: In([
+          WorkspaceActivationStatus.ACTIVE,
+          WorkspaceActivationStatus.CREATED,
+        ]),
       },
       select: ['id'],
       order: { id: 'ASC' },

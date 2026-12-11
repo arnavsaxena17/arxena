@@ -306,11 +306,17 @@ export class RazorpayWebhookService {
           activationStatus: WorkspaceActivationStatus.SUSPENDED,
         });
       }
+      // CREATED means "no subscription at activation time" — the Razorpay trial
+      // is created minutes later, so this webhook is the only place that can
+      // promote the workspace. Without CREATED here the workspace stays CREATED
+      // forever and every ACTIVE-only cron (workflow enqueue, staled runs, ...)
+      // silently skips it.
       if (
         BILLING_SUBSCRIPTION_STATUS_BY_WORKSPACE_ACTIVATION_STATUS[
           WorkspaceActivationStatus.ACTIVE
         ].includes(status) &&
-        workspace.activationStatus === WorkspaceActivationStatus.SUSPENDED
+        (workspace.activationStatus === WorkspaceActivationStatus.SUSPENDED ||
+          workspace.activationStatus === WorkspaceActivationStatus.CREATED)
       ) {
         await this.workspaceRepository.update(workspaceId, {
           activationStatus: WorkspaceActivationStatus.ACTIVE,

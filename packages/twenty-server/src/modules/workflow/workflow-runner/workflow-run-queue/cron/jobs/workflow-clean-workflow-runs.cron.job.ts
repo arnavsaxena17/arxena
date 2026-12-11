@@ -57,9 +57,14 @@ export class WorkflowCleanWorkflowRunsCronJob {
   async handle() {
     this.logger.log('Starting WorkflowCleanWorkflowRunsCronJob cron');
 
+    // CREATED workspaces are usable (sign-in allows them) and accumulate runs
+    // that must still be pruned.
     const allActiveWorkspaces = await this.workspaceRepository.find({
       where: {
-        activationStatus: WorkspaceActivationStatus.ACTIVE,
+        activationStatus: In([
+          WorkspaceActivationStatus.ACTIVE,
+          WorkspaceActivationStatus.CREATED,
+        ]),
       },
       select: ['id'],
       order: { id: 'ASC' },
