@@ -8,15 +8,25 @@ type SkillMapsByUniversalIdentifier = {
 
 // Standard skills missing from a workspace are created; present ones are
 // refreshed only when their name, text, label or description differ from the code.
+// Skills whose universal identifier is retired are deleted from the workspace.
 export const planStandardSkillSync = ({
   existingFlatSkillMaps,
   standardFlatSkillMaps,
+  retiredSkillUniversalIdentifiers = [],
 }: {
   existingFlatSkillMaps: SkillMapsByUniversalIdentifier;
   standardFlatSkillMaps: SkillMapsByUniversalIdentifier;
-}): { skillsToCreate: FlatSkill[]; skillsToUpdate: FlatSkill[] } => {
+  retiredSkillUniversalIdentifiers?: string[];
+}): {
+  skillsToCreate: FlatSkill[];
+  skillsToUpdate: FlatSkill[];
+  removedSkills: FlatSkill[];
+} => {
   const skillsToCreate: FlatSkill[] = [];
   const skillsToUpdate: FlatSkill[] = [];
+  const removedSkills: FlatSkill[] = [];
+
+  const retiredIdentifiers = new Set(retiredSkillUniversalIdentifiers);
 
   for (const standardSkill of Object.values(
     standardFlatSkillMaps.byUniversalIdentifier,
@@ -47,5 +57,23 @@ export const planStandardSkillSync = ({
     }
   }
 
-  return { skillsToCreate, skillsToUpdate };
+  // A retired identifier that is still provisioned by code must not be deleted.
+  for (const retiredIdentifier of retiredIdentifiers) {
+    if (
+      isDefined(
+        standardFlatSkillMaps.byUniversalIdentifier[retiredIdentifier],
+      )
+    ) {
+      continue;
+    }
+
+    const existingSkill =
+      existingFlatSkillMaps.byUniversalIdentifier[retiredIdentifier];
+
+    if (isDefined(existingSkill)) {
+      removedSkills.push(existingSkill);
+    }
+  }
+
+  return { skillsToCreate, skillsToUpdate, removedSkills };
 };

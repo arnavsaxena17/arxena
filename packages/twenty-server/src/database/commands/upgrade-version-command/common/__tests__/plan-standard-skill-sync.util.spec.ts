@@ -35,6 +35,7 @@ describe('planStandardSkillSync', () => {
 
     expect(plan.skillsToCreate.map((skill) => skill.name)).toEqual(['search']);
     expect(plan.skillsToUpdate).toEqual([]);
+    expect(plan.removedSkills).toEqual([]);
   });
 
   it('should refresh label and description but keep the workspace row identity', () => {
@@ -63,7 +64,11 @@ describe('planStandardSkillSync', () => {
       standardFlatSkillMaps: toMaps([buildSkill({})]),
     });
 
-    expect(plan).toEqual({ skillsToCreate: [], skillsToUpdate: [] });
+    expect(plan).toEqual({
+      skillsToCreate: [],
+      skillsToUpdate: [],
+      removedSkills: [],
+    });
   });
 
   it('should not touch a skill that is not standard', () => {
@@ -74,21 +79,65 @@ describe('planStandardSkillSync', () => {
       standardFlatSkillMaps: toMaps([]),
     });
 
-    expect(plan).toEqual({ skillsToCreate: [], skillsToUpdate: [] });
+    expect(plan).toEqual({
+      skillsToCreate: [],
+      skillsToUpdate: [],
+      removedSkills: [],
+    });
+  });
+
+  it('should remove a retired skill that is still stored in the workspace', () => {
+    const retiredIdentifier =
+      RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS.linkedinSearch;
+    const plan = planStandardSkillSync({
+      existingFlatSkillMaps: toMaps([
+        buildSkill({
+          universalIdentifier: retiredIdentifier,
+          name: 'linkedin-search',
+        }),
+      ]),
+      standardFlatSkillMaps: toMaps([]),
+      retiredSkillUniversalIdentifiers: [retiredIdentifier],
+    });
+
+    expect(plan.removedSkills.map((skill) => skill.name)).toEqual([
+      'linkedin-search',
+    ]);
+    expect(plan.skillsToCreate).toEqual([]);
+    expect(plan.skillsToUpdate).toEqual([]);
+  });
+
+  it('should not remove a retired identifier that code still provisions', () => {
+    const retiredIdentifier =
+      RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS.linkedinSearch;
+    const plan = planStandardSkillSync({
+      existingFlatSkillMaps: toMaps([
+        buildSkill({ universalIdentifier: retiredIdentifier }),
+      ]),
+      standardFlatSkillMaps: toMaps([
+        buildSkill({ universalIdentifier: retiredIdentifier }),
+      ]),
+      retiredSkillUniversalIdentifiers: [retiredIdentifier],
+    });
+
+    expect(plan.removedSkills).toEqual([]);
   });
 });
 
 describe('retired standard skills', () => {
-  const retiredIdentifiers = Object.values(
+  const retiredIdentifiers: string[] = Object.values(
     RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS,
   );
-  const liveIdentifiers = Object.values(STANDARD_SKILL).map(
+  const liveIdentifiers: string[] = Object.values(STANDARD_SKILL).map(
     ({ universalIdentifier }) => universalIdentifier,
   );
 
-  it('should retire code-interpreter', () => {
+  it('should retire the skills merged into the intent vocabulary', () => {
     expect(retiredIdentifiers).toContain(
-      RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS.codeInterpreter,
+      RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS.linkedinSearch,
+    );
+    expect(retiredIdentifiers).toContain(
+      RETIRED_STANDARD_SKILL_UNIVERSAL_IDENTIFIERS.searchPeople,
     );
   });
 
