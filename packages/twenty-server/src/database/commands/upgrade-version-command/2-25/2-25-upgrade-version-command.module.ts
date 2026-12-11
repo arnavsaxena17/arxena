@@ -156,6 +156,7 @@ import { SyncSearchSkillBrightDataLudicrousOnlyCommand } from 'src/database/comm
 import { AddCompanyOtherFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000170-add-company-other-fields.command';
 import { SyncStandardSkillsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000181-sync-standard-skills.command';
 import { SyncCandidateConversationStatusesCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793920000000-sync-candidate-conversation-statuses.command';
+import { SyncStandardSkillsHiringFunnelCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793930000000-sync-standard-skills-hiring-funnel.command';
 import { SyncStandardSkillsRunSourcingQueryCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793900000000-sync-standard-skills-run-sourcing-query.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
 import { SyncSearchPeopleForCompanyIcpDescriptionCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000185-sync-search-people-for-company-icp-description.command';
@@ -383,6 +384,7 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     SyncStandardSkillsCommand,
     SyncStandardSkillsRunSourcingQueryCommand,
     SyncCandidateConversationStatusesCommand,
+    SyncStandardSkillsHiringFunnelCommand,
     AddGenerateSampleLinkedinMessageCommandMenuItemsCommand,
     AddOutreachDraftTemplatesCommand,
     RenameSearchSkillToSourcingCommand,

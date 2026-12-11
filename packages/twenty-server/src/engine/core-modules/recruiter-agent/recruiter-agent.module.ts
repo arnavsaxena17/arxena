@@ -12,6 +12,7 @@ import { AgentTaskWakeRecoveryService } from 'src/engine/core-modules/recruiter-
 import { AgentTaskWakeService } from 'src/engine/core-modules/recruiter-agent/services/agent-task-wake.service';
 import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { CandidateNewsService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news.service';
+import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
 import { RecruiterAgentToolServiceImpl } from 'src/engine/core-modules/recruiter-agent/services/recruiter-agent-tool.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { RECRUITER_AGENT_TOOL_SERVICE_TOKEN } from 'src/engine/core-modules/tool-provider/constants/recruiter-agent-tool-service.token';
@@ -41,6 +42,7 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     AgentTaskWakeRecoveryService,
     CandidateLaneService,
     CandidateNewsService,
+    HiringPlanService,
     RecruiterAgentToolServiceImpl,
     {
       provide: RECRUITER_AGENT_TOOL_SERVICE_TOKEN,

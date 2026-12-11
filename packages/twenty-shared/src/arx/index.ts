@@ -242,6 +242,20 @@ export {
   companyIdentityKey,
   companyCacheKeyOf,
 } from './companyName';
+export type {
+  HiringPlanStageKey,
+  HiringPlanStage,
+  HiringPlan,
+  HiringPlanConversionRates,
+  HiringFunnelCandidate,
+} from './hiringPlan';
+export {
+  HIRING_PLAN_STAGE_KEYS,
+  HIRING_PLAN_STAGE_LABELS,
+  computeHiringPlanStages,
+  parseHiringPlan,
+  countHiringFunnelActuals,
+} from './hiringPlan';
 export type { MessagingChannelValue } from './messagingChannel';
 export {
   MessagingChannel,

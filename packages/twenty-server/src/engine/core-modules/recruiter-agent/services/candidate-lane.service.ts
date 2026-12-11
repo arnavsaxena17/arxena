@@ -732,7 +732,9 @@ export class CandidateLaneService
       async (repository) => {
         const fresh = await repository.findOne({ where: { id: candidate.id } });
         const merged = mergeCandidateFlags(
-          parseCandidateFlags(fresh?.candidateFlags ?? candidate.candidateFlags),
+          parseCandidateFlags(
+            fresh?.candidateFlags ?? candidate.candidateFlags,
+          ),
           patch,
         );
 
@@ -775,7 +777,8 @@ export class CandidateLaneService
       }),
     );
     const updated: string[] = [];
-    const stopsChat = status === 'CANDIDATE_OPTED_OUT' || status === 'WRONG_CONTACT';
+    const stopsChat =
+      status === 'CANDIDATE_OPTED_OUT' || status === 'WRONG_CONTACT';
 
     for (const candidate of candidates) {
       await this.updateFlags(

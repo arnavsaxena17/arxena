@@ -322,7 +322,10 @@ export const CANDIDATE_CONVERSATION_STATUS_LABELS: Record<string, string> =
     ]),
   );
 
-const DEFINITIONS_BY_VALUE = new Map<string, CandidateConversationStatusDefinition>(
+const DEFINITIONS_BY_VALUE = new Map<
+  string,
+  CandidateConversationStatusDefinition
+>(
   CANDIDATE_CONVERSATION_STATUS_DEFINITIONS.map((definition) => [
     definition.value,
     definition,

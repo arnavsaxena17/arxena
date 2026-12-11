@@ -1,3 +1,4 @@
+import { type HiringPlan, parseHiringPlan } from './hiringPlan';
 export type OutreachProjectIcpSpec = {
   targetTitles: string[];
   locations: string[];
@@ -23,6 +24,9 @@ export type OutreachConfig = {
   // Free text: which personas the client targets and how each should be
   // messaged. Fed into the sequencer qualify and draft prompts.
   personaGuidance?: string | null;
+  // Recruiting: candidates needed per stage to close the role (hiring-funnel
+  // skill). Lives here because outreachConfig is the project's JSON settings.
+  hiringPlan?: HiringPlan | null;
   updatedAt?: string | null;
 };
 
@@ -162,6 +166,7 @@ export const parseOutreachConfig = (value: unknown): OutreachConfig | null => {
     icpSpec: parseIcpSpecObject(record.icpSpec),
     experimentConfig: parseExperimentConfigObject(record.experimentConfig),
     personaGuidance: readString(record, 'personaGuidance'),
+    hiringPlan: parseHiringPlan(record.hiringPlan),
     updatedAt: readString(record, 'updatedAt'),
   };
 };
@@ -313,6 +318,7 @@ export const mergeLegacyProjectFieldsIntoConfig = ({
     personaGuidance:
       parsedExisting?.personaGuidance ??
       DEFAULT_OUTREACH_CONFIG_VALUES.personaGuidance,
+    hiringPlan: parsedExisting?.hiringPlan ?? null,
     updatedAt: new Date().toISOString(),
   };
 };
@@ -344,6 +350,7 @@ export const applyOutreachConfigPatch = ({
     icpSpec: base.icpSpec ?? null,
     experimentConfig: base.experimentConfig ?? null,
     personaGuidance: base.personaGuidance?.trim() || null,
+    hiringPlan: base.hiringPlan ?? null,
     updatedAt: base.updatedAt ?? nowIso,
   };
 };

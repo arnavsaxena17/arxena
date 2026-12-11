@@ -4,6 +4,7 @@ import { type ToolSet } from 'ai';
 import {
   buildCandidateConversationStatusGlossary,
   CANDIDATE_CONVERSATION_STATUS_VALUES,
+  HIRING_PLAN_STAGE_LABELS,
 } from 'twenty-shared/arx';
 import { z } from 'zod';
 
@@ -11,6 +12,8 @@ import {
   CANDIDATE_CHAT_STAGES,
   CandidateLaneService,
 } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
+import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
+import { type RecruiterAgentToolName } from 'src/engine/core-modules/tool-provider/constants/recruiter-agent-tool-names.const';
 import { type RecruiterAgentToolService } from 'src/engine/core-modules/tool-provider/interfaces/recruiter-agent-tool-service.interface';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
@@ -67,7 +70,57 @@ const setCandidateConversationStatusSchema = z.object({
   reason: z
     .string()
     .min(1)
-    .describe('Why, in a few words, e.g. "recruiter says she joined elsewhere"'),
+    .describe(
+      'Why, in a few words, e.g. "recruiter says she joined elsewhere"',
+    ),
+});
+
+const conversionRangeSchema = z
+  .object({
+    min: z.number().gt(0).max(1),
+    max: z.number().gt(0).max(1),
+  })
+  .refine((range) => range.min <= range.max, 'min must not exceed max');
+
+const planHiringFunnelSchema = z.object({
+  projectId: z.string().uuid(),
+  hires: z.number().int().min(1).max(50).default(1),
+  targetDate: z
+    .string()
+    .optional()
+    .describe(
+      'ISO date the hire(s) should have joined by, if the recruiter gave one',
+    ),
+  rates: z
+    .object({
+      approached: conversionRangeSchema.describe('mapped → approached'),
+      interested: conversionRangeSchema.describe(
+        'approached → interested and open to the location',
+      ),
+      shortlisted: conversionRangeSchema.describe(
+        'interested → screened, shortlist quality',
+      ),
+      presented: conversionRangeSchema.describe(
+        'shortlisted → presented to the client',
+      ),
+      final_rounds: conversionRangeSchema.describe('presented → final rounds'),
+      offers: conversionRangeSchema.describe('final rounds → offer made'),
+      joined: conversionRangeSchema.describe('offer → joins'),
+    })
+    .describe('Conversion from the previous stage, as fractions (0.25 = 25%)'),
+  assumptions: z
+    .array(z.string())
+    .min(1)
+    .describe(
+      'Why these rates: location, seniority, niche, relocation, market',
+    ),
+  agreed: z
+    .boolean()
+    .describe('True only once the recruiter has agreed to the plan'),
+});
+
+const getHiringPlanProgressSchema = z.object({
+  projectId: z.string().uuid(),
 });
 
 const failure = (message: string, error?: unknown): ToolOutput => ({
@@ -82,10 +135,11 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
   constructor(
     private readonly whatsappAgentService: WhatsappAgentService,
     private readonly candidateLaneService: CandidateLaneService,
+    private readonly hiringPlanService: HiringPlanService,
   ) {}
 
   generateRecruiterAgentTools(context: ToolProviderContext): ToolSet {
-    return {
+    const tools = {
       focus_project: {
         description:
           'Desk thread only: move the WhatsApp conversation to one project. Sends "Now on: <project>" to the recruiter; their next messages go to that project\'s thread. Call it once the conversation is about one project, and after creating a project from a new requirement.',
@@ -200,6 +254,96 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
           }
         },
       },
+      plan_hiring_funnel: {
+        description:
+          'Work out how many candidates each stage needs to close the role, from the conversion rates you chose with the hiring-funnel skill, and save the plan on the project. Does the arithmetic for you; never compute the counts yourself. Save with agreed=false to propose, agreed=true once the recruiter agrees.',
+        inputSchema: planHiringFunnelSchema,
+        execute: async (input: z.infer<typeof planHiringFunnelSchema>) => {
+          try {
+            const existing = await this.hiringPlanService.getPlan(
+              context.workspaceId,
+              input.projectId,
+            );
+            const hiringPlan = {
+              ...this.hiringPlanService.buildPlan({
+                hires: input.hires,
+                rates: input.rates,
+                assumptions: input.assumptions,
+                targetDate: input.targetDate,
+                existing,
+              }),
+              status: input.agreed
+                ? ('agreed' as const)
+                : ('proposed' as const),
+            };
+
+            await this.hiringPlanService.savePlan({
+              workspaceId: context.workspaceId,
+              projectId: input.projectId,
+              hiringPlan,
+            });
+
+            return {
+              success: true,
+              message: `Hiring plan ${hiringPlan.status} for ${input.hires} hire(s).`,
+              result: {
+                status: hiringPlan.status,
+                stages: hiringPlan.stages.map((stage) => ({
+                  stage: HIRING_PLAN_STAGE_LABELS[stage.key],
+                  count:
+                    stage.targetMin === stage.targetMax
+                      ? `${stage.targetMin}`
+                      : `${stage.targetMin}–${stage.targetMax}`,
+                  conversion:
+                    stage.conversionMin === null
+                      ? null
+                      : `${Math.round(stage.conversionMin * 100)}–${Math.round((stage.conversionMax ?? stage.conversionMin) * 100)}%`,
+                })),
+              },
+            };
+          } catch (error) {
+            return failure('plan_hiring_funnel failed', error);
+          }
+        },
+      },
+      get_hiring_plan_progress: {
+        description:
+          "Compare a project's saved hiring plan with where its candidates actually are, stage by stage (counted from conversation and pipeline statuses). Use it to decide whether to propose another sourcing wave.",
+        inputSchema: getHiringPlanProgressSchema,
+        execute: async (input: z.infer<typeof getHiringPlanProgressSchema>) => {
+          try {
+            const progress = await this.hiringPlanService.getProgress(
+              context.workspaceId,
+              input.projectId,
+            );
+
+            if (!progress.hiringPlan) {
+              return {
+                success: true,
+                message:
+                  'No hiring plan on this project yet. Build one with the hiring-funnel skill.',
+                result: { actuals: progress.actuals },
+              };
+            }
+
+            return {
+              success: true,
+              message: `Plan (${progress.hiringPlan.status}) for ${progress.hiringPlan.hires} hire(s)${progress.hiringPlan.targetDate ? ` by ${progress.hiringPlan.targetDate}` : ''}.`,
+              result: {
+                stages: progress.stages.map((stage) => ({
+                  stage: HIRING_PLAN_STAGE_LABELS[stage.key],
+                  target: `${stage.targetMin}–${stage.targetMax}`,
+                  actual: stage.actual ?? 'not tracked',
+                  gap: stage.gap,
+                })),
+                assumptions: progress.hiringPlan.assumptions,
+              },
+            };
+          } catch (error) {
+            return failure('get_hiring_plan_progress failed', error);
+          }
+        },
+      },
       answer_candidate_question: {
         description:
           "Pass the recruiter's answer to a candidate who is waiting on a question only the recruiter or client could answer. The candidate chat relays it; never write to the candidate yourself.",
@@ -227,6 +371,8 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
           }
         },
       },
-    };
+    } satisfies Record<RecruiterAgentToolName, ToolSet[string]>;
+
+    return tools;
   }
 }
