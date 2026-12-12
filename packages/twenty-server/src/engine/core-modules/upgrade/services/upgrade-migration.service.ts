@@ -313,6 +313,29 @@ export class UpgradeMigrationService {
     return cursors;
   }
 
+  // Instance commands can be added retroactively with a timestamp that sorts
+  // before an already-applied workspace segment. The resume cursor needs the
+  // full set of completed instance commands to notice such a gap.
+  async getCompletedInstanceCommandNames(): Promise<Set<string>> {
+    const rows = await this.upgradeMigrationRepository
+      .createQueryBuilder('migration')
+      .select(['migration.name'])
+      .where('migration."workspaceId" IS NULL')
+      .andWhere('migration."isInitial" = false')
+      .andWhere('migration.status = :status', { status: 'completed' })
+      .andWhere(
+        `migration.attempt = (
+          SELECT MAX(sub.attempt)
+          FROM core."upgradeMigration" sub
+          WHERE sub.name = migration.name
+          AND sub."workspaceId" IS NULL
+        )`,
+      )
+      .getMany();
+
+    return new Set(rows.map((row) => row.name));
+  }
+
   async areAllWorkspacesAtCommand({
     commandName,
     workspaceIds,

@@ -162,6 +162,39 @@ export class UpgradeSequenceReaderService {
       : workspaceCommands.slice(cursorIndex);
   }
 
+  // An instance command added after its version's workspace segment already
+  // ran sorts before that segment, so resuming at the segment start would skip
+  // it forever and leave the schema missing its column. Rewind to the earliest
+  // unapplied step of the instance batch immediately preceding the segment.
+  // The scan stops at the previous workspace segment so its commands are not
+  // replayed; already-applied workspace commands are skipped by the
+  // per-workspace cursor.
+  findEarliestUnappliedInstanceStep({
+    sequence,
+    cursor,
+    completedInstanceCommandNames,
+  }: {
+    sequence: UpgradeStep[];
+    cursor: number;
+    completedInstanceCommandNames: ReadonlySet<string>;
+  }): number {
+    let earliestUnapplied = cursor;
+
+    for (let index = cursor - 1; index >= 0; index--) {
+      const step = sequence[index];
+
+      if (step.kind === 'workspace') {
+        break;
+      }
+
+      if (!completedInstanceCommandNames.has(step.name)) {
+        earliestUnapplied = index;
+      }
+    }
+
+    return earliestUnapplied;
+  }
+
   getInitialCursorForNewWorkspace(lastAttemptedInstanceCommand: {
     name: string;
     status: UpgradeMigrationStatus;

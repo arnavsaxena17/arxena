@@ -223,7 +223,16 @@ export class UpgradeSequenceRunnerService {
           workspaceSliceBounds,
         });
 
-        return workspaceSliceBounds.startCursor;
+        const completedInstanceCommandNames =
+          await this.upgradeMigrationService.getCompletedInstanceCommandNames();
+
+        return this.upgradeSequenceReaderService.findEarliestUnappliedInstanceStep(
+          {
+            sequence,
+            cursor: workspaceSliceBounds.startCursor,
+            completedInstanceCommandNames,
+          },
+        );
       }
       default:
         assertUnreachable(lastAttemptedStep);

@@ -32,7 +32,10 @@ import {
   renderPendingQuestionPrompt,
   type WhatsappInboundMessage,
 } from './utils/whatsapp-agent-reply.util';
-import { createWhatsappSignupRef } from './utils/whatsapp-signup-ref.util';
+import {
+  buildWhatsappSignupUrl,
+  createWhatsappSignupRef,
+} from './utils/whatsapp-signup-ref.util';
 
 const REPLY_TIMEOUT_MS = 240_000;
 const CUSTOMER_SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -875,7 +878,7 @@ export class WhatsappAgentService {
       return;
     }
 
-    const signupUrl = `${frontendUrl.replace(/\/$/, '')}/welcome?ref=${signupRef.ref}&sig=${signupRef.sig}`;
+    const signupUrl = buildWhatsappSignupUrl({ frontendUrl, signupRef });
 
     await this.whatsappCloudSenderService.sendText(
       fromPhone,

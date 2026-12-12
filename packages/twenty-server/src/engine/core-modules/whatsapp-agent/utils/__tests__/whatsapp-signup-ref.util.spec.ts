@@ -1,4 +1,5 @@
 import {
+  buildWhatsappSignupUrl,
   createWhatsappSignupRef,
   verifyWhatsappSignupRef,
 } from 'src/engine/core-modules/whatsapp-agent/utils/whatsapp-signup-ref.util';
@@ -59,5 +60,27 @@ describe('whatsapp-signup-ref.util', () => {
   it('refuses to mint a ref for a phone that is too short or too long', () => {
     expect(createWhatsappSignupRef('+1234567')).toBeNull();
     expect(createWhatsappSignupRef('+1234567890123456')).toBeNull();
+  });
+
+  it('builds the signup link on app.arxena.com', () => {
+    expect(
+      buildWhatsappSignupUrl({
+        frontendUrl: 'https://arxena.com',
+        signupRef: { ref: '918411937769', sig: '52e4243fea1bcc63' },
+      }),
+    ).toBe(
+      'https://app.arxena.com/welcome?ref=918411937769&sig=52e4243fea1bcc63',
+    );
+  });
+
+  it('preserves custom frontend hosts', () => {
+    expect(
+      buildWhatsappSignupUrl({
+        frontendUrl: 'http://localhost:3001/',
+        signupRef: { ref: '918411937769', sig: '52e4243fea1bcc63' },
+      }),
+    ).toBe(
+      'http://localhost:3001/welcome?ref=918411937769&sig=52e4243fea1bcc63',
+    );
   });
 });

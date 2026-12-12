@@ -1,15 +1,15 @@
 import 'reflect-metadata';
 
-import { Test } from '@nestjs/testing';
 import { DiscoveryService } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
 
+import { TWENTY_CURRENT_VERSION } from 'src/engine/core-modules/upgrade/constants/twenty-current-version.constant';
+import { RegisteredWorkspaceCommand } from 'src/engine/core-modules/upgrade/decorators/registered-workspace-command.decorator';
+import { UpgradeCommandRegistryService } from 'src/engine/core-modules/upgrade/services/upgrade-command-registry.service';
 import {
   type UpgradeStep,
   UpgradeSequenceReaderService,
 } from 'src/engine/core-modules/upgrade/services/upgrade-sequence-reader.service';
-import { UpgradeCommandRegistryService } from 'src/engine/core-modules/upgrade/services/upgrade-command-registry.service';
-import { RegisteredWorkspaceCommand } from 'src/engine/core-modules/upgrade/decorators/registered-workspace-command.decorator';
-import { TWENTY_CURRENT_VERSION } from 'src/engine/core-modules/upgrade/constants/twenty-current-version.constant';
 
 const VERSION = TWENTY_CURRENT_VERSION;
 
@@ -294,6 +294,83 @@ describe('UpgradeSequenceReaderService', () => {
       });
 
       expect(result).toEqual({ name: 'Ic1', status: 'failed' });
+    });
+  });
+
+  describe('findEarliestUnappliedInstanceStep', () => {
+    it('should rewind to an instance command added after the workspace segment already ran', async () => {
+      const sequence = [
+        makeFastInstance('Ic0'),
+        makeFastInstance('Ic1'),
+        makeWorkspace('Wc0'),
+        makeWorkspace('Wc1'),
+      ];
+
+      const service = await buildServiceWithMockedSequence(sequence);
+
+      const result = service.findEarliestUnappliedInstanceStep({
+        sequence,
+        cursor: 2,
+        completedInstanceCommandNames: new Set(['Ic0']),
+      });
+
+      expect(result).toBe(1);
+    });
+
+    it('should keep the segment start when every preceding instance command completed', async () => {
+      const sequence = [
+        makeFastInstance('Ic0'),
+        makeFastInstance('Ic1'),
+        makeWorkspace('Wc0'),
+      ];
+
+      const service = await buildServiceWithMockedSequence(sequence);
+
+      const result = service.findEarliestUnappliedInstanceStep({
+        sequence,
+        cursor: 2,
+        completedInstanceCommandNames: new Set(['Ic0', 'Ic1']),
+      });
+
+      expect(result).toBe(2);
+    });
+
+    it('should not rewind past the previous workspace segment', async () => {
+      const sequence = [
+        makeFastInstance('Ic0'),
+        makeWorkspace('Wc0'),
+        makeFastInstance('Ic1'),
+        makeWorkspace('Wc1'),
+      ];
+
+      const service = await buildServiceWithMockedSequence(sequence);
+
+      const result = service.findEarliestUnappliedInstanceStep({
+        sequence,
+        cursor: 3,
+        completedInstanceCommandNames: new Set(['Ic0']),
+      });
+
+      expect(result).toBe(2);
+    });
+
+    it('should rewind to the earliest of several unapplied instance commands', async () => {
+      const sequence = [
+        makeFastInstance('Ic0'),
+        makeFastInstance('Ic1'),
+        makeFastInstance('Ic2'),
+        makeWorkspace('Wc0'),
+      ];
+
+      const service = await buildServiceWithMockedSequence(sequence);
+
+      const result = service.findEarliestUnappliedInstanceStep({
+        sequence,
+        cursor: 3,
+        completedInstanceCommandNames: new Set(['Ic0']),
+      });
+
+      expect(result).toBe(1);
     });
   });
 });

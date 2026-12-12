@@ -35,6 +35,30 @@ export type WhatsappSignupRef = {
   sig: string;
 };
 
+export const buildWhatsappSignupUrl = ({
+  frontendUrl,
+  signupRef,
+}: {
+  frontendUrl: string;
+  signupRef: WhatsappSignupRef;
+}): string => {
+  const normalizedUrl = frontendUrl.trim().replace(/\/$/, '');
+  let appUrl = normalizedUrl;
+
+  try {
+    const url = new URL(normalizedUrl);
+
+    if (url.hostname === 'arxena.com' || url.hostname === 'www.arxena.com') {
+      url.hostname = 'app.arxena.com';
+      appUrl = url.origin;
+    }
+  } catch {
+    appUrl = normalizedUrl;
+  }
+
+  return `${appUrl}/welcome?ref=${signupRef.ref}&sig=${signupRef.sig}`;
+};
+
 export const createWhatsappSignupRef = (
   phoneE164: string,
 ): WhatsappSignupRef | null => {
