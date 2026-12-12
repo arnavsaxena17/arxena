@@ -976,6 +976,22 @@ export class IncomingWhatsappMessages {
     const messageBody =
       requestBody?.entry[0]?.changes[0]?.value?.messages?.[0]?.text?.body;
 
+    // Narrow the candidate workspaces with one cheap query before scanning
+    // tenant schemas. Without this every inbound message walks all workspaces.
+    const candidateWorkspaceIds =
+      await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
+        phoneNumberId: incomingRecipientIdentifierId,
+        phoneNumber: incomingSenderIdentifierId,
+      });
+
+    if (candidateWorkspaceIds.length === 0) {
+      console.log(
+        'No workspace configured for this WhatsApp phone number; skipping',
+      );
+
+      return null;
+    }
+
     const results =
       await this.workspaceQueryService.executeQueryAcrossWorkspaces(
         async (workspaceId, dataSourceSchema) => {
@@ -1018,6 +1034,11 @@ export class IncomingWhatsappMessages {
             return null;
           }
 
+          // Work on a per-workspace copy: this callback runs once per workspace,
+          // and reassigning the outer variable leaked the self-message rewrite
+          // (and the 10-digit truncation below) into the next workspace's lookup.
+          let senderIdentifierForWorkspace = incomingSenderIdentifierId;
+
           if (
             !matchesRecipient &&
             !matchesWhatsappWebRecipient &&
@@ -1026,30 +1047,30 @@ export class IncomingWhatsappMessages {
             console.log(
               'It is a self message, so we will use the incomingRecipientIdentifierId',
             );
-            incomingSenderIdentifierId = incomingRecipientIdentifierId;
+            senderIdentifierForWorkspace = incomingRecipientIdentifierId;
           }
 
           console.log(
             'Whatsapp incoming incomingSenderIdentifierId::::',
-            incomingSenderIdentifierId,
+            senderIdentifierForWorkspace,
           );
 
-          if (incomingSenderIdentifierId.includes('linkedin')) {
+          if (senderIdentifierForWorkspace.includes('linkedin')) {
             console.log(
               'This is a linkedin phone number, we will not use this phone number to send messages',
             );
           }
           let recentMessageQuery = '';
 
-          if (incomingSenderIdentifierId.includes('linkedin')) {
+          if (senderIdentifierForWorkspace.includes('linkedin')) {
             recentMessageQuery = `SELECT * FROM ${dataSourceSchema}."_chatMessage"
-             WHERE ("_chatMessage"."phoneFrom" ILIKE '%${incomingSenderIdentifierId}%' OR "_chatMessage"."phoneTo" ILIKE '%${incomingSenderIdentifierId}%')
+             WHERE ("_chatMessage"."phoneFrom" ILIKE '%${senderIdentifierForWorkspace}%' OR "_chatMessage"."phoneTo" ILIKE '%${senderIdentifierForWorkspace}%')
               AND ${EXCLUDE_AGENT_CHAT_MESSAGES_SQL}
              ORDER BY "updatedAt" DESC
              LIMIT 1`;
           } else {
             recentMessageQuery = `SELECT * FROM ${dataSourceSchema}."_chatMessage"
-            WHERE ("_chatMessage"."phoneFrom" ILIKE '%${incomingSenderIdentifierId}%' OR "_chatMessage"."phoneTo" ILIKE '%${incomingSenderIdentifierId}%')
+            WHERE ("_chatMessage"."phoneFrom" ILIKE '%${senderIdentifierForWorkspace}%' OR "_chatMessage"."phoneTo" ILIKE '%${senderIdentifierForWorkspace}%')
               AND ${EXCLUDE_AGENT_CHAT_MESSAGES_SQL}
             ORDER BY "updatedAt" DESC
             LIMIT 1`;
@@ -1101,18 +1122,20 @@ export class IncomingWhatsappMessages {
           }
 
           if (
-            incomingSenderIdentifierId.length > 10 &&
-            !incomingSenderIdentifierId.includes('linkedin')
+            senderIdentifierForWorkspace.length > 10 &&
+            !senderIdentifierForWorkspace.includes('linkedin')
           ) {
-            incomingSenderIdentifierId = incomingSenderIdentifierId.slice(-10);
+            senderIdentifierForWorkspace = senderIdentifierForWorkspace.slice(
+              -10,
+            );
           }
 
           let personQuery = '';
 
-          if (!incomingSenderIdentifierId.includes('linkedin')) {
-            personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."phonesPrimaryPhoneNumber" ILIKE '%${incomingSenderIdentifierId}%'`;
+          if (!senderIdentifierForWorkspace.includes('linkedin')) {
+            personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."phonesPrimaryPhoneNumber" ILIKE '%${senderIdentifierForWorkspace}%'`;
           } else {
-            personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."linkedinLinkPrimaryLinkUrl" ILIKE '%${incomingSenderIdentifierId}%'`;
+            personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."linkedinLinkPrimaryLinkUrl" ILIKE '%${senderIdentifierForWorkspace}%'`;
           }
 
           const person =
@@ -1149,6 +1172,10 @@ export class IncomingWhatsappMessages {
           }
 
           return null;
+        },
+        {
+          requiredTable: '_chatMessage',
+          workspaceIds: candidateWorkspaceIds,
         },
       );
 

@@ -534,6 +534,7 @@ export class VideoInterviewController {
           }
           return null;
         },
+        { requiredTable: '_videoInterview' },
       );
     const result = results.find((result) => result !== null);
     console.log('Result found::', result);

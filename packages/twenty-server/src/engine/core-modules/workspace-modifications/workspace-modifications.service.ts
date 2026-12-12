@@ -7,7 +7,6 @@ import { isOrgChartEnabledEnv } from 'twenty-shared';
 import {
   DataSource,
   EntityManager,
-  In,
   type ObjectLiteral,
   Repository,
 } from 'typeorm';
@@ -543,37 +542,51 @@ export class WorkspaceQueryService {
       dataSourceSchema: string,
       transactionManager?: EntityManager,
     ) => Promise<T>,
-    options: { stopOnFirstResult?: boolean } = { stopOnFirstResult: true },
+    options: {
+      stopOnFirstResult?: boolean;
+      // Optional per-caller table gate. Only skip a workspace when the caller
+      // declares the table it actually needs; never hardcode one here, since
+      // this helper is shared by WhatsApp inbound, Google Sheets and
+      // video-interview callers.
+      requiredTable?: string;
+      // Optional pre-filtered workspace list. Callers that can narrow the
+      // candidate set cheaply (e.g. by phone number id) should pass it so we
+      // do not scan every workspace on a hot webhook path.
+      workspaceIds?: string[];
+    } = { stopOnFirstResult: true },
   ): Promise<T[]> {
     const queryRunner = this.metadataDataSource.createQueryRunner();
     await queryRunner.connect();
     const results: T[] = [];
     const stopOnFirstResult = options.stopOnFirstResult ?? true;
+    const requiredTable = options.requiredTable;
 
     try {
       await queryRunner.startTransaction();
       const transactionManager = queryRunner.manager;
-      const workspaceIds = await this.getWorkspaces();
-      const dataSources = await this.dataSourceRepository.find({
-        where: {
-          workspaceId: In(workspaceIds),
-        },
-      });
-      const workspaceIdsWithDataSources = new Set(
-        dataSources.map((dataSource) => dataSource.workspaceId),
-      );
-      for (const workspaceId of workspaceIdsWithDataSources) {
+      const workspaceIds =
+        options.workspaceIds && options.workspaceIds.length > 0
+          ? options.workspaceIds
+          : await this.getWorkspaces();
+
+      // Schema name is derived from workspaceId (getWorkspaceSchemaName) — do not
+      // gate on core.dataSource rows; that table can be empty after ORM migrations
+      // while tenant schemas still exist. Same reasoning as
+      // findWorkspaceIdFromTenantMembersByUnipileColumn below.
+      for (const workspaceId of workspaceIds) {
         const dataSourceSchema = this.getDataSourceSchema(workspaceId);
-        const tableExists = await this.checkIfTableExists(
-          dataSourceSchema,
-          '_videoInterview',
-        );
-        if (!tableExists) {
-          console.log(
-            `Table _videoInterview doesn't exist in schema ${dataSourceSchema}`,
+
+        if (requiredTable) {
+          const tableExists = await this.checkIfTableExists(
+            dataSourceSchema,
+            requiredTable,
           );
-          continue;
+
+          if (!tableExists) {
+            continue;
+          }
         }
+
         try {
           const result = await queryCallback(
             workspaceId,
@@ -729,6 +742,42 @@ export class WorkspaceQueryService {
     const workspaceIds = workspaces.map((workspace) => workspace.id);
 
     return workspaceIds;
+  }
+
+  // Cheap pre-filter for inbound webhooks: narrow the candidate workspace set
+  // with a single query instead of scanning every tenant schema.
+  async findWorkspaceIdsByWhatsappIdentifiers({
+    phoneNumberId,
+    phoneNumber,
+  }: {
+    phoneNumberId?: string | null;
+    phoneNumber?: string | null;
+  }): Promise<string[]> {
+    const needles = [phoneNumberId, phoneNumber]
+      .map((value) => value?.trim())
+      .filter((value): value is string => Boolean(value));
+
+    if (needles.length === 0) {
+      return [];
+    }
+
+    const queryParts: string[] = [];
+    const params: string[] = [];
+
+    needles.forEach((needle) => {
+      params.push(`%${needle}%`);
+      queryParts.push(
+        `"facebook_whatsapp_phone_number_id" ILIKE $${params.length}`,
+        `"whatsapp_web_phone_number" ILIKE $${params.length}`,
+      );
+    });
+
+    const rows = await this.metadataDataSource.query<Array<{ id: string }>>(
+      `SELECT "id" FROM core."workspace" WHERE ${queryParts.join(' OR ')}`,
+      params,
+    );
+
+    return rows.map((row) => row.id);
   }
 
   async getWorkspaceById(workspaceId: string) {
