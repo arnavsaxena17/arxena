@@ -75,7 +75,7 @@ Results carry counts, the judge's precision and fail reasons, never the records.
         success: false,
         message: 'Bright Data writes to the project tab',
         error:
-          'projectId is required. Open the project whose tab should receive the rows, then retry.',
+          'projectId is required. Pass the project id whose tab should receive the rows (create_one_project or find_many_projects returns it), then retry.',
       };
     }
 

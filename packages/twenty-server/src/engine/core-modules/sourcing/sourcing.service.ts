@@ -278,7 +278,7 @@ export class SourcingService {
     if (projectId === '') {
       return {
         error:
-          'projectId is required. Open the project whose tab should receive the rows, then retry.',
+          'projectId is required. Pass the project id whose tab should receive the rows (create_one_project or find_many_projects returns it), then retry.',
       };
     }
 
@@ -644,7 +644,7 @@ export class SourcingService {
   ): Record<string, unknown> {
     return {
       error:
-        'projectId is required. Open the project whose tab should receive the rows, then retry.',
+        'projectId is required. Pass the project id whose tab should receive the rows (create_one_project or find_many_projects returns it), then retry.',
       entity: normalized.entity,
       source: normalized.source,
       fetched: normalized.rows.length,

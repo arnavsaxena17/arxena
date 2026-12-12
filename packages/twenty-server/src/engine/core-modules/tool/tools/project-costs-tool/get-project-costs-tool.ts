@@ -45,7 +45,7 @@ export class GetProjectCostsTool implements Tool {
       return {
         success: false,
         message:
-          'Which project should I price? Pass projectId, or open a project first.',
+          'Which project should I price? Pass projectId (create_one_project or find_many_projects returns it).',
         error: 'projectId is required',
       };
     }

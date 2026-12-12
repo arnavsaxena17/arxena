@@ -188,6 +188,10 @@ describe('SystemPromptBuilderService', () => {
       expect(whatsappPrompt).toContain('## WhatsApp channel');
       expect(whatsappPrompt).toContain('No capability menus');
       expect(whatsappPrompt).toContain('Hard limit: 4,000 characters');
+      // WhatsApp has no page, so the agent must never ask for one to be opened
+      expect(whatsappPrompt).toContain('### No page, no browsing context');
+      expect(whatsappPrompt).toContain('Never say "open the project"');
+      expect(inAppPrompt).not.toContain('### No page, no browsing context');
       // The channel section is additive: everything else is still there
       expect(whatsappPrompt).toContain(CHAT_SYSTEM_PROMPTS.CORE);
     });

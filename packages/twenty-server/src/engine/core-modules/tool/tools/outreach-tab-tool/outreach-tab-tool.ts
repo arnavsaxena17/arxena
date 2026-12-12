@@ -55,7 +55,7 @@ export class OutreachTabTool implements Tool {
     if (!isNonEmptyString(projectId)) {
       return this.fail(
         'projectId is required',
-        'Open the project whose tab you want to export or dedupe, then retry.',
+        'Pass the project id whose tab you want to export or dedupe (create_one_project or find_many_projects returns it), then retry.',
       );
     }
 

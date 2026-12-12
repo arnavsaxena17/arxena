@@ -26,6 +26,7 @@ import { WorkspaceResolverBuilderModule } from 'src/engine/api/graphql/workspace
 import { WorkspaceSchemaBuilderModule } from 'src/engine/api/graphql/workspace-schema-builder/workspace-schema-builder.module';
 import { ArxDeliveryEndpoint } from 'src/engine/core-modules/arx-chat/controllers/arx-delivery.controller';
 import { CandidateEngagementController } from 'src/engine/core-modules/arx-chat/controllers/candidate-engagement.controller';
+import { CandidateChatSimulatorController } from 'src/engine/core-modules/arx-chat/controllers/candidate-chat-simulator.controller';
 import { LinkedinUnipileController } from 'src/engine/core-modules/arx-chat/controllers/linkedin-unipile.controller';
 import { CrunchbaseCookiesController } from 'src/engine/core-modules/arx-chat/controllers/crunchbase-cookies.controller';
 import { UnipileWebhookController } from 'src/engine/core-modules/arx-chat/controllers/unipile-webhook.controller';
@@ -81,6 +82,7 @@ import { FeatureFlagModule } from '../feature-flag/feature-flag.module';
 import { GraphQLExecutionModule } from '../graphql/graphql-execution.module';
 import { CandidateDataProcessorService } from './services/candidate-engagement/candidate-data-processor.service';
 import { CandidateEngagementArx } from './services/candidate-engagement/candidate-engagement';
+import { CandidateChatSimulatorService } from './services/candidate-chat-simulator.service';
 import { CandidateEngagementDataUpdateService } from './services/candidate-engagement/candidate-engagement-data-update.service';
 import { EngagedCandidateProcessor } from './services/candidate-engagement/engaged-candidate-processor.job';
 import { EngagedCandidateQueueService } from './services/candidate-engagement/engaged-candidate-queue.service';
@@ -166,6 +168,7 @@ const conditionalImports = isWorker
     CrunchbaseCookiesController,
     WhatsappUnipileController,
     CandidateEngagementController,
+    CandidateChatSimulatorController,
     UnipileWebhookController,
     OrgChartOutreachController,
     WorkflowFormWhatsappController,
@@ -180,6 +183,7 @@ const conditionalImports = isWorker
     WebSocketService,
     CandidateEngagementArx,
     CandidateEngagementDataUpdateService,
+    CandidateChatSimulatorService,
     VoiceCallService,
     CandidateDataProcessorService,
     UpdateChat,

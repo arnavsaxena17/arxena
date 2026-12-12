@@ -15,6 +15,7 @@ import { WhatsappOutboundRateLimiterService } from 'src/engine/core-modules/arx-
 import { WhatsappUnipileMessagingService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-unipile-messaging.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import {
   MessagingChannel,
   messagingChannelEquals,
@@ -53,6 +54,65 @@ export class MessagingControls {
       this.workspaceMemberUnipileService,
       this.whatsappOutboundRateLimiter,
     );
+  }
+
+  /**
+   * Simulation counterpart to a real send: writes the outbound row through the
+   * same path a delivered message uses, so chat history, chat counts and the
+   * candidate drawer all see it, then returns success without a provider call.
+   */
+  private async captureSimulatedOutboundMessage(
+    whatappUpdateMessageObj: whatappUpdateMessageObjType,
+    candidate: CandidateNode | undefined,
+    apiToken: string,
+  ): Promise<{ status: 'success' | 'failed'; message?: string }> {
+    if (!candidate?.id) {
+      return { status: 'failed', message: 'Candidate not found' };
+    }
+
+    const content =
+      whatappUpdateMessageObj.messages[0]?.content ||
+      whatappUpdateMessageObj.messages[0]?.text ||
+      '';
+
+    if (!String(content).trim()) {
+      return { status: 'failed', message: 'Message text is empty' };
+    }
+
+    try {
+      const simulatedObj: whatappUpdateMessageObjType = {
+        ...whatappUpdateMessageObj,
+        id: uuidv4(),
+        whatsappDeliveryStatus: 'sent',
+        externalMessageId: `simulated_out_${uuidv4()}`,
+      };
+
+      await UpdateChat.create(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+      ).updateCandidateEngagementDataInTable(
+        candidate,
+        simulatedObj,
+        apiToken,
+        true,
+      );
+
+      console.log(
+        'CHAT_SIMULATION: captured outbound message for candidate',
+        candidate.id,
+      );
+
+      return { status: 'success' };
+    } catch (error) {
+      const msg =
+        error instanceof Error
+          ? error.message
+          : 'Error capturing simulated message';
+
+      console.log('Error in captureSimulatedOutboundMessage:', error);
+
+      return { status: 'failed', message: msg };
+    }
   }
 
   /**
@@ -310,6 +370,16 @@ export class MessagingControls {
         );
 
         return { status: 'success' };
+      }
+
+      // Simulation: record the outbound row and stop before any provider call,
+      // so a scripted conversation leaves a full transcript in chatMessage.
+      if (isChatSimulationEnabled()) {
+        return this.captureSimulatedOutboundMessage(
+          whatappUpdateMessageObj,
+          candidate,
+          apiToken,
+        );
       }
 
       const { messagingChannel, whatsapp_key } =

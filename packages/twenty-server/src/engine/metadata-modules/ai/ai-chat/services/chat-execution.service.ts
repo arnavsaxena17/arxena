@@ -216,6 +216,15 @@ export class ChatExecutionService {
         `locale=${locale} timezone=${userContext.timezone}`,
     );
 
+    // WhatsApp has no page to read a project from, so a project thread's
+    // project comes from the thread itself. Without this the tools see no
+    // projectId and refuse every tab write, even though the thread is about
+    // one project.
+    const whatsappThreadProjectId =
+      browsingContext?.type === 'whatsapp' && isDefined(threadId)
+        ? await this.projectThreadContextService.getThreadProjectId(threadId)
+        : null;
+
     const toolContext = {
       workspaceId: workspace.id,
       roleId,
@@ -229,7 +238,7 @@ export class ChatExecutionService {
         browsingContext?.type === 'outreachCommand' &&
         isNonEmptyString(browsingContext.projectId)
           ? browsingContext.projectId
-          : undefined,
+          : (whatsappThreadProjectId ?? undefined),
       locale,
       onCodeExecutionUpdate,
       onToolProgress,
@@ -543,8 +552,7 @@ export class ChatExecutionService {
     // WhatsApp project threads carry no page, so the project is read from the
     // thread itself on every turn, resumed and scheduled turns included
     if (browsingContext?.type === 'whatsapp' && isDefined(threadId)) {
-      const threadProjectId =
-        await this.projectThreadContextService.getThreadProjectId(threadId);
+      const threadProjectId = whatsappThreadProjectId;
 
       if (isDefined(threadProjectId)) {
         const projectContext = [
