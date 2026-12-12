@@ -14,6 +14,7 @@ import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/servic
 import { WhatsappOutboundRateLimiterService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-outbound-rate-limiter.service';
 import { WhatsappUnipileMessagingService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-unipile-messaging.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
+import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import {
   MessagingChannel,
   messagingChannelEquals,
@@ -289,6 +290,16 @@ export class MessagingControls {
     channelOverride?: string,
   ): Promise<{ status: 'success' | 'failed'; message?: string }> {
     try {
+      // Single outbound kill switch: covers every channel below (official,
+      // Baileys, ext-sock, Unipile, LinkedIn, email).
+      if (isChatKilled('outbound')) {
+        console.log(
+          'CHAT_KILL_SWITCH=outbound: skipping outbound chat message send',
+        );
+
+        return { status: 'success' };
+      }
+
       if (
         whatappUpdateMessageObj.messages[0].content.includes('#DONTRESPOND#') ||
         whatappUpdateMessageObj.messages[0].content.includes('DONTRESPOND') ||
@@ -639,6 +650,14 @@ export class MessagingControls {
     chatControl: ChatControlsObjType,
     apiToken: string,
   ) {
+    if (isChatKilled('outbound')) {
+      console.log(
+        'CHAT_KILL_SWITCH=outbound: skipping outbound attachment send',
+      );
+
+      return;
+    }
+
     console.log(
       'attachmentMessage received to send attachment:',
       attachmentMessage,
@@ -740,6 +759,12 @@ export class MessagingControls {
     chatControl: ChatControlsObjType,
     apiToken: string,
   ) {
+    if (isChatKilled('outbound')) {
+      console.log('CHAT_KILL_SWITCH=outbound: skipping outbound JD send');
+
+      return;
+    }
+
     const downloadUrl = getAttachmentDownloadUrl(attachment);
     if (!downloadUrl) {
       console.log(

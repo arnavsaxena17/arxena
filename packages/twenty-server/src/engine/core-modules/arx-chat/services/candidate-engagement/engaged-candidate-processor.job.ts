@@ -3,6 +3,7 @@ import { CandidateEngagementArx } from 'src/engine/core-modules/arx-chat/service
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { ChatFlowConfigBuilder } from 'src/engine/core-modules/arx-chat/services/chat-flow-config';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
+import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import {
   MessagingChannel,
   messagingChannelEquals,
@@ -58,6 +59,16 @@ export class EngagedCandidateProcessor {
   @Process(EngagedCandidateProcessor.name)
   async handle(jobData: EngagedCandidateJobData): Promise<void> {
     const { candidateId, workspaceId, timestamp, interimChat, apiToken, chatControlType, isIncomingMessage } = jobData;
+
+    // Kill switch: drain queued engagement jobs to a no-op instead of firing
+    // sends when the switch is flipped back off.
+    if (isChatKilled('outbound') || isChatKilled('inbound')) {
+      this.logger.warn(
+        `CHAT_KILL_SWITCH active: dropping engaged candidate job for ${candidateId}`,
+      );
+
+      return;
+    }
 
     this.logger.log(`🚀 PROCESSING ENGAGED CANDIDATE QUEUE JOB: ${candidateId} from workspace ${workspaceId} at ${new Date(timestamp).toISOString()}`);
     this.logger.log(`Job data: ${JSON.stringify(jobData, null, 2)}`);

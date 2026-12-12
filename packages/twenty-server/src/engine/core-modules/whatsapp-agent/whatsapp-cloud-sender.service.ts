@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { postWhatsappMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 
 const MAX_WHATSAPP_TEXT_LENGTH = 4000;
 
@@ -70,6 +71,14 @@ export class WhatsappCloudSenderService {
   // Returns the WhatsApp message ID of each chunk that was accepted, so the
   // caller can log it and match delivery statuses and swipe-replies to it
   async sendText(to: string, body: string): Promise<SentWhatsappChunk[]> {
+    if (isChatKilled('outbound') || isChatKilled('agent')) {
+      this.logger.warn(
+        'WhatsApp agent send skipped: CHAT_KILL_SWITCH is active',
+      );
+
+      return [];
+    }
+
     if (!this.isConfigured()) {
       this.logger.warn('WhatsApp send skipped: agent number is not configured');
 

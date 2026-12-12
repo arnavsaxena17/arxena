@@ -26,6 +26,7 @@ import type {
   UnipileWebhookPayload,
 } from '../types/unipile-webhook.types';
 import { UnipileAttachmentStorageUtil } from '../utils/unipile-attachment-storage.util';
+import { isChatKilled } from '../utils/chat-kill-switch.util';
 import {
   normalizeLinkedinProfileUrl,
   resolveAcceptedRelationIdentity,
@@ -67,6 +68,16 @@ export class UnipileWebhookService {
     kind: UnipileWebhookJobKind,
     payload: UnipileWebhookPayload | UnipileNewRelationWebhook,
   ): Promise<void> {
+    // Inbound kill switch: drop the payload without queueing or processing it.
+    // The controller has already ACKed 200, so Unipile will not retry.
+    if (isChatKilled('inbound')) {
+      this.logger.warn(
+        `CHAT_KILL_SWITCH=inbound: dropping Unipile webhook kind=${kind}`,
+      );
+
+      return;
+    }
+
     if (!this.unipileWebhookQueueService) {
       this.logger.warn(
         'Unipile webhook queue unavailable, processing webhook synchronously',

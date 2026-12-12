@@ -3,6 +3,10 @@ import { Controller, Get, Logger, Post, Req, Res } from '@nestjs/common';
 import { WorkflowFormWhatsappDecisionService } from 'src/engine/core-modules/arx-chat/services/workflow-approval/workflow-form-whatsapp-decision.service';
 import { VoiceCallService } from 'src/engine/core-modules/arx-chat/services/voice-call/voice-call.service';
 import { IncomingWhatsappMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/incoming-messages';
+import {
+  describeChatKillSwitch,
+  isChatKilled,
+} from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import { OutreachInboundReplyWindowService } from 'src/engine/core-modules/outreach-command/jobs/outreach-inbound-reply-window.job';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
@@ -86,6 +90,12 @@ export class WhatsappWebhook {
     return false;
   }
 
+  // Readout so the switch state can be confirmed without SSH.
+  @Get('chat-kill-switch')
+  getChatKillSwitch(@Res() response: any) {
+    response.status(200).json(describeChatKillSwitch());
+  }
+
   @Get()
   findAll(@Req() request: any, @Res() response: any) {
     console.log('-------------- New Request GET --------------');
@@ -126,6 +136,17 @@ export class WhatsappWebhook {
       'Body from POST REQUEST:' + JSON.stringify(request.body, null, 3),
     );
     // const apiToken = request.headers.authorization.split(' ')[1];
+
+    // Inbound kill switch: ACK 200 so Meta does not retry-storm us, but drop
+    // the message without processing it.
+    if (isChatKilled('inbound')) {
+      this.logger.warn(
+        'CHAT_KILL_SWITCH=inbound: dropping inbound WhatsApp webhook',
+      );
+      response.sendStatus(200);
+
+      return;
+    }
 
     const requestBody = request.body;
 
@@ -192,6 +213,7 @@ export class WhatsappWebhook {
     // Ask-AI agent lane: acknowledge immediately, then run the agent off the request path.
     if (
       hasMessages &&
+      !isChatKilled('agent') &&
       this.whatsappAgentService.isAgentNumber(
         value?.metadata?.phone_number_id as string | undefined,
       )
