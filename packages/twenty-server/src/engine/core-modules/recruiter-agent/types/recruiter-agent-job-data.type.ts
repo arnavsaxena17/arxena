@@ -21,3 +21,11 @@ export type RecruiterAgentTurnJobData = {
   threadId: string;
   text: string;
 };
+
+export type DeliverResumedWhatsappTurnJobData = {
+  workspaceId: string;
+  userWorkspaceId: string;
+  threadId: string;
+  // ISO time the resumed turn started; only text written after it is sent
+  since: string;
+};

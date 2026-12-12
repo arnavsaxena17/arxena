@@ -5,6 +5,7 @@ import { ArxChatAgentModule } from 'src/engine/core-modules/arx-chat/arx-chat-ag
 import { TokenModule } from 'src/engine/core-modules/auth/token/token.module';
 import { AgentTaskWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/agent-task-wake.job';
 import { CandidateWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/candidate-wake.job';
+import { DeliverResumedWhatsappTurnJob } from 'src/engine/core-modules/recruiter-agent/jobs/deliver-resumed-whatsapp-turn.job';
 import { RecruiterAgentTurnJob } from 'src/engine/core-modules/recruiter-agent/jobs/recruiter-agent-turn.job';
 import { AgentTaskListener } from 'src/engine/core-modules/recruiter-agent/listeners/agent-task.listener';
 import { CandidateNewsListener } from 'src/engine/core-modules/recruiter-agent/listeners/candidate-news.listener';
@@ -53,6 +54,7 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     AgentTaskWakeJob,
     CandidateWakeJob,
     RecruiterAgentTurnJob,
+    DeliverResumedWhatsappTurnJob,
   ],
   exports: [RECRUITER_AGENT_TOOL_SERVICE_TOKEN, CandidateLaneService],
 })

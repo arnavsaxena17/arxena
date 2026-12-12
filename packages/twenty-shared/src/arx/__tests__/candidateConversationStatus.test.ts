@@ -33,6 +33,14 @@ describe('candidate conversation statuses', () => {
       'VIDEO_INTERVIEW_COMPLETED',
     );
   });
+
+  // Enum option labels are rejected by the metadata validator when they
+  // contain a comma, which fails the whole application manifest sync
+  it('should keep every label free of commas', () => {
+    for (const definition of CANDIDATE_CONVERSATION_STATUS_DEFINITIONS) {
+      expect(definition.label).not.toContain(',');
+    }
+  });
 });
 
 describe('resolveNextCandidateConversationStatus', () => {

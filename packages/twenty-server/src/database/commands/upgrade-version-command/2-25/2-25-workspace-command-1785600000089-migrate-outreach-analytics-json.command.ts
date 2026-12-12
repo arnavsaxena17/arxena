@@ -115,12 +115,14 @@ const toIso = (value: string | Date | null | undefined): string | null => {
 // scan is complete and deterministic regardless of row count.
 const forEachRowPage = async <TRow extends ObjectLiteral>({
   queryService,
+  workspaceId,
   schemaName,
   tableName,
   columns,
   onPage,
 }: {
   queryService: WorkspaceQueryService;
+  workspaceId: string;
   schemaName: string;
   tableName: string;
   columns: string[];
@@ -140,6 +142,7 @@ const forEachRowPage = async <TRow extends ObjectLiteral>({
         LIMIT $1
       `,
       [PAGE_SIZE, lastId],
+      workspaceId,
     );
 
     if (rows.length === 0) {
@@ -164,13 +167,45 @@ const assertSafeSchemaName = (schemaName: string): void => {
   }
 };
 
+// Workspaces sit at different points in the legacy-column removal, so a column
+// list written for the oldest shape fails on the newest ones. Keep only the
+// columns this workspace still has; the merge helpers treat a missing column
+// the same as a null one.
+const resolveExistingColumns = async ({
+  queryService,
+  schemaName,
+  tableName,
+  columns,
+}: {
+  queryService: WorkspaceQueryService;
+  schemaName: string;
+  tableName: string;
+  columns: string[];
+}): Promise<string[]> => {
+  const existing: string[] = [];
+
+  for (const column of columns) {
+    if (
+      await queryService.checkIfColumnExists(schemaName, tableName, column, {
+        silent: true,
+      })
+    ) {
+      existing.push(column);
+    }
+  }
+
+  return existing;
+};
+
 const applyAnalyticsPatches = async ({
   queryService,
+  workspaceId,
   schemaName,
   tableName,
   patches,
 }: {
   queryService: WorkspaceQueryService;
+  workspaceId: string;
   schemaName: string;
   tableName: string;
   patches: AnalyticsPatch[];
@@ -191,16 +226,19 @@ const applyAnalyticsPatches = async ({
         batch.map((patch) => patch.id),
         batch.map((patch) => JSON.stringify(patch.outreachAnalytics)),
       ],
+      workspaceId,
     );
   }
 };
 
 const applyConfigPatches = async ({
   queryService,
+  workspaceId,
   schemaName,
   patches,
 }: {
   queryService: WorkspaceQueryService;
+  workspaceId: string;
   schemaName: string;
   patches: ConfigPatch[];
 }): Promise<void> => {
@@ -220,6 +258,7 @@ const applyConfigPatches = async ({
         batch.map((patch) => patch.id),
         batch.map((patch) => JSON.stringify(patch.outreachConfig)),
       ],
+      workspaceId,
     );
   }
 };
@@ -288,11 +327,19 @@ export class MigrateOutreachAnalyticsJsonCommand extends ProvisionedWorkspaceCom
 
     let stampedCandidates = 0;
 
-    await forEachRowPage<CandidateRow>({
+    const candidateColumns = await resolveExistingColumns({
       queryService: this.workspaceQueryService,
       schemaName,
       tableName: candidateTable,
       columns: CANDIDATE_COLUMNS,
+    });
+
+    await forEachRowPage<CandidateRow>({
+      queryService: this.workspaceQueryService,
+      workspaceId,
+      schemaName,
+      tableName: candidateTable,
+      columns: candidateColumns,
       onPage: async (candidates) => {
         const patches: AnalyticsPatch[] = [];
         const candidatesByCompanyId = new Map<
@@ -357,6 +404,7 @@ export class MigrateOutreachAnalyticsJsonCommand extends ProvisionedWorkspaceCom
 
         await applyAnalyticsPatches({
           queryService: this.workspaceQueryService,
+          workspaceId,
           schemaName,
           tableName: candidateTable,
           patches,
@@ -375,6 +423,7 @@ export class MigrateOutreachAnalyticsJsonCommand extends ProvisionedWorkspaceCom
                 WHERE "id" = ANY($1::uuid[])
               `,
               [personIds],
+              workspaceId,
             ),
           peopleIds,
         );
@@ -398,6 +447,7 @@ export class MigrateOutreachAnalyticsJsonCommand extends ProvisionedWorkspaceCom
         }
 
         await this.rebuildCompanyRollups({
+          workspaceId,
           schemaName,
           companyTable,
           candidatesByCompany,
@@ -407,11 +457,19 @@ export class MigrateOutreachAnalyticsJsonCommand extends ProvisionedWorkspaceCom
 
     let stampedProjects = 0;
 
-    await forEachRowPage<ProjectRow>({
+    const projectColumns = await resolveExistingColumns({
       queryService: this.workspaceQueryService,
       schemaName,
       tableName: '_project',
       columns: PROJECT_COLUMNS,
+    });
+
+    await forEachRowPage<ProjectRow>({
+      queryService: this.workspaceQueryService,
+      workspaceId,
+      schemaName,
+      tableName: '_project',
+      columns: projectColumns,
       onPage: async (projects) => {
         const patches: ConfigPatch[] = [];
 
@@ -443,6 +501,7 @@ export class MigrateOutreachAnalyticsJsonCommand extends ProvisionedWorkspaceCom
 
         await applyConfigPatches({
           queryService: this.workspaceQueryService,
+          workspaceId,
           schemaName,
           patches,
         });
@@ -462,10 +521,12 @@ export class MigrateOutreachAnalyticsJsonCommand extends ProvisionedWorkspaceCom
   }
 
   private async rebuildCompanyRollups({
+    workspaceId,
     schemaName,
     companyTable,
     candidatesByCompany,
   }: {
+    workspaceId: string;
     schemaName: string;
     companyTable: string;
     candidatesByCompany: Map<
@@ -475,17 +536,25 @@ export class MigrateOutreachAnalyticsJsonCommand extends ProvisionedWorkspaceCom
   }): Promise<void> {
     const companyIds = [...candidatesByCompany.keys()];
 
+    const companyColumns = await resolveExistingColumns({
+      queryService: this.workspaceQueryService,
+      schemaName,
+      tableName: companyTable,
+      columns: COMPANY_COLUMNS,
+    });
+
     // Companies without a candidate in this page keep their existing rollup.
     for (const companyIdBatch of chunk(companyIds, PAGE_SIZE)) {
       const companies =
         await this.workspaceQueryService.executeWorkspaceRawQuery<CompanyRow[]>(
           `
-            SELECT ${COMPANY_COLUMNS.map((column) => `"${column}"`).join(', ')}
+            SELECT ${companyColumns.map((column) => `"${column}"`).join(', ')}
             FROM "${schemaName}"."${companyTable}"
             WHERE "id" = ANY($1::uuid[])
               AND "deletedAt" IS NULL
           `,
           [companyIdBatch],
+          workspaceId,
         );
 
       const patches: AnalyticsPatch[] = [];
@@ -563,6 +632,7 @@ export class MigrateOutreachAnalyticsJsonCommand extends ProvisionedWorkspaceCom
 
       await applyAnalyticsPatches({
         queryService: this.workspaceQueryService,
+        workspaceId,
         schemaName,
         tableName: companyTable,
         patches,

@@ -102,6 +102,7 @@ import {
   type AgentWaitSlot,
   WAIT_FOR_DURATION_TOOL_NAME,
 } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/wait-tools/create-wait-for-duration.tool';
+import { WHATSAPP_MAX_WAIT_MINUTES } from 'src/engine/metadata-modules/ai/ai-chat/constants/whatsapp-max-wait-minutes.constant';
 import { type ExtractedFile } from 'src/engine/metadata-modules/ai/ai-chat/types/extracted-file.type';
 import { extractCodeInterpreterFiles } from 'src/engine/metadata-modules/ai/ai-chat/utils/extract-code-interpreter-files.util';
 import {
@@ -434,7 +435,14 @@ export class ChatExecutionService {
           toolCatalog.find((entry) => entry.name === toolName),
         executeTool,
       }),
-      [WAIT_FOR_DURATION_TOOL_NAME]: createWaitForDurationTool(waitSlot),
+      [WAIT_FOR_DURATION_TOOL_NAME]: createWaitForDurationTool(waitSlot, {
+        // WhatsApp cannot hold a turn open past its reply window, so a longer
+        // wait would drop the reply. Anything longer belongs in a Task.
+        maxDurationInMinutes:
+          browsingContext?.type === 'whatsapp'
+            ? WHATSAPP_MAX_WAIT_MINUTES
+            : undefined,
+      }),
       // A delegated subagent runs its own tool loop and hands back one answer,
       // so a long narrow job does not spend this conversation's context
       [RUN_SUBAGENT_TOOL_NAME]: createRunSubagentTool({

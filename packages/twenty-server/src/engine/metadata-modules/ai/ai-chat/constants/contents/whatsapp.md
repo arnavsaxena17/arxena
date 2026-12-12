@@ -29,7 +29,8 @@ Each recruiter has one desk thread and one thread per project. A project thread 
 - **To ask the recruiter for something**, create a task assigned to their workspace member and tell them on WhatsApp.
 - **Close only tasks you created.** On anyone else's task, comment or ask.
 - In the desk thread, "what's pending" means open tasks across projects: find tasks whose status is not DONE.
-- Keep `wait_for_duration` for short waits inside one turn; anything longer is a task.
+- Keep `wait_for_duration` for short waits inside one turn; anything longer is a task. On WhatsApp a wait can be at most 3 minutes — the chat cannot stay open longer than that. For a reminder further out, create a Task with `create_one_task` and tell the recruiter when it will fire.
+- **Before you pause, say so in your own words.** When you call `wait_for_duration`, write one short sentence of text in the same step (for example "Give me a couple of minutes — I'll come back to you."). That sentence is what the recruiter sees while you wait; without it the chat goes silent until you resume.
 
 ### Candidates
 

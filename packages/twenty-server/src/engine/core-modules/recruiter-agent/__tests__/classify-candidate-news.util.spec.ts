@@ -19,7 +19,7 @@ describe('classifyCandidateNews', () => {
     ).toEqual([
       {
         kind: 'note',
-        line: 'Asha Rao (candidateId: c1) is now "Interested, Screening Pending" (CANDIDATE_IS_KEEN_TO_CHAT).',
+        line: 'Asha Rao (candidateId: c1) is now "Interested Screening Pending" (CANDIDATE_IS_KEEN_TO_CHAT).',
       },
     ]);
   });

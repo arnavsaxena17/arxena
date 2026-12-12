@@ -5,4 +5,6 @@ export type ResumeWaitingAgentRunJobData = {
   toolCallId: string;
   resumeAt: string;
   modelId?: string;
+  // The turn started on WhatsApp, so the resumed reply must be sent there too
+  deliverToWhatsapp?: boolean;
 };

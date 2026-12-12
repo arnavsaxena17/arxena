@@ -51,7 +51,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
   },
   {
     value: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-    label: 'Started, No Response',
+    label: 'Started No Response',
     color: 'yellow',
     group: 'awaiting_reply',
     rank: 10,
@@ -64,7 +64,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
   },
   {
     value: 'SHARED_JD_HAS_NOT_RESPONDED',
-    label: 'Shared JD, No Response',
+    label: 'Shared JD No Response',
     color: 'orange',
     group: 'awaiting_reply',
     rank: 20,
@@ -89,7 +89,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
   },
   {
     value: 'CANDIDATE_IS_KEEN_TO_CHAT',
-    label: 'Interested, Screening Pending',
+    label: 'Interested Screening Pending',
     color: 'green',
     group: 'in_progress',
     rank: 30,

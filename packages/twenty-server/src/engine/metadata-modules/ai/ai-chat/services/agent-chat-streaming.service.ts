@@ -555,6 +555,13 @@ export class AgentChatStreamingService {
   }): Promise<void> {
     const delay = Math.max(0, new Date(resumeAt).getTime() - Date.now());
 
+    // A WhatsApp turn has no client holding the stream open, so the resume job
+    // has to deliver the reply itself
+    const thread = await this.threadRepository.findOne(workspace.id, {
+      where: { id: threadId },
+      select: ['id', 'lastBrowsingContext'],
+    });
+
     await this.messageQueueService.add<ResumeWaitingAgentRunJobData>(
       RESUME_WAITING_AGENT_RUN_JOB_NAME,
       {
@@ -564,6 +571,7 @@ export class AgentChatStreamingService {
         toolCallId,
         resumeAt,
         modelId,
+        deliverToWhatsapp: thread?.lastBrowsingContext?.type === 'whatsapp',
       },
       { id: `resume-wait-${toolCallId}`, delay },
     );

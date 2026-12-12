@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 
 import {
   ExtendedUIMessage,
@@ -78,9 +79,19 @@ export class AgentChatService {
     private readonly titleGenerationService: AgentTitleGenerationService,
     private readonly workspaceEventBroadcaster: WorkspaceEventBroadcaster,
     private readonly codeInterpreterService: CodeInterpreterService,
-    private readonly toolRegistryService: ToolRegistryService,
     private readonly agentActorContextService: AgentActorContextService,
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  // Resolved lazily: ToolRegistryService injects TOOL_PROVIDERS, and a tool
+  // provider (the recruiter agent) reaches back here through WhatsappAgentService.
+  // Injecting the registry eagerly closes that cycle and deadlocks Nest's DI at
+  // bootstrap. The registry is only needed on the answer-a-pending-question path.
+  private get toolRegistryService(): ToolRegistryService {
+    return this.moduleRef.get<ToolRegistryService>(ToolRegistryService, {
+      strict: false,
+    });
+  }
 
   async createThread({
     userWorkspaceId,

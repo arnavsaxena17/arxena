@@ -66,6 +66,22 @@ export class BackfillOutreachProjectRecruiterCommand extends ProvisionedWorkspac
         let fromPin = 0;
         let fromCreator = 0;
         let unresolved = 0;
+        let stalePins = 0;
+
+        // recruiterId is a foreign key to workspaceMember, and candidate pins
+        // outlive the member they point at. Only stamp ids that still resolve,
+        // otherwise the update fails the whole workspace upgrade.
+        const memberRepository =
+          await this.globalWorkspaceOrmManager.getRepository<{
+            id: string;
+          }>(workspaceId, 'workspaceMember', {
+            shouldBypassPermissionChecks: true,
+          });
+        const existingMemberIds = new Set(
+          (await memberRepository.find({ select: ['id'] })).map(
+            (member) => member.id,
+          ),
+        );
 
         for (const project of projects) {
           if (isNonEmptyString(project.recruiterId)) {
@@ -77,15 +93,21 @@ export class BackfillOutreachProjectRecruiterCommand extends ProvisionedWorkspac
             where: { projectId: project.id },
             select: ['outreachWorkspaceMemberId'],
           });
-          const pinnedMemberId = pickMostFrequentMemberId(
-            candidates
-              .map((candidate) => candidate.outreachWorkspaceMemberId?.trim())
-              .filter(isNonEmptyString),
+          const pinnedMemberIds = candidates
+            .map((candidate) => candidate.outreachWorkspaceMemberId?.trim())
+            .filter(isNonEmptyString);
+          const livePinnedMemberIds = pinnedMemberIds.filter((memberId) =>
+            existingMemberIds.has(memberId),
           );
+
+          stalePins += pinnedMemberIds.length - livePinnedMemberIds.length;
+
+          const pinnedMemberId = pickMostFrequentMemberId(livePinnedMemberIds);
+          const creatorMemberId =
+            project.createdByWorkspaceMemberId?.trim() ?? '';
           const nextRecruiterId =
             pinnedMemberId ||
-            project.createdByWorkspaceMemberId?.trim() ||
-            '';
+            (existingMemberIds.has(creatorMemberId) ? creatorMemberId : '');
 
           if (!isNonEmptyString(nextRecruiterId)) {
             unresolved += 1;
@@ -108,7 +130,7 @@ export class BackfillOutreachProjectRecruiterCommand extends ProvisionedWorkspac
         }
 
         this.logger.log(
-          `${isDryRun ? '[DRY RUN] ' : ''}Recruiter backfill for workspace ${workspaceId}: ${alreadySet} already set, ${fromPin} from candidate pins, ${fromCreator} from project creator, ${unresolved} without a creator`,
+          `${isDryRun ? '[DRY RUN] ' : ''}Recruiter backfill for workspace ${workspaceId}: ${alreadySet} already set, ${fromPin} from candidate pins, ${fromCreator} from project creator, ${unresolved} without a creator, ${stalePins} stale pin(s) ignored`,
         );
       },
       authContext,

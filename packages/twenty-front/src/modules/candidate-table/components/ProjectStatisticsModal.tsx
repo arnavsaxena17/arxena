@@ -175,7 +175,7 @@ const candidateStatuses: CandidateStatus[] = [
     status: 'ONLY_ADDED_NO_CONVERSATION',
   },
   {
-    label: 'Started, No Response',
+    label: 'Started No Response',
     status: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
   },
   {
@@ -183,7 +183,7 @@ const candidateStatuses: CandidateStatus[] = [
     status: 'CANDIDATE_DECLINED_OPPORTUNITY',
   },
   {
-    label: 'Shared JD, No Response',
+    label: 'Shared JD No Response',
     status: 'SHARED_JD_HAS_NOT_RESPONDED',
   },
   {
@@ -322,11 +322,11 @@ export const ProjectStatisticsModal = ({ isOpen, onClose, processedData }: Proje
           <div className="count">{processedData.filter(record => record.candConversationStatus === 'ONLY_ADDED_NO_CONVERSATION').length} candidates</div>
         </StyledStatItem>
         <StyledStatItem onClick={() => handleStatusClick('CONVERSATION_STARTED_HAS_NOT_RESPONDED')}>
-          <strong>Started, No Response</strong>
+          <strong>Started No Response</strong>
           <div className="count">{processedData.filter(record => record.candConversationStatus === 'CONVERSATION_STARTED_HAS_NOT_RESPONDED').length} candidates</div>
         </StyledStatItem>
         <StyledStatItem onClick={() => handleStatusClick('SHARED_JD_HAS_NOT_RESPONDED')}>
-          <strong>Shared JD, No Response</strong>
+          <strong>Shared JD No Response</strong>
           <div className="count">{processedData.filter(record => record.candConversationStatus === 'SHARED_JD_HAS_NOT_RESPONDED').length} candidates</div>
         </StyledStatItem>
       </StyledStatsRow>

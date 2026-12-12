@@ -4,6 +4,7 @@ import {
   WAIT_FOR_DURATION_TOOL_NAME,
   type PendingWakeUpCondition,
 } from 'twenty-shared/ai';
+import { isDefined } from 'twenty-shared/utils';
 
 export { WAIT_FOR_DURATION_TOOL_NAME };
 
@@ -44,13 +45,33 @@ export const buildSecondWaitRefusalOutput = () => ({
     'Only one wait can be scheduled per turn. Finish this turn and wait again on the next one.',
 });
 
-export const createWaitForDurationTool = (waitSlot: AgentWaitSlot) => ({
+export const createWaitForDurationTool = (
+  waitSlot: AgentWaitSlot,
+  options?: {
+    // A transport that cannot hold a turn open (WhatsApp) caps the wait, so the
+    // reply still lands inside its delivery window
+    maxDurationInMinutes?: number;
+  },
+) => ({
   description:
     'Pause for a while, for example before following up. You continue once the time has passed.',
   inputSchema: waitForDurationInputSchema,
   execute: async ({ durationInMinutes }: WaitForDurationInput) => {
     if (waitSlot.isTaken) {
       return buildSecondWaitRefusalOutput();
+    }
+
+    const maxDurationInMinutes = options?.maxDurationInMinutes;
+
+    if (
+      isDefined(maxDurationInMinutes) &&
+      durationInMinutes > maxDurationInMinutes
+    ) {
+      return {
+        success: false as const,
+        message: `A wait on this channel can be at most ${maxDurationInMinutes} minutes. For anything longer, schedule a Task with create_one_task.`,
+        error: `durationInMinutes exceeds the ${maxDurationInMinutes}-minute limit for this channel.`,
+      };
     }
 
     waitSlot.isTaken = true;

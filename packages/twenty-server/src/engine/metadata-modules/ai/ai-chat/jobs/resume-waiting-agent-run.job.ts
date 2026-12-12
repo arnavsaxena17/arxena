@@ -14,6 +14,8 @@ import { AgentChatStreamingService } from 'src/engine/metadata-modules/ai/ai-cha
 import { AgentChatStreamHeartbeatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-stream-heartbeat.service';
 import { RESUME_WAITING_AGENT_RUN_JOB_NAME } from 'src/engine/metadata-modules/ai/ai-chat/jobs/resume-waiting-agent-run-job-name.constant';
 import { type ResumeWaitingAgentRunJobData } from 'src/engine/metadata-modules/ai/ai-chat/jobs/resume-waiting-agent-run-job.types';
+import { DELIVER_RESUMED_WHATSAPP_TURN_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
+import { type DeliverResumedWhatsappTurnJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
 import { generateId } from 'ai';
 
 @Processor({ queueName: MessageQueue.aiStreamQueue, scope: Scope.REQUEST })
@@ -71,5 +73,26 @@ export class ResumeWaitingAgentRunJob {
       streamId,
       modelId: data.modelId,
     });
+
+    // A WhatsApp turn has no client holding the stream open, so the resumed
+    // reply has to be sent to the recruiter explicitly
+    if (data.deliverToWhatsapp) {
+      await this.messageQueueService
+        .add<DeliverResumedWhatsappTurnJobData>(
+          DELIVER_RESUMED_WHATSAPP_TURN_JOB_NAME,
+          {
+            workspaceId: data.workspaceId,
+            userWorkspaceId: data.userWorkspaceId,
+            threadId: data.threadId,
+            since: new Date().toISOString(),
+          },
+          { id: `deliver-resumed-${data.toolCallId}` },
+        )
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Could not enqueue WhatsApp delivery for thread ${data.threadId}: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+    }
   }
 }
