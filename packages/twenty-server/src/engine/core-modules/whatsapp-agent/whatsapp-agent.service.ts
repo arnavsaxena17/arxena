@@ -67,14 +67,14 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export class WhatsappAgentService {
   private readonly logger = new Logger(WhatsappAgentService.name);
 
+  // The agent number is the same Meta Cloud API number the Facebook WhatsApp
+  // integration uses, so it reads those vars rather than keeping a duplicate
+  // credential set.
   private readonly agentPhoneNumberId =
-    process.env.WHATSAPP_AGENT_PHONE_NUMBER_ID ?? '';
-  // Stored as phoneFrom/phoneTo on the log rows. Falls back to the number ID
-  // when the display number is not configured.
+    process.env.FACEBOOK_WHATSAPP_PHONE_NUMBER_ID?.trim() ?? '';
+  // Stored as phoneFrom/phoneTo on the log rows.
   private readonly agentDisplayPhone =
-    process.env.WHATSAPP_AGENT_DISPLAY_PHONE ??
-    process.env.WHATSAPP_AGENT_PHONE_NUMBER_ID ??
-    'whatsapp-agent';
+    this.agentPhoneNumberId || 'whatsapp-agent';
 
   constructor(
     private readonly agentChatStreamingService: AgentChatStreamingService,

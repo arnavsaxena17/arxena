@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-import { postWhatsappMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+import {
+  DEFAULT_WHATSAPP_GRAPH_VERSION,
+  postWhatsappMessage,
+} from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 
 const MAX_WHATSAPP_TEXT_LENGTH = 4000;
@@ -54,11 +57,14 @@ export const chunkWhatsappText = (text: string, limit: number): string[] => {
 export class WhatsappCloudSenderService {
   private readonly logger = new Logger(WhatsappCloudSenderService.name);
 
+  // The agent number is the same Meta Cloud API number the Facebook WhatsApp
+  // integration uses, so it reads those vars rather than keeping a duplicate
+  // credential set.
   private readonly agentPhoneNumberId =
-    process.env.WHATSAPP_AGENT_PHONE_NUMBER_ID ?? '';
-  private readonly apiToken = process.env.WHATSAPP_AGENT_API_TOKEN ?? '';
-  private readonly graphVersion =
-    process.env.WHATSAPP_AGENT_GRAPH_VERSION ?? 'v21.0';
+    process.env.FACEBOOK_WHATSAPP_PHONE_NUMBER_ID?.trim() ?? '';
+  private readonly apiToken =
+    process.env.FACEBOOK_WHATSAPP_API_TOKEN?.trim() ?? '';
+  private readonly graphVersion = DEFAULT_WHATSAPP_GRAPH_VERSION;
 
   isConfigured(): boolean {
     return isNonEmpty(this.agentPhoneNumberId) && isNonEmpty(this.apiToken);
