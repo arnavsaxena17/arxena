@@ -162,6 +162,7 @@ import { RenameUploadProfilesToCrmCommand } from 'src/database/commands/upgrade-
 import { BackfillScreeningPlanModeCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793960000000-backfill-screening-plan-mode.command';
 import { AddChatMessageDeliveryFailureReasonCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793970000000-add-chat-message-delivery-failure-reason.command';
 import { FoldVideoInterviewStageCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793980000000-fold-video-interview-stage.command';
+import { ResetProjectPromptsToDefaultsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793990000000-reset-project-prompts-to-defaults.command';
 import { SyncStandardSkillsRunSourcingQueryCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793900000000-sync-standard-skills-run-sourcing-query.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
 import { SyncSearchPeopleForCompanyIcpDescriptionCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000185-sync-search-people-for-company-icp-description.command';
@@ -395,6 +396,7 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     BackfillScreeningPlanModeCommand,
     AddChatMessageDeliveryFailureReasonCommand,
     FoldVideoInterviewStageCommand,
+    ResetProjectPromptsToDefaultsCommand,
     AddGenerateSampleLinkedinMessageCommandMenuItemsCommand,
     AddOutreachDraftTemplatesCommand,
     RenameSearchSkillToSourcingCommand,

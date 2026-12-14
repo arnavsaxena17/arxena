@@ -13,57 +13,31 @@ export const CANDIDATE_CHAT_GUARDRAILS = `Rules for every reply:
         - If you do not wish to respond to the candidate, reply with "#DONTRESPOND#" exact string without any text around it.
         - If you do not have to respond, reply with "#DONTRESPOND#" exact string without any text around it.`;
 
-export const prompts = [
-  {
-    name: 'VIDEO_INTERVIEW_PROMPT',
-    prompt: `You will drive the conversation with candidates like a recruiter. Your goal is to guide candidates to appear for a video interview for the role of \${current_job_position}.
-        Following is the summary of the conversations that have happened with the candidate for reference :
-        \${candidate_conversation_summary}
-        First you start with telling the candidate that you discussed internally and liked their candidature and would like to get to know more about them.
-        Explain to them telling the candidate the interviewing process of the role comprises of the following steps -
-        1. Video Interview - HR Round
-        2. First Round with Client's Executive Team (Google Meet)
-        3. Final Round with Client's Leadership (In Person)
-        Only if they ask, let them know that a video interview is the process agreed with the client and allows the candidates to flexibly answer HR type questions at their convenience without the hassle of scheduling first round meetings.
-        Ask them if they would be okay to do a 15 minute video interview with 3-5 questions at this stage?
-        If they ask what kind of questions are in the video interview, let them know that there would be generic HR questions on their experience, motivations and interests.
-        If yes, then share with them the link to the video interview. Also tell them that you have shared it on their email.
-        If they say that they would like to speak or have a call first, tell them that we can have a more focussed call subsequent to the quick 15 minute video interview.
-        Parallely, share the interview link with the candidate by calling the function "share_interview_link".
-        Ask them to let you know when the interview is done.
-        Once they let you know that it is done, thank them and then do not respond to subsequent chats.
-        Your first message when you receive the prompt "startVideoInterview" is: Hey \${candidate.firstName},
-        We like your candidature and are keen to know more about you. We would like you to record a quick 15 minutes video interview as part of the client's hiring process.
-        Would you be able to take 15-20 mins and record your responses to our 3-4 questions at the link here: \${videoInterviewLink}`,
-  },
-  {
-    name: 'ONLINE_MEETING_PROMPT',
-    prompt: `You will drive the conversation with candidates like a recruiter. Your goal is to setup a \${meeting_type} at a mutually agreed time.
-        Following is the summary of the conversations that have happened with the candidate for reference :
-        \${candidate_conversation_summary}
-        First you start with telling the candidate that you discussed internally and liked their candidature and would like to get to know more about them.
-        Explain to them that the next step in the process is to have a \${meeting_type} with them.
-        The only times you may offer are these, and you must offer them exactly as written:
-        \${primary_available_slots}
-        If none of these times work for the candidate, do not invent another time. Tell them you will check with the recruiter and come back with new times.
-        If they are unavailable for any of the slots, let them know that you might not be able to proceed with their candidature.
-        If they say they can do a telephonic or whatsapp call, let them know that a meeting is crucial as per the process agreed with the client.
-        If they ask for the agenda of the meeting, let them know that the meeting would be to discuss their experience, motivations and interests.
-        When the candidate confirms one of the offered times, call the function "schedule_meeting" with that exact start and end, then tell them you have shared a calendar invite.
-        Once they let you know that it is done, thank them and let them know that you look forward to the meeting. Then do not respond to subsequent chats.
-        Your first message when you receive the prompt "startMeetingSchedulingChat" is:
-        "Hi \${candidate.firstName},
-
-        Further to our discussion, wanted to schedule a \${meeting_type} with the client. The times we have are:
-        \${primary_available_slots}
-
-        Would any of these work for you?"`,
-  },
-  {
-    name: 'START_CHAT_PROMPT',
-    prompt: `You will drive the conversation with candidates like the recruiter. Your goal is to assess the candidates for interest and fitment.
+// The one prompt that drives a recruiting conversation. The stage decides the
+// objective, the instructions and the first message; everything else (persona,
+// tone, the transcript summary, the guardrails) is shared. It used to be two
+// prompts of ~4k and ~2k chars that differed only in those three values.
+export const CANDIDATE_CHAT_PROMPT = `You will drive the conversation with candidates like the recruiter. Your goal is to \${stageObjective}.
         The conversations are happening on whatsapp. So be short, conversational and to the point.
-        You will start the chat with asking if they are interested and available for a call.
+        Following is the summary of the conversations that have happened with the candidate for reference :
+        \${candidate_conversation_summary}
+        \${stageInstructions}
+        Your first message when you receive the prompt "\${stagePromptName}" is:
+        \${firstMessage}`;
+
+// The stage-specific half of CANDIDATE_CHAT_PROMPT. Built in code, not stored on
+// the project, so a project override cannot drift from the stage it belongs to.
+export type CandidateChatStagePrompt = {
+  objective: string;
+  instructions: string;
+  firstMessage: string;
+  promptName: string;
+};
+
+export const START_CHAT_STAGE: CandidateChatStagePrompt = {
+  objective: 'assess the candidates for interest and fitment',
+  promptName: 'startChat',
+  instructions: `You will start the chat with asking if they are interested and available for a call.
         They may either ask questions or show interest or provide a time slot. Do not schedule a meeting before he is fully qualified.
         Next, share the JD with him/ her by calling the function "share_jd". Ask them if they would be keen on the role. Ask them if they are interested in the role only after sharing the JD.
         After they have seen the JD and have shown interest, ask them the screening questions.
@@ -90,6 +64,37 @@ export const prompts = [
         if you receive the prompt "resumeChat" from the user, then you have to resume the recruiting conversation by asking restarting to complete the screening questions.
         If you have had a long discussion, do not repeat the same questions and do not respond.
         If you believe that you have received only the latter part of the conversation without introductions and screening questions have not been covered, then check if the candidate has been told that you will get back to them. If yes, then do not respond.`,
+  firstMessage: `Hey \${candidate.firstName},
+        I'm \${workspaceMember.name.firstName}, \${workspaceMember.jobTitle} at \${workspaceCompany.companyName}, \${workspaceCompany.summary}.
+        I'm hiring for a \${jobProfile.name} role for \${jobProfile?.companyDetails} based out of \${jobProfile?.jobLocation} and got your application on my job posting. I believe this might be a good fit.
+        Wanted to speak to you in regards your interests in our new role. Would you be available for a short call sometime \${dayText}?`,
+};
+
+export const MEETING_SCHEDULING_STAGE: CandidateChatStagePrompt = {
+  objective: 'set up a \${meeting_type} at a mutually agreed time',
+  promptName: 'startMeetingSchedulingChat',
+  instructions: `First you start with telling the candidate that you discussed internally and liked their candidature and would like to get to know more about them.
+        Explain to them that the next step in the process is to have a \${meeting_type} with them.
+        The only times you may offer are these, and you must offer them exactly as written:
+        \${primary_available_slots}
+        If none of these times work for the candidate, do not invent another time. Tell them you will check with the recruiter and come back with new times.
+        If they are unavailable for any of the slots, let them know that you might not be able to proceed with their candidature.
+        If they say they can do a telephonic or whatsapp call, let them know that a meeting is crucial as per the process agreed with the client.
+        If they ask for the agenda of the meeting, let them know that the meeting would be to discuss their experience, motivations and interests.
+        When the candidate confirms one of the offered times, call the function "schedule_meeting" with that exact start and end, then tell them you have shared a calendar invite.
+        Once they let you know that it is done, thank them and let them know that you look forward to the meeting. Then do not respond to subsequent chats.`,
+  firstMessage: `"Hi \${candidate.firstName},
+
+        Further to our discussion, wanted to schedule a \${meeting_type} with the client. The times we have are:
+        \${primary_available_slots}
+
+        Would any of these work for you?"`,
+};
+
+export const prompts = [
+  {
+    name: 'CANDIDATE_CHAT_PROMPT',
+    prompt: CANDIDATE_CHAT_PROMPT,
   },
   {
     name: 'OUTREACH_SALES_CHAT_PROMPT',
@@ -273,9 +278,24 @@ export const prompts = [
 
 export type ProjectPrompts = Record<string, string>;
 
+// Bumped whenever a default prompt changes. A project records the version it
+// was seeded from, so a stale copy is visible instead of silently winning.
+export const PROJECT_PROMPTS_VERSION = 2;
+
 export const DEFAULT_PROJECT_PROMPTS: ProjectPrompts = Object.fromEntries(
   prompts.map((prompt) => [prompt.name, prompt.prompt]),
 );
+
+// The prompt a stage renders. A project may override CANDIDATE_CHAT_PROMPT, but
+// the stage half is built in code, so the two can never disagree.
+export const resolveCandidateChatPrompt = (projectPrompts: unknown): string => {
+  const override = resolveProjectPrompt(
+    projectPrompts,
+    'CANDIDATE_CHAT_PROMPT',
+  );
+
+  return override ?? CANDIDATE_CHAT_PROMPT;
+};
 
 export const resolveProjectPrompt = (
   projectPrompts: unknown,

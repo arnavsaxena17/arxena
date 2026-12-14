@@ -8,7 +8,6 @@ import {
   Project,
   type ScreeningPlan,
   statusesArray,
-  workspaceMemberFirstName,
   type WorkspaceMemberArxGraphqlNode,
 } from 'twenty-shared';
 
@@ -22,6 +21,8 @@ import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/
 import { NameProcessor } from 'src/engine/core-modules/workspace-modifications/object-apis/data/nameProcessor';
 import {
   CANDIDATE_CHAT_GUARDRAILS,
+  type CandidateChatStagePrompt,
+  resolveCandidateChatPrompt,
   resolveProjectPrompt,
 } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -143,46 +144,6 @@ export class PromptingAgents {
     }
   }
 
-  async getVideoInterviewPrompt(
-    candidate: CandidateNode,
-    candidateJob: Project,
-    apiToken: string,
-  ) {
-    const jobProfile = candidate?.project;
-    const current_job_position = jobProfile.name;
-    const videoInterviewLink =
-      candidate?.videoInterview?.edges?.[0]?.node?.interviewLink
-        ?.primaryLinkUrl ?? '';
-
-    const variables = {
-      candidate_conversation_summary: this.buildTranscriptSummary(candidate),
-      current_job_position: current_job_position,
-      jobProfile: jobProfile,
-      candidate: candidate,
-      videoInterviewLink,
-    };
-
-    console.log('Generated system prompt for getVideoInterviewPrompt:');
-    const VIDEO_INTERVIEW_PROMPT_STRINGIFIED =
-      await this.getPromptByProjectIdAndName(
-        jobProfile.id,
-        'VIDEO_INTERVIEW_PROMPT',
-        apiToken,
-      );
-    const VIDEO_INTERVIEW_PROMPT = this.replaceTemplateVariables(
-      VIDEO_INTERVIEW_PROMPT_STRINGIFIED,
-      variables,
-    );
-
-    return this.withLaneBrief(
-      VIDEO_INTERVIEW_PROMPT,
-      candidate,
-      candidateJob,
-      apiToken,
-      'startVideoInterviewChat',
-    );
-  }
-
   async getPromptByProjectIdAndName(
     projectId: string,
     promptName: string,
@@ -252,9 +213,13 @@ export class PromptingAgents {
     return cleanedTemplate;
   }
 
-  async getStartChatPrompt(
+  // One builder for every recruiting stage. The stage supplies its objective,
+  // instructions and first message; the template, the guardrails and the lane
+  // brief are shared. The sales surface keeps its own prompt.
+  async getCandidateChatPrompt(
     candidate: CandidateNode,
     candidateJob: Project,
+    stage: CandidateChatStagePrompt,
     apiToken: string,
   ) {
     const isOutreachSalesChat =
@@ -302,78 +267,47 @@ export class PromptingAgents {
         },
       );
 
-      console.log('Generated getStartChatPrompt sales prompt:', SYSTEM_PROMPT);
+      console.log('Generated sales prompt:', SYSTEM_PROMPT);
 
       return SYSTEM_PROMPT;
     }
 
-    const questionArray = await this.getQuestionsToAsk(
+    const variables = await this.buildCandidateChatVariables({
       candidate,
       candidateJob,
-      apiToken,
-    );
-    const filteredQuestionArray = questionArray.filter(
-      (question) => !question.toLowerCase().includes('aadhaar'),
-    );
-
-    console.log('filteredQuestionArray::', filteredQuestionArray);
-    const formattedQuestions =
-      '\t' +
-      filteredQuestionArray
-        .map((question, index) => `${index + 1}. ${question}`)
-        .join('\n\t');
-
-    console.log('formattedQuestions::', formattedQuestions);
-
-    let mannerOfAskingQuestions;
-
-    // A screening plan asks one question per message; the flat list keeps the
-    // old single-message behaviour
-    const screeningPlan = await this.getScreeningPlanForCandidate(
-      candidate,
-      apiToken,
-    );
-
-    mannerOfAskingQuestions = screeningPlan
-      ? 'Ask these questions one at a time, in order, one per message. Wait for the answer before the next.'
-      : 'Ask these questions in a single message and ask the candidate to answer each of them.';
-
-    const dayText = this.getCallAvailabilityDayText();
-    const variables = {
-      candidate: candidateWithProcessedName,
-      jobProfile: candidate?.project,
-      workspaceMember: workspaceMember,
+      workspaceMember,
       workspaceCompany,
-      formattedQuestions: formattedQuestions,
-      mannerOfAskingQuestions: mannerOfAskingQuestions,
-      screeningPlan: screeningPlan
-        ? buildScreeningPrompt({
-            plan: screeningPlan.plan,
-            answeredQuestionIds: screeningPlan.answeredQuestionIds,
-          })
-        : '',
-      dayText,
+      candidateWithProcessedName,
+      apiToken,
+    });
+
+    // The stage half is rendered first, as plain strings, so a placeholder in
+    // the stage text is never re-expanded by the template pass
+    const stageValues = {
+      stageObjective: this.replaceTemplateVariables(stage.objective, variables),
+      stageInstructions: this.replaceTemplateVariables(
+        stage.instructions,
+        variables,
+      ),
+      firstMessage: this.replaceTemplateVariables(
+        stage.firstMessage,
+        variables,
+      ),
+      stagePromptName: stage.promptName,
     };
 
-    const SYSTEM_PROMPT_STRINGIFIED = await this.getPromptByProjectIdAndName(
-      candidateJob.id,
-      'START_CHAT_PROMPT',
-      apiToken,
-    );
-    const SYSTEM_PROMPT = this.replaceTemplateVariables(
-      SYSTEM_PROMPT_STRINGIFIED,
-      variables,
-    );
+    const template = resolveCandidateChatPrompt(candidateJob.prompts);
+    const SYSTEM_PROMPT = this.replaceTemplateVariables(template, {
+      ...variables,
+      ...stageValues,
+    });
 
-    const firstChatMessage = this.buildStartChatFirstMessage(variables);
     const SYSTEM_PROMPT_WITH_FORMATTING = `${SYSTEM_PROMPT.trim()}
 
-        For all WhatsApp messages, put each logical sentence or paragraph on its own line. Use a blank line between the greeting, introduction, role pitch, and call-to-action. Never send one long single-line wall of text.
-        Your first message when you receive the prompt "startChat" must be exactly:
-${firstChatMessage}`;
+        For all WhatsApp messages, put each logical sentence or paragraph on its own line. Use a blank line between the greeting, introduction, role pitch, and call-to-action. Never send one long single-line wall of text.`;
 
     console.log(
-      'Generated getStartChatPrompt prompt:',
+      `Generated ${stage.promptName} prompt:`,
       SYSTEM_PROMPT_WITH_FORMATTING,
     );
 
@@ -382,8 +316,83 @@ ${firstChatMessage}`;
       candidate,
       candidateJob,
       apiToken,
-      'startChat',
+      stage.promptName,
     );
+  }
+
+  // Everything the template and the stage text can reference. Built once so the
+  // two passes see the same values.
+  private async buildCandidateChatVariables({
+    candidate,
+    candidateJob,
+    workspaceMember,
+    workspaceCompany,
+    candidateWithProcessedName,
+    apiToken,
+  }: {
+    candidate: CandidateNode;
+    candidateJob: Project;
+    workspaceMember: WorkspaceMemberArxGraphqlNode;
+    workspaceCompany: { companyName?: string | null; summary?: string | null };
+    candidateWithProcessedName: CandidateNode;
+    apiToken: string;
+  }) {
+    const questionArray = await this.getQuestionsToAsk(
+      candidate,
+      candidateJob,
+      apiToken,
+    );
+    const filteredQuestionArray = questionArray.filter(
+      (question) => !question.toLowerCase().includes('aadhaar'),
+    );
+    const formattedQuestions =
+      '\t' +
+      filteredQuestionArray
+        .map((question, index) => `${index + 1}. ${question}`)
+        .join('\n\t');
+
+    // A screening plan asks one question per message; the flat list keeps the
+    // old single-message behaviour
+    const screeningPlan = await this.getScreeningPlanForCandidate(
+      candidate,
+      apiToken,
+    );
+    const mannerOfAskingQuestions = screeningPlan
+      ? 'Ask these questions one at a time, in order, one per message. Wait for the answer before the next.'
+      : 'Ask these questions in a single message and ask the candidate to answer each of them.';
+
+    const flags = parseCandidateFlags(candidate?.candidateFlags) ?? {};
+    const round = flags.interviewRound ?? null;
+    const booked = flags.bookedSlot ?? null;
+    const offeredSlots = (round?.slots ?? [])
+      .map((slot) => `${slot.start} → ${slot.end} (${slot.timeZone})`)
+      .join('\n        ');
+
+    return {
+      candidate: candidateWithProcessedName,
+      jobProfile: candidate?.project,
+      workspaceMember,
+      workspaceCompany,
+      candidate_conversation_summary: this.buildTranscriptSummary(candidate),
+      formattedQuestions,
+      mannerOfAskingQuestions,
+      screeningPlan: screeningPlan
+        ? buildScreeningPrompt({
+            plan: screeningPlan.plan,
+            answeredQuestionIds: screeningPlan.answeredQuestionIds,
+          })
+        : '',
+      dayText: this.getCallAvailabilityDayText(),
+      meeting_type: candidateJob?.jobLocation
+        ? 'In-Person meeting'
+        : 'Online meeting',
+      interviewLocation: candidateJob?.jobLocation ?? '',
+      primary_available_slots: offeredSlots,
+      secondary_available_slots: '',
+      booked_slot: booked
+        ? `${booked.start} → ${booked.end} (${booked.timeZone})`
+        : '',
+    };
   }
 
   private buildOutreachConversationSummary(candidate: CandidateNode): string {
@@ -484,93 +493,6 @@ ${firstChatMessage}`;
     const currentHour = new Date(currentISTTime).getHours();
 
     return currentHour < 17 ? 'today' : 'tomorrow';
-  }
-
-  private buildStartChatFirstMessage(variables: {
-    candidate: { firstName?: string };
-    workspaceMember: WorkspaceMemberArxGraphqlNode;
-    workspaceCompany: { companyName?: string | null; summary?: string | null };
-    jobProfile: {
-      name?: string;
-      companyDetails?: string;
-      jobLocation?: string;
-    };
-    dayText?: 'today' | 'tomorrow';
-  }): string {
-    const { candidate, workspaceMember, workspaceCompany, jobProfile } =
-      variables;
-    const dayText = variables.dayText ?? this.getCallAvailabilityDayText();
-    const companyDescription = workspaceCompany?.summary?.trim();
-    const companySuffix = companyDescription ? `, ${companyDescription}` : '';
-    const companyDetails = jobProfile?.companyDetails?.trim() ?? '';
-    const companyDetailsSegment = companyDetails
-      ? ` for ${companyDetails}`
-      : '';
-
-    return [
-      `Hey ${candidate.firstName ?? 'there'},`,
-      '',
-      `I'm ${workspaceMemberFirstName(workspaceMember)}, ${workspaceMember.jobTitle ?? ''} at ${workspaceCompany.companyName ?? ''}${companySuffix}.`,
-      '',
-      `I'm hiring for a ${jobProfile?.name ?? ''} role${companyDetailsSegment} based out of ${jobProfile?.jobLocation ?? ''} and got your application on my job posting. I believe this might be a good fit.`,
-      '',
-      `Wanted to speak to you in regards your interests in our new role. Would you be available for a short call sometime ${dayText}?`,
-    ].join('\n');
-  }
-
-  // One scheduling prompt for every meeting type. The offered slots come from
-  // the round the master agent wrote, so the times the candidate is told are
-  // the times bookInterviewSlot will accept.
-  async getStartMeetingSchedulingPrompt(
-    candidate: CandidateNode,
-    candidateJob: Project,
-    apiToken: string,
-  ) {
-    const flags = parseCandidateFlags(candidate?.candidateFlags) ?? {};
-    const round = flags.interviewRound ?? null;
-    const booked = flags.bookedSlot ?? null;
-    const meetingType = candidateJob?.jobLocation
-      ? 'In-Person meeting'
-      : 'Online meeting';
-    const offeredSlots = (round?.slots ?? [])
-      .map((slot) => `${slot.start} → ${slot.end} (${slot.timeZone})`)
-      .join('\n        ');
-
-    const variables = {
-      candidate_conversation_summary: this.buildTranscriptSummary(candidate),
-      meeting_type: meetingType,
-      interviewLocation: candidateJob?.jobLocation ?? '',
-      primary_available_slots: offeredSlots,
-      secondary_available_slots: '',
-      booked_slot: booked
-        ? `${booked.start} → ${booked.end} (${booked.timeZone})`
-        : '',
-      candidate: candidate,
-    };
-
-    const ONLINE_MEETING_PROMPT_STRINGIFIED =
-      await this.getPromptByProjectIdAndName(
-        candidateJob.id,
-        'ONLINE_MEETING_PROMPT',
-        apiToken,
-      );
-    const ONLINE_MEETING_PROMPT = this.replaceTemplateVariables(
-      ONLINE_MEETING_PROMPT_STRINGIFIED,
-      variables,
-    );
-
-    console.log(
-      'Generated getStartMeetingSchedulingPrompt prompt:',
-      ONLINE_MEETING_PROMPT,
-    );
-
-    return this.withLaneBrief(
-      ONLINE_MEETING_PROMPT,
-      candidate,
-      candidateJob,
-      apiToken,
-      'startMeetingSchedulingChat',
-    );
   }
 
   async getTimeManagementPrompt(candidate: CandidateNode) {

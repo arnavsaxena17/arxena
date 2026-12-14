@@ -8,6 +8,7 @@ import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decora
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { AGENT_TASK_WAKE_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
+import { SCHEDULED_TASK_PREFIX } from 'src/engine/core-modules/recruiter-agent/constants/agent-originated-message.constants';
 import { type AgentTaskWakeJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
 import {
   buildTaskWakeJobId,
@@ -137,7 +138,7 @@ export class AgentTaskWakeService {
 
     const body = task.bodyV2?.markdown?.trim();
     const text = [
-      `Scheduled task: ${task.title ?? '(untitled)'}${body ? ` — ${body}` : ''}`,
+      `${SCHEDULED_TASK_PREFIX} ${task.title ?? '(untitled)'}${body ? ` — ${body}` : ''}`,
       `(taskId: ${task.id}${candidateId ? `, candidateId: ${candidateId}` : ''})`,
     ].join('\n');
 

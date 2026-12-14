@@ -454,6 +454,7 @@ export class AiModelRegistryService {
     baseUrl?: string;
     model: string;
     supportsStructuredOutputs: boolean;
+    providerName: string;
   } | null> {
     this.ensureFresh();
 
@@ -509,6 +510,7 @@ export class AiModelRegistryService {
       model: modelDef.name,
       supportsStructuredOutputs:
         baseProviderConfig.supportsStructuredOutputs ?? true,
+      providerName,
     };
   }
 

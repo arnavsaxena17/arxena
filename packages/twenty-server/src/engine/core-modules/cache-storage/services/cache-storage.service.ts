@@ -173,6 +173,61 @@ export class CacheStorageService {
     ).reduce((acc, setLength) => acc + setLength, 0);
   }
 
+  // Appends to a list, oldest first. Used to buffer facts that are read once
+  // and then dropped, so a burst of writes becomes one read.
+  async listPush(
+    key: string,
+    values: string[],
+    ttl?: Milliseconds,
+  ): Promise<void> {
+    if (values.length === 0) {
+      return;
+    }
+
+    if (this.isRedisCache(this.cache)) {
+      const prefixedKey = this.getKey(key);
+
+      await this.cache.store.client.rPush(prefixedKey, values);
+
+      if (ttl) {
+        await this.cache.store.client.pExpire(prefixedKey, ttl);
+      }
+
+      return;
+    }
+
+    const existing = (await this.get<string[]>(key)) ?? [];
+
+    await this.set(key, [...existing, ...values], ttl);
+  }
+
+  // Reads the whole list and removes it in one step, so two readers cannot
+  // both take the same entries.
+  async listDrain(key: string): Promise<string[]> {
+    if (this.isRedisCache(this.cache)) {
+      const prefixedKey = this.getKey(key);
+      const values = await this.cache.store.client.lRange(prefixedKey, 0, -1);
+
+      await this.cache.store.client.del(prefixedKey);
+
+      return values;
+    }
+
+    const existing = (await this.get<string[]>(key)) ?? [];
+
+    await this.del(key);
+
+    return existing;
+  }
+
+  async listLength(key: string): Promise<number> {
+    if (this.isRedisCache(this.cache)) {
+      return this.cache.store.client.lLen(this.getKey(key));
+    }
+
+    return (await this.get<string[]>(key))?.length ?? 0;
+  }
+
   async setPop(key: string, size = 1) {
     if (this.isRedisCache(this.cache)) {
       return this.cache.store.client.sPop(this.getKey(key), size);

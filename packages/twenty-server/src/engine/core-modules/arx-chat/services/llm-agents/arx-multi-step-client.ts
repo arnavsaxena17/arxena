@@ -191,6 +191,7 @@ export class OpenAIArxMultiStepClient {
           messages: this.buildChatCompletionMessages(mostRecentMessageArr),
           tools: tools,
           tool_choice: 'auto',
+          ...chatClient.reasoningParams,
         });
         const responseMessage = response.choices[0].message;
 
@@ -318,6 +319,7 @@ export class OpenAIArxMultiStepClient {
           messages: this.buildChatCompletionMessages(mostRecentMessageArr),
           tools: tools,
           tool_choice: 'auto',
+          ...chatClient.reasoningParams,
         });
 
         console.log(

@@ -17,6 +17,9 @@ import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queu
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { MetricsService } from 'src/engine/core-modules/metrics/metrics.service';
 import { MetricsKeys } from 'src/engine/core-modules/metrics/types/metrics-keys.type';
+import { isAgentOriginatedMessage } from 'src/engine/core-modules/recruiter-agent/constants/agent-originated-message.constants';
+import { DELIVER_RESUMED_WHATSAPP_TURN_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
+import { type DeliverResumedWhatsappTurnJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
 import { type WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import {
   AgentMessageRole,
@@ -41,6 +44,11 @@ import {
 } from 'src/engine/metadata-modules/ai/ai.exception';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
+// The model is given the newest messages of a thread, not all of them. A
+// project thread runs for months and every turn would otherwise pay for the
+// whole history; compaction shrinks each message but never drops one.
+const MODEL_HISTORY_MESSAGE_LIMIT = 200;
+
 type StreamAgentChatOptions = {
   threadId: string;
   userWorkspaceId: string;
@@ -743,6 +751,28 @@ export class AgentChatStreamingService {
           existingTurnId: turnId,
         },
       );
+
+      // A queued message the agent wrote itself (candidate news, a scheduled
+      // task) has no caller waiting to deliver the reply: the turn that queued
+      // it returned as soon as it saw `queued`. The drain delivers it instead.
+      if (isAgentOriginatedMessage(messageText)) {
+        await this.messageQueueService
+          .add<DeliverResumedWhatsappTurnJobData>(
+            DELIVER_RESUMED_WHATSAPP_TURN_JOB_NAME,
+            {
+              workspaceId,
+              userWorkspaceId,
+              threadId,
+              since: new Date().toISOString(),
+            },
+            { id: `deliver-queued-${nextQueued.id}` },
+          )
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Could not enqueue WhatsApp delivery for queued message ${nextQueued.id}: ${error instanceof Error ? error.message : String(error)}`,
+            ),
+          );
+      }
     } catch (error) {
       await this.releaseStreamClaim(threadId, workspaceId, streamId);
       const streamError = mapErrorToStreamError(error);
@@ -817,6 +847,7 @@ export class AgentChatStreamingService {
       threadId,
       userWorkspaceId,
       workspaceId,
+      limit: MODEL_HISTORY_MESSAGE_LIMIT,
     });
 
     const filteredMessages = allMessages.filter(

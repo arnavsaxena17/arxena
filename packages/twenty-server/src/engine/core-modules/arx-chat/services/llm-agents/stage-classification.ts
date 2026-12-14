@@ -120,6 +120,7 @@ export class StageWiseClassification {
           'conversationStage',
           chatClient.supportsStructuredOutputs,
         ),
+        ...chatClient.reasoningParams,
       });
 
       if (!completion || !completion.choices || !completion.choices[0]) {

@@ -15,11 +15,12 @@ export type CandidateWakeJobData = {
   at: string;
 };
 
-export type RecruiterAgentTurnJobData = {
+// A burst of candidate news is buffered per thread and drained by one job, so
+// sixty screening completions become one turn instead of sixty.
+export type CandidateNewsTurnJobData = {
   workspaceId: string;
   userWorkspaceId: string;
   threadId: string;
-  text: string;
 };
 
 export type DeliverResumedWhatsappTurnJobData = {

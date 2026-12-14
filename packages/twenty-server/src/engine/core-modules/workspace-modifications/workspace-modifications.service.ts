@@ -13,6 +13,10 @@ import {
 
 import { ApiKeyService } from 'src/engine/core-modules/api-key/services/api-key.service';
 import {
+  buildChatCompletionReasoningParams,
+  type ChatCompletionReasoningParams,
+} from 'src/engine/core-modules/arx-chat/utils/chat-completion-reasoning.util';
+import {
   getSystemMetaWhatsappEnvCredentials,
   resolveUseSystemMetaAccount,
 } from 'src/engine/core-modules/arx-chat/utils/meta-whatsapp-account.util';
@@ -310,6 +314,9 @@ export class WorkspaceQueryService {
     client: OpenAI;
     model: string;
     supportsStructuredOutputs: boolean;
+    // Extra request fields the provider needs on every call. OpenRouter needs
+    // them to keep a reasoning model's thinking out of `content`.
+    reasoningParams: ChatCompletionReasoningParams;
   } | null> {
     const workspace = await this.workspaceRepository.findOne({
       where: { id: workspaceId },
@@ -339,6 +346,9 @@ export class WorkspaceQueryService {
             }),
             model: providerConfig.model,
             supportsStructuredOutputs: providerConfig.supportsStructuredOutputs,
+            reasoningParams: buildChatCompletionReasoningParams(
+              providerConfig.providerName,
+            ),
           };
         }
       } catch (error) {
@@ -361,6 +371,7 @@ export class WorkspaceQueryService {
       client: new OpenAI({ apiKey: legacyOpenAiKey }),
       model: DEFAULT_CHAT_COMPLETION_MODEL,
       supportsStructuredOutputs: true,
+      reasoningParams: {},
     };
   }
 

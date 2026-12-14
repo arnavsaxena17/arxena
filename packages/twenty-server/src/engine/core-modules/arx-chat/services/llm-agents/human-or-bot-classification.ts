@@ -54,6 +54,7 @@ export class HumanLikeLLM {
           model: chatClient.model,
           messages: checkBotTypeMessages,
           response_format: { type: 'json_object' },
+          ...chatClient.reasoningParams,
         });
         const LLMMessage: string = response.choices[0].message.content || '';
 

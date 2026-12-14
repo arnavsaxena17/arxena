@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { EmailService } from 'src/engine/core-modules/email/email.service';
+import { CANDIDATE_NEWS_PREFIX } from 'src/engine/core-modules/recruiter-agent/constants/agent-originated-message.constants';
 import { WhatsappCloudSenderService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-cloud-sender.service';
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 
@@ -63,7 +64,7 @@ export class WhatsappRecruiterNotifierService {
             parts: [
               {
                 type: 'text',
-                text: `Candidate update: ${body} (candidateId: ${input.candidateId}) (automatic note, no reply needed)`,
+                text: `${CANDIDATE_NEWS_PREFIX} ${body} (candidateId: ${input.candidateId}) (automatic note, no reply needed)`,
               },
             ],
           },

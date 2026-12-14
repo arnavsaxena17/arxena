@@ -15,6 +15,7 @@ import * as multer from 'multer';
 
 import axios from 'axios';
 import {
+  buildProjectConfigUpdate,
   CandidateEdge,
   CandidateEnrichmentEdge,
   CreateOneVideoInterviewTemplate,
@@ -73,7 +74,7 @@ import { hydrateLinkedinPremiumCandidates } from 'src/engine/core-modules/candid
 import { FetchLinkedinProfileService } from 'src/engine/core-modules/linkedin-profile-runtime/services/fetch-linkedin-profile.service';
 import { GoogleSheetsService } from 'src/engine/core-modules/google-sheets/google-sheets.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { DEFAULT_PROJECT_PROMPTS } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
+import { PROJECT_PROMPTS_VERSION } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
 
@@ -4143,11 +4144,20 @@ export class CandidateSourcingController {
         return createProjectIdErrorResponse(projectIdValidation.error!);
       }
       const actualProjectId = projectIdValidation.projectId!;
+      // A project stores only the prompts it changed. Writing the whole default
+      // blob here froze a copy into every project, so a prompt improvement
+      // never reached an existing one.
       await this.staticGraphQLService.executeGraphQL(
         UpdateOneProject,
         {
           idToUpdate: actualProjectId,
-          input: { prompts: DEFAULT_PROJECT_PROMPTS },
+          input: {
+            prompts: {},
+            ...buildProjectConfigUpdate({
+              existingConfig: undefined,
+              patch: { promptsVersion: PROJECT_PROMPTS_VERSION },
+            }),
+          },
         },
         apiToken,
       );

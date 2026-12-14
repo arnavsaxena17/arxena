@@ -47,6 +47,10 @@ export type OutreachConfig = {
   // Recruiting: which conversation status closes which chat stage. A project
   // that does not set it uses the default table.
   stageTransitions?: unknown[] | null;
+  // The default prompt version this project was seeded from. A project that
+  // stores no prompt overrides follows the defaults; the stamp makes a stale
+  // copy visible instead of silently winning.
+  promptsVersion?: number | null;
   updatedAt?: string | null;
 };
 
@@ -196,6 +200,11 @@ export const parseOutreachConfig = (value: unknown): OutreachConfig | null => {
     stageTransitions: Array.isArray(record.stageTransitions)
       ? record.stageTransitions
       : null,
+    promptsVersion:
+      typeof record.promptsVersion === 'number' &&
+      Number.isFinite(record.promptsVersion)
+        ? record.promptsVersion
+        : null,
     updatedAt: readString(record, 'updatedAt'),
   };
 };
@@ -380,6 +389,7 @@ export const applyOutreachConfigPatch = ({
     experimentConfig: base.experimentConfig ?? null,
     personaGuidance: base.personaGuidance?.trim() || null,
     hiringPlan: base.hiringPlan ?? null,
+    promptsVersion: base.promptsVersion ?? null,
     updatedAt: base.updatedAt ?? nowIso,
   };
 };

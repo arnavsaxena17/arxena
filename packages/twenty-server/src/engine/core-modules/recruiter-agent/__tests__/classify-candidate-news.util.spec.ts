@@ -284,7 +284,7 @@ describe('classifyCandidateNews on a lane turn that never sent', () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       kind: 'interview_held',
-      attention: 'turn',
+      attention: 'note',
       stage: 'startMeetingSchedulingChat',
     });
     expect(renderCandidateLaneEvent(events[0])).toContain('had the interview');
@@ -302,6 +302,7 @@ describe('classifyCandidateNews on a lane turn that never sent', () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       kind: 'stage_completed',
+      attention: 'note',
       stage: 'startChat',
     });
   });

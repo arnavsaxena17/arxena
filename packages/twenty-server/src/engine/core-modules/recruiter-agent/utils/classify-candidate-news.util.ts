@@ -345,9 +345,10 @@ export const classifyCandidateNews = (
     });
   }
 
-  // A stage finishing is the outcome the master agent acts on: screening done,
-  // or the interview actually held. It used to be invisible because only the
-  // status was watched.
+  // A stage finishing is a fact the recruiter can see in the project brief, so
+  // it is a note: waking the agent for every screening completion is what made
+  // a batch of them sixty turns. The status move that follows it is what
+  // interrupts, when it needs the recruiter.
   const completedStage = findCompletedStage(
     before?.candidateFlags,
     after.candidateFlags,
@@ -365,7 +366,7 @@ export const classifyCandidateNews = (
         discriminator: completedStage,
       }),
       kind: isInterviewHeld ? 'interview_held' : 'stage_completed',
-      attention: 'turn',
+      attention: 'note',
       stage: completedStage,
       ...(isInterviewHeld && flags?.bookedSlot
         ? {

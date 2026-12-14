@@ -286,6 +286,7 @@ describe('AiModelRegistryService', () => {
         baseUrl: 'https://openrouter.ai/api/v1',
         model: 'deepseek/deepseek-v4.1-flash-1017',
         supportsStructuredOutputs: true,
+        providerName: 'openrouter',
       });
     });
 

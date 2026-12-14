@@ -31,6 +31,10 @@ import {
   ChatFlowConfigBuilder,
 } from 'src/engine/core-modules/arx-chat/services/chat-flow-config';
 import { normalizeChatControlType } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/resolve-interim-chat-control.util';
+import {
+  MEETING_SCHEDULING_STAGE,
+  START_CHAT_STAGE,
+} from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { OpenAIArxMultiStepClient } from 'src/engine/core-modules/arx-chat/services/llm-agents/arx-multi-step-client';
 import { PromptingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/prompting-agents';
 import { TimeManagement } from 'src/engine/core-modules/arx-chat/services/time-management';
@@ -101,22 +105,18 @@ export class CandidateEngagementArx {
     );
 
     switch (chatControl.chatControlType) {
-      case 'startVideoInterviewChat':
-        return promptingAgents.getVideoInterviewPrompt(
-          candidate,
-          candidateJob,
-          apiToken,
-        );
       case 'startChat':
-        return promptingAgents.getStartChatPrompt(
+        return promptingAgents.getCandidateChatPrompt(
           candidate,
           candidateJob,
+          START_CHAT_STAGE,
           apiToken,
         );
       case 'startMeetingSchedulingChat':
-        return promptingAgents.getStartMeetingSchedulingPrompt(
+        return promptingAgents.getCandidateChatPrompt(
           candidate,
           candidateJob,
+          MEETING_SCHEDULING_STAGE,
           apiToken,
         );
       default:

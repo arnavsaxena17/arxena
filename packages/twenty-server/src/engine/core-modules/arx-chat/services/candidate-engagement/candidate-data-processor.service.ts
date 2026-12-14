@@ -259,6 +259,7 @@ export class CandidateDataProcessorService {
               'candidateExtraction',
               chatClient.supportsStructuredOutputs,
             ),
+            ...chatClient.reasoningParams,
           });
 
           const candidateDataString = completion.choices[0].message.content;

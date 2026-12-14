@@ -9,8 +9,8 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
 import { OutreachCommandModule } from 'src/engine/core-modules/outreach-command/outreach-command.module';
 import { AgentTaskWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/agent-task-wake.job';
 import { CandidateWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/candidate-wake.job';
+import { CandidateNewsTurnJob } from 'src/engine/core-modules/recruiter-agent/jobs/candidate-news-turn.job';
 import { DeliverResumedWhatsappTurnJob } from 'src/engine/core-modules/recruiter-agent/jobs/deliver-resumed-whatsapp-turn.job';
-import { RecruiterAgentTurnJob } from 'src/engine/core-modules/recruiter-agent/jobs/recruiter-agent-turn.job';
 import { AgentTaskListener } from 'src/engine/core-modules/recruiter-agent/listeners/agent-task.listener';
 import { CandidateNewsListener } from 'src/engine/core-modules/recruiter-agent/listeners/candidate-news.listener';
 import { CandidateCvFitmentListener } from 'src/engine/core-modules/recruiter-agent/listeners/candidate-cv-fitment.listener';
@@ -18,6 +18,7 @@ import { AgentTaskWakeRecoveryService } from 'src/engine/core-modules/recruiter-
 import { AgentTaskWakeService } from 'src/engine/core-modules/recruiter-agent/services/agent-task-wake.service';
 import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
+import { CandidateNewsDebounceService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news-debounce.service';
 import { CandidateNewsService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news.service';
 import { CandidateScreeningService } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
 import { CandidateWakeRecoveryService } from 'src/engine/core-modules/recruiter-agent/services/candidate-wake-recovery.service';
@@ -59,6 +60,7 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     AgentTaskWakeRecoveryService,
     CandidateLaneService,
     CandidateNewsService,
+    CandidateNewsDebounceService,
     CandidateScreeningService,
     CandidateFitmentService,
     CandidateWakeRecoveryService,
@@ -75,7 +77,7 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     CandidateCvFitmentListener,
     AgentTaskWakeJob,
     CandidateWakeJob,
-    RecruiterAgentTurnJob,
+    CandidateNewsTurnJob,
     DeliverResumedWhatsappTurnJob,
   ],
   exports: [

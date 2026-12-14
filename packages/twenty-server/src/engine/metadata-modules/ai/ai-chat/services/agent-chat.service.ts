@@ -414,20 +414,38 @@ export class AgentChatService {
     threadId,
     userWorkspaceId,
     workspaceId,
+    limit,
   }: {
     threadId: string;
     userWorkspaceId: string;
     workspaceId: string;
+    // The newest N messages, oldest first. Omitted for the whole thread, which
+    // is what the UI reads; the model is given a window instead.
+    limit?: number;
   }) {
     // getThreadById enforces ownership; messages then scoped by both
     // threadId and workspaceId.
     await this.getThreadById({ threadId, userWorkspaceId, workspaceId });
 
-    return this.messageRepository.find(workspaceId, {
+    if (!isDefined(limit)) {
+      return this.messageRepository.find(workspaceId, {
+        where: { threadId },
+        order: { processedAt: { direction: 'ASC', nulls: 'LAST' } },
+        relations: ['parts', 'parts.file'],
+      });
+    }
+
+    // A project thread runs for months, so the model is given the tail rather
+    // than every message ever written. The window is taken newest-first and
+    // then reversed, so the oldest message in it is the one that drops.
+    const newestFirst = await this.messageRepository.find(workspaceId, {
       where: { threadId },
-      order: { processedAt: { direction: 'ASC', nulls: 'LAST' } },
+      order: { processedAt: { direction: 'DESC', nulls: 'LAST' } },
       relations: ['parts', 'parts.file'],
+      take: limit,
     });
+
+    return newestFirst.reverse();
   }
 
   async queueMessage({

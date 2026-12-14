@@ -838,7 +838,14 @@ export class WhatsappAgentService {
       return { delivered: isNonEmpty(reply.text) };
     }
 
-    if (reply.kind !== 'reply' && reply.kind !== 'proposal') {
+    // A question is a reply too: the agent asking the recruiter to approve a
+    // stage is the whole point of a news turn, and dropping it would leave the
+    // thread parked with nothing sent.
+    if (
+      reply.kind !== 'reply' &&
+      reply.kind !== 'proposal' &&
+      reply.kind !== 'question'
+    ) {
       return { delivered: false };
     }
 
@@ -858,7 +865,7 @@ export class WhatsappAgentService {
       replyToMessageId: null,
       routedBy: 'agent',
       text: reply.text,
-      isPlainText: reply.kind === 'proposal',
+      isPlainText: reply.kind !== 'reply',
     });
 
     return { delivered: true };
@@ -888,7 +895,7 @@ export class WhatsappAgentService {
 
     const startedAt = new Date();
 
-    await this.agentChatStreamingService.streamAgentChat({
+    const streamResult = await this.agentChatStreamingService.streamAgentChat({
       threadId,
       userWorkspaceId,
       workspace,
@@ -896,6 +903,14 @@ export class WhatsappAgentService {
       browsingContext: { type: 'whatsapp' },
       messageId: randomUUID(),
     });
+
+    // The thread was busy, so the message is queued and a later stream job runs
+    // it. Waiting here would either grab the running turn's reply or time out,
+    // and the queued turn would then run with no delivery attached. The drain
+    // delivers it instead, because the message carries an agent prefix.
+    if (streamResult.queued) {
+      return { delivered: false };
+    }
 
     const recipient = this.getReachablePhone(userWorkspace);
 

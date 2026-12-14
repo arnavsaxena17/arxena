@@ -10,11 +10,8 @@ import {
 
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
-import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
-import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
-import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
-import { RECRUITER_AGENT_TURN_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
-import { type RecruiterAgentTurnJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
+import { CANDIDATE_NEWS_PREFIX } from 'src/engine/core-modules/recruiter-agent/constants/agent-originated-message.constants';
+import { CandidateNewsDebounceService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news-debounce.service';
 import {
   type CandidateNewsSnapshot,
   classifyCandidateNews,
@@ -23,8 +20,6 @@ import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user
 import { WhatsappAgentRouterService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent-router.service';
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
-
-export const CANDIDATE_NEWS_PREFIX = 'Candidate update:';
 
 // An event id is remembered for a day: long enough that a retried listener or
 // a replayed batch is a no-op, short enough that the key set stays small.
@@ -36,8 +31,7 @@ export class CandidateNewsService {
   private readonly logger = new Logger(CandidateNewsService.name);
 
   constructor(
-    @InjectMessageQueue(MessageQueue.aiStreamQueue)
-    private readonly messageQueueService: MessageQueueService,
+    private readonly candidateNewsDebounceService: CandidateNewsDebounceService,
     private readonly agentChatService: AgentChatService,
     private readonly whatsappAgentRouterService: WhatsappAgentRouterService,
     @InjectRepository(UserWorkspaceEntity)
@@ -116,16 +110,14 @@ export class CandidateNewsService {
       .map(renderCandidateLaneEvent);
 
     if (turnLines.length > 0) {
-      // Notes ride along with the turn rather than as separate messages
-      await this.messageQueueService.add<RecruiterAgentTurnJobData>(
-        RECRUITER_AGENT_TURN_JOB_NAME,
-        {
-          workspaceId,
-          userWorkspaceId: userWorkspace.id,
-          threadId: route.threadId,
-          text: `${CANDIDATE_NEWS_PREFIX} ${[...turnLines, ...noteLines].join(' ')}`,
-        },
-      );
+      // Notes ride along with the turn rather than as separate messages. The
+      // turn itself is debounced: a burst of completions becomes one turn.
+      await this.candidateNewsDebounceService.enqueueTurn({
+        workspaceId,
+        userWorkspaceId: userWorkspace.id,
+        threadId: route.threadId,
+        lines: [...turnLines, ...noteLines],
+      });
 
       return;
     }

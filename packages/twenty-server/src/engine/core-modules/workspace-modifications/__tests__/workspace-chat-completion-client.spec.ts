@@ -12,6 +12,7 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
       baseUrl?: string;
       model: string;
       supportsStructuredOutputs: boolean;
+      providerName?: string;
     } | null;
     legacyOpenAiKey?: string | null;
   }) => {
@@ -60,6 +61,7 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
         baseUrl: 'https://openrouter.ai/api/v1',
         model: 'deepseek/deepseek-v4.1-flash-1017',
         supportsStructuredOutputs: true,
+        providerName: 'openrouter',
       },
       legacyOpenAiKey: null,
     });
@@ -77,6 +79,28 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
     expect(result?.model).toBe('deepseek/deepseek-v4.1-flash-1017');
     expect(result?.supportsStructuredOutputs).toBe(true);
     expect(result?.client.baseURL).toBe('https://openrouter.ai/api/v1');
+    expect(result?.reasoningParams).toEqual({
+      reasoning: { exclude: true },
+      provider: { require_parameters: true },
+    });
+  });
+
+  it('does not send OpenRouter reasoning params to other providers', async () => {
+    const { service } = buildService({
+      workspace: { id: 'workspace-1', smartModel: 'openai/gpt-4o' },
+      providerConfig: {
+        apiKey: 'openai-key',
+        model: 'gpt-4o',
+        supportsStructuredOutputs: true,
+        providerName: 'openai',
+      },
+      legacyOpenAiKey: null,
+    });
+
+    const result =
+      await service.getWorkspaceChatCompletionClient('workspace-1');
+
+    expect(result?.reasoningParams).toEqual({});
   });
 
   it('falls back to the legacy OpenAI key when no provider resolves', async () => {
