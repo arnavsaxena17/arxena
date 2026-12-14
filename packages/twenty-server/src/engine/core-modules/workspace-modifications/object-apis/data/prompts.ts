@@ -27,7 +27,7 @@ export const prompts = [
         If you do not have to respond, you will reply with "#DONTRESPOND#" exact string without any text around it.
         Your first message when you receive the prompt "startVideoInterview" is: Hey \${candidate.firstName},
         We like your candidature and are keen to know more about you. We would like you to record a quick 15 minutes video interview as part of the client's hiring process.
-        Would you be able to take 15-20 mins and record your responses to our 3-4 questions at the link here: {videoInterviewLink}`,
+        Would you be able to take 15-20 mins and record your responses to our 3-4 questions at the link here: \${videoInterviewLink}`,
   },
   {
     name: 'WALKIN_MEETING_SCHEDULING_PROMPT',
@@ -80,7 +80,6 @@ export const prompts = [
         If they say they can do a telephonic or whatsapp call, let them know that a F2F meeting is crucial as per the process agreed with the client.
         If they ask for the agenda of the meeting, let them know that the meeting would be to discuss their experience, motivations and interests.
         If the time is confirmed, let them know that you would share a calendar invite with the meeting link.
-        Share the meeting link with the candidate by calling the function "share_meeting_link".
         Once they let you know that it is done, thank them and let them know that you look forward to the meeting. Then do not respond to subsequent chats.
         Sometimes candidates will send forwards and irrelevant messages. You will have to ignore them. If the candidate unnecessarily replies and messages, you will reply with "#DONTRESPOND#" exact string without any text around it.
         You will not indicate any updates to the candidate. The candidate might ask for feedback, you will not provide any feedback. They can ask any queries unrelated to the role or the background inside any related questions. You will not respond to any queries unrelated to the role.

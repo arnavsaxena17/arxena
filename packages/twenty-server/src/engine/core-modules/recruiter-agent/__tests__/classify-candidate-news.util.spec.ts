@@ -199,3 +199,66 @@ describe('classifyCandidateNews on a fitment move', () => {
     expect(events[0].fitment?.previousScore).toBe(62);
   });
 });
+
+describe('classifyCandidateNews on a lane turn that never sent', () => {
+  const laneTurn = (overrides: Record<string, unknown> = {}) => ({
+    turnId: 't1',
+    stage: 'startMeetingSchedulingChat',
+    reason: 'stage_start',
+    requestedAt: '2026-12-14T09:39:47.000Z',
+    state: 'queued',
+    updatedAt: '2026-12-14T09:39:47.000Z',
+    ...overrides,
+  });
+
+  it('should wake the agent when a queued turn ends without a message', () => {
+    const events = classifyCandidateNews(
+      { ...base, candidateFlags: { laneTurns: [laneTurn()] } },
+      {
+        ...base,
+        candidateFlags: {
+          laneTurns: [
+            laneTurn({
+              state: 'failed',
+              error: 'The candidate chat chose not to reply (#DONTRESPOND#).',
+            }),
+          ],
+        },
+      },
+    );
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'turn_failed',
+      attention: 'turn',
+      stage: 'startMeetingSchedulingChat',
+      reason: 'The candidate chat chose not to reply (#DONTRESPOND#).',
+    });
+    expect(renderCandidateLaneEvent(events[0])).toContain(
+      'did not get a message',
+    );
+  });
+
+  it('should stay quiet when the turn actually went out', () => {
+    expect(
+      classifyCandidateNews(
+        { ...base, candidateFlags: { laneTurns: [laneTurn()] } },
+        {
+          ...base,
+          candidateFlags: { laneTurns: [laneTurn({ state: 'sent' })] },
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  it('should not report the same failed turn twice', () => {
+    const failed = laneTurn({ state: 'failed', error: 'stopped' });
+
+    expect(
+      classifyCandidateNews(
+        { ...base, candidateFlags: { laneTurns: [failed] } },
+        { ...base, candidateFlags: { laneTurns: [failed] } },
+      ),
+    ).toEqual([]);
+  });
+});

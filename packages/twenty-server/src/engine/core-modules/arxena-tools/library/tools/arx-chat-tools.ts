@@ -1,6 +1,8 @@
 import {
   FETCH_LINKEDIN_MESSAGES_INPUT_DESCRIPTOR,
   GET_ALL_MESSAGES_BY_CANDIDATE_ID_INPUT_DESCRIPTOR,
+  LIST_WHATSAPP_TEMPLATES_INPUT_DESCRIPTOR,
+  SELECT_WHATSAPP_TEMPLATE_INPUT_DESCRIPTOR,
   SEND_BULK_CHATS_BY_CANDIDATE_IDS_INPUT_DESCRIPTOR,
   SEND_CHAT_INPUT_DESCRIPTOR,
   SHARE_JD_TO_CANDIDATE_INPUT_DESCRIPTOR,
@@ -163,6 +165,48 @@ export const arxChatTools: McpTool[] = [
         config.apiToken,
         'arx-chat',
         'send-bulk-chats-by-candidate-ids',
+        body,
+      );
+    },
+  },
+
+  {
+    definition: {
+      name: 'list_whatsapp_templates',
+      description:
+        'List the WhatsApp templates that can be sent, with their purpose and whether Meta has approved them. Use before choosing a template.',
+      inputSchema: descriptorToInputSchema(
+        LIST_WHATSAPP_TEMPLATES_INPUT_DESCRIPTOR,
+      ),
+    },
+    handler: async (args, config) => {
+      const body = args as Record<string, unknown>;
+      return callRestAPI(
+        config.baseUrl,
+        config.apiToken,
+        'arx-chat',
+        'list-whatsapp-templates',
+        body,
+      );
+    },
+  },
+
+  {
+    definition: {
+      name: 'select_whatsapp_template',
+      description:
+        'Choose which approved WhatsApp template to send when a free-form message cannot go out (e.g. the 24h window closed). Returns the template name and why it was chosen.',
+      inputSchema: descriptorToInputSchema(
+        SELECT_WHATSAPP_TEMPLATE_INPUT_DESCRIPTOR,
+      ),
+    },
+    handler: async (args, config) => {
+      const body = args as Record<string, unknown>;
+      return callRestAPI(
+        config.baseUrl,
+        config.apiToken,
+        'arx-chat',
+        'select-whatsapp-template',
         body,
       );
     },

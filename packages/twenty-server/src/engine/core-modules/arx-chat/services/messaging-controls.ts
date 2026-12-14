@@ -14,6 +14,11 @@ import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/servic
 import { WhatsappOutboundRateLimiterService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-outbound-rate-limiter.service';
 import { WhatsappUnipileMessagingService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-unipile-messaging.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
+import {
+  type CandidateChatSendOutcome,
+  DO_NOT_RESPOND_REASON,
+  isDoNotRespondReply,
+} from 'src/engine/core-modules/arx-chat/utils/candidate-chat-send-outcome.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import {
@@ -189,7 +194,7 @@ export class MessagingControls {
     chatControl: ChatControlsObjType,
     apiToken: string,
     isChatEnabled?: boolean,
-  ) {
+  ): Promise<CandidateChatSendOutcome> {
     try {
       console.log(
         'Called sendWhatsappMessage ToCandidate to send message via any whatsapp api::',
@@ -207,7 +212,7 @@ export class MessagingControls {
           messageText,
         );
 
-        return;
+        return { sent: false, reason: DO_NOT_RESPOND_REASON };
       }
 
       console.log(
@@ -224,7 +229,7 @@ export class MessagingControls {
           'Candidate node not found, cannot proceed with sending the message',
         );
 
-        return;
+        return { sent: false, reason: 'Candidate not found' };
       }
 
       const whatappUpdateMessageObj = await new FilterCandidates(
@@ -255,7 +260,7 @@ export class MessagingControls {
           'Found a #DONTRESPOND# message and SAVE_DONTRESPOND_MESSAGES is false, so not saving or sending any message',
         );
 
-        return;
+        return { sent: false, reason: DO_NOT_RESPOND_REASON };
       }
 
       if (
@@ -270,7 +275,7 @@ export class MessagingControls {
           whatappUpdateMessageObj.messages[0].content,
         );
 
-        return;
+        return { sent: false, reason: 'The candidate chat produced no message.' };
       }
 
       if (whatappUpdateMessageObj.messages[0].content || messageText) {
@@ -278,7 +283,7 @@ export class MessagingControls {
           process.env.WHATSAPP_ENABLED === 'true' &&
           (isChatEnabled === undefined || isChatEnabled)
         ) {
-          await this.sendWhatsappMessage(
+          const result = await this.sendWhatsappMessage(
             whatappUpdateMessageObj,
             candidate,
             candidateJob,
@@ -286,15 +291,34 @@ export class MessagingControls {
             chatControl,
             apiToken,
           );
+
+          return result.status === 'success'
+            ? { sent: true }
+            : { sent: false, reason: result.message };
         } else {
           console.log(
             'Whatsapp is not enabled, so not sending message:',
             whatappUpdateMessageObj.messages[0].content,
           );
+
+          return {
+            sent: false,
+            reason: 'Outbound chat is disabled for this workspace.',
+          };
         }
       }
+
+      return { sent: false, reason: 'The candidate chat produced no message.' };
     } catch (error) {
       console.log('Error in sendWhatsappMessageToCandidate:', error);
+
+      return {
+        sent: false,
+        reason:
+          error instanceof Error
+            ? error.message
+            : 'Error sending WhatsApp message',
+      };
     }
   }
 
@@ -349,7 +373,12 @@ export class MessagingControls {
     chatControl: ChatControlsObjType,
     apiToken: string,
     channelOverride?: string,
-  ): Promise<{ status: 'success' | 'failed'; message?: string }> {
+  ): Promise<{
+    status: 'success' | 'failed';
+    message?: string;
+    // Nothing was sent, and nothing failed: the reply was suppressed on purpose
+    suppressed?: boolean;
+  }> {
     try {
       // Single outbound kill switch: covers every channel below (official,
       // Baileys, ext-sock, Unipile, LinkedIn, email).
@@ -358,19 +387,19 @@ export class MessagingControls {
           'CHAT_KILL_SWITCH=outbound: skipping outbound chat message send',
         );
 
-        return { status: 'success' };
+        return { status: 'success', suppressed: true };
       }
 
-      if (
-        whatappUpdateMessageObj.messages[0].content.includes('#DONTRESPOND#') ||
-        whatappUpdateMessageObj.messages[0].content.includes('DONTRESPOND') ||
-        whatappUpdateMessageObj.messages[0]?.content?.includes('DONOTRESPOND')
-      ) {
+      if (isDoNotRespondReply(whatappUpdateMessageObj.messages[0]?.content)) {
         console.log(
           'Found a #DONTRESPOND# message in STAGE 2, so not sending any message',
         );
 
-        return { status: 'success' };
+        return {
+          status: 'success',
+          suppressed: true,
+          message: DO_NOT_RESPOND_REASON,
+        };
       }
 
       // Simulation: record the outbound row and stop before any provider call,

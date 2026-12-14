@@ -217,7 +217,15 @@ export const CandidateDrawerConversationTab = ({
             />
           )}
           {deliveryStatus === 'failed' && (
-            <Tag color="red" text="Not delivered" />
+            <Tag
+              color="red"
+              text={
+                message.deliveryFailureReason ===
+                'reengagement_window_closed'
+                  ? 'Not delivered: 24h window closed'
+                  : 'Not delivered'
+              }
+            />
           )}
           {message.id === latestReceivedMessageId && intentLabel !== null && (
             <Tag color="sky" text={`Classified: ${intentLabel}`} />

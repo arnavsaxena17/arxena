@@ -45,6 +45,12 @@ import { UnipileWebhookService } from 'src/engine/core-modules/arx-chat/services
 import { VoiceCallService } from 'src/engine/core-modules/arx-chat/services/voice-call/voice-call.service';
 import { WorkflowApprovalModule } from 'src/engine/core-modules/arx-chat/services/workflow-approval/workflow-approval.module';
 import { WhatsappOutboundRateLimiterService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-outbound-rate-limiter.service';
+import { WhatsappReadReceiptService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-read-receipt.service';
+import { WhatsappTemplateSenderService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-sender.service';
+import { WhatsappTemplateSelectorService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-selector.service';
+import { WhatsappRecruiterNotifierService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-recruiter-notifier.service';
+import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
+import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.module';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { ApiKeyModule } from 'src/engine/core-modules/api-key/api-key.module';
 import { CandidateAvatarModule } from 'src/engine/core-modules/candidate-avatar/candidate-avatar.module';
@@ -145,6 +151,7 @@ const conditionalImports = isWorker
     OutreachCommandModule,
     WorkflowApprovalModule,
     OrgChartModule,
+    AiChatModule,
     TypeORMModule,
     TypeOrmModule.forFeature([WorkspaceEntity]),
     TypeOrmModule.forFeature([DataSourceEntity]),
@@ -197,6 +204,11 @@ const conditionalImports = isWorker
     UnipileWebhookProcessor,
     WorkspaceMemberUnipileService,
     WhatsappOutboundRateLimiterService,
+    WhatsappReadReceiptService,
+    WhatsappTemplateSenderService,
+    WhatsappTemplateSelectorService,
+    WhatsappRecruiterNotifierService,
+    WhatsappReengagementService,
     MemberLinkedinUnipileConnectionService,
     ExtensionUnipileConnectionStatusService,
     WhatsappUnipileRequestService,
@@ -219,6 +231,9 @@ const conditionalImports = isWorker
     CandidateEngagementArx,
     WhatsAppMonitoringUnifiedService,
     LinkedInUnipileMonitoringService,
+    WhatsappTemplateSenderService,
+    WhatsappTemplateSelectorService,
+    WhatsappReengagementService,
   ],
 })
 export class ArxChatAgentModule {}

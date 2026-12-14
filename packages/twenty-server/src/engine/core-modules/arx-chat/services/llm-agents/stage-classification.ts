@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { PromptingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/prompting-agents';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
+import { toChatCompletionResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-chat-completion-response-format.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 const conversationStageSchema = z.object({
@@ -34,7 +34,7 @@ Priority when several fit: CANDIDATE_OPTED_OUT > WRONG_CONTACT > CANDIDATE_DECLI
 export class StageWiseClassification {
   constructor(
     private readonly workspaceQueryService: WorkspaceQueryService,
-    private readonly staticGraphQLService : StaticGraphQLService,
+    private readonly staticGraphQLService: StaticGraphQLService,
   ) {}
 
   async getChatPromptFromWorksPageMember(
@@ -84,7 +84,6 @@ export class StageWiseClassification {
     const humanReadableConversation =
       generateHumanReadableConversation(mostRecentMessageArr);
 
-
     // mostRecentMessageArr[0] = { role: 'system', content: stagePrompt };
     const messagesToLLM: ChatCompletionMessageParam[] = [
       {
@@ -99,23 +98,27 @@ export class StageWiseClassification {
 
     const workspaceId =
       await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-    const llmClients =
-      await this.workspaceQueryService.initializeLLMClients(workspaceId);
+    const chatClient =
+      await this.workspaceQueryService.getWorkspaceChatCompletionClient(
+        workspaceId,
+      );
 
-    if (!llmClients || !llmClients.openAIclient) {
-      console.error('OpenAI client not initialized properly');
+    if (!chatClient) {
+      console.error(
+        'No chat-completions provider is configured for this workspace; skipping stage classification',
+      );
+
       return null;
     }
 
-    const { openAIclient } = llmClients;
-
     try {
-      const completion = await openAIclient.chat.completions.create({
-        model: 'gpt-6-luna',
+      const completion = await chatClient.client.chat.completions.create({
+        model: chatClient.model,
         messages: messagesToLLM,
-        response_format: toOpenAiJsonSchemaResponseFormat(
+        response_format: toChatCompletionResponseFormat(
           conversationStageSchema,
           'conversationStage',
+          chatClient.supportsStructuredOutputs,
         ),
       });
 
@@ -154,7 +157,10 @@ export class StageWiseClassification {
         return null;
       }
     } catch (error) {
-      console.error('Error calling OpenAI API for stage classification:', error);
+      console.error(
+        'Error calling OpenAI API for stage classification:',
+        error,
+      );
       return null;
     }
   }

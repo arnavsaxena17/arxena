@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import * as fs from 'fs';
-import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
+import { toChatCompletionResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-chat-completion-response-format.util';
 import * as path from 'path';
 import {
   findManyAttachmentsQuery,
@@ -203,10 +203,19 @@ export class CandidateDataProcessorService {
   ): Promise<ProcessedCandidate[]> {
     console.log(`Processing ${candidates.length} candidates with LLM`);
 
-    const { openAIclient: openaiClient } =
-      await this.workspaceQueryService.initializeLLMClients(
+    const chatClient =
+      await this.workspaceQueryService.getWorkspaceChatCompletionClient(
         await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken),
       );
+
+    if (!chatClient) {
+      console.log(
+        'No chat-completions provider is configured for this workspace; skipping candidate data extraction',
+      );
+
+      return [];
+    }
+
     const BATCH_SIZE = 5; // Process 5 candidates at a time to avoid rate limits
     const DELAY_BETWEEN_BATCHES = 1000; // 1 second delay between batches
 
@@ -235,8 +244,8 @@ export class CandidateDataProcessorService {
           }
 
           // Use OpenAI to extract structured data
-          const completion = await openaiClient.chat.completions.create({
-            model: 'gpt-6-luna',
+          const completion = await chatClient.client.chat.completions.create({
+            model: chatClient.model,
             messages: [
               {
                 role: 'system',
@@ -245,9 +254,10 @@ export class CandidateDataProcessorService {
               },
               { role: 'user', content: processedData.prompt },
             ],
-            response_format: toOpenAiJsonSchemaResponseFormat(
+            response_format: toChatCompletionResponseFormat(
               candidateExtractionSchema,
               'candidateExtraction',
+              chatClient.supportsStructuredOutputs,
             ),
           });
 

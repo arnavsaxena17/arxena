@@ -2,6 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 
 import { WhatsappUnipileRequestService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile-request.service';
+import {
+  hasSystemMetaWhatsappCredentials,
+  resolveUseSystemMetaAccount,
+} from 'src/engine/core-modules/arx-chat/utils/meta-whatsapp-account.util';
 import { WhatsAppHealthStatus } from 'src/engine/core-modules/arx-chat/dtos/whatsapp-monitoring/whatsapp-health-status.dto';
 import { WhatsAppSessionStats } from 'src/engine/core-modules/arx-chat/dtos/whatsapp-monitoring/whatsapp-session-stats.dto';
 import { WhatsAppSessions } from 'src/engine/core-modules/arx-chat/dtos/whatsapp-monitoring/whatsapp-sessions.dto';
@@ -67,7 +71,9 @@ export class WhatsAppMonitoringUnifiedService {
     return this.buildVendorSessionStats(workspace);
   }
 
-  async getWhatsAppSessions(workspace: WorkspaceEntity): Promise<WhatsAppSessions> {
+  async getWhatsAppSessions(
+    workspace: WorkspaceEntity,
+  ): Promise<WhatsAppSessions> {
     const fromBaileys = await this.tryBaileysSessions();
     if (fromBaileys) {
       return fromBaileys;
@@ -328,18 +334,15 @@ export class WhatsAppMonitoringUnifiedService {
       keys.whatsapp_key ||
       process.env.DEFAULT_WHATSAPP_CLIENT ||
       'whatsapp-unipile';
-    const prefersUnipile = defaultClient
-      .toLowerCase()
-      .includes('unipile');
+    const prefersUnipile = defaultClient.toLowerCase().includes('unipile');
 
     if (!prefersUnipile) {
       return null;
     }
 
     try {
-      const result = await this.whatsappUnipileRequestService.getAllAccounts(
-        workspace,
-      );
+      const result =
+        await this.whatsappUnipileRequestService.getAllAccounts(workspace);
       const accounts = (result?.accounts ?? []) as UnipileAccountRow[];
       return accounts;
     } catch (err) {
@@ -491,17 +494,31 @@ export class WhatsAppMonitoringUnifiedService {
 
     const hasToken = !!keys.facebook_whatsapp_api_token?.trim();
     const hasPhoneId = !!keys.facebook_whatsapp_phone_number_id?.trim();
+    const usesSystemMetaAccount = resolveUseSystemMetaAccount(
+      keys.use_system_meta_account,
+    );
+    const hasSystemMetaCredentials = hasSystemMetaWhatsappCredentials();
 
-    if (!prefersMeta && !(hasToken && hasPhoneId)) {
+    // A workspace on the shared Meta account has no credentials of its own, so
+    // the instance credentials decide whether the channel is live.
+    const isMetaConfigured = usesSystemMetaAccount
+      ? hasSystemMetaCredentials
+      : hasToken && hasPhoneId;
+
+    if (!prefersMeta && !isMetaConfigured) {
       return null;
     }
 
-    if (!hasToken || !hasPhoneId) {
+    if (!isMetaConfigured) {
       return null;
     }
 
     return {
-      recruiterId: `meta:${keys.facebook_whatsapp_phone_number_id}`,
+      recruiterId: `meta:${
+        usesSystemMetaAccount
+          ? process.env.FACEBOOK_WHATSAPP_PHONE_NUMBER_ID?.trim()
+          : keys.facebook_whatsapp_phone_number_id
+      }`,
       lastActivity: new Date().toISOString(),
       connectionCount: 1,
       isActive: true,

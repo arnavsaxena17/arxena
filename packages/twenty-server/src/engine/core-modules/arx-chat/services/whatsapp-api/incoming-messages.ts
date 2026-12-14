@@ -16,7 +16,14 @@ import { UnipileMessageWebhook } from '../../types/unipile-webhook.types';
 import { EngagedCandidateQueueService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/engaged-candidate-queue.service';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
+import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
 import { buildIncomingAttachmentChatReply } from 'src/engine/core-modules/arx-chat/utils/unipile-attachment-message.util';
+import {
+  classifyWhatsappSendFailure,
+  isTemplateRetryableFailure,
+  type WhatsappSendFailure,
+} from 'src/engine/core-modules/arx-chat/utils/whatsapp-send-failure.util';
+import { resolveUseSystemMetaAccount } from 'src/engine/core-modules/arx-chat/utils/meta-whatsapp-account.util';
 import { OutreachCommandMaterializeService } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
 import { LinkedinProviderIdStoreService } from 'src/engine/core-modules/linkedin-profile-runtime/services/linkedin-provider-id.store';
 import { shouldMatchLinkedinWebhookBySalesNavigatorProviderId } from 'src/engine/core-modules/arx-chat/utils/should-match-linkedin-webhook-by-sales-navigator-provider-id.util';
@@ -50,7 +57,36 @@ export class IncomingWhatsappMessages {
     private readonly gtmInboundReplyWindowService?: OutreachInboundReplyWindowService,
     private readonly _gtmCommandMaterializeService?: OutreachCommandMaterializeService,
     private readonly linkedinProviderIdStore?: LinkedinProviderIdStoreService,
+    private readonly whatsappReengagementService?: WhatsappReengagementService,
   ) {}
+
+  // A rejected send is recovered off the webhook path: the template retry and
+  // the recruiter alert both make network calls, and Meta only needs the 200.
+  private async recoverRejectedSend(input: {
+    workspaceId: string;
+    candidateId: string;
+    failedMessageId: string;
+    failedMessageText?: string;
+    failure: WhatsappSendFailure;
+    apiToken: string;
+  }): Promise<void> {
+    if (!this.whatsappReengagementService) {
+      return;
+    }
+
+    try {
+      const result = await this.whatsappReengagementService.recover(input);
+
+      console.log(
+        `WhatsApp re-engagement for candidate ${input.candidateId}: ${result.action} (${result.detail})`,
+      );
+    } catch (error) {
+      console.error(
+        `WhatsApp re-engagement failed for candidate ${input.candidateId}:`,
+        error,
+      );
+    }
+  }
 
   async queueCandidateForEngagement(
     candidateId: string,
@@ -624,14 +660,8 @@ export class IncomingWhatsappMessages {
       JSON.stringify(payload, null, 2),
     );
 
-    const {
-      sender,
-      account_info,
-      message,
-      message_id,
-      chat_id,
-      account_id,
-    } = payload;
+    const { sender, account_info, message, message_id, chat_id, account_id } =
+      payload;
 
     const normalizeLinkedinIdentifier = (value: string): string => {
       if (!value) {
@@ -748,8 +778,7 @@ export class IncomingWhatsappMessages {
       senderProviderId: sender.attendee_provider_id,
       senderIdentifierId: incomingSenderIdentifierId,
       senderSlug:
-        incomingSenderIdentifierId.split('/').pop()?.replace(/\?.*$/, '') ||
-        '',
+        incomingSenderIdentifierId.split('/').pop()?.replace(/\?.*$/, '') || '',
     });
 
     if (person.length === 0) {
@@ -795,7 +824,8 @@ export class IncomingWhatsappMessages {
       recentMessageQuery,
     );
 
-    const recentMessage = (await this.workspaceQueryService.executeWorkspaceRawQuery(
+    const recentMessage =
+      (await this.workspaceQueryService.executeWorkspaceRawQuery(
         recentMessageQuery,
         [],
         workspaceId,
@@ -805,34 +835,36 @@ export class IncomingWhatsappMessages {
 
     const normalizedRecipientIdentifierId = incomingRecipientIdentifierId;
 
-    const isMessageDuplicate = recentMessage.some((msg: Record<string, unknown>) => {
-      // A webhook redelivery carries the same message_id; treat that as the
-      // authoritative duplicate signal now that the phone columns are unused.
-      if (
-        message_id &&
-        msg.externalMessageId &&
-        String(msg.externalMessageId).includes(message_id)
-      ) {
-        return true;
-      }
+    const isMessageDuplicate = recentMessage.some(
+      (msg: Record<string, unknown>) => {
+        // A webhook redelivery carries the same message_id; treat that as the
+        // authoritative duplicate signal now that the phone columns are unused.
+        if (
+          message_id &&
+          msg.externalMessageId &&
+          String(msg.externalMessageId).includes(message_id)
+        ) {
+          return true;
+        }
 
-      const normalizedPhoneFrom = normalizeLinkedinIdentifier(
-        String(msg.phoneFrom ?? ''),
-      );
-      const normalizedPhoneTo = normalizeLinkedinIdentifier(
-        String(msg.phoneTo ?? ''),
-      );
+        const normalizedPhoneFrom = normalizeLinkedinIdentifier(
+          String(msg.phoneFrom ?? ''),
+        );
+        const normalizedPhoneTo = normalizeLinkedinIdentifier(
+          String(msg.phoneTo ?? ''),
+        );
 
-      const messageMatches = msg.message === message;
-      const senderMatches =
-        normalizedPhoneFrom === incomingSenderIdentifierId ||
-        normalizedPhoneTo === incomingSenderIdentifierId;
-      const recipientMatches =
-        normalizedPhoneFrom === normalizedRecipientIdentifierId ||
-        normalizedPhoneTo === normalizedRecipientIdentifierId;
+        const messageMatches = msg.message === message;
+        const senderMatches =
+          normalizedPhoneFrom === incomingSenderIdentifierId ||
+          normalizedPhoneTo === incomingSenderIdentifierId;
+        const recipientMatches =
+          normalizedPhoneFrom === normalizedRecipientIdentifierId ||
+          normalizedPhoneTo === normalizedRecipientIdentifierId;
 
-      return messageMatches && senderMatches && recipientMatches;
-    });
+        return messageMatches && senderMatches && recipientMatches;
+      },
+    );
 
     if (isMessageDuplicate) {
       console.log(
@@ -1005,13 +1037,20 @@ export class IncomingWhatsappMessages {
             incomingRecipientIdentifierId?.toLowerCase() ?? '';
           const senderNeedle = incomingSenderIdentifierId?.toLowerCase() ?? '';
 
+          const usesSystemMetaAccount = resolveUseSystemMetaAccount(
+            workspaceKeys.use_system_meta_account,
+          );
+
           const matchesRecipient =
             recipientNeedle.length > 0 &&
             (incomingRecipientIdentifierId?.includes('linkedin')
               ? workspaceKeys.linkedin_url
                   ?.toLowerCase()
                   .includes(recipientNeedle)
-              : workspaceKeys.facebook_whatsapp_phone_number_id
+              : (usesSystemMetaAccount
+                  ? process.env.FACEBOOK_WHATSAPP_PHONE_NUMBER_ID
+                  : workspaceKeys.facebook_whatsapp_phone_number_id
+                )
                   ?.toLowerCase()
                   .includes(recipientNeedle)) === true;
 
@@ -1082,7 +1121,8 @@ export class IncomingWhatsappMessages {
             messageData,
           );
 
-          const recentMessage = (await this.workspaceQueryService.executeWorkspaceRawQuery(
+          const recentMessage =
+            (await this.workspaceQueryService.executeWorkspaceRawQuery(
               recentMessageQuery,
               [],
               workspaceId,
@@ -1092,17 +1132,19 @@ export class IncomingWhatsappMessages {
 
           // Check if current message matches any recent message
           if (recentMessage.length > 0 && messageData) {
-            const isMessageDuplicate = recentMessage.some((msg: Record<string, unknown>) => {
-              const messageMatches = msg.message === messageData?.body;
-              const senderMatches =
-                msg.phoneFrom === messageData?.from?.replace('@c.us', '') ||
-                msg.phoneTo === messageData?.from?.replace('@c.us', '');
-              const recipientMatches =
-                msg.phoneFrom === messageData?.to?.replace('@c.us', '') ||
-                msg.phoneTo === messageData?.to?.replace('@c.us', '');
+            const isMessageDuplicate = recentMessage.some(
+              (msg: Record<string, unknown>) => {
+                const messageMatches = msg.message === messageData?.body;
+                const senderMatches =
+                  msg.phoneFrom === messageData?.from?.replace('@c.us', '') ||
+                  msg.phoneTo === messageData?.from?.replace('@c.us', '');
+                const recipientMatches =
+                  msg.phoneFrom === messageData?.to?.replace('@c.us', '') ||
+                  msg.phoneTo === messageData?.to?.replace('@c.us', '');
 
-              return messageMatches && senderMatches && recipientMatches;
-            });
+                return messageMatches && senderMatches && recipientMatches;
+              },
+            );
 
             if (isMessageDuplicate) {
               console.log(
@@ -1125,9 +1167,8 @@ export class IncomingWhatsappMessages {
             senderIdentifierForWorkspace.length > 10 &&
             !senderIdentifierForWorkspace.includes('linkedin')
           ) {
-            senderIdentifierForWorkspace = senderIdentifierForWorkspace.slice(
-              -10,
-            );
+            senderIdentifierForWorkspace =
+              senderIdentifierForWorkspace.slice(-10);
           }
 
           let personQuery = '';
@@ -1138,7 +1179,8 @@ export class IncomingWhatsappMessages {
             personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."linkedinLinkPrimaryLinkUrl" ILIKE '%${senderIdentifierForWorkspace}%'`;
           }
 
-          const person = (await this.workspaceQueryService.executeWorkspaceRawQuery(
+          const person =
+            (await this.workspaceQueryService.executeWorkspaceRawQuery(
               personQuery,
               [],
               workspaceId,
@@ -1309,7 +1351,8 @@ export class IncomingWhatsappMessages {
       ORDER BY "updatedAt" DESC
       LIMIT 1`;
 
-    const recentMessage = (await this.workspaceQueryService.executeWorkspaceRawQuery(
+    const recentMessage =
+      (await this.workspaceQueryService.executeWorkspaceRawQuery(
         recentMessageQuery,
         [],
         workspaceId,
@@ -1339,19 +1382,27 @@ export class IncomingWhatsappMessages {
       );
     };
 
-    const isMessageDuplicate = recentMessage.some((msg: Record<string, unknown>) => {
-      const messageMatches = msg.message === message;
-      const senderMatches =
-        phoneDigitsMatch(msg.phoneFrom as string, normalizedPhoneNumber) ||
-        phoneDigitsMatch(msg.phoneTo as string, normalizedPhoneNumber) ||
-        phoneDigitsMatch(msg.phoneFrom as string, phoneNumberForLookup) ||
-        phoneDigitsMatch(msg.phoneTo as string, phoneNumberForLookup);
-      const recipientMatches =
-        phoneDigitsMatch(msg.phoneFrom as string, normalizedRecipientPhoneNumber) ||
-        phoneDigitsMatch(msg.phoneTo as string, normalizedRecipientPhoneNumber);
+    const isMessageDuplicate = recentMessage.some(
+      (msg: Record<string, unknown>) => {
+        const messageMatches = msg.message === message;
+        const senderMatches =
+          phoneDigitsMatch(msg.phoneFrom as string, normalizedPhoneNumber) ||
+          phoneDigitsMatch(msg.phoneTo as string, normalizedPhoneNumber) ||
+          phoneDigitsMatch(msg.phoneFrom as string, phoneNumberForLookup) ||
+          phoneDigitsMatch(msg.phoneTo as string, phoneNumberForLookup);
+        const recipientMatches =
+          phoneDigitsMatch(
+            msg.phoneFrom as string,
+            normalizedRecipientPhoneNumber,
+          ) ||
+          phoneDigitsMatch(
+            msg.phoneTo as string,
+            normalizedRecipientPhoneNumber,
+          );
 
-      return messageMatches && senderMatches && recipientMatches;
-    });
+        return messageMatches && senderMatches && recipientMatches;
+      },
+    );
 
     if (isMessageDuplicate) {
       return null;
@@ -1480,6 +1531,15 @@ export class IncomingWhatsappMessages {
       const messageStatus =
         requestBody?.entry[0]?.changes[0]?.value?.statuses[0]?.status;
 
+      // Meta accepts a free-form send and only rejects it here, so the error
+      // array is the only place the reason exists.
+      const statusError =
+        requestBody?.entry[0]?.changes[0]?.value?.statuses[0]?.errors?.[0];
+      const sendFailure =
+        messageStatus === 'failed'
+          ? classifyWhatsappSendFailure(statusError)
+          : null;
+
       console.log('This is the message statuse:', messageStatus);
       const variables = {
         filter: { externalMessageId: { ilike: `%${messageId}%` } },
@@ -1531,7 +1591,12 @@ export class IncomingWhatsappMessages {
       );
       const variablesToUpdateDeliveryStatus = {
         idToUpdate: response?.data?.data?.chatMessages?.edges[0]?.node?.id,
-        input: { whatsappDeliveryStatus: messageStatus },
+        input: {
+          whatsappDeliveryStatus: messageStatus,
+          ...(sendFailure
+            ? { deliveryFailureReason: sendFailure.reason }
+            : {}),
+        },
       };
 
       const responseOfDeliveryStatus =
@@ -1546,6 +1611,24 @@ export class IncomingWhatsappMessages {
         '---------------DELIVERY STATUS UPDATE DONE-----------------------',
       );
       // console.log(responseOfDeliveryStatus);
+
+      // A closed 24h window is the one failure a template can recover from.
+      // Everything else is left as a plain failed status.
+      if (sendFailure && isTemplateRetryableFailure(sendFailure)) {
+        const failedMessage =
+          response?.data?.data?.chatMessages?.edges[0]?.node;
+
+        if (failedMessage?.id && failedMessage?.candidateId) {
+          await this.recoverRejectedSend({
+            workspaceId,
+            candidateId: failedMessage.candidateId,
+            failedMessageId: failedMessage.id,
+            failedMessageText: failedMessage.message,
+            failure: sendFailure,
+            apiToken,
+          });
+        }
+      }
     } else if (requestBody?.entry[0]?.changes[0]?.value?.messages?.length > 0) {
       // to check if the incoming message is the message
       console.log(
@@ -1584,7 +1667,8 @@ export class IncomingWhatsappMessages {
             WHERE "externalMessageId" = $1 AND "message" = $2 LIMIT 1`;
 
           try {
-            const duplicateResult = (await this.workspaceQueryService.executeWorkspaceRawQuery(
+            const duplicateResult =
+              (await this.workspaceQueryService.executeWorkspaceRawQuery(
                 duplicateCheckQuery,
                 [externalMessageId, messageBody],
                 workspaceId,

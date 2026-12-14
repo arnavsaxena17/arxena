@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
 
@@ -6,7 +6,7 @@ import { useApiKeysState } from '@/arx-jd-upload/hooks/useApiKeysState';
 import { type ApiKey } from '@/arx-jd-upload/states/apiKeysState';
 import { SettingsTextInput } from '@/ui/input/components/SettingsTextInput';
 import { IconPencil } from 'twenty-ui/icon';
-import { Button } from 'twenty-ui/input';
+import { Button, Toggle } from 'twenty-ui/input';
 import { Section } from 'twenty-ui/layout';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 import { H2Title } from 'twenty-ui/typography';
@@ -29,6 +29,17 @@ const StyledButtonContainer = styled.div`
   gap: ${themeCssVariables.spacing[2]};
   justify-content: flex-end;
   margin-top: ${themeCssVariables.spacing[3]};
+`;
+
+const StyledToggleRow = styled.div`
+  align-items: center;
+  display: flex;
+  gap: ${themeCssVariables.spacing[2]};
+`;
+
+const StyledToggleLabel = styled.span`
+  color: ${themeCssVariables.font.color.secondary};
+  font-size: ${themeCssVariables.font.size.sm};
 `;
 
 type ApiKeyFieldConfig = {
@@ -149,11 +160,32 @@ export const ApiKeysForm = () => {
     title: string,
     description: string,
     fields: ApiKeyFieldConfig[],
+    extraContent?: ReactNode,
   ) => (
     <Section key={title}>
       <H2Title title={title} description={description} />
-      <StyledInputContainer>{fields.map(renderField)}</StyledInputContainer>
+      <StyledInputContainer>
+        {fields.map(renderField)}
+        {extraContent}
+      </StyledInputContainer>
     </Section>
+  );
+
+  const renderSystemMetaAccountToggle = () => (
+    <StyledToggleRow>
+      <Toggle
+        value={keys.use_system_meta_account === 'true'}
+        onChange={(checked) =>
+          handleChange('use_system_meta_account')(checked ? 'true' : 'false')
+        }
+        disabled={!isEditing}
+        toggleSize="small"
+        aria-label={t`Use System META account`}
+      />
+      <StyledToggleLabel>
+        {t`Use System META account (send through this instance's shared Meta credentials instead of the workspace ones above)`}
+      </StyledToggleLabel>
+    </StyledToggleRow>
   );
 
   if (isLoading) {
@@ -171,6 +203,7 @@ export const ApiKeysForm = () => {
         t`Messaging`,
         t`WhatsApp Unipile, web, and Meta Business API credentials.`,
         MESSAGING_FIELDS,
+        renderSystemMetaAccountToggle(),
       )}
       {renderGroup(
         t`Twilio`,

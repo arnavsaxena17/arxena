@@ -41,6 +41,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import axios from 'axios';
 import { sortCandidatesByLatestChatMessage } from 'src/engine/core-modules/arx-chat/utils/arx-chat-agent-utils';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
+import { type CandidateChatSendOutcome } from 'src/engine/core-modules/arx-chat/utils/candidate-chat-send-outcome.util';
 import {
   MessagingChannel,
   messagingChannelEquals,
@@ -292,7 +293,7 @@ export class CandidateEngagementArx {
     candidateJob: Project,
     chatControl: ChatControlsObjType,
     apiToken: string,
-  ) {
+  ): Promise<CandidateChatSendOutcome> {
     console.log(
       'Engagement Type for the candidate ::',
       candidate.name,
@@ -322,7 +323,8 @@ export class CandidateEngagementArx {
         'for candidate::',
         candidate.name,
       );
-      await new OpenAIArxMultiStepClient(
+
+      return await new OpenAIArxMultiStepClient(
         candidate,
         this.workspaceQueryService,
         this.staticGraphQLService,
@@ -342,6 +344,14 @@ export class CandidateEngagementArx {
       // }
     } catch (error) {
       console.log('This is the error in processCandidate', error);
+
+      return {
+        sent: false,
+        reason:
+          error instanceof Error
+            ? error.message
+            : 'Error processing the candidate chat',
+      };
     }
   }
   private async checkForStageTransitions(

@@ -1,0 +1,107 @@
+import {
+  DEFAULT_REENGAGEMENT_TEMPLATE,
+  getWhatsappTemplateEntry,
+  getWhatsappTemplatesByPurpose,
+  resolveTemplateParams,
+  WHATSAPP_TEMPLATE_REGISTRY,
+  type WhatsappTemplateContext,
+} from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
+
+const buildContext = (
+  overrides: Partial<WhatsappTemplateContext> = {},
+): WhatsappTemplateContext => ({
+  candidateFirstName: 'Rohit',
+  recruiterName: 'Arnav Saxena',
+  recruiterFirstName: 'Arnav',
+  recruiterJobTitle: 'Director',
+  recruiterCompanyName: 'Arxena',
+  recruiterCompanyDescription: 'a global recruitment firm',
+  jobPositionName: 'Senior Engineer',
+  jobLocation: 'Pune',
+  jobCode: 'MS23',
+  companyName: 'Tech Corp',
+  descriptionOneliner: 'a product company',
+  candidateSource: 'hiring_naukri',
+  videoInterviewLink: 'https://example.com/interview',
+  discussionDate: 'last week',
+  nextStep: 'a quick call',
+  availableDate: 'tomorrow',
+  ...overrides,
+});
+
+describe('WHATSAPP_TEMPLATE_REGISTRY', () => {
+  it('should have a unique name for every entry', () => {
+    const names = WHATSAPP_TEMPLATE_REGISTRY.map((entry) => entry.name);
+
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('should describe every template so the selector can choose', () => {
+    for (const entry of WHATSAPP_TEMPLATE_REGISTRY) {
+      expect(entry.description.length).toBeGreaterThan(0);
+      expect(entry.whenToUse.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('should include the default re-engagement template', () => {
+    expect(getWhatsappTemplateEntry(DEFAULT_REENGAGEMENT_TEMPLATE)).toBeDefined();
+  });
+});
+
+describe('resolveTemplateParams', () => {
+  it('should resolve one parameter per registry entry, in order', () => {
+    const entry = getWhatsappTemplateEntry('application03');
+
+    expect(entry).toBeDefined();
+
+    const params = resolveTemplateParams(entry!, buildContext());
+
+    expect(params).toHaveLength(entry!.params.length);
+    expect(params[0]).toBe('Rohit');
+    expect(params[1]).toBe('Arnav Saxena');
+  });
+
+  it('should apply the article transform the legacy copy expects', () => {
+    const entry = getWhatsappTemplateEntry(
+      'application03_any_source_passive_chat_any',
+    );
+    const params = resolveTemplateParams(entry!, buildContext());
+
+    // {{6}} is "a <role>" in the approved template
+    expect(params[5]).toBe('a Senior Engineer');
+  });
+
+  it('should map the raw source key to the label the template shows', () => {
+    const entry = getWhatsappTemplateEntry(
+      'application03_any_source_passive_chat_any',
+    );
+    const params = resolveTemplateParams(entry!, buildContext());
+
+    expect(params[8]).toBe('Naukri');
+  });
+
+  it('should never send an empty parameter, which Meta rejects', () => {
+    const entry = getWhatsappTemplateEntry('application03');
+    const params = resolveTemplateParams(
+      entry!,
+      buildContext({ candidateFirstName: '', recruiterName: '   ' }),
+    );
+
+    // A single space is the legacy fallback: Meta rejects an empty string but
+    // accepts a space, so the invariant is "not empty", not "not blank".
+    for (const param of params) {
+      expect(param.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('getWhatsappTemplatesByPurpose', () => {
+  it('should return only templates for the requested purpose', () => {
+    const reengagement = getWhatsappTemplatesByPurpose('reengagement');
+
+    expect(reengagement.length).toBeGreaterThan(0);
+    expect(reengagement.every((entry) => entry.purpose === 'reengagement')).toBe(
+      true,
+    );
+  });
+});

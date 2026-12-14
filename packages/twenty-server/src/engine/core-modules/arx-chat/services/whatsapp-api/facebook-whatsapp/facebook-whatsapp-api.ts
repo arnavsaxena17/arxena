@@ -47,14 +47,8 @@ export class FacebookWhatsappChatApi {
   ) {
     const workspaceId =
       await workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-    const whatsappAPIToken = await workspaceQueryService.getWorkspaceApiKey(
-      workspaceId,
-      'facebook_whatsapp_api_token',
-    );
-    const phoneNumberId = await workspaceQueryService.getWorkspaceApiKey(
-      workspaceId,
-      'facebook_whatsapp_phone_number_id',
-    );
+    const { apiToken: whatsappAPIToken, phoneNumberId } =
+      await workspaceQueryService.getMetaWhatsappCredentials(workspaceId);
 
     return {
       method: 'post',
@@ -73,15 +67,8 @@ export class FacebookWhatsappChatApi {
     );
     const workspaceId =
       await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-    const whatsappAPIToken =
-      await this.workspaceQueryService.getWorkspaceApiKey(
-        workspaceId,
-        'facebook_whatsapp_api_token',
-      );
-    const phoneNumberId = await this.workspaceQueryService.getWorkspaceApiKey(
-      workspaceId,
-      'facebook_whatsapp_phone_number_id',
-    );
+    const { apiToken: whatsappAPIToken, phoneNumberId } =
+      await this.workspaceQueryService.getMetaWhatsappCredentials(workspaceId);
     const fileName = path.basename(filePath);
     const contentType = await getContentTypeFromFileName(fileName);
     const formData = new FormData();
@@ -156,19 +143,12 @@ export class FacebookWhatsappChatApi {
   ) {
     const workspaceId =
       await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-    const whatsappAPIToken =
-      await this.workspaceQueryService.getWorkspaceApiKey(
-        workspaceId,
-        'facebook_whatsapp_api_token',
-      );
-    const phoneNumberId = await this.workspaceQueryService.getWorkspaceApiKey(
-      workspaceId,
-      'facebook_whatsapp_phone_number_id',
-    );
+    const { apiToken: whatsappAPIToken, phoneNumberId } =
+      await this.workspaceQueryService.getMetaWhatsappCredentials(workspaceId);
 
     if (!whatsappAPIToken || !phoneNumberId) {
       throw new Error(
-        'Missing facebook_whatsapp_api_token or facebook_whatsapp_phone_number_id for this workspace',
+        'Missing Meta WhatsApp credentials: set facebook_whatsapp_api_token and facebook_whatsapp_phone_number_id on the workspace, or enable use_system_meta_account to use the instance Meta account',
       );
     }
 
@@ -629,20 +609,11 @@ export class FacebookWhatsappChatApi {
     try {
       const workspaceId =
         await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-      const whatsappAPIToken =
-        await this.workspaceQueryService.getWorkspaceApiKey(
+      const { apiToken: whatsappAPIToken, assetId } =
+        await this.workspaceQueryService.getMetaWhatsappCredentials(
           workspaceId,
-          'facebook_whatsapp_api_token',
         );
-      const phoneNumberId = await this.workspaceQueryService.getWorkspaceApiKey(
-        workspaceId,
-        'facebook_whatsapp_phone_number_id',
-      );
-      const facebookWhatsappAssetId =
-        (await this.workspaceQueryService.getWorkspaceApiKey(
-          workspaceId,
-          'facebook_whatsapp_asset_id',
-        )) || '201570686381881';
+      const facebookWhatsappAssetId = assetId || '201570686381881';
 
       const config = {
         method: 'get',
@@ -691,7 +662,7 @@ export class FacebookWhatsappChatApi {
     mostRecentMessageArr: ChatHistoryItem[],
     chatControl: ChatControlsObjType,
     apiToken: string,
-  ) {
+  ): Promise<{ status: 'success' | 'failed'; message?: string }> {
     try {
       console.log('Sending message to whatsapp via facebook api', {
         messageType: whatappUpdateMessageObj.messageType,
@@ -718,7 +689,20 @@ export class FacebookWhatsappChatApi {
           console.log(
             'Candidate node not found, cannot proceed with sending the message',
           );
-          return;
+          return { status: 'failed', message: 'Candidate node not found' };
+        }
+
+        // Meta accepts the send and rejects it later on the status webhook, so
+        // a missing wamid here means the request itself was refused.
+        const wamId =
+          response?.data?.messages?.[0]?.id ?? response?.messages?.[0]?.id;
+
+        if (!wamId) {
+          return {
+            status: 'failed',
+            message:
+              'WhatsApp did not accept the message (no message id returned)',
+          };
         }
 
         const whatappUpdateMessageObjAfterWAMidUpdate =
@@ -726,7 +710,7 @@ export class FacebookWhatsappChatApi {
             this.workspaceQueryService,
             this.staticGraphQLService,
           ).updateChatHistoryObjCreateChatMessageObj(
-            response?.data?.messages[0]?.id || response.messages[0].id,
+            wamId,
             candidate,
             mostRecentMessageArr,
             chatControl,
@@ -741,11 +725,23 @@ export class FacebookWhatsappChatApi {
           whatappUpdateMessageObjAfterWAMidUpdate,
           apiToken,
         );
-      } else {
-        console.log('passing a human message so, going to trash it');
+
+        return { status: 'success' };
       }
+
+      console.log('passing a human message so, going to trash it');
+
+      return { status: 'success' };
     } catch (error) {
       console.log('Error sending message to WhatsApp via Facebook API:', error);
+
+      return {
+        status: 'failed',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Error sending message via Facebook API',
+      };
     }
   }
 

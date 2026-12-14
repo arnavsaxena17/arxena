@@ -5,6 +5,10 @@ import { type AiSdkPackage } from 'twenty-shared/ai';
 
 import { ConfigVariablesGroup } from 'src/engine/core-modules/twenty-config/enums/config-variables-group.enum';
 import { ConfigGroupHashService } from 'src/engine/core-modules/twenty-config/services/config-group-hash.service';
+import {
+  AI_SDK_OPENAI,
+  AI_SDK_OPENAI_COMPATIBLE,
+} from 'src/engine/metadata-modules/ai/ai-models/constants/ai-sdk-package.const';
 import { AiModelRole } from 'src/engine/metadata-modules/ai/ai-models/types/ai-model-role.enum';
 
 import {
@@ -435,6 +439,79 @@ export class AiModelRegistryService {
     return this.providerModelDefCache.get(modelId)?.providerName;
   }
 
+  // Legacy chat-completions call sites (candidate chat, classifiers) need a
+  // plain OpenAI SDK client. Resolve the workspace's configured model to the
+  // provider that serves it, so those call sites use the same credentials as
+  // the Ask AI agent instead of the deprecated per-workspace openaikey column.
+  async resolveOpenAiCompatibleProviderConfig({
+    modelId,
+    workspaceId,
+  }: {
+    modelId: string;
+    workspaceId: string;
+  }): Promise<{
+    apiKey: string;
+    baseUrl?: string;
+    model: string;
+    supportsStructuredOutputs: boolean;
+  } | null> {
+    this.ensureFresh();
+
+    const effectiveModelId = isAutoSelectModelId(modelId)
+      ? await this.resolveModelIdForWorkspace(modelId, workspaceId)
+      : modelId;
+
+    const providerDef = this.providerModelDefCache.get(effectiveModelId);
+
+    if (!providerDef) {
+      return null;
+    }
+
+    const { providerName, modelDef } = providerDef;
+    const baseProviderConfig = (this.resolvedProvidersCache ?? {})[
+      providerName
+    ];
+
+    if (!baseProviderConfig) {
+      return null;
+    }
+
+    if (
+      baseProviderConfig.npm !== AI_SDK_OPENAI &&
+      baseProviderConfig.npm !== AI_SDK_OPENAI_COMPATIBLE
+    ) {
+      return null;
+    }
+
+    let workspaceApiKey: string | null = null;
+
+    try {
+      workspaceApiKey =
+        await this.aiProviderCredentialsService.getApiKeyForWorkspace(
+          workspaceId,
+          providerName,
+        );
+    } catch (error) {
+      this.logger.warn(
+        `Could not read ${providerName} credential for workspace ${workspaceId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+
+    const apiKey = workspaceApiKey ?? baseProviderConfig.apiKey ?? '';
+
+    if (!apiKey) {
+      return null;
+    }
+
+    return {
+      apiKey,
+      baseUrl: baseProviderConfig.baseUrl,
+      model: modelDef.name,
+      supportsStructuredOutputs:
+        baseProviderConfig.supportsStructuredOutputs ?? true,
+    };
+  }
+
   private async resolveAutoSelectModelForWorkspace(
     requestedModelId: string,
     workspaceId: string,
@@ -462,7 +539,10 @@ export class AiModelRegistryService {
 
     // If the workspace has BYO keys but the default lists don't match,
     // fall back to "first BYO provider model in catalog".
-    for (const [candidateModelId, providerDef] of this.providerModelDefCache.entries()) {
+    for (const [
+      candidateModelId,
+      providerDef,
+    ] of this.providerModelDefCache.entries()) {
       if (await hasByoForProvider(providerDef.providerName)) {
         return candidateModelId;
       }
@@ -482,15 +562,18 @@ export class AiModelRegistryService {
 
     const apiKeyByProviderCache = new Map<string, boolean>();
 
-    const hasByoForProvider = async (providerName: string): Promise<boolean> => {
+    const hasByoForProvider = async (
+      providerName: string,
+    ): Promise<boolean> => {
       if (apiKeyByProviderCache.has(providerName)) {
         return apiKeyByProviderCache.get(providerName) ?? false;
       }
 
-      const hasByo = await this.aiProviderCredentialsService.hasApiKeyConfigured(
-        workspaceId,
-        providerName,
-      );
+      const hasByo =
+        await this.aiProviderCredentialsService.hasApiKeyConfigured(
+          workspaceId,
+          providerName,
+        );
 
       apiKeyByProviderCache.set(providerName, hasByo);
       return hasByo;
@@ -515,15 +598,18 @@ export class AiModelRegistryService {
     this.ensureFresh();
     const workspaceApiKeyByProviderCache = new Map<string, boolean>();
 
-    const hasByoForProvider = async (providerName: string): Promise<boolean> => {
+    const hasByoForProvider = async (
+      providerName: string,
+    ): Promise<boolean> => {
       if (workspaceApiKeyByProviderCache.has(providerName)) {
         return workspaceApiKeyByProviderCache.get(providerName) ?? false;
       }
 
-      const hasByo = await this.aiProviderCredentialsService.hasApiKeyConfigured(
-        workspaceId,
-        providerName,
-      );
+      const hasByo =
+        await this.aiProviderCredentialsService.hasApiKeyConfigured(
+          workspaceId,
+          providerName,
+        );
 
       workspaceApiKeyByProviderCache.set(providerName, hasByo);
       return hasByo;
@@ -558,10 +644,11 @@ export class AiModelRegistryService {
       );
     }
 
-    const workspaceApiKey = await this.aiProviderCredentialsService.getApiKeyForWorkspace(
-      workspaceId,
-      providerName,
-    );
+    const workspaceApiKey =
+      await this.aiProviderCredentialsService.getApiKeyForWorkspace(
+        workspaceId,
+        providerName,
+      );
 
     const providerConfig: AiProviderConfig = workspaceApiKey
       ? { ...baseProviderConfig, apiKey: workspaceApiKey }

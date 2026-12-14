@@ -1930,6 +1930,7 @@ export const graphQlToFetchChatMessages = `query FindManyChatMessages($filter: C
         updatedAt
         position
         whatsappDeliveryStatus
+        deliveryFailureReason
         externalMessageId
         phoneFrom
         createdAt

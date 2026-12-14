@@ -10,7 +10,7 @@ import {
   CandidateNode,
   ChatControlsObjType,
   ChatHistoryItem,
-  Project
+  Project,
 } from 'twenty-shared';
 
 import { CandidateEngagementArx } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement';
@@ -21,10 +21,10 @@ import { ToolCallingAgents } from 'src/engine/core-modules/arx-chat/services/llm
 import { MessagingControls } from 'src/engine/core-modules/arx-chat/services/messaging-controls';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
+import { type CandidateChatSendOutcome } from 'src/engine/core-modules/arx-chat/utils/candidate-chat-send-outcome.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
-const modelName = 'gpt-4o';
 // import { Transformations } from '../candidate-engagement/transformations';
 
 export class OpenAIArxMultiStepClient {
@@ -43,7 +43,7 @@ export class OpenAIArxMultiStepClient {
     chatControl: ChatControlsObjType,
     apiToken: string,
     isChatEnabled = true,
-  ) {
+  ): Promise<CandidateChatSendOutcome> {
     try {
       const newSystemPrompt = await new CandidateEngagementArx(
         this.workspaceQueryService,
@@ -57,7 +57,10 @@ export class OpenAIArxMultiStepClient {
           'New System Prompt is null, so returning as it is.FUCK FUCK',
         );
 
-        return;
+        return {
+          sent: false,
+          reason: 'No system prompt was available for this stage.',
+        };
       }
       const updatedMostRecentMessagesBasedOnNewSystemPrompt: ChatHistoryItem[] =
         await new FilterCandidates(
@@ -92,10 +95,16 @@ export class OpenAIArxMultiStepClient {
           'Response message from get Human LikeResponse Message From LLM is null, so returning as it is',
         );
 
-        return mostRecentMessageArr;
+        return {
+          sent: false,
+          reason: 'The candidate chat model returned no reply.',
+        };
       }
+
+      let toolCallOutcome: CandidateChatSendOutcome | null = null;
+
       if (responseMessage?.tool_calls && isChatEnabled) {
-        mostRecentMessageArr =
+        const toolCallResult =
           await this.addResponseAndToolCallsToMessageHistory(
             responseMessage,
             candidateJob,
@@ -104,6 +113,9 @@ export class OpenAIArxMultiStepClient {
             apiToken,
             isChatEnabled,
           );
+
+        mostRecentMessageArr = toolCallResult.messages;
+        toolCallOutcome = toolCallResult.outcome;
       }
       console.log(
         'Sending message to candidate from addResponseAndToolCallsToMessageHistory_stage1',
@@ -113,7 +125,7 @@ export class OpenAIArxMultiStepClient {
         'Message text in stage 1 received based on which we will decide whether to send message or not::',
         mostRecentMessageArr.slice(-1)[0].content,
       );
-      await new MessagingControls(
+      const stageOneOutcome = await new MessagingControls(
         this.workspaceQueryService,
         this.staticGraphQLService,
         this.workspaceMemberUnipileService,
@@ -128,10 +140,26 @@ export class OpenAIArxMultiStepClient {
         isChatEnabled,
       );
 
-      return mostRecentMessageArr;
+      // A tool-call follow-up that went out is a sent turn even when the first
+      // reply was suppressed
+      if (stageOneOutcome.sent || toolCallOutcome?.sent) {
+        return { sent: true };
+      }
+
+      return stageOneOutcome;
     } catch (error) {
-      console.log( 'There has been an error in runCandidateFacingAgentsAlongWithToolCalls::', error );
-      return mostRecentMessageArr;
+      console.log(
+        'There has been an error in runCandidateFacingAgentsAlongWithToolCalls::',
+        error,
+      );
+
+      return {
+        sent: false,
+        reason:
+          error instanceof Error
+            ? error.message
+            : 'Error running the candidate chat',
+      };
     }
   }
 
@@ -145,26 +173,23 @@ export class OpenAIArxMultiStepClient {
       const MAX_ATTEMPTS = 3;
       const workspaceId =
         await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-      const openAiKey =
-        (await this.workspaceQueryService.getWorkspaceApiKey(
+      const chatClient =
+        await this.workspaceQueryService.getWorkspaceChatCompletionClient(
           workspaceId,
-          'openaikey',
-        ))?.trim() ?? '';
-      if (!openAiKey) {
+        );
+
+      if (!chatClient) {
         console.log(
-          'getHumanLikeResponseMessageFromLLM: OpenAI API key is not configured for this workspace; skipping LLM call',
+          'getHumanLikeResponseMessageFromLLM: no chat-completions provider is configured for this workspace; skipping LLM call',
         );
 
         return null;
       }
-      const { openAIclient } =
-        await this.workspaceQueryService.initializeLLMClients(workspaceId);
 
       console.log('mostRecentMessageArr:::', mostRecentMessageArr);
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-        // @ts-expect-error
-        const response = await openAIclient.chat.completions.create({
-          model: modelName,
+        const response = await chatClient.client.chat.completions.create({
+          model: chatClient.model,
           messages: this.buildChatCompletionMessages(mostRecentMessageArr),
           tools: tools,
           tool_choice: 'auto',
@@ -215,7 +240,10 @@ export class OpenAIArxMultiStepClient {
     chatControl: ChatControlsObjType,
     apiToken: string,
     isChatEnabled = true,
-  ): Promise<ChatHistoryItem[]> {
+  ): Promise<{
+    messages: ChatHistoryItem[];
+    outcome: CandidateChatSendOutcome | null;
+  }> {
     try {
       const toolCalls = responseMessage?.tool_calls;
 
@@ -226,12 +254,21 @@ export class OpenAIArxMultiStepClient {
       );
       const workspaceId =
         await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-      const { openAIclient } =
-        await this.workspaceQueryService.initializeLLMClients(workspaceId);
+      const chatClient =
+        await this.workspaceQueryService.getWorkspaceChatCompletionClient(
+          workspaceId,
+        );
+
+      if (!chatClient) {
+        console.log(
+          'addResponseAndToolCallsToMessageHistory: no chat-completions provider is configured for this workspace; skipping tool-call follow-up',
+        );
+
+        return { messages: mostRecentMessageArr, outcome: null };
+      }
 
       if (toolCalls) {
         for (const toolCall of toolCalls) {
-          // @ts-expect-error
           const functionName = toolCall.function.name;
 
           console.log('Function name is:', functionName);
@@ -242,7 +279,6 @@ export class OpenAIArxMultiStepClient {
             this.calendarEmailService,
           ).getAvailableFunctions(candidateJob, apiToken);
           const functionToCall = availableFunctions[functionName];
-          // @ts-expect-error
           const functionArgs = JSON.parse(toolCall.function.arguments);
           const responseFromFunction = await functionToCall(
             functionArgs,
@@ -264,9 +300,9 @@ export class OpenAIArxMultiStepClient {
           this.staticGraphQLService,
           this.workspaceMemberUnipileService,
           this.calendarEmailService,
-          ).getTools(candidateJob, chatControl);
-        const response = await openAIclient.chat.completions.create({
-          model: modelName,
+        ).getTools(candidateJob, chatControl);
+        const response = await chatClient.client.chat.completions.create({
+          model: chatClient.model,
           messages: this.buildChatCompletionMessages(mostRecentMessageArr),
           tools: tools,
           tool_choice: 'auto',
@@ -281,20 +317,23 @@ export class OpenAIArxMultiStepClient {
         );
         mostRecentMessageArr.push(response.choices[0].message);
         const firstStageMessageArr = mostRecentMessageArr.slice(-1);
+        let nestedOutcome: CandidateChatSendOutcome | null = null;
 
         if (response?.choices[0]?.message?.tool_calls) {
           console.log(
             'More Tool Calls inside of the addResponseAndToolCallsToMessageHistory. RECURSION Initiated:::: processorType::',
           );
-          mostRecentMessageArr =
-            await this.addResponseAndToolCallsToMessageHistory(
-              response.choices[0].message,
-              candidateJob,
-              mostRecentMessageArr,
-              chatControl,
-              apiToken,
-              isChatEnabled,
-            );
+          const nested = await this.addResponseAndToolCallsToMessageHistory(
+            response.choices[0].message,
+            candidateJob,
+            mostRecentMessageArr,
+            chatControl,
+            apiToken,
+            isChatEnabled,
+          );
+
+          mostRecentMessageArr = nested.messages;
+          nestedOutcome = nested.outcome;
         } else {
           console.log(
             'No Tool Calls received this in sub-response of the big response::',
@@ -307,7 +346,7 @@ export class OpenAIArxMultiStepClient {
             'Sending message to candidate from addResponseAndToolCallsToMessageHistory_stage2',
             messageArr_stage2,
           );
-          await new MessagingControls(
+          const stageTwoOutcome = await new MessagingControls(
             this.workspaceQueryService,
             this.staticGraphQLService,
             this.workspaceMemberUnipileService,
@@ -321,6 +360,13 @@ export class OpenAIArxMultiStepClient {
             apiToken,
             isChatEnabled,
           );
+
+          return {
+            messages: mostRecentMessageArr,
+            outcome: stageTwoOutcome.sent
+              ? stageTwoOutcome
+              : (nestedOutcome ?? stageTwoOutcome),
+          };
         } else {
           console.log(
             'The message we tried to send but sending is is ::',
@@ -328,15 +374,26 @@ export class OpenAIArxMultiStepClient {
             'processorType',
           );
         }
+
+        return { messages: mostRecentMessageArr, outcome: nestedOutcome };
       } else {
         console.log('No tool calls in response message');
       }
 
-      return mostRecentMessageArr;
+      return { messages: mostRecentMessageArr, outcome: null };
     } catch (error) {
       console.log('Error in addResponseAndToolCallsToMessageHistory:', error);
 
-      return mostRecentMessageArr;
+      return {
+        messages: mostRecentMessageArr,
+        outcome: {
+          sent: false,
+          reason:
+            error instanceof Error
+              ? error.message
+              : 'Error running the tool-call follow-up',
+        },
+      };
     }
   }
 

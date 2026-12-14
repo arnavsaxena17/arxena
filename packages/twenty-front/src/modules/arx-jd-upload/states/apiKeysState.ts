@@ -15,6 +15,7 @@ export type ApiKey = {
   linkedin_profile_id?: string;
   whatsapp_web_phone_number?: string;
   facebook_whatsapp_asset_id?: string;
+  use_system_meta_account?: string;
   is_chrome_extension_installed?: string;
   chrome_extension_id?: string;
   is_org_chart_enabled?: string;

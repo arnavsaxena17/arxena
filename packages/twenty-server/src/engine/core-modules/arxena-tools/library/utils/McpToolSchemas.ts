@@ -3429,3 +3429,55 @@ export const REFRESH_TABLE_DATA_INPUT_DESCRIPTOR: readonly McpInputFieldDescript
       required: false,
     },
   ] as const;
+
+/** Descriptor for list_whatsapp_templates tool input. */
+export const LIST_WHATSAPP_TEMPLATES_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
+  [] as const;
+
+/** Descriptor for select_whatsapp_template tool input. */
+export const SELECT_WHATSAPP_TEMPLATE_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
+  [
+    {
+      key: 'purpose',
+      type: 'string',
+      description:
+        'Why a template is needed: reengagement (24h window closed), first_contact, video_interview, meeting_scheduling, rejection, follow_up',
+      required: true,
+    },
+    {
+      key: 'failedMessage',
+      type: 'string',
+      description: 'The message that could not be sent, so intent is preserved',
+      required: false,
+    },
+    {
+      key: 'candidateFirstName',
+      type: 'string',
+      description: 'Candidate first name',
+      required: false,
+    },
+    {
+      key: 'jobPositionName',
+      type: 'string',
+      description: 'Role being discussed',
+      required: false,
+    },
+    {
+      key: 'companyName',
+      type: 'string',
+      description: 'Hiring company name',
+      required: false,
+    },
+    {
+      key: 'jobLocation',
+      type: 'string',
+      description: 'Job location',
+      required: false,
+    },
+    {
+      key: 'candidateSource',
+      type: 'string',
+      description: 'Where the candidate was sourced from',
+      required: false,
+    },
+  ] as const;

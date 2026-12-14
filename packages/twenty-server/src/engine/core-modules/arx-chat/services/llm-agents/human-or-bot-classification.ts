@@ -7,7 +7,7 @@ export class HumanLikeLLM {
 
   async checkIfResponseMessageSoundsHumanLike(
     responseMessage: { content: string | null },
-    apiToken,
+    apiToken: string,
   ) {
     let responseMessageType = 'seemsHumanMessage';
 
@@ -21,9 +21,18 @@ export class HumanLikeLLM {
       );
       const workspaceId =
         await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-      const { openAIclient } =
-        await this.workspaceQueryService.initializeLLMClients(workspaceId);
-      const modelName = 'gpt-6-luna';
+      const chatClient =
+        await this.workspaceQueryService.getWorkspaceChatCompletionClient(
+          workspaceId,
+        );
+
+      if (!chatClient) {
+        console.log(
+          'checkIfResponseMessageSoundsHumanLike: no chat-completions provider is configured for this workspace; assuming the message is human',
+        );
+
+        return responseMessageType;
+      }
 
       if (responseMessage?.content != null && responseMessage?.content != '') {
         const checkBotTypeMessages: ChatCompletionMessageParam[] = [
@@ -41,8 +50,8 @@ export class HumanLikeLLM {
             content: responseMessage.content || '',
           },
         ];
-        const response = await openAIclient.chat.completions.create({
-          model: modelName,
+        const response = await chatClient.client.chat.completions.create({
+          model: chatClient.model,
           messages: checkBotTypeMessages,
           response_format: { type: 'json_object' },
         });

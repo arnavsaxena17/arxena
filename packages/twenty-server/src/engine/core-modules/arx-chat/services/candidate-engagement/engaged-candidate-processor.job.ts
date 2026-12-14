@@ -10,13 +10,11 @@ import {
 } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
+import { ChatControlsObjType, isCandidateFlagTrue } from 'twenty-shared';
 import {
-  ChatControlsObjType,
-  chatControlType,
-  getCandidateChatControlValue,
-  isCandidateFlagTrue,
-  isChatControlCompleted,
-} from 'twenty-shared';
+  determineActiveChatControl,
+  resolveInterimChatControl,
+} from 'src/engine/core-modules/arx-chat/services/candidate-engagement/resolve-interim-chat-control.util';
 import { Process } from '../../../message-queue/decorators/process.decorator';
 import { Processor } from '../../../message-queue/decorators/processor.decorator';
 import { MessageQueue } from '../../../message-queue/message-queue.constants';
@@ -325,9 +323,10 @@ export class EngagedCandidateProcessor {
         const chatFlowOrder =
           candidateJob.chatFlowOrder ||
           this.chatFlowConfigBuilder.getDefaultChatFlowOrder();
-        const activeChatControl = this.determineActiveChatControl(
+        const activeChatControl = this.resolveInterimChatControl(
           candidateProfileData,
           chatFlowOrder,
+          chatControlType,
         );
 
         if (activeChatControl) {
@@ -335,7 +334,7 @@ export class EngagedCandidateProcessor {
             `Processing candidate ${candidateId} with chat control: ${activeChatControl.chatControlType}`,
           );
 
-          await candidateEngagement.processCandidate(
+          const outcome = await candidateEngagement.processCandidate(
             candidateProfileData,
             candidateJob,
             activeChatControl,
@@ -346,7 +345,8 @@ export class EngagedCandidateProcessor {
             actualWorkspaceId,
             candidateId,
             laneTurnId,
-            'sent',
+            outcome.sent ? 'sent' : 'failed',
+            outcome.reason,
           );
 
           this.logger.log(
@@ -355,6 +355,14 @@ export class EngagedCandidateProcessor {
         } else {
           this.logger.log(
             `No active chat control found for candidate ${candidateId}, skipping engagement`,
+          );
+
+          await this.settleLaneTurn(
+            actualWorkspaceId,
+            candidateId,
+            laneTurnId,
+            'failed',
+            'No active chat stage was found for this candidate.',
           );
         }
       };
@@ -675,38 +683,26 @@ export class EngagedCandidateProcessor {
     }
   }
 
+  // An interim prompt names the stage it belongs to. Honouring it is what makes
+  // a meeting-scheduling turn run the scheduling prompt instead of falling back
+  // to the first open stage (startChat), which is what a candidate who has
+  // already been screened would otherwise get.
+  private resolveInterimChatControl(
+    candidate: any,
+    chatFlowOrder: string[],
+    requestedChatControlType?: string,
+  ): ChatControlsObjType | null {
+    return resolveInterimChatControl(
+      candidate,
+      chatFlowOrder,
+      requestedChatControlType,
+    );
+  }
+
   private determineActiveChatControl(
     candidate: any,
     chatFlowOrder: string[],
   ): ChatControlsObjType | null {
-    // Determine which chat control should be active based on candidate's current state
-    for (const chatControlTypeValue of chatFlowOrder) {
-      if (
-        getCandidateChatControlValue(candidate, chatControlTypeValue) &&
-        !isChatControlCompleted(candidate, chatControlTypeValue)
-      ) {
-        return { chatControlType: chatControlTypeValue as chatControlType };
-      }
-    }
-
-    for (let index = 0; index < chatFlowOrder.length - 1; index++) {
-      const currentStage = chatFlowOrder[index];
-      const nextStage = chatFlowOrder[index + 1];
-
-      const isCurrentStageCompleted = isChatControlCompleted(
-        candidate,
-        currentStage,
-      );
-      const hasNextStageStarted = getCandidateChatControlValue(
-        candidate,
-        nextStage,
-      );
-
-      if (isCurrentStageCompleted && !hasNextStageStarted) {
-        return { chatControlType: nextStage as chatControlType };
-      }
-    }
-
-    return null;
+    return determineActiveChatControl(candidate, chatFlowOrder);
   }
 }

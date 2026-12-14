@@ -39,3 +39,30 @@ export const postWhatsappMessage = async ({
 
   return response;
 };
+
+// Blue ticks for the sender. Meta also marks earlier messages in the same
+// conversation as read, so one call per inbound batch is enough.
+export const markWhatsappMessageAsRead = async ({
+  credentials,
+  messageId,
+  timeoutMs,
+}: {
+  credentials: WhatsappGraphCredentials;
+  messageId: string;
+  timeoutMs?: number;
+}) => {
+  const response = await axios.post(
+    buildWhatsappMessagesUrl(credentials),
+    {
+      messaging_product: 'whatsapp',
+      status: 'read',
+      message_id: messageId,
+    },
+    {
+      headers: buildWhatsappAuthHeaders(credentials.apiToken),
+      ...(timeoutMs ? { timeout: timeoutMs } : {}),
+    },
+  );
+
+  return response;
+};

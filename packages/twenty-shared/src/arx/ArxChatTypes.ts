@@ -1641,6 +1641,8 @@ export interface MessageNode {
   phoneFrom: string;
   messageObj: any;
   whatsappDeliveryStatus: string;
+  // Why WhatsApp rejected the message, e.g. reengagement_window_closed
+  deliveryFailureReason?: string | null;
   typeOfMessage?: string | null;
   cursor?: string;
 }

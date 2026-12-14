@@ -12,12 +12,17 @@ import {
 } from 'typeorm';
 
 import { ApiKeyService } from 'src/engine/core-modules/api-key/services/api-key.service';
+import {
+  getSystemMetaWhatsappEnvCredentials,
+  resolveUseSystemMetaAccount,
+} from 'src/engine/core-modules/arx-chat/utils/meta-whatsapp-account.util';
 import { AccessTokenService } from 'src/engine/core-modules/auth/token/services/access-token.service';
 import { EmailService } from 'src/engine/core-modules/email/email.service';
 import { EnvironmentService } from 'src/engine/core-modules/environment/environment.service';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { DataSourceEntity } from 'src/engine/metadata-modules/data-source/data-source.entity';
+import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { type WorkspaceRepository } from 'src/engine/twenty-orm/repository/workspace.repository';
 import { TwentyORMGlobalManager } from 'src/engine/twenty-orm/twenty-orm-global.manager';
@@ -26,6 +31,8 @@ import { WorkspaceDataSourceService } from 'src/engine/workspace-datasource/work
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 import { WebSocketService } from 'src/modules/websocket/websocket.service';
 import { StaticGraphQLService } from '../graphql/static-graphql.service';
+
+const DEFAULT_CHAT_COMPLETION_MODEL = 'gpt-4o';
 
 const readTrimmedId = (value: unknown): string | undefined => {
   if (typeof value === 'string') {
@@ -58,15 +65,13 @@ export type WorkspaceIntegrationKeys = {
   whatsapp_web_phone_number?: string;
   facebook_whatsapp_app_id?: string;
   facebook_whatsapp_asset_id?: string;
+  use_system_meta_account?: string;
   is_chrome_extension_installed?: string;
   chrome_extension_id?: string;
   is_org_chart_enabled?: string;
 };
 
-const WORKSPACE_KEY_PROPERTY_BY_NAME: Record<
-  string,
-  keyof WorkspaceEntity
-> = {
+const WORKSPACE_KEY_PROPERTY_BY_NAME: Record<string, keyof WorkspaceEntity> = {
   openaikey: 'openaikey',
   twilio_account_sid: 'twilioAccountSid',
   twilioAccountSid: 'twilioAccountSid',
@@ -94,6 +99,8 @@ const WORKSPACE_KEY_PROPERTY_BY_NAME: Record<
   facebookWhatsappAppId: 'facebookWhatsappAppId',
   facebook_whatsapp_asset_id: 'facebookWhatsappAssetId',
   facebookWhatsappAssetId: 'facebookWhatsappAssetId',
+  use_system_meta_account: 'useSystemMetaAccount',
+  useSystemMetaAccount: 'useSystemMetaAccount',
   is_chrome_extension_installed: 'isChromeExtensionInstalled',
   isChromeExtensionInstalled: 'isChromeExtensionInstalled',
   chrome_extension_id: 'chromeExtensionId',
@@ -122,8 +129,8 @@ export class WorkspaceQueryService {
     private readonly staticGraphQLService: StaticGraphQLService,
     private readonly twentyORMGlobalManager: TwentyORMGlobalManager,
     private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
+    private readonly aiModelRegistryService: AiModelRegistryService,
   ) {}
-
 
   async getWorkspaceIdFromToken(apiToken: string) {
     if (!apiToken) {
@@ -136,11 +143,15 @@ export class WorkspaceQueryService {
       return validatedToken.workspace.id;
     } catch (error) {
       console.error('Error getting workspace ID from token:', error);
-      throw new Error(`Failed to get workspace ID from token: ${error.message}`);
+      throw new Error(
+        `Failed to get workspace ID from token: ${error.message}`,
+      );
     }
   }
 
-  async getWorkspaceMemberIdFromToken(apiToken: string): Promise<string | null> {
+  async getWorkspaceMemberIdFromToken(
+    apiToken: string,
+  ): Promise<string | null> {
     if (!apiToken) {
       return null;
     }
@@ -249,12 +260,17 @@ export class WorkspaceQueryService {
     }
     try {
       const validatedToken =
-      await this.accessTokenService.validateToken(apiToken);
-      console.log("This isthe validated name workspace:", validatedToken.workspace.displayName)
+        await this.accessTokenService.validateToken(apiToken);
+      console.log(
+        'This isthe validated name workspace:',
+        validatedToken.workspace.displayName,
+      );
       return validatedToken.workspace.displayName;
     } catch (error) {
       console.error('Error getting workspace name from token:', error);
-      throw new Error(`Failed to get workspace name from token: ${error.message}`);
+      throw new Error(
+        `Failed to get workspace name from token: ${error.message}`,
+      );
     }
   }
 
@@ -273,19 +289,78 @@ export class WorkspaceQueryService {
     }
   }
 
-
   async initializeLLMClients(workspaceId: string) {
-
     const openAIKey =
-      (await this.getWorkspaceApiKey(workspaceId, 'openaikey')) ||
-      '';
+      (await this.getWorkspaceApiKey(workspaceId, 'openaikey')) || '';
     const anthropicKey =
-      (await this.getWorkspaceApiKey(workspaceId, 'anthropicKey')) ||
-      '';
+      (await this.getWorkspaceApiKey(workspaceId, 'anthropicKey')) || '';
 
     return {
       openAIclient: new OpenAI({ apiKey: openAIKey }),
       anthropic: new Anthropic({ apiKey: anthropicKey }),
+    };
+  }
+
+  // Chat-completions client for the workspace's configured model. The Ask AI
+  // agent resolves credentials through the AI model registry (provider keys
+  // from env or the workspace's provider credential), so candidate-facing
+  // agents use the same path instead of the legacy `openaikey` column, which
+  // is empty on most workspaces.
+  async getWorkspaceChatCompletionClient(workspaceId: string): Promise<{
+    client: OpenAI;
+    model: string;
+    supportsStructuredOutputs: boolean;
+  } | null> {
+    const workspace = await this.workspaceRepository.findOne({
+      where: { id: workspaceId },
+      select: { id: true, fastModel: true, smartModel: true },
+    });
+
+    if (!workspace) {
+      return null;
+    }
+
+    const modelId = workspace.smartModel || workspace.fastModel;
+
+    if (modelId) {
+      try {
+        const providerConfig =
+          await this.aiModelRegistryService.resolveOpenAiCompatibleProviderConfig(
+            { modelId, workspaceId },
+          );
+
+        if (providerConfig) {
+          return {
+            client: new OpenAI({
+              apiKey: providerConfig.apiKey,
+              ...(providerConfig.baseUrl
+                ? { baseURL: providerConfig.baseUrl }
+                : {}),
+            }),
+            model: providerConfig.model,
+            supportsStructuredOutputs: providerConfig.supportsStructuredOutputs,
+          };
+        }
+      } catch (error) {
+        console.warn(
+          `Could not resolve a chat-completions provider for workspace ${workspaceId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    // Workspaces that still carry a legacy OpenAI key keep working even when
+    // no registry provider is configured.
+    const legacyOpenAiKey =
+      (await this.getWorkspaceApiKey(workspaceId, 'openaikey'))?.trim() ?? '';
+
+    if (!legacyOpenAiKey) {
+      return null;
+    }
+
+    return {
+      client: new OpenAI({ apiKey: legacyOpenAiKey }),
+      model: DEFAULT_CHAT_COMPLETION_MODEL,
+      supportsStructuredOutputs: true,
     };
   }
 
@@ -632,9 +707,11 @@ export class WorkspaceQueryService {
     tableName: string,
   ): Promise<boolean> {
     try {
-
       if (!schema || !tableName) {
-        console.error('checkIfTableExists: Invalid parameters:', { schema, tableName });
+        console.error('checkIfTableExists: Invalid parameters:', {
+          schema,
+          tableName,
+        });
         return false;
       }
 
@@ -654,7 +731,10 @@ export class WorkspaceQueryService {
       const exists = result[0]?.exists;
       return Boolean(exists);
     } catch (error) {
-      console.error(`checkIfTableExists: Error checking if table ${tableName} exists in schema ${schema}:`, error);
+      console.error(
+        `checkIfTableExists: Error checking if table ${tableName} exists in schema ${schema}:`,
+        error,
+      );
       return false;
     }
   }
@@ -821,6 +901,7 @@ export class WorkspaceQueryService {
           whatsappWebPhoneNumber: true,
           facebookWhatsappAppId: true,
           facebookWhatsappAssetId: true,
+          useSystemMetaAccount: true,
           isChromeExtensionInstalled: true,
           chromeExtensionId: true,
           isOrgChartEnabled: true,
@@ -861,6 +942,9 @@ export class WorkspaceQueryService {
         facebook_whatsapp_app_id: workspace.facebookWhatsappAppId ?? undefined,
         facebook_whatsapp_asset_id:
           workspace.facebookWhatsappAssetId ?? undefined,
+        use_system_meta_account: workspace.useSystemMetaAccount
+          ? 'true'
+          : 'false',
         is_chrome_extension_installed:
           workspace.isChromeExtensionInstalled ?? undefined,
         chrome_extension_id: workspace.chromeExtensionId ?? undefined,
@@ -897,7 +981,11 @@ export class WorkspaceQueryService {
 
       const value = workspace[propertyName];
 
-      return typeof value === 'string' ? value : value == null ? null : String(value);
+      return typeof value === 'string'
+        ? value
+        : value == null
+          ? null
+          : String(value);
     } catch (error) {
       console.error(
         `Error fetching ${keyName} for workspace ${workspaceId}:`,
@@ -914,6 +1002,60 @@ export class WorkspaceQueryService {
     const value = await this.getSpecificWorkspaceKey(workspaceId, keyName);
 
     return value !== null && value !== undefined && value !== '';
+  }
+
+  // Meta WhatsApp credentials for a workspace. A workspace either brings its
+  // own Meta app credentials or opts into the instance's shared Meta account,
+  // in which case the FACEBOOK_WHATSAPP_* env vars are used. The flag is read
+  // from the workspace row so a single toggle switches every sender. When the
+  // flag is unavailable the instance credentials are used as a fallback.
+  async getMetaWhatsappCredentials(workspaceId: string): Promise<{
+    apiToken: string | null;
+    phoneNumberId: string | null;
+    appId: string | null;
+    assetId: string | null;
+    usesSystemAccount: boolean;
+  }> {
+    const workspace = await this.workspaceRepository.findOne({
+      where: { id: workspaceId },
+      select: {
+        id: true,
+        useSystemMetaAccount: true,
+        facebookWhatsappApiToken: true,
+        facebookWhatsappPhoneNumberId: true,
+        facebookWhatsappAppId: true,
+        facebookWhatsappAssetId: true,
+      },
+    });
+
+    if (!workspace) {
+      return {
+        apiToken: null,
+        phoneNumberId: null,
+        appId: null,
+        assetId: null,
+        usesSystemAccount: false,
+      };
+    }
+
+    const usesSystemAccount = resolveUseSystemMetaAccount(
+      workspace.useSystemMetaAccount,
+    );
+
+    if (usesSystemAccount) {
+      return {
+        ...getSystemMetaWhatsappEnvCredentials(),
+        usesSystemAccount: true,
+      };
+    }
+
+    return {
+      apiToken: workspace.facebookWhatsappApiToken?.trim() || null,
+      phoneNumberId: workspace.facebookWhatsappPhoneNumberId?.trim() || null,
+      appId: workspace.facebookWhatsappAppId?.trim() || null,
+      assetId: workspace.facebookWhatsappAssetId?.trim() || null,
+      usesSystemAccount: false,
+    };
   }
 
   async updateWorkspaceKeys(
@@ -937,6 +1079,13 @@ export class WorkspaceQueryService {
         const propertyName = WORKSPACE_KEY_PROPERTY_BY_NAME[key];
 
         if (!propertyName) {
+          continue;
+        }
+
+        if (propertyName === 'useSystemMetaAccount') {
+          (updatePayload as Record<string, boolean>)[propertyName] =
+            value === 'true' || value === '1';
+
           continue;
         }
 
@@ -975,5 +1124,4 @@ export class WorkspaceQueryService {
       return null;
     }
   }
-
 }

@@ -92,6 +92,8 @@ export class WorkspaceModificationsController {
       facebook_whatsapp_api_token?: string;
       facebook_whatsapp_phone_number_id?: string;
       facebook_whatsapp_app_id?: string;
+      facebook_whatsapp_asset_id?: string;
+      use_system_meta_account?: string;
       whatsapp_web_phone_number?: string;
       linkedin_unipile_account_id?: string;
       linkedin_profile_id?: string;
@@ -104,10 +106,7 @@ export class WorkspaceModificationsController {
       await this.workspaceQueryService.accessTokenService.validateTokenByRequest(
         req,
       );
-    return this.workspaceQueryService.updateWorkspaceKeys(
-      workspace.id,
-      keys,
-    );
+    return this.workspaceQueryService.updateWorkspaceKeys(workspace.id, keys);
   }
 
   @Post('upgrade-to-engagement-workflows')

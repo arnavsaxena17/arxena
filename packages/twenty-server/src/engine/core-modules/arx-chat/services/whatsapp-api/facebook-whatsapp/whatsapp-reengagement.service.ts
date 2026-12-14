@@ -1,0 +1,238 @@
+import { Injectable, Logger } from '@nestjs/common';
+
+import { isCandidateFlagTrue } from 'twenty-shared/arx';
+
+import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
+import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
+import { WhatsappRecruiterNotifierService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-recruiter-notifier.service';
+import { WhatsappTemplateSelectorService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-selector.service';
+import { WhatsappTemplateSenderService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-sender.service';
+import type { WhatsappTemplateContext } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
+import {
+  describeWhatsappSendFailure,
+  type WhatsappSendFailure,
+} from 'src/engine/core-modules/arx-chat/utils/whatsapp-send-failure.util';
+import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
+import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
+
+export type RecoverWhatsappSendInput = {
+  workspaceId: string;
+  candidateId: string;
+  // The chatMessage row Meta rejected; also the dedupe key
+  failedMessageId: string;
+  failure: WhatsappSendFailure;
+  // The text that could not be sent, so the template keeps the same intent
+  failedMessageText?: string;
+  apiToken: string;
+};
+
+export type RecoverWhatsappSendResult = {
+  action: 'retried_with_template' | 'notified_recruiter' | 'skipped';
+  templateName?: string;
+  detail: string;
+};
+
+// Turns a rejected free-form send into either a template retry or a recruiter
+// alert. Called from the status webhook, which can be replayed, so every step
+// is idempotent on the failed message id.
+@Injectable()
+export class WhatsappReengagementService {
+  private readonly logger = new Logger(WhatsappReengagementService.name);
+
+  constructor(
+    private readonly workspaceQueryService: WorkspaceQueryService,
+    private readonly staticGraphQLService: StaticGraphQLService,
+    private readonly templateSender: WhatsappTemplateSenderService,
+    private readonly templateSelector: WhatsappTemplateSelectorService,
+    private readonly recruiterNotifier: WhatsappRecruiterNotifierService,
+  ) {}
+
+  async recover(
+    input: RecoverWhatsappSendInput,
+  ): Promise<RecoverWhatsappSendResult> {
+    const candidate = await new FilterCandidates(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+    ).getCandidateDetailsById(input.candidateId, input.apiToken);
+
+    if (!candidate) {
+      return { action: 'skipped', detail: 'Candidate not found' };
+    }
+
+    // A stopped chat or an opted-out candidate must not be messaged again, even
+    // to recover a failed send.
+    if (isCandidateFlagTrue(candidate, 'stopChat')) {
+      return { action: 'skipped', detail: 'The candidate chat is stopped' };
+    }
+
+    const phone = candidate.people?.phones?.primaryPhoneNumber?.trim();
+
+    if (!phone) {
+      return { action: 'skipped', detail: 'Candidate has no phone number' };
+    }
+
+    const candidateJob = candidate.project;
+    const workspaceMember = candidateJob
+      ? await new WorkspaceMemberArxService(
+          this.staticGraphQLService,
+        ).getByProject(candidateJob, input.apiToken)
+      : null;
+
+    const approvedTemplateNames =
+      await this.templateSender.listApprovedTemplateNames(input.apiToken);
+
+    const selection = await this.templateSelector.select({
+      purpose: 'reengagement',
+      failedMessage: input.failedMessageText,
+      candidateFirstName: candidate.name?.split(' ')[0] ?? '',
+      jobPositionName: candidateJob?.name,
+      companyName: candidateJob?.company?.name,
+      jobLocation: candidateJob?.jobLocation,
+      candidateSource: candidate.source ?? '',
+      approvedTemplateNames,
+    });
+
+    const context = this.buildTemplateContext(
+      candidate,
+      candidateJob,
+      workspaceMember,
+    );
+
+    const sendResult = await this.templateSender.sendTemplate(
+      {
+        recipient: phone.length === 10 ? `91${phone}` : phone,
+        templateName: selection.templateName,
+        context,
+      },
+      input.apiToken,
+    );
+
+    if (sendResult.status === 'sent') {
+      await this.recordTemplateSend({
+        candidate,
+        workspaceMember,
+        templateName: selection.templateName,
+        phone,
+        apiToken: input.apiToken,
+      });
+
+      return {
+        action: 'retried_with_template',
+        templateName: selection.templateName,
+        detail: selection.rationale,
+      };
+    }
+
+    // The retry failed too, so the recruiter has to take over
+    await this.recruiterNotifier.notify({
+      workspaceId: input.workspaceId,
+      recruiterEmail: workspaceMember?.userEmail ?? null,
+      recruiterWhatsappPhone: workspaceMember?.phoneNumber ?? null,
+      candidateName: candidate.name ?? 'the candidate',
+      candidateId: input.candidateId,
+      reason: describeWhatsappSendFailure(input.failure),
+      suggestedAction: `The template retry also failed: ${sendResult.error}. Reply to them from the app or try another template.`,
+    });
+
+    return {
+      action: 'notified_recruiter',
+      templateName: selection.templateName,
+      detail: sendResult.error,
+    };
+  }
+
+  private buildTemplateContext(
+    candidate: Awaited<
+      ReturnType<FilterCandidates['getCandidateDetailsById']>
+    >,
+    candidateJob: NonNullable<
+      Awaited<ReturnType<FilterCandidates['getCandidateDetailsById']>>
+    >['project'],
+    workspaceMember: Awaited<
+      ReturnType<WorkspaceMemberArxService['getByProject']>
+    >,
+  ): WhatsappTemplateContext {
+    const firstName = workspaceMember?.name?.firstName ?? '';
+    const lastName = workspaceMember?.name?.lastName ?? '';
+
+    return {
+      candidateFirstName: candidate?.name?.split(' ')[0] ?? '',
+      recruiterName: [firstName, lastName].filter(Boolean).join(' '),
+      recruiterFirstName: firstName,
+      recruiterJobTitle: workspaceMember?.jobTitle ?? '',
+      recruiterCompanyName: '',
+      recruiterCompanyDescription: '',
+      jobPositionName: candidateJob?.name ?? '',
+      jobLocation: candidateJob?.jobLocation ?? '',
+      jobCode: candidateJob?.jobCode ?? '',
+      companyName: candidateJob?.company?.name ?? '',
+      descriptionOneliner:
+        candidateJob?.companyDetails ??
+        candidateJob?.company?.descriptionOneliner ??
+        '',
+      candidateSource: candidate?.source ?? '',
+      videoInterviewLink:
+        candidate?.videoInterview?.edges?.[0]?.node?.interviewLink
+          ?.primaryLinkUrl ?? '',
+      discussionDate: '',
+      nextStep: '',
+      availableDate: '',
+    };
+  }
+
+  // The retry is a real outbound message, so it belongs in the transcript the
+  // recruiter reads.
+  private async recordTemplateSend({
+    candidate,
+    workspaceMember,
+    templateName,
+    phone,
+    apiToken,
+  }: {
+    candidate: NonNullable<
+      Awaited<ReturnType<FilterCandidates['getCandidateDetailsById']>>
+    >;
+    workspaceMember: Awaited<
+      ReturnType<WorkspaceMemberArxService['getByProject']>
+    >;
+    templateName: string;
+    phone: string;
+    apiToken: string;
+  }): Promise<void> {
+    try {
+      const chatHistory = candidate.chatMessages?.edges?.[0]?.node?.messageObj;
+
+      await new UpdateChat(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+      ).updateCandidateEngagementDataInTable(
+        candidate,
+        {
+          id: `reengagement_${Date.now()}`,
+          candidateProfile: candidate,
+          candidateFirstName: candidate.name?.split(' ')[0] ?? '',
+          phoneNumberFrom: workspaceMember?.phoneNumber ?? '',
+          whatsappMessageType: templateName,
+          phoneNumberTo: phone,
+          messages: [{ content: `[Template: ${templateName}]` }],
+          messageType: 'botMessage',
+          messageObj: chatHistory,
+          lastEngagementChatControl: 'startChat',
+          whatsappDeliveryStatus: 'sent',
+          externalMessageId: `reengagement_${Date.now()}`,
+          typeOfMessage: 'whatsapp-official',
+        },
+        apiToken,
+        true,
+      );
+    } catch (error) {
+      // The message went out; a transcript write failure must not undo that
+      this.logger.warn(
+        `Could not record re-engagement template send for ${candidate.id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+}

@@ -3,6 +3,8 @@ import { Controller, Get, Logger, Post, Req, Res } from '@nestjs/common';
 import { WorkflowFormWhatsappDecisionService } from 'src/engine/core-modules/arx-chat/services/workflow-approval/workflow-form-whatsapp-decision.service';
 import { VoiceCallService } from 'src/engine/core-modules/arx-chat/services/voice-call/voice-call.service';
 import { IncomingWhatsappMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/incoming-messages';
+import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
+import { WhatsappReadReceiptService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-read-receipt.service';
 import {
   describeChatKillSwitch,
   isChatKilled,
@@ -27,7 +29,10 @@ export class WhatsappWebhook {
     private readonly whatsappMediaStorageService: WhatsappMediaStorageService,
     private readonly workflowFormWhatsappDecisionService: WorkflowFormWhatsappDecisionService,
     private readonly whatsappAgentService: WhatsappAgentService,
-    @InjectMessageQueue(MessageQueue.engagedCandidateProcessingQueue) private readonly messageQueueService?: MessageQueueService,
+    private readonly whatsappReadReceiptService: WhatsappReadReceiptService,
+    private readonly whatsappReengagementService: WhatsappReengagementService,
+    @InjectMessageQueue(MessageQueue.engagedCandidateProcessingQueue)
+    private readonly messageQueueService?: MessageQueueService,
     private readonly gtmInboundReplyWindowService?: OutreachInboundReplyWindowService,
   ) {}
 
@@ -63,10 +68,7 @@ export class WhatsappWebhook {
       return false;
     }
 
-    if (
-      interactive.type === 'button_reply' ||
-      interactive.type === 'button'
-    ) {
+    if (interactive.type === 'button_reply' || interactive.type === 'button') {
       const payload =
         interactive.button_reply?.id ?? interactive.button_reply?.payload;
 
@@ -210,6 +212,19 @@ export class WhatsappWebhook {
     const hasStatuses =
       Array.isArray(value?.statuses) && value.statuses.length > 0;
 
+    const markInboundAsRead = () =>
+      this.whatsappReadReceiptService.markInboundAsRead({
+        phoneNumberId: value?.metadata?.phone_number_id as string | undefined,
+        messageId: value?.messages?.[0]?.id as string | undefined,
+      });
+
+    // Blue ticks before any processing starts. Dispatched, not awaited: the
+    // receipt is bounded and best-effort, so it must never delay the webhook
+    // ack or the message handling below.
+    if (hasMessages) {
+      void markInboundAsRead();
+    }
+
     // Ask-AI agent lane: acknowledge immediately, then run the agent off the request path.
     if (
       hasMessages &&
@@ -237,7 +252,10 @@ export class WhatsappWebhook {
     ) {
       response.sendStatus(200);
       void this.whatsappAgentService.handleStatuses(value).catch((error) => {
-        this.logger.error('WhatsApp agent status update failed', error as Error);
+        this.logger.error(
+          'WhatsApp agent status update failed',
+          error as Error,
+        );
       });
 
       return;
@@ -269,6 +287,9 @@ export class WhatsappWebhook {
         this.messageQueueService,
         this.whatsappMediaStorageService,
         this.gtmInboundReplyWindowService,
+        undefined,
+        undefined,
+        this.whatsappReengagementService,
       ).receiveIncomingMessagesFromFacebook(requestBody, inboundMessage);
     } catch (error) {
       this.logger.error('WhatsApp webhook message handling error', error);

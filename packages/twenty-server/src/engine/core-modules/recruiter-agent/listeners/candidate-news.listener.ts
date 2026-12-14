@@ -12,11 +12,14 @@ import { WorkspaceEventBatch } from 'src/engine/workspace-event-emitter/types/wo
 
 // otherFields is watched because a fitment re-score writes there; the
 // classifier diffs only the fitment keys, so an answer write that does not move
-// the score stays silent.
+// the score stays silent. candidateFlags is watched because a lane turn's
+// outcome lives there: a turn that never reached the candidate has to reach the
+// recruiter, and nothing else reports it.
 const WATCHED_FIELDS = new Set([
   'status',
   'candConversationStatus',
   'otherFields',
+  'candidateFlags',
 ]);
 
 // D4: the project thread hears back from candidate chats through this one

@@ -48,6 +48,9 @@ import {
   toMessagingChannelTransportKey,
 } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
 import { GoogleContactsService } from 'src/engine/core-modules/google-contacts/google-contacts.service';
+import { WhatsappTemplateSenderService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-sender.service';
+import { WhatsappTemplateSelectorService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-selector.service';
+import { WHATSAPP_TEMPLATE_REGISTRY } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
@@ -67,6 +70,8 @@ export class ArxChatEndpoint {
     private readonly messagingControls: MessagingControls,
     private readonly workspaceMemberUnipileService: WorkspaceMemberUnipileService,
     private readonly googleContactsService: GoogleContactsService,
+    private readonly whatsappTemplateSender: WhatsappTemplateSenderService,
+    private readonly whatsappTemplateSelector: WhatsappTemplateSelectorService,
   ) {}
 
   @Post('start-chat')
@@ -1225,5 +1230,59 @@ export class ArxChatEndpoint {
       );
     }
     return { status: 'Success' };
+  }
+
+  // The templates that can actually be sent: in the registry and approved in
+  // Meta. The agent uses this before choosing one.
+  @Post('list-whatsapp-templates')
+  @UseGuards(JwtAuthGuard)
+  async listWhatsappTemplates(@Req() request: any): Promise<object> {
+    const apiToken = request.headers.authorization
+      .split(' ')[1]
+      .replace(/[\r\n]+/g, '');
+
+    const approvedTemplateNames =
+      await this.whatsappTemplateSender.listApprovedTemplateNames(apiToken);
+
+    return {
+      status: 'success',
+      approvedTemplateNames,
+      templates: WHATSAPP_TEMPLATE_REGISTRY.map((entry) => ({
+        name: entry.name,
+        purpose: entry.purpose,
+        description: entry.description,
+        whenToUse: entry.whenToUse,
+        approved:
+          approvedTemplateNames.length === 0 ||
+          approvedTemplateNames.includes(entry.name),
+      })),
+    };
+  }
+
+  // Lets the agent or the drawer ask which template to send when a free-form
+  // message cannot go out.
+  @Post('select-whatsapp-template')
+  @UseGuards(JwtAuthGuard)
+  async selectWhatsappTemplate(@Req() request: any): Promise<object> {
+    const apiToken = request.headers.authorization
+      .split(' ')[1]
+      .replace(/[\r\n]+/g, '');
+
+    const purpose = request.body.purpose ?? 'reengagement';
+    const approvedTemplateNames =
+      await this.whatsappTemplateSender.listApprovedTemplateNames(apiToken);
+
+    const selection = await this.whatsappTemplateSelector.select({
+      purpose,
+      failedMessage: request.body.failedMessage,
+      candidateFirstName: request.body.candidateFirstName,
+      jobPositionName: request.body.jobPositionName,
+      companyName: request.body.companyName,
+      jobLocation: request.body.jobLocation,
+      candidateSource: request.body.candidateSource,
+      approvedTemplateNames,
+    });
+
+    return { status: 'success', ...selection };
   }
 }

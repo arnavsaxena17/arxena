@@ -203,4 +203,146 @@ describe('AiModelRegistryService', () => {
     expect(result).toBeDefined();
     expect(result.modelId).toBe('fallback-model');
   });
+
+  describe('resolveOpenAiCompatibleProviderConfig', () => {
+    const buildServiceWithProviders = async (
+      providers: Record<string, unknown>,
+      workspaceApiKey: string | null,
+    ) => {
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [
+          AiModelRegistryService,
+          {
+            provide: TwentyConfigService,
+            useValue: { get: jest.fn().mockReturnValue({}) },
+          },
+          {
+            provide: ProviderConfigService,
+            useValue: {
+              getResolvedProviders: jest.fn().mockReturnValue(providers),
+            },
+          },
+          {
+            provide: SdkProviderFactoryService,
+            useValue: {
+              clearCache: jest.fn(),
+              createProvider: jest.fn().mockReturnValue({
+                createModel: jest.fn(),
+                rawProvider: {},
+                sdkPackage: '@ai-sdk/openai-compatible',
+              }),
+            },
+          },
+          {
+            provide: AiModelPreferencesService,
+            useValue: {
+              getPreferences: jest.fn().mockReturnValue({}),
+              getRecommendedModelIds: jest.fn().mockReturnValue(new Set()),
+            },
+          },
+          {
+            provide: ConfigGroupHashService,
+            useValue: { computeHash: jest.fn().mockReturnValue('') },
+          },
+          {
+            provide: AiProviderCredentialsService,
+            useValue: {
+              getApiKeyForWorkspace: jest
+                .fn()
+                .mockResolvedValue(workspaceApiKey),
+            },
+          },
+        ],
+      }).compile();
+
+      return module.get<AiModelRegistryService>(AiModelRegistryService);
+    };
+
+    const openRouterProviders = {
+      openrouter: {
+        npm: '@ai-sdk/openai-compatible',
+        name: 'openrouter',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        apiKey: 'env-openrouter-key',
+        supportsStructuredOutputs: true,
+        models: [{ name: 'deepseek/deepseek-v4.1-flash-1017' }],
+      },
+    };
+
+    it('resolves the provider key and base URL for the workspace model', async () => {
+      const registryService = await buildServiceWithProviders(
+        openRouterProviders,
+        null,
+      );
+
+      const result =
+        await registryService.resolveOpenAiCompatibleProviderConfig({
+          modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1017',
+          workspaceId: 'workspace-1',
+        });
+
+      expect(result).toEqual({
+        apiKey: 'env-openrouter-key',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        model: 'deepseek/deepseek-v4.1-flash-1017',
+        supportsStructuredOutputs: true,
+      });
+    });
+
+    it('prefers the workspace credential over the environment key', async () => {
+      const registryService = await buildServiceWithProviders(
+        openRouterProviders,
+        'workspace-openrouter-key',
+      );
+
+      const result =
+        await registryService.resolveOpenAiCompatibleProviderConfig({
+          modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1017',
+          workspaceId: 'workspace-1',
+        });
+
+      expect(result?.apiKey).toBe('workspace-openrouter-key');
+    });
+
+    it('returns null for a model served by a non OpenAI-compatible provider', async () => {
+      const registryService = await buildServiceWithProviders(
+        {
+          anthropic: {
+            npm: '@ai-sdk/anthropic',
+            apiKey: 'env-anthropic-key',
+            models: [{ name: 'claude-sonnet-4-5' }],
+          },
+        },
+        null,
+      );
+
+      const result =
+        await registryService.resolveOpenAiCompatibleProviderConfig({
+          modelId: 'anthropic/claude-sonnet-4-5',
+          workspaceId: 'workspace-1',
+        });
+
+      expect(result).toBeNull();
+    });
+
+    it('returns null when no key is available for the provider', async () => {
+      const registryService = await buildServiceWithProviders(
+        {
+          openrouter: {
+            ...openRouterProviders.openrouter,
+            apiKey: undefined,
+          },
+        },
+        null,
+      );
+
+      const result =
+        await registryService.resolveOpenAiCompatibleProviderConfig({
+          modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1017',
+          workspaceId: 'workspace-1',
+        });
+
+      expect(result).toBeNull();
+    });
+  });
 });

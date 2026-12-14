@@ -20,6 +20,7 @@ import {
 } from 'typeorm';
 
 import { ADD_WORKSPACE_DISCOVERABILITY_TO_WORKSPACE_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-19/add-workspace-discoverability-to-workspace-upgrade-command-name.constant';
+import { ADD_USE_SYSTEM_META_ACCOUNT_TO_WORKSPACE_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-25/add-use-system-meta-account-to-workspace-upgrade-command-name.constant';
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
 import { ApiKeyEntity } from 'src/engine/core-modules/api-key/api-key.entity';
 import { AppTokenEntity } from 'src/engine/core-modules/app-token/app-token.entity';
@@ -418,6 +419,20 @@ export class WorkspaceEntity {
     name: 'facebook_whatsapp_asset_id',
   })
   facebookWhatsappAssetId: string | null;
+
+  // When true, WhatsApp sends through the instance's shared Meta account
+  // (FACEBOOK_WHATSAPP_* env vars) instead of the workspace's own credentials.
+  @WasIntroducedInUpgrade({
+    upgradeCommandName:
+      ADD_USE_SYSTEM_META_ACCOUNT_TO_WORKSPACE_UPGRADE_COMMAND_NAME,
+  })
+  @Column({
+    type: 'boolean',
+    nullable: false,
+    default: false,
+    name: 'use_system_meta_account',
+  })
+  useSystemMetaAccount: boolean;
 
   @Column({
     type: 'varchar',

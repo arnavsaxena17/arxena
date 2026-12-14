@@ -1068,6 +1068,23 @@ export const CandidateChatDrawer = React.memo(() => {
     return latestBot ? isDoNotRespondMessage(latestBot.message) : false;
   }, [messageHistory]);
 
+  // A send rejected for a closed 24h window can only go out as a template, so
+  // the drawer points the recruiter at the template tab instead of a retry that
+  // would fail the same way.
+  const latestWindowClosedFailure = useMemo(() => {
+    const sorted = [...messageHistory].sort(
+      (a, b) => (b.position ?? 0) - (a.position ?? 0),
+    );
+
+    return (
+      sorted.find(
+        (message) =>
+          message.whatsappDeliveryStatus === 'failed' &&
+          message.deliveryFailureReason === 'reengagement_window_closed',
+      ) ?? null
+    );
+  }, [messageHistory]);
+
   const senderDisplayName =
     [
       currentWorkspaceMember?.name?.firstName,
@@ -1102,6 +1119,14 @@ export const CandidateChatDrawer = React.memo(() => {
         <StyledChatNotice tone="warning">
           <IconAlertTriangle size={16} />
           Last response: AI chose not to respond to this message.
+        </StyledChatNotice>
+      )}
+      {latestWindowClosedFailure && (
+        <StyledChatNotice tone="warning">
+          <IconAlertTriangle size={16} />
+          A message could not be sent: the candidate has not replied in 24
+          hours, so WhatsApp only allows an approved template. Use the Template
+          tab to send one.
         </StyledChatNotice>
       )}
       <StyledMessageInputTabContainer>

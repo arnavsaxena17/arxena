@@ -34,6 +34,8 @@ export type CandidateLaneEventKind =
   | 'stage_started'
   // A stage could not be queued, with the reason
   | 'stage_failed'
+  // The lane ran a turn but no message reached the candidate, with the reason
+  | 'turn_failed'
   // The candidate asked us to stop, or the number is wrong
   | 'opted_out';
 
@@ -67,9 +69,9 @@ export type CandidateLaneEvent = {
     stage?: string;
     reason?: string;
   };
-  // stage_started / stage_failed
+  // stage_started / stage_failed / turn_failed
   stage?: string;
-  // stage_failed
+  // stage_failed / turn_failed
   reason?: string;
 };
 
@@ -111,6 +113,8 @@ export const renderCandidateLaneEvent = (event: CandidateLaneEvent): string => {
       return `${who} started the ${event.stage ?? 'next'} stage.`;
     case 'stage_failed':
       return `${who} could not start the ${event.stage ?? 'next'} stage${event.reason ? `: ${event.reason}` : ''}.`;
+    case 'turn_failed':
+      return `${who} did not get a message${event.stage ? ` on the ${event.stage} stage` : ''}${event.reason ? `: ${event.reason}` : ''}.`;
     case 'opted_out':
       return `${who} asked us to stop, or the number is wrong. The chat is stopped.`;
   }

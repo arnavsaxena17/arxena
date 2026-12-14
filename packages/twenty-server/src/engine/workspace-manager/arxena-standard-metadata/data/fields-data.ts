@@ -644,6 +644,18 @@ const getAllFieldsData = (
     {
       objectName: 'chatMessage',
       field: {
+        description:
+          'Why WhatsApp rejected the message, e.g. reengagement_window_closed',
+        icon: 'IconAlertTriangle',
+        label: 'Delivery Failure Reason',
+        name: 'deliveryFailureReason',
+        objectMetadataId: objectsNameIdMap.chatMessage,
+        type: 'TEXT',
+      },
+    },
+    {
+      objectName: 'chatMessage',
+      field: {
         description: '',
         icon: 'IconMessageCircle',
         label: 'typeOfMessage',

@@ -2,6 +2,7 @@ import {
   buildCandidateLaneEventId,
   type CandidateConversationStatus,
   type CandidateLaneEvent,
+  type CandidateLaneTurn,
   getCandidateConversationStatusDefinition,
   normalizeFitmentScore,
   parseCandidateFlags,
@@ -34,8 +35,7 @@ type FitmentSnapshot = {
 
 const readFitment = (
   otherFields: Record<string, unknown> | null | undefined,
-): FitmentSnapshot | null => {
-  const outcome = otherFields?.fitmentOutcome;
+): FitmentSnapshot | null => {  const outcome = otherFields?.fitmentOutcome;
   const score = normalizeFitmentScore(otherFields?.fitmentScore);
 
   if (
@@ -55,6 +55,27 @@ const readFitment = (
       : undefined;
 
   return { outcome, score, ...(stage && { stage }), ...(reason && { reason }) };
+};
+
+// A turn that moved to failed between the two snapshots. A turn that was
+// already failed before is not news, and a turn that is still queued is not
+// news either: the lane may still be working on it.
+const findNewlyFailedLaneTurn = (
+  beforeFlags: unknown,
+  afterFlags: unknown,
+): CandidateLaneTurn | null => {
+  const beforeTurns = parseCandidateFlags(beforeFlags)?.laneTurns ?? [];
+  const afterTurns = parseCandidateFlags(afterFlags)?.laneTurns ?? [];
+  const beforeStates = new Map(
+    beforeTurns.map((turn) => [turn.turnId, turn.state]),
+  );
+
+  return (
+    afterTurns.find(
+      (turn) =>
+        turn.state === 'failed' && beforeStates.get(turn.turnId) !== 'failed',
+    ) ?? null
+  );
 };
 
 // D4: what the agent hears is decided by each conversation status's
@@ -202,7 +223,6 @@ export const classifyCandidateNews = (
 
   const previousFitment = readFitment(before?.otherFields);
   const nextFitment = readFitment(after.otherFields);
-
   // No previous score: the first score is not a change, it is the sourcing
   // verdict the row already carried
   if (
@@ -230,6 +250,29 @@ export const classifyCandidateNews = (
         ...(nextFitment.stage && { stage: nextFitment.stage }),
         ...(nextFitment.reason && { reason: nextFitment.reason }),
       },
+    });
+  }
+
+  // A lane turn that ended without a message is a fact the recruiter has to
+  // hear: the agent asked for it, so it must not assume it went out. Only a
+  // turn that moved to failed is reported, and only once per turn.
+  const failedTurn = findNewlyFailedLaneTurn(
+    before?.candidateFlags,
+    after.candidateFlags,
+  );
+
+  if (failedTurn) {
+    events.push({
+      ...base,
+      eventId: buildCandidateLaneEventId({
+        candidateId: after.id,
+        kind: 'turn_failed',
+        discriminator: failedTurn.turnId,
+      }),
+      kind: 'turn_failed',
+      attention: 'turn',
+      stage: failedTurn.stage,
+      reason: failedTurn.error ?? 'The candidate chat did not send a message.',
     });
   }
 
