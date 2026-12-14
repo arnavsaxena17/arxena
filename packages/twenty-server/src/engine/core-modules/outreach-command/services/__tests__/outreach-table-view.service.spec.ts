@@ -86,6 +86,78 @@ describe('table view cell text and matching', () => {
       ]),
     ).toBe(1);
   });
+
+  it('should read the pipeline columns the tab now carries', () => {
+    const candidate: OutreachTabRow = {
+      id: 'c1',
+      source: 'crm',
+      name: 'Rahul',
+      status: 'INTERESTED',
+      candConversationStatus: 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+      bookedSlot: {
+        start: '2026-12-20T15:00:00.000Z',
+        end: '2026-12-20T15:30:00.000Z',
+        timeZone: 'Asia/Kolkata',
+        roundId: 'r1',
+        bookedAt: '2026-12-14T10:00:00.000Z',
+      },
+      stopChat: true,
+      otherFields: {},
+    };
+
+    expect(readCellText(candidate, 'status')).toBe('INTERESTED');
+    expect(readCellText(candidate, 'candConversationStatus')).toBe(
+      'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+    );
+    expect(readCellText(candidate, 'bookedSlot')).toBe(
+      '2026-12-20T15:00:00.000Z',
+    );
+    expect(readCellText(candidate, 'stopChat')).toBe('Yes');
+  });
+
+  it('should read a snake_cased otherFields key, as enrollment writes it', () => {
+    const enrolled: OutreachTabRow = {
+      id: 'c2',
+      source: 'crm',
+      name: 'Rahul',
+      otherFields: {
+        fitment_outcome: 'pass',
+        fitment_score: 82,
+        fitment_reason: 'Kiln operations',
+      },
+    };
+
+    expect(readCellText(enrolled, 'otherFields.fitmentOutcome')).toBe('pass');
+    expect(readCellText(enrolled, 'otherFields.fitmentScore')).toBe('82');
+    expect(readCellText(enrolled, 'otherFields.fitmentReason')).toBe(
+      'Kiln operations',
+    );
+  });
+
+  it('should prefer the camelCase key when both spellings exist', () => {
+    const both: OutreachTabRow = {
+      id: 'c3',
+      source: 'crm',
+      name: 'Rahul',
+      otherFields: { fitmentScore: 90, fitment_score: 12 },
+    };
+
+    expect(readCellText(both, 'otherFields.fitmentScore')).toBe('90');
+  });
+
+  it('should leave the pipeline columns empty on an ephemeral row', () => {
+    const ephemeral: OutreachTabRow = {
+      id: 'hash',
+      source: 'ephemeral',
+      name: 'Someone',
+      otherFields: {},
+    };
+
+    expect(readCellText(ephemeral, 'status')).toBe('');
+    expect(readCellText(ephemeral, 'candConversationStatus')).toBe('');
+    expect(readCellText(ephemeral, 'bookedSlot')).toBe('');
+    expect(readCellText(ephemeral, 'stopChat')).toBe('No');
+  });
 });
 
 describe('OutreachTableViewService', () => {

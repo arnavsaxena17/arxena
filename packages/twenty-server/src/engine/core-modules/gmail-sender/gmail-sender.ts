@@ -9,6 +9,11 @@ export class GmailSender {
   async sendEmailOfController( gmailMessageObject: gmailSenderTypes.GmailMessageData, twenty_token: string ): Promise<object> {
     try {
       const auth = await this.mailerService.authorize(twenty_token);
+
+      if (!auth) {
+        throw new Error('Failed to authenticate with Google');
+      }
+
       await this.mailerService.sendMails(auth, gmailMessageObject);
       return { status: "Event created successfully" };
     } catch (error) {
@@ -23,6 +28,11 @@ export class GmailSender {
     console.log("HIt there");
     try {
       const auth = await this.mailerService.authorize(twenty_token);
+
+      if (!auth) {
+        throw new Error('Failed to authenticate with Google');
+      }
+
       console.log("This is the auth in sendEmailWithAttachmentsController::", auth);
       await this.mailerService.sendMailsWithAttachments(auth, gmailMessageObject);
       return { status: "Email sent successfully" };
@@ -38,6 +48,11 @@ export class GmailSender {
     console.log("Hit there");
     try {
       const auth = await this.mailerService.authorize(twenty_token);
+
+      if (!auth) {
+        throw new Error('Failed to authenticate with Google');
+      }
+
       console.log("This is the auth insaveDraftEmailWithAttachmentsController ::", auth);
       const draftData = await this.mailerService.createDraftWithAttachments(auth, gmailMessageObject);
       console.log("draftData:", draftData);

@@ -3,7 +3,7 @@ import { isNonEmptyString } from '@sniptt/guards';
 import { isValidLinkedInProviderId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-attendee-id.util';
 import { extractLinkedinProfileId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-profile-id.util';
 
-export type UploadProfilesPerson = {
+export type UploadProfilesToCrmPerson = {
   name?: string;
   firstName?: string;
   lastName?: string;
@@ -172,9 +172,9 @@ const looksLikeLinkedinUrl = (value: string): boolean =>
   /linkedin\.com\/(?:mwlite\/)?in\//i.test(value) ||
   /linkedin\.com\/sales\/(?:lead|people)\//i.test(value);
 
-export const toUploadProfilesPerson = (
+export const toUploadProfilesToCrmPerson = (
   row: unknown,
-): UploadProfilesPerson | null => {
+): UploadProfilesToCrmPerson | null => {
   if (typeof row === 'string') {
     const trimmed = row.trim();
 
@@ -185,7 +185,7 @@ export const toUploadProfilesPerson = (
     const parsed = parseJsonValue(trimmed);
 
     if (parsed !== trimmed) {
-      return toUploadProfilesPerson(parsed);
+      return toUploadProfilesToCrmPerson(parsed);
     }
 
     if (looksLikeLinkedinUrl(trimmed)) {
@@ -437,10 +437,10 @@ const unwrapPeopleRows = (raw: unknown): unknown[] => {
   return [raw];
 };
 
-export const normalizeUploadPeople = (raw: unknown): UploadProfilesPerson[] =>
+export const normalizeUploadPeopleToCrm = (raw: unknown): UploadProfilesToCrmPerson[] =>
   unwrapPeopleRows(raw)
-    .map((item) => toUploadProfilesPerson(item))
-    .filter((person): person is UploadProfilesPerson => person !== null);
+    .map((item) => toUploadProfilesToCrmPerson(item))
+    .filter((person): person is UploadProfilesToCrmPerson => person !== null);
 
 const visitCandidateIds = (value: unknown, ids: Set<string>): void => {
   if (typeof value === 'string') {
@@ -498,7 +498,7 @@ const visitCandidateIds = (value: unknown, ids: Set<string>): void => {
   }
 };
 
-export const collectUploadCandidateIds = (...values: unknown[]): string[] => {
+export const collectUploadToCrmCandidateIds = (...values: unknown[]): string[] => {
   const ids = new Set<string>();
 
   for (const value of values) {

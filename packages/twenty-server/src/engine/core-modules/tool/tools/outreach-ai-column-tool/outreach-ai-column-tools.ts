@@ -23,6 +23,8 @@ import {
   GenerateOutreachTableViewInputZodSchema,
   GetOutreachTabInputZodSchema,
   PreviewOutreachAiColumnInputZodSchema,
+  ReadProjectCompaniesInputZodSchema,
+  ReadProjectPeopleInputZodSchema,
   RemoveOutreachAiColumnInputZodSchema,
   RunOutreachAiColumnInputZodSchema,
 } from 'src/engine/core-modules/tool/tools/outreach-ai-column-tool/outreach-ai-column-tool.schema';
@@ -119,16 +121,31 @@ export const summarizeOutreachTabRows = (
     }),
   );
 
-@Injectable()
-export class GetOutreachTabTool implements Tool {
-  description = `Read the project's People or Companies tab (ephemeral Find rows merged with CRM records tagged to the project) without reading every row. Use it for "these / the list / each" instead of find_many_* or a new search. Returns total, aiColumns (key, label, type, filled — reuse instead of adding a column), rows (id, source, name, title, companyName, otherFields…), nextCursor and truncated. Keep limit at 10; rows are a sample, never page them to count.
-- groupBy (one or two keys): row counts per value or value pair, e.g. ["finalState", "rung"]. Use it for any "how many by …" question; it returns no rows unless fields is passed.
-- filter (apply_table_view filter shape): restrict rows, groupBy and summarize to matching rows, e.g. [{ columnId: "turnover", kind: "condition", operator: "empty", value: "" }, { columnId: "location", kind: "condition", operator: "contains", value: "Gujarat" }]. matchCount is the rows that pass.
+// One implementation, two names: read_project_people and
+// read_project_companies are the same query with the tab fixed, so the agent
+// has a verb-named tool per tab instead of one tool with a tab argument.
+const buildReadProjectTabDescription = (tab: 'people' | 'companies'): string =>
+  `READ a project's ${tab === 'people' ? 'People' : 'Companies'} tab (ephemeral Find rows merged with CRM records tagged to the project) without reading every row. This is the only read tool for "what is on this project": do not use find_many_candidates (raw CRM, no ephemeral rows, no counts) or list_candidates_for_project for it. The tab is fixed to "${tab}"; use ${tab === 'people' ? 'read_project_companies' : 'read_project_people'} for the other one. Returns total, aiColumns (key, label, type, filled — reuse instead of adding a column), rows (id, source, name, title, companyName${tab === 'people' ? ', status, candConversationStatus, bookedSlot, stopChat' : ''}, otherFields…), nextCursor and truncated. Keep limit at 10; rows are a sample, never page them to count.
+- groupBy (one or two keys): row counts per value or value pair, e.g. ${tab === 'people' ? '["candConversationStatus", "status"]' : '["industry", "employees"]'}. Use it for any "how many by …" question; it returns no rows unless fields is passed.
+- filter (apply_table_view filter shape): restrict rows, groupBy and summarize to matching rows, e.g. ${tab === 'people' ? '[{ columnId: "candConversationStatus", kind: "condition", operator: "equals", value: "CONVERSATION_CLOSED_TO_BE_CONTACTED" }, { columnId: "location", kind: "condition", operator: "contains", value: "Gujarat" }]' : '[{ columnId: "industry", kind: "condition", operator: "contains", value: "pharma" }, { columnId: "employees", kind: "condition", operator: "greaterThan", value: "500" }]'}. matchCount is the rows that pass.
 - fields: return only these keys on each row (plus id) when you need to look at a few rows.
 - summarize: value counts (yes/no and labels) or min/quartiles/max (numbers) for choosing a cut-off.
-- onlyViewMatches: only the rows of the view applied to the table.`;
+- sort: rank before limit, e.g. { field: ${tab === 'people' ? '"fitmentScore"' : '"employees"'}, order: "desc" }.
+- onlyViewMatches: only the rows of the view applied to the table.
+${
+  tab === 'people'
+    ? `- Fitment: otherFields.fitmentOutcome (pass|fail|unknown), fitmentScore (0-100), fitmentReason, fitmentStage (snapshot|profile|cv|conversation) and fitmentScoredAt. A snapshot score is a guess from a search preview; a conversation score is the screening result. Read fitmentStage before treating a score as final.
+`
+    : ''
+}
+Verbs: search_* / find_people_by_company / run_sourcing_query WRITE rows to the tab; this tool READS it; get_sourcing_ledger reports yield (found → deduped → qualified), not rows.`;
 
-  inputSchema = GetOutreachTabInputZodSchema;
+@Injectable()
+export class GetOutreachTabTool implements Tool {
+  description = buildReadProjectTabDescription('people');
+
+  // Widened so the two named subclasses can narrow it to a tab-fixed schema.
+  inputSchema: Tool['inputSchema'] = GetOutreachTabInputZodSchema;
 
   constructor(
     private readonly outreachTabService: OutreachTabService,
@@ -139,12 +156,24 @@ export class GetOutreachTabTool implements Tool {
     parameters: ToolInput,
     context: ToolExecutionContext,
   ): Promise<ToolOutput> {
-    const parsed = GetOutreachTabInputZodSchema.safeParse(parameters);
+    return this.run(parameters, context);
+  }
+
+  // The two named tools fix the tab; the shared body still accepts it so the
+  // schema and the REST route keep working unchanged.
+  protected async run(
+    parameters: ToolInput,
+    context: ToolExecutionContext,
+    fixedTab?: 'people' | 'companies',
+  ): Promise<ToolOutput> {
+    const parsed = GetOutreachTabInputZodSchema.safeParse(
+      fixedTab === undefined ? parameters : { ...parameters, tab: fixedTab },
+    );
 
     if (!parsed.success) {
       return {
         success: false,
-        message: 'Invalid get_outreach_tab input',
+        message: 'Invalid read_project_people input',
         error: parsed.error.message,
       };
     }
@@ -271,6 +300,37 @@ export class GetOutreachTabTool implements Tool {
           : {}),
       },
     };
+  }
+}
+
+// The two names the agent sees. Each is the same read with the tab fixed, so
+// "who is on this project" has one obvious tool per tab and no tab argument to
+// get wrong.
+@Injectable()
+export class ReadProjectPeopleTool extends GetOutreachTabTool {
+  description = buildReadProjectTabDescription('people');
+
+  inputSchema = ReadProjectPeopleInputZodSchema;
+
+  async execute(
+    parameters: ToolInput,
+    context: ToolExecutionContext,
+  ): Promise<ToolOutput> {
+    return this.run(parameters, context, 'people');
+  }
+}
+
+@Injectable()
+export class ReadProjectCompaniesTool extends GetOutreachTabTool {
+  description = buildReadProjectTabDescription('companies');
+
+  inputSchema = ReadProjectCompaniesInputZodSchema;
+
+  async execute(
+    parameters: ToolInput,
+    context: ToolExecutionContext,
+  ): Promise<ToolOutput> {
+    return this.run(parameters, context, 'companies');
   }
 }
 

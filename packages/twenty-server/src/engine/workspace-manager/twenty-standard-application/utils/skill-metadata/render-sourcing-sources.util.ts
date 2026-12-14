@@ -102,7 +102,9 @@ const renderLearnTools = (entity: SourcingEntity): string => {
     '})',
     '',
     '# Save to CRM only, after the user asks',
-    'learn_tools({ "toolNames": ["save_outreach_targets_to_crm"] })',
+    entity === 'people'
+      ? 'learn_tools({ "toolNames": ["upload_profiles_to_crm"] })'
+      : 'learn_tools({ "toolNames": ["save_companies_to_crm"] })',
     '```',
   ].join('\n');
 };

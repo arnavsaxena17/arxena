@@ -40,20 +40,6 @@ describe('readPendingPausingTool', () => {
     });
   });
 
-  it('still reads an unanswered plural ask_questions call', () => {
-    const questions = [{ header: 'Type', question: 'Which?', options: [] }];
-
-    const pendingTool = readPendingPausingTool({
-      part: buildPart({
-        type: 'tool-ask_questions',
-        result: { status: 'pending', questions },
-      }),
-      messageId: 'assistant-1',
-    });
-
-    expect(pendingTool).toMatchObject({ kind: 'question', questions });
-  });
-
   it('takes a request_form card fields from the call input, not the result', () => {
     const fields = [{ name: 'budget', label: 'Budget', type: 'NUMBER' }];
 

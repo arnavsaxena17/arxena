@@ -1,8 +1,15 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
 import { DataSource, Repository } from 'typeorm';
 
+import {
+  type CandidateLaneEvent,
+  renderCandidateLaneEvent,
+} from 'twenty-shared/arx';
+
+import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
+import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
@@ -19,6 +26,10 @@ import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/ge
 
 export const CANDIDATE_NEWS_PREFIX = 'Candidate update:';
 
+// An event id is remembered for a day: long enough that a retried listener or
+// a replayed batch is a no-op, short enough that the key set stays small.
+const EVENT_DEDUPE_TTL_MS = 24 * 60 * 60 * 1000;
+
 // D4: candidate news reaches the project thread of the project's recruiter
 @Injectable()
 export class CandidateNewsService {
@@ -33,6 +44,8 @@ export class CandidateNewsService {
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
     @InjectDataSource()
     private readonly dataSource: DataSource,
+    @Inject(CacheStorageNamespace.EngineOutreachCommand)
+    private readonly cache: CacheStorageService,
   ) {}
 
   async handleCandidateChange({
@@ -44,9 +57,15 @@ export class CandidateNewsService {
     before: CandidateNewsSnapshot | undefined;
     after: CandidateNewsSnapshot | undefined;
   }): Promise<void> {
-    const news = classifyCandidateNews(before, after);
+    const events = classifyCandidateNews(before, after);
 
-    if (news.length === 0 || !after?.projectId) {
+    if (events.length === 0 || !after?.projectId) {
+      return;
+    }
+
+    const fresh = await this.dropSeenEvents(workspaceId, events);
+
+    if (fresh.length === 0) {
       return;
     }
 
@@ -70,12 +89,12 @@ export class CandidateNewsService {
       return;
     }
 
-    const turnLines = news
-      .filter((item) => item.kind === 'turn')
-      .map((item) => item.line);
-    const noteLines = news
-      .filter((item) => item.kind === 'note')
-      .map((item) => item.line);
+    const turnLines = fresh
+      .filter((event) => event.attention === 'turn')
+      .map(renderCandidateLaneEvent);
+    const noteLines = fresh
+      .filter((event) => event.attention === 'note')
+      .map(renderCandidateLaneEvent);
 
     if (turnLines.length > 0) {
       // Notes ride along with the turn rather than as separate messages
@@ -105,6 +124,31 @@ export class CandidateNewsService {
         ],
       },
     });
+  }
+
+  // The same fact can arrive twice: a retried listener, a replayed batch, or a
+  // write that emits two events. The event id is the identity, so the second
+  // arrival is dropped rather than posted again.
+  private async dropSeenEvents(
+    workspaceId: string,
+    events: CandidateLaneEvent[],
+  ): Promise<CandidateLaneEvent[]> {
+    const fresh: CandidateLaneEvent[] = [];
+
+    for (const event of events) {
+      const key = `candidate-lane-event:${workspaceId}:${event.eventId}`;
+      const claimed = await this.cache.setIfAbsent(
+        key,
+        true,
+        EVENT_DEDUPE_TTL_MS,
+      );
+
+      if (claimed) {
+        fresh.push(event);
+      }
+    }
+
+    return fresh;
   }
 
   private async findProjectRecruiter(

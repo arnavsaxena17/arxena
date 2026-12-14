@@ -6,8 +6,12 @@ export const AGENT_CONFIG = {
   LLM_STEP_TIMEOUT_MS: 120_000,
   LLM_TOOL_LOOP_TIMEOUT_MS: 600_000,
   LLM_STRUCTURED_OUTPUT_TIMEOUT_MS: 120_000,
-  // A subagent is a delegated subtask, not a second main run. Its cap is much
-  // lower than MAX_STEPS so one delegation cannot spend the whole turn.
-  SUBAGENT_MAX_STEPS: 40,
-  SUBAGENT_TOOL_LOOP_TIMEOUT_MS: 300_000,
+  // A subagent is a delegated subtask, not a second main run, so it is capped
+  // below MAX_STEPS. The cap still has to fit a real sourcing funnel (search,
+  // fetch, score, save), which runs well past 40 steps: a 40-step / 5-minute
+  // budget aborted mid-funnel and threw away every row it had already found.
+  SUBAGENT_MAX_STEPS: 100,
+  // Matches the parent loop: the parent is blocked on the subagent anyway, so
+  // the parent's own abortSignal is the real ceiling.
+  SUBAGENT_TOOL_LOOP_TIMEOUT_MS: 600_000,
 };

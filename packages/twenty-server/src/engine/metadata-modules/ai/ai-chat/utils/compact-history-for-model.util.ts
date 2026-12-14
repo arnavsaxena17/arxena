@@ -1,6 +1,6 @@
 import { isNonEmptyString, isObject } from '@sniptt/guards';
 import { type ModelMessage } from 'ai';
-import { ASK_QUESTIONS_TOOL_NAME } from 'twenty-shared/ai';
+import { ASK_QUESTION_TOOL_NAME } from 'twenty-shared/ai';
 
 import { EXECUTE_TOOL_TOOL_NAME } from 'src/engine/core-modules/tool-provider/tools/execute-tool.tool';
 import { GET_TOOL_CATALOG_TOOL_NAME } from 'src/engine/core-modules/tool-provider/tools/get-tool-catalog.tool';
@@ -18,7 +18,7 @@ const PLANNING_TOOL_NAMES = new Set([
   LOAD_SKILL_TOOL_NAME,
   LEARN_TOOLS_TOOL_NAME,
   GET_TOOL_CATALOG_TOOL_NAME,
-  ASK_QUESTIONS_TOOL_NAME,
+  ASK_QUESTION_TOOL_NAME,
 ]);
 
 const HEAD_KEY = '__head__';

@@ -91,7 +91,7 @@ export const MCP_REQUEST_SOURCE_VALUE = 'mcp';
 
 /**
  * Call any REST API under the Arxena server with GET.
- * pathPrefix is the first segment (e.g. 'candidate-sourcing'), endpoint is the rest (e.g. 'upload-profiles').
+ * pathPrefix is the first segment (e.g. 'candidate-sourcing'), endpoint is the rest (e.g. 'upload-profiles-to-crm').
  */
 export async function callRestAPIGet(
   baseUrl: string,
@@ -153,7 +153,7 @@ export async function callRestAPIGet(
 
 /**
  * Call any REST API under the Arxena server with POST.
- * pathPrefix is the first segment (e.g. 'candidate-sourcing'), endpoint is the rest (e.g. 'upload-profiles').
+ * pathPrefix is the first segment (e.g. 'candidate-sourcing'), endpoint is the rest (e.g. 'upload-profiles-to-crm').
  * Optional queryParams are appended to the URL.
  */
 export async function callRestAPI(

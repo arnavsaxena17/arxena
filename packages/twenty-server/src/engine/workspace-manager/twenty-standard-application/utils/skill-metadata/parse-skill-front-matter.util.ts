@@ -15,6 +15,7 @@ const TOP_LEVEL_KEYS = new Set([
   'parts',
   'requires',
   'defaultSections',
+  'subagentOnly',
 ]);
 const ROUTE_KEYS = new Set(['when', 'sections', 'hint']);
 
@@ -77,6 +78,13 @@ export const parseSkillFrontMatter = (
     }
   }
 
+  if (
+    record.subagentOnly !== undefined &&
+    typeof record.subagentOnly !== 'boolean'
+  ) {
+    fail('has a "subagentOnly" that is not true or false');
+  }
+
   if (!Array.isArray(record.routes) || record.routes.length === 0) {
     return fail('has no routes');
   }
@@ -99,7 +107,9 @@ export const parseSkillFrontMatter = (
       Array.isArray(requires) ||
       !Object.values(requires).every(isNameList)
     ) {
-      fail('has "requires" that is not a mapping of section to a list of names');
+      fail(
+        'has "requires" that is not a mapping of section to a list of names',
+      );
     }
   }
 
@@ -107,9 +117,9 @@ export const parseSkillFrontMatter = (
     const parts = new Set(record.parts as string[]);
     const named = [
       ...((record.defaultSections as string[] | undefined) ?? []),
-      ...Object.entries((record.requires ?? {}) as Record<string, string[]>).flat(
-        2,
-      ),
+      ...Object.entries(
+        (record.requires ?? {}) as Record<string, string[]>,
+      ).flat(2),
     ];
 
     for (const name of named) {

@@ -9,16 +9,27 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import {
   type CandidateAwaitingHuman,
+  type CandidateBookedSlot,
   type CandidateConversationStatus,
   type CandidateFlags,
+  type CandidateInterviewRound,
+  type CandidateLaneTurn,
+  type CandidateStatusSource,
   isCandidateConversationStatus,
   type CandidateInterviewSlot,
   type CandidateWakeUp,
   type CandidateWakeUpKind,
   mergeCandidateFlags,
   parseCandidateFlags,
+  type ScreeningPlan,
+  type ScreeningResult,
 } from 'twenty-shared/arx';
-import { DataSource, In, type ObjectLiteral } from 'typeorm';
+import {
+  DataSource,
+  type EntityManager,
+  In,
+  type ObjectLiteral,
+} from 'typeorm';
 
 import {
   computeStartChatSpreadDelaysMs,
@@ -30,6 +41,8 @@ import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decora
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { CANDIDATE_WAKE_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
+import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
+import { CandidateScreeningService } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { type CandidateWakeJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
 import {
@@ -45,6 +58,7 @@ import { computeNightBefore } from 'src/engine/core-modules/recruiter-agent/util
 import {
   buildWakeUpPrompt,
   findBookedSlotConflict,
+  getStageStartRefusal,
   isSlotOffered,
 } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
@@ -61,6 +75,9 @@ export type CandidateChatStage = (typeof CANDIDATE_CHAT_STAGES)[number];
 
 const AWAITING_HUMAN_HOLDING_DELAY_MS = 24 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
+// Longer than the lane's own processing window (silence window + model turn),
+// so a turn is only called failed once it genuinely never ran.
+const LANE_TURN_STALE_AFTER_MS = 30 * 60 * 1000;
 
 type CandidateRecord = ObjectLiteral & {
   id: string;
@@ -94,6 +111,8 @@ export class CandidateLaneService
     private readonly messageQueueService: MessageQueueService,
     private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
     private readonly recruiterApiTokenService: RecruiterApiTokenService,
+    private readonly candidateScreeningService: CandidateScreeningService,
+    private readonly candidateFitmentService: CandidateFitmentService,
     private readonly updateChat: UpdateChat,
     @InjectDataSource()
     private readonly dataSource: DataSource,
@@ -124,7 +143,7 @@ export class CandidateLaneService
     candidateIds: string[];
     stage: CandidateChatStage;
     interviewSlots?: CandidateInterviewSlot[];
-  }): Promise<{ started: string[]; skipped: string[] }> {
+  }): Promise<{ started: string[]; skipped: string[]; rejected: string[] }> {
     const apiToken = await this.recruiterApiTokenService.getToken({
       workspaceId,
       userId,
@@ -142,6 +161,20 @@ export class CandidateLaneService
     const candidateIdsInProject = new Set(candidates.map((item) => item.id));
     const skipped = candidateIds.filter((id) => !candidateIdsInProject.has(id));
     const started: string[] = [];
+    const rejected: string[] = [];
+
+    // A stopped chat or a closed conversation is not a stage to start. Queueing
+    // it would either be dropped later (wasting a slot) or, worse, message
+    // someone who opted out, so it is refused here with a reason.
+    const startable = candidates.filter((candidate) => {
+      if (getStageStartRefusal(candidate) !== null) {
+        rejected.push(candidate.id);
+
+        return false;
+      }
+
+      return true;
+    });
 
     if (
       stage === 'startMeetingSchedulingChat' &&
@@ -150,11 +183,16 @@ export class CandidateLaneService
     ) {
       const roundId = randomUUID();
 
-      for (const candidate of candidates) {
+      for (const candidate of startable) {
+        // A new round replaces the old one, so a slot booked in the previous
+        // round must not keep blocking it for everyone else.
         await this.updateFlags(
           workspaceId,
           candidate,
-          { interviewRound: { roundId, slots: interviewSlots } },
+          {
+            interviewRound: { roundId, slots: interviewSlots },
+            bookedSlot: null,
+          },
           'INTERVIEW_SLOTS_SHARED',
         );
       }
@@ -165,7 +203,7 @@ export class CandidateLaneService
     const delays =
       stage === 'startChat'
         ? computeStartChatSpreadDelaysMs({
-            candidateCount: candidates.length,
+            candidateCount: startable.length,
             minutesPerMessage:
               project?.startChatSpreadMinutesPerMessage ??
               DEFAULT_START_CHAT_SPREAD_MINUTES_PER_MESSAGE,
@@ -175,14 +213,32 @@ export class CandidateLaneService
           })
         : [];
 
-    for (const [index, candidate] of candidates.entries()) {
+    for (const [index, candidate] of startable.entries()) {
+      const turnId = randomUUID();
+
       try {
         await this.updateChat.createInterimChatQueue(
           stage,
           candidate.id,
           apiToken,
-          { delayMs: delays[index] ?? 0, chatControlType: stage },
+          {
+            delayMs: delays[index] ?? 0,
+            chatControlType: stage,
+            laneTurnId: turnId,
+          },
         );
+        await this.recordLaneTurn({
+          workspaceId,
+          candidate,
+          turn: {
+            turnId,
+            stage,
+            reason: 'stage_start',
+            requestedAt: new Date().toISOString(),
+            state: 'queued',
+            updatedAt: new Date().toISOString(),
+          },
+        });
         started.push(candidate.id);
       } catch (error) {
         this.logger.error(
@@ -192,7 +248,7 @@ export class CandidateLaneService
       }
     }
 
-    return { started, skipped };
+    return { started, skipped, rejected };
   }
 
   // D2: same effect as the stop-chat endpoint, for many candidates
@@ -276,6 +332,50 @@ export class CandidateLaneService
         delay: computeDelayMs(wakeUp.at),
       },
     );
+  }
+
+  // Delayed jobs live in Redis. A flush loses every candidate follow-up, and
+  // unlike agent tasks nothing re-queued them, so a nudge or an interview
+  // reminder could vanish silently. The job IDs stop duplicates.
+  async recoverPendingWakes(workspaceId: string): Promise<number> {
+    const schema = getWorkspaceSchemaName(workspaceId);
+    const rows: Array<{ id: string; candidateFlags: unknown }> =
+      await this.dataSource.query(
+        `SELECT id, "candidateFlags" FROM "${schema}"."_candidate"
+         WHERE "deletedAt" IS NULL AND "candidateFlags" ? 'wakeUps'`,
+      );
+    let queued = 0;
+
+    for (const row of rows) {
+      const flags = parseCandidateFlags(row.candidateFlags) ?? {};
+
+      if (flags.stopChat === true) {
+        continue;
+      }
+
+      for (const wakeUp of flags.wakeUps ?? []) {
+        if (new Date(wakeUp.at).getTime() <= Date.now()) {
+          continue;
+        }
+
+        await this.messageQueueService.add<CandidateWakeJobData>(
+          CANDIDATE_WAKE_JOB_NAME,
+          {
+            workspaceId,
+            candidateId: row.id,
+            kind: wakeUp.kind,
+            at: wakeUp.at,
+          },
+          {
+            id: buildCandidateWakeJobId(row.id, wakeUp.kind, wakeUp.at),
+            delay: computeDelayMs(wakeUp.at),
+          },
+        );
+        queued++;
+      }
+    }
+
+    return queued;
   }
 
   // Replaces the setTimeout reminders (E2): night before at 20:00 in the
@@ -424,6 +524,129 @@ export class CandidateLaneService
     });
   }
 
+  // Everything the agent needs to know about where a candidate's chat stands,
+  // in one read: the status and who set it, the open question, the booking,
+  // the pending follow-ups, and the turns it asked for. Without this the agent
+  // had to infer the lane's state from the transcript.
+  async getLaneState({
+    workspaceId,
+    candidateId,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+  }): Promise<{
+    candidateId: string;
+    name: string | null;
+    projectId: string | null;
+    status: CandidateConversationStatus | null;
+    statusSource: CandidateStatusSource | null;
+    statusSetAt: string | null;
+    stopChat: boolean;
+    stage: string | null;
+    awaitingHuman: CandidateAwaitingHuman | null;
+    bookedSlot: CandidateBookedSlot | null;
+    interviewRound: CandidateInterviewRound | null;
+    wakeUps: CandidateWakeUp[];
+    laneTurns: CandidateLaneTurn[];
+    screening: {
+      hasPlan: boolean;
+      answered: number;
+      total: number;
+      outcome: string | null;
+    } | null;
+  } | null> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      return null;
+    }
+
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+    const screening = await this.candidateScreeningService.getState({
+      workspaceId,
+      candidateId,
+    });
+
+    return {
+      candidateId: candidate.id,
+      name: candidate.name ?? null,
+      projectId: candidate.projectId ?? null,
+      status: isCandidateConversationStatus(candidate.candConversationStatus)
+        ? candidate.candConversationStatus
+        : null,
+      statusSource: flags.statusSource ?? null,
+      statusSetAt: flags.statusSetAt ?? null,
+      stopChat: flags.stopChat === true,
+      stage: flags.lastEngagementChatControl ?? null,
+      awaitingHuman: flags.awaitingHuman ?? null,
+      bookedSlot: flags.bookedSlot ?? null,
+      interviewRound: flags.interviewRound ?? null,
+      wakeUps: flags.wakeUps ?? [],
+      laneTurns: flags.laneTurns ?? [],
+      screening: screening.plan
+        ? {
+            hasPlan: true,
+            answered: screening.answers.length,
+            total: screening.plan.questions.length,
+            outcome: screening.result?.outcome ?? null,
+          }
+        : null,
+    };
+  }
+
+  // The screening plan the candidate chat should ask, or null when the project
+  // has none (the chat then falls back to project.chatQuestions)
+  async getScreeningPlan({
+    workspaceId,
+    candidateId,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+  }): Promise<{
+    plan: ScreeningPlan;
+    answeredQuestionIds: string[];
+  } | null> {
+    const state = await this.candidateScreeningService.getState({
+      workspaceId,
+      candidateId,
+    });
+
+    if (!state.plan) {
+      return null;
+    }
+
+    return {
+      plan: state.plan,
+      answeredQuestionIds: state.answers.map((answer) => answer.questionId),
+    };
+  }
+
+  // Called by the candidate lane's record_screening_answer tool
+  async recordScreeningAnswer({
+    workspaceId,
+    candidateId,
+    questionId,
+    answer,
+    score,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    questionId: string;
+    answer: string;
+    score: number;
+  }): Promise<{
+    result: ScreeningResult | null;
+    status: CandidateConversationStatus | null;
+  }> {
+    return this.candidateScreeningService.recordAnswer({
+      workspaceId,
+      candidateId,
+      questionId,
+      answer,
+      score,
+    });
+  }
+
   // D9: the main agent never writes to the candidate. It hands the answer to
   // a fresh candidate-lane turn.
   async answerQuestion({
@@ -438,7 +661,7 @@ export class CandidateLaneService
     candidateId: string;
     answer: string;
     appliesToAllCandidates: boolean;
-  }): Promise<{ question: string | null }> {
+  }): Promise<{ question: string | null; turnId: string }> {
     const candidate = await this.findCandidate(workspaceId, candidateId);
 
     if (!candidate) {
@@ -484,14 +707,32 @@ export class CandidateLaneService
       throw new Error('No API token available for this workspace');
     }
 
+    const turnId = randomUUID();
+
     await this.updateChat.createInterimChatQueue(
       `[Arxena] The recruiter answered the candidate's question${question ? ` "${question}"` : ''}: ${answer}. Pass this on to the candidate in your own words and carry on the conversation.`,
       candidate.id,
       apiToken,
-      { chatControlType: flags.lastEngagementChatControl ?? 'startChat' },
+      {
+        chatControlType: flags.lastEngagementChatControl ?? 'startChat',
+        laneTurnId: turnId,
+      },
     );
 
-    return { question };
+    await this.recordLaneTurn({
+      workspaceId,
+      candidate,
+      turn: {
+        turnId,
+        stage: flags.lastEngagementChatControl ?? 'startChat',
+        reason: 'answer',
+        requestedAt: new Date().toISOString(),
+        state: 'queued',
+        updatedAt: new Date().toISOString(),
+      },
+    });
+
+    return { question, turnId };
   }
 
   // D6: books a slot only if it was offered and no other candidate in the
@@ -566,23 +807,193 @@ export class CandidateLaneService
         };
       }
 
-      // Written through the ORM, still under the lock, so the candidate
-      // listener sees the booking (D4) and the next booker sees it committed
-      await this.updateFlags(
-        workspaceId,
+      // Written on the transaction's own connection, still under the lock, so
+      // the next booker sees it committed. Going through the ORM here would
+      // open a second connection and the lock would not cover the write.
+      await this.updateFlagsInTransaction({
+        manager,
+        schema,
         candidate,
-        {
+        patch: {
           bookedSlot: {
             ...offered,
             roundId: round.roundId,
             bookedAt: new Date().toISOString(),
           },
         },
-        'INTERVIEW_SCHEDULED',
-      );
+        conversationStatus: 'INTERVIEW_SCHEDULED',
+      });
 
       return { booked: true as const, slot: offered };
     });
+  }
+
+  private async updateFlagsInTransaction({
+    manager,
+    schema,
+    candidate,
+    patch,
+    conversationStatus,
+  }: {
+    manager: EntityManager;
+    schema: string;
+    candidate: CandidateRecord;
+    patch: Partial<CandidateFlags>;
+    conversationStatus?: CandidateConversationStatus;
+  }): Promise<void> {
+    const rows: Array<{ candidateFlags: unknown }> = await manager.query(
+      `SELECT "candidateFlags" FROM "${schema}"."_candidate" WHERE id = $1 FOR UPDATE`,
+      [candidate.id],
+    );
+    const merged = mergeCandidateFlags(
+      parseCandidateFlags(rows[0]?.candidateFlags ?? candidate.candidateFlags),
+      patch,
+    );
+
+    await manager.query(
+      `UPDATE "${schema}"."_candidate"
+       SET "candidateFlags" = $2::jsonb,
+           "candConversationStatus" = COALESCE($3, "candConversationStatus"),
+           "updatedAt" = now()
+       WHERE id = $1`,
+      [candidate.id, JSON.stringify(merged), conversationStatus ?? null],
+    );
+
+    candidate.candidateFlags = merged;
+
+    if (conversationStatus) {
+      candidate.candConversationStatus = conversationStatus;
+    }
+  }
+
+  // The agent gets a turn id back at once and can ask what became of it. The
+  // list is bounded: only the last few turns are worth remembering.
+  private async recordLaneTurn({
+    workspaceId,
+    candidate,
+    turn,
+  }: {
+    workspaceId: string;
+    candidate: CandidateRecord;
+    turn: CandidateLaneTurn;
+  }): Promise<void> {
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+    const laneTurns = [...(flags.laneTurns ?? []), turn].slice(-5);
+
+    await this.updateFlags(workspaceId, candidate, { laneTurns });
+  }
+
+  // What became of a turn the agent asked for. A turn that is still queued
+  // after the lane's own processing window has passed is reported as failed,
+  // so the agent does not wait on a job that was dropped.
+  async getLaneTurnStatus({
+    workspaceId,
+    candidateId,
+    turnId,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    turnId: string;
+  }): Promise<CandidateLaneTurn | null> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      return null;
+    }
+
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+    const turn =
+      (flags.laneTurns ?? []).find((entry) => entry.turnId === turnId) ?? null;
+
+    if (!turn || turn.state !== 'queued') {
+      return turn;
+    }
+
+    const queuedForMs = Date.now() - new Date(turn.requestedAt).getTime();
+
+    if (queuedForMs < LANE_TURN_STALE_AFTER_MS) {
+      return turn;
+    }
+
+    return {
+      ...turn,
+      state: 'failed',
+      error: 'The candidate chat never picked this turn up.',
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  // Called by the lane once it has written a reply, so the turn the agent is
+  // waiting on stops being "queued"
+  async markLaneTurnSent({
+    workspaceId,
+    candidateId,
+    turnId,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    turnId: string;
+  }): Promise<void> {
+    await this.updateLaneTurnState({
+      workspaceId,
+      candidateId,
+      turnId,
+      state: 'sent',
+    });
+  }
+
+  async markLaneTurnFailed({
+    workspaceId,
+    candidateId,
+    turnId,
+    error,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    turnId: string;
+    error: string;
+  }): Promise<void> {
+    await this.updateLaneTurnState({
+      workspaceId,
+      candidateId,
+      turnId,
+      state: 'failed',
+      error,
+    });
+  }
+
+  private async updateLaneTurnState({
+    workspaceId,
+    candidateId,
+    turnId,
+    state,
+    error,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    turnId: string;
+    state: CandidateLaneTurn['state'];
+    error?: string;
+  }): Promise<void> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      return;
+    }
+
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+    const laneTurns = (flags.laneTurns ?? []).map((turn) =>
+      turn.turnId === turnId
+        ? {
+            ...turn,
+            state,
+            updatedAt: new Date().toISOString(),
+            ...(error ? { error } : {}),
+          }
+        : turn,
+    );
+
+    await this.updateFlags(workspaceId, candidate, { laneTurns });
   }
 
   private async findWakeSkipReason({
@@ -725,6 +1136,7 @@ export class CandidateLaneService
     candidate: CandidateRecord,
     patch: Partial<CandidateFlags>,
     conversationStatus?: CandidateConversationStatus,
+    statusSource?: CandidateStatusSource,
   ): Promise<void> {
     await this.withRepository<CandidateRecord>(
       workspaceId,
@@ -735,7 +1147,17 @@ export class CandidateLaneService
           parseCandidateFlags(
             fresh?.candidateFlags ?? candidate.candidateFlags,
           ),
-          patch,
+          {
+            ...patch,
+            // Every status write records who made it, so the classifier can
+            // tell a recruiter correction from its own last pass
+            ...(conversationStatus
+              ? {
+                  statusSource: statusSource ?? 'system',
+                  statusSetAt: new Date().toISOString(),
+                }
+              : {}),
+          },
         );
 
         await repository.update(candidate.id, {
@@ -786,6 +1208,9 @@ export class CandidateLaneService
         candidate,
         stopsChat ? { stopChat: true, wakeUps: [] } : {},
         status,
+        // A status set through this path is the recruiter's correction, and it
+        // outranks the classifier until the candidate speaks again
+        'recruiter',
       );
       updated.push(candidate.id);
     }

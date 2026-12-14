@@ -345,7 +345,7 @@ export type UploadOrgChartProfilesResult =
   | { ok: false; message: string };
 
 /**
- * POST /candidate-sourcing/upload-profiles — shared by Add-to-job modals and org-chart outreach.
+ * POST /candidate-sourcing/upload-profiles-to-crm — shared by Add-to-job modals and org-chart outreach.
  */
 export const uploadOrgChartCandidatesToJob = async (
   params: UploadOrgChartProfilesParams,
@@ -390,7 +390,7 @@ export const uploadOrgChartCandidatesToJob = async (
     };
   }
   const response = await fetch(
-    `${baseUrl.replace(/\/$/, '')}/candidate-sourcing/upload-profiles`,
+    `${baseUrl.replace(/\/$/, '')}/candidate-sourcing/upload-profiles-to-crm`,
     {
       method: 'POST',
       headers: {

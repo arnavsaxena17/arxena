@@ -204,7 +204,7 @@ describe('seeded find graphs, end to end through the variable resolver', () => {
   });
 
   it.each(['Find people by company', 'Find people by search'])(
-    '%s: only kept people reach upload-profiles',
+    '%s: only kept people reach upload-profiles-to-crm',
     async (graphName) => {
       const { lfInputs } = await runGraph({
         graphName,
@@ -212,16 +212,16 @@ describe('seeded find graphs, end to end through the variable resolver', () => {
         lfOutputs: {
           'search-people-for-company': { people: FIND_PEOPLE_SEARCH },
           'search-people': { people: FIND_PEOPLE_SEARCH },
-          'upload-profiles': { created: 1 },
+          'upload-profiles-to-crm': { created: 1 },
         },
       });
 
       expect(
         (
-          lfInputs['upload-profiles'] as { people: Array<{ id: string }> }
+          lfInputs['upload-profiles-to-crm'] as { people: Array<{ id: string }> }
         ).people.map((person) => person.id),
       ).toEqual(['p1']);
-      expect(lfInputs['upload-profiles']).toMatchObject({
+      expect(lfInputs['upload-profiles-to-crm']).toMatchObject({
         projectId: PROJECT,
         companyId: COMPANY,
       });
@@ -252,7 +252,7 @@ describe('seeded find graphs, end to end through the variable resolver', () => {
         payload: { projectId: PROJECT, companyId: COMPANY },
         lfOutputs: {
           'search-people-for-company': { people: FIND_PEOPLE_SEARCH },
-          'upload-profiles': { created: 1 },
+          'upload-profiles-to-crm': { created: 1 },
         },
         filterMode: 'allFail',
       }),

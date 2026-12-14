@@ -10,7 +10,7 @@ import {
   OUTREACH_SEARCH_JOBS_LOGIC_FUNCTION_NAME,
   OUTREACH_SEARCH_PEOPLE_FOR_COMPANY_LOGIC_FUNCTION_NAME,
   OUTREACH_SEARCH_PEOPLE_LOGIC_FUNCTION_NAME,
-  OUTREACH_UPLOAD_PROFILES_LOGIC_FUNCTION_NAME,
+  OUTREACH_UPLOAD_PROFILES_TO_CRM_LOGIC_FUNCTION_NAME,
   OUTREACH_VISIT_LINKEDIN_PROFILE_LOGIC_FUNCTION_NAME,
 } from '@/workflow/workflow-steps/workflow-actions/logic-function-action/constants/outreachNativeLogicFunctionSampleOutput';
 import { isDefined, isPlainObject } from 'twenty-shared/utils';
@@ -289,7 +289,9 @@ export const applyOutreachNativeLogicFunctionInputSchema = (
     ];
   }
 
-  if (logicFunctionName !== OUTREACH_UPLOAD_PROFILES_LOGIC_FUNCTION_NAME) {
+  if (
+    logicFunctionName !== OUTREACH_UPLOAD_PROFILES_TO_CRM_LOGIC_FUNCTION_NAME
+  ) {
     return inputSchema;
   }
 

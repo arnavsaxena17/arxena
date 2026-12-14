@@ -20,7 +20,7 @@ import sys
 from collections import Counter
 
 # The capture lost only the ESC byte, leaving SGR parameter lists glued to text
-# ("32m[Nest]", "LOG39m", "...ask_questions.39m"). The code set is small and
+# ("32m[Nest]", "LOG39m", "...ask_question.39m"). The code set is small and
 # fixed, so strip exactly those codes rather than guessing at stray "m"s.
 SGR_CODE = r'(?:38;5;\d{1,3}|3[0-79]|9[0-79]|1|2)'
 SGR_PREFIX = re.compile(r'(^|[\s\[\]▶"\'`])' + SGR_CODE + r'm(?=[\s\[\]▶A-Za-z"\'\({])')

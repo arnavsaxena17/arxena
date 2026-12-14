@@ -4,7 +4,7 @@ import { UnipilePoolModule } from 'src/engine/core-modules/arx-chat/unipile-pool
 import { FeatureFlagModule } from 'src/engine/core-modules/feature-flag/feature-flag.module';
 import { FetchLinkedinProfileService } from 'src/engine/core-modules/linkedin-profile-runtime/services/fetch-linkedin-profile.service';
 import { LinkedinProviderIdStoreService } from 'src/engine/core-modules/linkedin-profile-runtime/services/linkedin-provider-id.store';
-import { UploadProfilesWorkflowResumeService } from 'src/engine/core-modules/linkedin-profile-runtime/services/upload-profiles-workflow-resume.service';
+import { UploadProfilesToCrmWorkflowResumeService } from 'src/engine/core-modules/linkedin-profile-runtime/services/upload-profiles-to-crm-workflow-resume.service';
 import { WorkflowRunModule } from 'src/modules/workflow/workflow-runner/workflow-run/workflow-run.module';
 
 // Profile fetching, the LinkedIn provider-id store, and upload-correlation
@@ -16,12 +16,12 @@ import { WorkflowRunModule } from 'src/modules/workflow/workflow-runner/workflow
   imports: [UnipilePoolModule, FeatureFlagModule, WorkflowRunModule],
   providers: [
     FetchLinkedinProfileService,
-    UploadProfilesWorkflowResumeService,
+    UploadProfilesToCrmWorkflowResumeService,
     LinkedinProviderIdStoreService,
   ],
   exports: [
     FetchLinkedinProfileService,
-    UploadProfilesWorkflowResumeService,
+    UploadProfilesToCrmWorkflowResumeService,
     LinkedinProviderIdStoreService,
   ],
 })

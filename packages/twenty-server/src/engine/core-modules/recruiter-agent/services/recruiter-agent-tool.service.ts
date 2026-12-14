@@ -4,7 +4,9 @@ import { type ToolSet } from 'ai';
 import {
   buildCandidateConversationStatusGlossary,
   CANDIDATE_CONVERSATION_STATUS_VALUES,
+  computeScreeningMaxScore,
   HIRING_PLAN_STAGE_LABELS,
+  SCREENING_PLAN_MODES,
 } from 'twenty-shared/arx';
 import { z } from 'zod';
 
@@ -12,7 +14,9 @@ import {
   CANDIDATE_CHAT_STAGES,
   CandidateLaneService,
 } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
+import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
 import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
+import { ScreeningPlanService } from 'src/engine/core-modules/recruiter-agent/services/screening-plan.service';
 import { type RecruiterAgentToolName } from 'src/engine/core-modules/tool-provider/constants/recruiter-agent-tool-names.const';
 import { type RecruiterAgentToolService } from 'src/engine/core-modules/tool-provider/interfaces/recruiter-agent-tool-service.interface';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
@@ -123,6 +127,45 @@ const getHiringPlanProgressSchema = z.object({
   projectId: z.string().uuid(),
 });
 
+const generateScreeningPlanSchema = z.object({
+  projectId: z.string().uuid(),
+  mode: z
+    .enum(SCREENING_PLAN_MODES)
+    .describe(
+      'static: the recruiter writes the questions. per_project: one plan for every candidate on the role. per_candidate: personalised from each CV, for senior or niche roles.',
+    ),
+  cvSummary: z
+    .string()
+    .optional()
+    .describe(
+      'per_candidate only: the CV summary to personalise from. Omit to use the candidate record.',
+    ),
+});
+
+const rescoreCandidatesSchema = z.object({
+  projectId: z.string().uuid(),
+  candidateIds: z
+    .array(z.string().uuid())
+    .min(1)
+    .max(500)
+    .describe('The candidates to re-score'),
+  stage: z
+    .enum(['cv', 'conversation', 'client_feedback'])
+    .default('conversation')
+    .describe(
+      'conversation: score the screening answers the candidate gave in chat (free, deterministic). cv: score the CV/profile against the project rubric. client_feedback: score what the client said after a CV was sent.',
+    ),
+});
+
+const getCandidateLaneStateSchema = z.object({
+  candidateId: z.string().uuid(),
+});
+
+const getLaneTurnStatusSchema = z.object({
+  candidateId: z.string().uuid(),
+  turnId: z.string().min(1),
+});
+
 const failure = (message: string, error?: unknown): ToolOutput => ({
   success: false,
   message,
@@ -135,7 +178,9 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
   constructor(
     private readonly whatsappAgentService: WhatsappAgentService,
     private readonly candidateLaneService: CandidateLaneService,
+    private readonly candidateFitmentService: CandidateFitmentService,
     private readonly hiringPlanService: HiringPlanService,
+    private readonly screeningPlanService: ScreeningPlanService,
   ) {}
 
   generateRecruiterAgentTools(context: ToolProviderContext): ToolSet {
@@ -182,7 +227,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
         inputSchema: startCandidateStageSchema,
         execute: async (input: z.infer<typeof startCandidateStageSchema>) => {
           try {
-            const { started, skipped } =
+            const { started, skipped, rejected } =
               await this.candidateLaneService.startStage({
                 workspaceId: context.workspaceId,
                 userId: context.userId,
@@ -198,8 +243,14 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
                 `Queued ${input.stage} for ${started.length} candidate(s).` +
                 (skipped.length > 0
                   ? ` Skipped ${skipped.length}: not on this project or failed to queue.`
+                  : '') +
+                (rejected.length > 0
+                  ? ` Refused ${rejected.length}: the chat is stopped or the conversation is closed.`
+                  : '') +
+                (started.length > 0
+                  ? ' Queued is not sent: check a candidate with get_lane_turn_status before telling the recruiter it went out.'
                   : ''),
-              result: { started, skipped },
+              result: { started, skipped, rejected },
             };
           } catch (error) {
             return failure('start_candidate_stage failed', error);
@@ -352,22 +403,161 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
           input: z.infer<typeof answerCandidateQuestionSchema>,
         ) => {
           try {
-            const { question } = await this.candidateLaneService.answerQuestion(
-              {
+            const { question, turnId } =
+              await this.candidateLaneService.answerQuestion({
                 workspaceId: context.workspaceId,
                 userId: context.userId,
                 candidateId: input.candidateId,
                 answer: input.answer,
                 appliesToAllCandidates: input.appliesToAllCandidates,
-              },
-            );
+              });
 
             return {
               success: true,
-              message: `Answer queued for the candidate${question ? ` (question: "${question}")` : ''}.${input.appliesToAllCandidates ? ' Also saved on the project.' : ''}`,
+              message: `Answer queued for the candidate${question ? ` (question: "${question}")` : ''}.${input.appliesToAllCandidates ? ' Also saved on the project.' : ''} Turn ${turnId} is queued; check it with get_lane_turn_status before telling the recruiter it went out.`,
+              result: { turnId },
             };
           } catch (error) {
             return failure('answer_candidate_question failed', error);
+          }
+        },
+      },
+      generate_screening_plan: {
+        description:
+          'Write the screening questions for a role: the research (what success looks like, the capabilities that predict it, where candidates usually fail), 6–8 questions with what each tests, a strong answer, red flags and a weight, and a 0–2 scoring rubric with the total needed to move to a call. Saves the plan on the project and makes it the list the candidate chat asks. Ask the recruiter which mode they want when the role is unusual: per_candidate for senior or niche roles, per_project for volume roles.',
+        inputSchema: generateScreeningPlanSchema,
+        execute: async (input: z.infer<typeof generateScreeningPlanSchema>) => {
+          try {
+            const plan = await this.screeningPlanService.generatePlan({
+              workspaceId: context.workspaceId,
+              projectId: input.projectId,
+              mode: input.mode,
+              cvSummary: input.cvSummary,
+            });
+
+            return {
+              success: true,
+              message: `Screening plan saved: ${plan.questions.length} questions, pass at ${plan.rubric.passScore} of ${computeScreeningMaxScore(plan)}. The candidate chat now asks these in order.`,
+              result: {
+                mode: plan.mode,
+                successDefinition: plan.successDefinition,
+                capabilities: plan.capabilities,
+                assumptions: plan.assumptions,
+                questions: plan.questions.map((question) => ({
+                  kind: question.kind,
+                  text: question.text,
+                  tests: question.tests,
+                  weight: question.weight,
+                })),
+                rubric: plan.rubric,
+              },
+            };
+          } catch (error) {
+            return failure('generate_screening_plan failed', error);
+          }
+        },
+      },
+      rescore_candidates_from_screening: {
+        description:
+          'Re-score candidates on the evidence we now hold and write it back as their fitment. The score the shortlist ranks on is taken from the sourcing profile at enrollment; this replaces it with the conversation score once the candidate has answered the screening questions, or with a fresh CV/profile score. Use it after a requirement change, when screening completes, when a CV arrives, or when a candidate reschedules or declines. A re-score can move either way: a candidate who was unknown can pass, and one who passed can fail. A candidate with no evidence is skipped, not failed, and keeps the score they had. The score, outcome and reason are computed in code; never state a score yourself.',
+        inputSchema: rescoreCandidatesSchema,
+        execute: async (input: z.infer<typeof rescoreCandidatesSchema>) => {
+          try {
+            const rescored: Array<{
+              candidateId: string;
+              outcome: string;
+              score: number;
+              stage: string;
+            }> = [];
+            const skipped: Array<{ candidateId: string; reason: string }> = [];
+
+            for (const candidateId of input.candidateIds) {
+              const result =
+                await this.candidateFitmentService.rescoreCandidate({
+                  workspaceId: context.workspaceId,
+                  projectId: input.projectId,
+                  candidateId,
+                  stage: input.stage,
+                });
+
+              if (!result.scored || !result.next) {
+                skipped.push({
+                  candidateId,
+                  reason: result.reason ?? 'no_evidence',
+                });
+                continue;
+              }
+
+              rescored.push({
+                candidateId,
+                outcome: result.next.outcome,
+                score: result.next.score,
+                stage: result.stage ?? input.stage,
+              });
+            }
+
+            return {
+              success: rescored.length > 0,
+              message:
+                `Re-scored ${rescored.length} candidate(s) at the ${input.stage} stage.` +
+                (skipped.length > 0
+                  ? ` Skipped ${skipped.length}: no evidence yet, so their previous score stands.`
+                  : ''),
+              result: { rescored, skipped },
+            };
+          } catch (error) {
+            return failure('rescore_candidates_from_screening failed', error);
+          }
+        },
+      },
+      get_candidate_lane_state: {
+        description:
+          "Read where one candidate's chat stands, in one call: the conversation status and who set it (classifier, system or recruiter), whether the chat is stopped, the current stage, any open question for the recruiter, the booked interview slot, the pending follow-ups, the lane turns you asked for, and how far the screening has got. Use it before acting on a candidate, and instead of reading the transcript to guess.",
+        inputSchema: getCandidateLaneStateSchema,
+        execute: async (input: z.infer<typeof getCandidateLaneStateSchema>) => {
+          try {
+            const state = await this.candidateLaneService.getLaneState({
+              workspaceId: context.workspaceId,
+              candidateId: input.candidateId,
+            });
+
+            if (!state) {
+              return failure('Candidate not found');
+            }
+
+            return {
+              success: true,
+              message: `${state.name ?? 'Candidate'} is "${state.status ?? 'no status'}"${state.statusSource ? ` (set by ${state.statusSource})` : ''}${state.stopChat ? ', chat stopped' : ''}${state.awaitingHuman ? ', waiting on the recruiter' : ''}${state.bookedSlot ? `, interview ${state.bookedSlot.start}` : ''}.`,
+              result: state,
+            };
+          } catch (error) {
+            return failure('get_candidate_lane_state failed', error);
+          }
+        },
+      },
+      get_lane_turn_status: {
+        description:
+          'Check what became of a lane turn you asked for: queued, sent, or failed with the reason. `start_candidate_stage` and `answer_candidate_question` return a turnId; use this when you need to know whether the candidate actually got the message before telling the recruiter it went out.',
+        inputSchema: getLaneTurnStatusSchema,
+        execute: async (input: z.infer<typeof getLaneTurnStatusSchema>) => {
+          try {
+            const turn = await this.candidateLaneService.getLaneTurnStatus({
+              workspaceId: context.workspaceId,
+              candidateId: input.candidateId,
+              turnId: input.turnId,
+            });
+
+            if (!turn) {
+              return failure('No such lane turn for this candidate');
+            }
+
+            return {
+              success: true,
+              message: `Turn ${turn.turnId} is ${turn.state}${turn.error ? `: ${turn.error}` : ''}.`,
+              result: turn,
+            };
+          } catch (error) {
+            return failure('get_lane_turn_status failed', error);
           }
         },
       },

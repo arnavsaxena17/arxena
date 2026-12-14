@@ -8,8 +8,8 @@ import vineetSharma from 'src/engine/core-modules/outreach-command/utils/mock-un
 import { isValidLinkedInProviderId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-attendee-id.util';
 import { mapUnipileLinkedinProfile } from 'src/engine/core-modules/outreach-command/utils/map-unipile-linkedin-profile.util';
 import {
-  toUploadProfilesPerson,
-  type UploadProfilesPerson,
+  toUploadProfilesToCrmPerson,
+  type UploadProfilesToCrmPerson,
 } from 'src/engine/core-modules/outreach-command/utils/normalize-upload-people.util';
 
 // Raw Unipile /linkedin/profile payloads used for outreach mock paths.
@@ -65,13 +65,13 @@ export const mapOutreachMockUnipileProfile = (
   return mapUnipileLinkedinProfile(rawProfile, publicIdentifier);
 };
 
-// mapUnipileLinkedinProfile → toUploadProfilesPerson (upload-profiles shape).
+// mapUnipileLinkedinProfile → toUploadProfilesToCrmPerson (upload-profiles shape).
 export const toOutreachMockUnipileUploadPerson = (
   rawProfile: Record<string, unknown>,
   projectId?: string,
-): UploadProfilesPerson | null => {
+): UploadProfilesToCrmPerson | null => {
   const mapped = mapOutreachMockUnipileProfile(rawProfile);
-  const person = toUploadProfilesPerson({
+  const person = toUploadProfilesToCrmPerson({
     ...mapped,
     // Keep experience as current_positions so upload retains role history detail.
     current_positions: mapped.experience,
@@ -91,7 +91,7 @@ export const buildOutreachMockUnipileUploadPeople = ({
   projectId,
 }: {
   projectId: string;
-}): UploadProfilesPerson[] =>
+}): UploadProfilesToCrmPerson[] =>
   OUTREACH_MOCK_UNIPILE_RAW_PROFILES.map((rawProfile) =>
     toOutreachMockUnipileUploadPerson(rawProfile, projectId),
-  ).filter((person): person is UploadProfilesPerson => person !== null);
+  ).filter((person): person is UploadProfilesToCrmPerson => person !== null);

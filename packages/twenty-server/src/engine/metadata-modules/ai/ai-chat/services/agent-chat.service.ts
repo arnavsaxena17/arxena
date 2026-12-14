@@ -13,6 +13,7 @@ import type { UIDataTypes, UIMessagePart, UITools } from 'ai';
 
 import { CodeInterpreterService } from 'src/engine/core-modules/code-interpreter/code-interpreter.service';
 import { FileEntity } from 'src/engine/core-modules/file/entities/file.entity';
+import { RedisClientService } from 'src/engine/core-modules/redis-client/redis-client.service';
 import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/tool-context.type';
 import { ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import { AgentActorContextService } from 'src/engine/metadata-modules/ai/ai-agent-execution/services/agent-actor-context.service';
@@ -39,6 +40,7 @@ import { toDisplayCredits } from 'src/engine/core-modules/usage/utils/to-display
 import { AiChatFileAttachment } from 'src/engine/metadata-modules/ai/ai-chat/types/ai-chat-file-attachment.type';
 import { AgentTitleGenerationService } from './agent-title-generation.service';
 import { AgentChatThreadDTO } from '../dtos/agent-chat-thread.dto';
+import { getCancelChannel } from '../utils/get-cancel-channel.util';
 
 const serializeThreadForBroadcast = (
   thread: AgentChatThreadEntity,
@@ -81,6 +83,7 @@ export class AgentChatService {
     private readonly codeInterpreterService: CodeInterpreterService,
     private readonly agentActorContextService: AgentActorContextService,
     private readonly moduleRef: ModuleRef,
+    private readonly redisClientService: RedisClientService,
   ) {}
 
   // Resolved lazily: ToolRegistryService injects TOOL_PROVIDERS, and a tool
@@ -954,6 +957,121 @@ export class AgentChatService {
     this.releaseThreadSandboxBestEffort(workspaceId, threadId);
 
     return thread;
+  }
+
+  // Starts the conversation over: the old thread is archived (still readable
+  // in the app) and a fresh one takes its place, so the next turn sees none of
+  // the old transcript. A pending question or wait is closed first, otherwise
+  // the old thread would stay parked on a call nobody can answer any more.
+  async resetThread({
+    threadId,
+    userWorkspaceId,
+    workspaceId,
+    projectId,
+    title,
+  }: {
+    threadId: string;
+    userWorkspaceId: string;
+    workspaceId: string;
+    projectId?: string | null;
+    title?: string | null;
+  }): Promise<AgentChatThreadEntity> {
+    const thread = await this.getThreadById({
+      threadId,
+      userWorkspaceId,
+      workspaceId,
+    });
+
+    if (isDefined(thread.activeStreamId)) {
+      await this.redisClientService
+        .getClient()
+        .publish(getCancelChannel(threadId, thread.activeStreamId), 'cancel');
+    }
+
+    if (isDefined(thread.pendingToolCallId)) {
+      await this.closePendingToolCall({
+        toolCallId: thread.pendingToolCallId,
+        workspaceId,
+      });
+    }
+
+    // Queued messages belong to the conversation being dropped
+    await this.messageRepository.delete(workspaceId, {
+      threadId,
+      status: AgentMessageStatus.QUEUED,
+    });
+
+    await this.archiveThread({ threadId, userWorkspaceId, workspaceId });
+
+    return this.createThread({
+      userWorkspaceId,
+      workspaceId,
+      projectId: projectId ?? thread.projectId,
+      title: title ?? thread.title,
+    });
+  }
+
+  // Closes a pending call nobody can answer on this channel (a form in a chat)
+  // so the thread is not parked on it forever
+  async skipPendingToolCall({
+    threadId,
+    toolCallId,
+    workspaceId,
+  }: {
+    threadId: string;
+    toolCallId: string;
+    workspaceId: string;
+  }): Promise<void> {
+    await this.closePendingToolCall({ toolCallId, workspaceId });
+
+    await this.threadRepository.update(
+      workspaceId,
+      { id: threadId, pendingToolCallId: toolCallId },
+      { pendingToolCallId: null },
+    );
+  }
+
+  private async closePendingToolCall({
+    toolCallId,
+    workspaceId,
+  }: {
+    toolCallId: string;
+    workspaceId: string;
+  }): Promise<void> {
+    const pendingPart = await this.messagePartRepository.findOne(workspaceId, {
+      where: { toolCallId },
+      order: { createdAt: 'DESC' },
+    });
+
+    if (!pendingPart) {
+      return;
+    }
+
+    const pausingTool = findAwaitingPausingTool({
+      toolName: pendingPart.toolName,
+      toolOutput: pendingPart.toolOutput,
+    });
+
+    if (!pausingTool) {
+      return;
+    }
+
+    const pausingToolCall = pausingTool.parseCall(
+      pendingPart.toolInput,
+      pendingPart.toolOutput,
+    );
+
+    if (!pausingToolCall) {
+      return;
+    }
+
+    await this.messagePartRepository
+      .update(
+        workspaceId,
+        { id: pendingPart.id },
+        { toolOutput: pausingToolCall.toSkippedToolResult() },
+      )
+      .catch(() => {});
   }
 
   async unarchiveThread({

@@ -157,6 +157,9 @@ import { AddCompanyOtherFieldsCommand } from 'src/database/commands/upgrade-vers
 import { SyncStandardSkillsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000181-sync-standard-skills.command';
 import { SyncCandidateConversationStatusesCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793920000000-sync-candidate-conversation-statuses.command';
 import { SyncStandardSkillsHiringFunnelCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793930000000-sync-standard-skills-hiring-funnel.command';
+import { SyncStandardSkillsSaveCompaniesToCrmCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793940000000-sync-standard-skills-save-companies-to-crm.command';
+import { RenameUploadProfilesToCrmCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793950000000-rename-upload-profiles-to-crm.command';
+import { BackfillScreeningPlanModeCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793960000000-backfill-screening-plan-mode.command';
 import { SyncStandardSkillsRunSourcingQueryCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793900000000-sync-standard-skills-run-sourcing-query.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
 import { SyncSearchPeopleForCompanyIcpDescriptionCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000185-sync-search-people-for-company-icp-description.command';
@@ -385,6 +388,9 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     SyncStandardSkillsRunSourcingQueryCommand,
     SyncCandidateConversationStatusesCommand,
     SyncStandardSkillsHiringFunnelCommand,
+    SyncStandardSkillsSaveCompaniesToCrmCommand,
+    RenameUploadProfilesToCrmCommand,
+    BackfillScreeningPlanModeCommand,
     AddGenerateSampleLinkedinMessageCommandMenuItemsCommand,
     AddOutreachDraftTemplatesCommand,
     RenameSearchSkillToSourcingCommand,

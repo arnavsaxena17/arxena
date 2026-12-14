@@ -1,6 +1,8 @@
 import {
   type CandidateConversationStatus,
   type CandidateInterviewSlot,
+  type ScreeningPlan,
+  type ScreeningResult,
 } from 'twenty-shared/arx';
 
 // What the candidate-lane tool code (built with `new`, outside Nest DI) needs
@@ -31,6 +33,38 @@ export type CandidateLaneBridge = {
     workspaceId: string;
     candidateId: string;
     question: string;
+  }): Promise<void>;
+  // The screening plan for this candidate, or null when the project has none
+  getScreeningPlan(input: {
+    workspaceId: string;
+    candidateId: string;
+  }): Promise<{
+    plan: ScreeningPlan;
+    answeredQuestionIds: string[];
+  } | null>;
+  // Records one scored answer and returns the running total
+  recordScreeningAnswer(input: {
+    workspaceId: string;
+    candidateId: string;
+    questionId: string;
+    answer: string;
+    score: number;
+  }): Promise<{
+    result: ScreeningResult | null;
+    status: CandidateConversationStatus | null;
+  }>;
+  // Closes the loop on a turn the agent asked for: the lane reports back
+  // whether the reply it was asked to write actually went out.
+  markLaneTurnSent(input: {
+    workspaceId: string;
+    candidateId: string;
+    turnId: string;
+  }): Promise<void>;
+  markLaneTurnFailed(input: {
+    workspaceId: string;
+    candidateId: string;
+    turnId: string;
+    error: string;
   }): Promise<void>;
 };
 

@@ -8,7 +8,7 @@ export const WriteLinkedinUrlToolInputZodSchema = z.object({
   personId: z
     .string()
     .min(1)
-    .describe('People-tab row id (the ephemeral row id from get_outreach_tab)'),
+    .describe('People-tab row id (the ephemeral row id from read_project_people)'),
   linkedinUrl: z
     .string()
     .min(1)

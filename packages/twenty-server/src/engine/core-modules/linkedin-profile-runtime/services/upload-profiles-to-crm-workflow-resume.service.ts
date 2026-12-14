@@ -26,9 +26,9 @@ export type WorkflowUploadCorrelation = {
 };
 
 @Injectable()
-export class UploadProfilesWorkflowResumeService {
+export class UploadProfilesToCrmWorkflowResumeService {
   private readonly logger = new Logger(
-    UploadProfilesWorkflowResumeService.name,
+    UploadProfilesToCrmWorkflowResumeService.name,
   );
 
   constructor(

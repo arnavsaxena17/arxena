@@ -143,6 +143,11 @@ export const createExecuteToolTool = (
 
       if (result?.text) {
         content.push({ type: 'text', text: result.text });
+      } else if (result) {
+        // Most tools return structured data (records, ids, counts) rather than
+        // a text blob. Dropping it leaves the model with only the summary line
+        // and no way to act on what the tool found.
+        content.push({ type: 'text', text: JSON.stringify(result) });
       }
 
       for (const file of imageFiles) {

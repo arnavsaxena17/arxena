@@ -1,5 +1,9 @@
 import {
+  buildCandidateLaneEventId,
+  type CandidateConversationStatus,
+  type CandidateLaneEvent,
   getCandidateConversationStatusDefinition,
+  normalizeFitmentScore,
   parseCandidateFlags,
 } from 'twenty-shared/arx';
 
@@ -10,13 +14,7 @@ export type CandidateNewsSnapshot = {
   status?: string | null;
   candConversationStatus?: string | null;
   candidateFlags?: unknown;
-};
-
-// note: one line in the project thread. turn: also wake the agent so it tells
-// the recruiter or makes a recruiter task.
-export type CandidateNews = {
-  kind: 'note' | 'turn';
-  line: string;
+  otherFields?: Record<string, unknown> | null;
 };
 
 // The pipeline status is mostly the recruiter's own; only what the candidate
@@ -27,67 +25,213 @@ const PIPELINE_NOTE_STATUSES: Record<string, string> = {
   CV_RECEIVED: 'sent their CV',
 };
 
+type FitmentSnapshot = {
+  outcome: 'pass' | 'fail' | 'unknown';
+  score: number;
+  stage?: string;
+  reason?: string;
+};
+
+const readFitment = (
+  otherFields: Record<string, unknown> | null | undefined,
+): FitmentSnapshot | null => {
+  const outcome = otherFields?.fitmentOutcome;
+  const score = normalizeFitmentScore(otherFields?.fitmentScore);
+
+  if (
+    (outcome !== 'pass' && outcome !== 'fail' && outcome !== 'unknown') ||
+    score === undefined
+  ) {
+    return null;
+  }
+
+  const stage =
+    typeof otherFields?.fitmentStage === 'string'
+      ? otherFields.fitmentStage
+      : undefined;
+  const reason =
+    typeof otherFields?.fitmentReason === 'string'
+      ? otherFields.fitmentReason
+      : undefined;
+
+  return { outcome, score, ...(stage && { stage }), ...(reason && { reason }) };
+};
+
 // D4: what the agent hears is decided by each conversation status's
-// attention level in twenty-shared/arx/candidateConversationStatus.ts
+// attention level in twenty-shared/arx/candidateConversationStatus.ts.
+//
+// The result is typed events, not sentences: the thread line is rendered from
+// the event, so a reader never has to parse English to know which candidate
+// moved and why.
 export const classifyCandidateNews = (
   before: CandidateNewsSnapshot | undefined,
   after: CandidateNewsSnapshot | undefined,
-): CandidateNews[] => {
-  if (!after) {
+): CandidateLaneEvent[] => {
+  if (!after?.id || !after.projectId) {
     return [];
   }
 
-  const who = `${after.name?.trim() || 'A candidate'} (candidateId: ${after.id})`;
-  const news: CandidateNews[] = [];
+  const events: CandidateLaneEvent[] = [];
+  const at = new Date().toISOString();
+  const base = {
+    v: 1 as const,
+    candidateId: after.id,
+    projectId: after.projectId,
+    candidateName: after.name ?? null,
+    at,
+  };
 
   const conversationStatus = after.candConversationStatus ?? null;
+  const previousStatus = before?.candConversationStatus ?? null;
   const definition =
     getCandidateConversationStatusDefinition(conversationStatus);
 
   if (
     definition &&
-    conversationStatus !== (before?.candConversationStatus ?? null) &&
+    conversationStatus !== previousStatus &&
     definition.attention !== 'none'
   ) {
-    news.push({
-      kind: definition.attention,
-      line: `${who} is now "${definition.label}" (${definition.value})${describeDetail(definition.value, after)}.`,
+    const flags = parseCandidateFlags(after.candidateFlags);
+    const status = definition.value as CandidateConversationStatus;
+    const previous = previousStatus as CandidateConversationStatus | null;
+
+    // A status that carries a fact gets the fact's own kind, so the agent can
+    // act on the fact without reading the status name
+    if (
+      status === 'CANDIDATE_HAS_QUESTION_FOR_RECRUITER' &&
+      flags?.awaitingHuman
+    ) {
+      events.push({
+        ...base,
+        eventId: buildCandidateLaneEventId({
+          candidateId: after.id,
+          kind: 'question_asked',
+          discriminator: flags.awaitingHuman.askedAt,
+        }),
+        kind: 'question_asked',
+        attention: 'turn',
+        status,
+        previousStatus: previous,
+        question: flags.awaitingHuman.question,
+      });
+    } else if (status === 'INTERVIEW_SCHEDULED' && flags?.bookedSlot) {
+      events.push({
+        ...base,
+        eventId: buildCandidateLaneEventId({
+          candidateId: after.id,
+          kind: 'interview_booked',
+          discriminator: flags.bookedSlot.start,
+        }),
+        kind: 'interview_booked',
+        attention: 'turn',
+        status,
+        previousStatus: previous,
+        slot: {
+          start: flags.bookedSlot.start,
+          end: flags.bookedSlot.end,
+          timeZone: flags.bookedSlot.timeZone,
+        },
+      });
+    } else if (status === 'INTERVIEW_RESCHEDULE_REQUESTED') {
+      events.push({
+        ...base,
+        eventId: buildCandidateLaneEventId({
+          candidateId: after.id,
+          kind: 'interview_reschedule_requested',
+          discriminator: flags?.bookedSlot?.start ?? at,
+        }),
+        kind: 'interview_reschedule_requested',
+        attention: 'turn',
+        status,
+        previousStatus: previous,
+        ...(flags?.bookedSlot && {
+          slot: {
+            start: flags.bookedSlot.start,
+            end: flags.bookedSlot.end,
+            timeZone: flags.bookedSlot.timeZone,
+          },
+        }),
+      });
+    } else if (status === 'CANDIDATE_OPTED_OUT' || status === 'WRONG_CONTACT') {
+      events.push({
+        ...base,
+        eventId: buildCandidateLaneEventId({
+          candidateId: after.id,
+          kind: 'opted_out',
+          discriminator: status,
+        }),
+        kind: 'opted_out',
+        attention: 'note',
+        status,
+        previousStatus: previous,
+      });
+    } else {
+      events.push({
+        ...base,
+        eventId: buildCandidateLaneEventId({
+          candidateId: after.id,
+          kind: 'status',
+          discriminator: status,
+        }),
+        kind: 'status',
+        attention: definition.attention,
+        status,
+        previousStatus: previous,
+      });
+    }
+  }
+
+  const pipelineStatus = after.status ?? null;
+
+  if (
+    pipelineStatus &&
+    pipelineStatus !== (before?.status ?? null) &&
+    PIPELINE_NOTE_STATUSES[pipelineStatus]
+  ) {
+    events.push({
+      ...base,
+      eventId: buildCandidateLaneEventId({
+        candidateId: after.id,
+        kind: 'status',
+        discriminator: `pipeline:${pipelineStatus}`,
+      }),
+      kind: 'status',
+      attention: 'note',
     });
   }
 
-  const status = after.status ?? null;
+  const previousFitment = readFitment(before?.otherFields);
+  const nextFitment = readFitment(after.otherFields);
 
+  // No previous score: the first score is not a change, it is the sourcing
+  // verdict the row already carried
   if (
-    status &&
-    status !== (before?.status ?? null) &&
-    PIPELINE_NOTE_STATUSES[status]
+    previousFitment &&
+    nextFitment &&
+    (previousFitment.outcome !== nextFitment.outcome ||
+      previousFitment.score !== nextFitment.score)
   ) {
-    news.push({
-      kind: 'note',
-      line: `${who} ${PIPELINE_NOTE_STATUSES[status]}.`,
+    events.push({
+      ...base,
+      eventId: buildCandidateLaneEventId({
+        candidateId: after.id,
+        kind: 'fitment',
+        discriminator: `${nextFitment.outcome}:${nextFitment.score}`,
+      }),
+      kind: 'fitment',
+      // A move inside the same outcome is a note; an outcome flip is a turn
+      attention:
+        previousFitment.outcome === nextFitment.outcome ? 'note' : 'turn',
+      fitment: {
+        outcome: nextFitment.outcome,
+        score: nextFitment.score,
+        previousOutcome: previousFitment.outcome,
+        previousScore: previousFitment.score,
+        ...(nextFitment.stage && { stage: nextFitment.stage }),
+        ...(nextFitment.reason && { reason: nextFitment.reason }),
+      },
     });
   }
 
-  return news;
-};
-
-// The facts behind a status that the agent needs to act on it
-const describeDetail = (
-  conversationStatus: string,
-  candidate: CandidateNewsSnapshot,
-): string => {
-  const flags = parseCandidateFlags(candidate.candidateFlags);
-
-  if (
-    conversationStatus === 'CANDIDATE_HAS_QUESTION_FOR_RECRUITER' &&
-    flags?.awaitingHuman
-  ) {
-    return `: they asked "${flags.awaitingHuman.question}" and got a holding reply`;
-  }
-
-  if (conversationStatus === 'INTERVIEW_SCHEDULED' && flags?.bookedSlot) {
-    return `: ${flags.bookedSlot.start} (${flags.bookedSlot.timeZone})`;
-  }
-
-  return '';
+  return events;
 };

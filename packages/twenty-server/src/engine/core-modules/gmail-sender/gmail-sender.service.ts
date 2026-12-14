@@ -3,7 +3,7 @@ import { Injectable } from "@nestjs/common";
 import { authenticate } from "@google-cloud/local-auth";
 import axios from "axios";
 import { promises as fs } from "fs";
-import { google } from "googleapis";
+import { google, type Auth } from "googleapis";
 import JSZip from 'jszip'; // If using TypeScript
 import * as mime from "mime-types";
 import process from "process";
@@ -26,7 +26,7 @@ const CREDENTIALS_PATH = process.cwd() + "/credentials.json";
 
 @Injectable()
 export class MailerService {
-  private transporter;
+  private transporter: unknown;
 
   constructor(
     private readonly googleConnectedAccountAuthService: GoogleConnectedAccountAuthService,
@@ -37,7 +37,7 @@ export class MailerService {
    *
    * @return {Promise<OAuth2Client|null>}
    */
-  async loadSavedCredentialsIfExist(twenty_token) {
+  async loadSavedCredentialsIfExist(twenty_token: string) {
     return this.googleConnectedAccountAuthService.loadGoogleOAuth2ClientFromToken(
       twenty_token,
     );
@@ -49,7 +49,7 @@ export class MailerService {
    * @param {OAuth2Client} client
    * @return {Promise<void>}
    */
-  async saveCredentials(client) {
+  async saveCredentials(client: Auth.OAuth2Client) {
     const payload = JSON.stringify({
       type: "authorized_user",
       client_id: process.env.AUTH_GOOGLE_CLIENT_ID,
@@ -58,7 +58,7 @@ export class MailerService {
     });
     await fs.writeFile(TOKEN_PATH, payload);
   }
-  async authorize(twenty_token:string) {
+  async authorize(twenty_token: string): Promise<Auth.OAuth2Client | null> {
     let client = await this.loadSavedCredentialsIfExist(twenty_token);
 
     if (client) {
@@ -70,8 +70,7 @@ export class MailerService {
       scopes: SCOPES,
       keyfilePath: CREDENTIALS_PATH,
     });
-    // @ts-expect-error
-    if (client.credentials) {
+    if (client?.credentials) {
       await this.saveCredentials(client);
     }
     return client;
@@ -80,7 +79,7 @@ export class MailerService {
   /**
    * @param {google.auth.OAuth2} auth An authorized OAuth2 client.
    */
-  async sendMails(auth, gmailMessageData: gmailSenderTypes.GmailMessageData) {
+  async sendMails(auth: Auth.OAuth2Client, gmailMessageData: gmailSenderTypes.GmailMessageData) {
     console.log("This is the auth in the create draft with attachments, ", auth)
 
     console.log("This is the gmail message data:", auth.credentials.refresh_token);
@@ -131,7 +130,7 @@ export class MailerService {
     return name;
  }
 
- async createDraftWithAttachments(auth, gmailMessageData: gmailSenderTypes.GmailMessageData) {
+ async createDraftWithAttachments(auth: Auth.OAuth2Client, gmailMessageData: gmailSenderTypes.GmailMessageData) {
   console.log("This is the auth in the create draft with attachments, ", auth)
   const gmail = google.gmail({ version: "v1", auth });
   const boundary = "boundary" + Date.now().toString();
@@ -229,7 +228,7 @@ export class MailerService {
   return draft.data;
 }
 
- fixUrl(url) {
+ fixUrl(url: string) {
   const tokenIndex = url.indexOf('?token=');
   if (tokenIndex !== -1) {
     const secondTokenIndex = url.indexOf('?token=', tokenIndex + 7);
@@ -243,7 +242,7 @@ export class MailerService {
 
 
 
-  async sendMailsWithAttachments(auth, gmailMessageData: gmailSenderTypes.GmailMessageData) {
+  async sendMailsWithAttachments(auth: Auth.OAuth2Client, gmailMessageData: gmailSenderTypes.GmailMessageData) {
     const gmail = google.gmail({ version: "v1", auth });
 
     // Create email boundary for multipart message

@@ -427,7 +427,11 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
     interimChat: string,
     candidateId: string,
     apiToken: string,
-    options?: { delayMs?: number; chatControlType?: string },
+    options?: {
+      delayMs?: number;
+      chatControlType?: string;
+      laneTurnId?: string;
+    },
   ) {
     console.log('📨 INTERIM CHAT QUEUE REQUEST:');
     try {
@@ -453,6 +457,7 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
         true,
         slidingWindowDelayMinutes,
         options?.delayMs,
+        options?.laneTurnId,
       );
 
       console.log('✅ Successfully queued candidate for engagement processing');
@@ -470,6 +475,7 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
     isIncomingMessage: boolean = true,
     slidingWindowDelayMinutes?: number,
     delayMs?: number,
+    laneTurnId?: string,
   ): Promise<void> {
     console.log('🔄 QUEUE CANDIDATE FOR ENGAGEMENT WITH DATA:');
     console.log('Candidate ID:', candidateId);
@@ -503,6 +509,7 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
           ...(slidingWindowDelayMinutes != null && {
             slidingWindowDelayMinutes,
           }),
+          ...(laneTurnId != null && { laneTurnId }),
         },
         {
           priority: 1,

@@ -44,11 +44,13 @@ import {
   GetOutreachAiColumnRunStatusTool,
   GetOutreachTabTool,
   PreviewOutreachAiColumnTool,
+  ReadProjectCompaniesTool,
+  ReadProjectPeopleTool,
   RemoveOutreachAiColumnTool,
   RunOutreachAiColumnTool,
 } from 'src/engine/core-modules/tool/tools/outreach-ai-column-tool/outreach-ai-column-tools';
 import { PreviewSampleMessageColumnTool } from 'src/engine/core-modules/tool/tools/outreach-sample-message-tool/preview-sample-message-column-tool';
-import { SaveOutreachTargetsToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-to-crm-tool/save-outreach-targets-to-crm-tool';
+import { SaveCompaniesToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-companies-to-crm-tool/save-companies-to-crm-tool';
 import { StartOutreachTool } from 'src/engine/core-modules/tool/tools/outreach-start-tool/start-outreach-tool';
 import { GetProjectCostsTool } from 'src/engine/core-modules/tool/tools/project-costs-tool/get-project-costs-tool';
 import { ResolveLinkedinUrlTool } from 'src/engine/core-modules/tool/tools/resolve-linkedin-url-tool/resolve-linkedin-url-tool';
@@ -82,7 +84,7 @@ export class ActionToolProvider implements ToolProvider {
     private readonly highlightOrgChartTool: HighlightOrgChartTool,
     private readonly inspectOutreachSpreadsheetTool: InspectOutreachSpreadsheetTool,
     private readonly importOutreachSpreadsheetTool: ImportOutreachSpreadsheetTool,
-    private readonly saveOutreachTargetsToCrmTool: SaveOutreachTargetsToCrmTool,
+    private readonly saveCompaniesToCrmTool: SaveCompaniesToCrmTool,
     private readonly startOutreachTool: StartOutreachTool,
     private readonly findPeopleByCompanyTool: FindPeopleByCompanyTool,
     private readonly twentyConfigService: TwentyConfigService,
@@ -93,6 +95,8 @@ export class ActionToolProvider implements ToolProvider {
     private readonly getSourcingLedgerTool: GetSourcingLedgerTool,
     private readonly runSourcingQueryTool: RunSourcingQueryTool,
     private readonly getOutreachTabTool: GetOutreachTabTool,
+    private readonly readProjectPeopleTool: ReadProjectPeopleTool,
+    private readonly readProjectCompaniesTool: ReadProjectCompaniesTool,
     private readonly previewOutreachAiColumnTool: PreviewOutreachAiColumnTool,
     private readonly runOutreachAiColumnTool: RunOutreachAiColumnTool,
     private readonly getOutreachAiColumnRunStatusTool: GetOutreachAiColumnRunStatusTool,
@@ -121,7 +125,7 @@ export class ActionToolProvider implements ToolProvider {
       ['highlight_org_chart', this.highlightOrgChartTool],
       ['inspect_outreach_spreadsheet', this.inspectOutreachSpreadsheetTool],
       ['import_outreach_spreadsheet', this.importOutreachSpreadsheetTool],
-      ['save_outreach_targets_to_crm', this.saveOutreachTargetsToCrmTool],
+      ['save_companies_to_crm', this.saveCompaniesToCrmTool],
       ['start_outreach', this.startOutreachTool],
       ['find_people_by_company', this.findPeopleByCompanyTool],
       ['fetch_profiles', this.fetchProfilesTool],
@@ -130,7 +134,8 @@ export class ActionToolProvider implements ToolProvider {
       ['get_project_costs', this.getProjectCostsTool],
       ['get_sourcing_ledger', this.getSourcingLedgerTool],
       ['run_sourcing_query', this.runSourcingQueryTool],
-      ['get_outreach_tab', this.getOutreachTabTool],
+      ['read_project_people', this.readProjectPeopleTool],
+      ['read_project_companies', this.readProjectCompaniesTool],
       ['preview_ai_column', this.previewOutreachAiColumnTool],
       ['run_ai_column', this.runOutreachAiColumnTool],
       ['get_ai_column_run_status', this.getOutreachAiColumnRunStatusTool],
@@ -263,8 +268,8 @@ export class ActionToolProvider implements ToolProvider {
 
     descriptors.push(
       this.buildDescriptor(
-        'save_outreach_targets_to_crm',
-        this.saveOutreachTargetsToCrmTool,
+        'save_companies_to_crm',
+        this.saveCompaniesToCrmTool,
         includeSchemas,
         context.locale,
       ),
@@ -290,8 +295,17 @@ export class ActionToolProvider implements ToolProvider {
 
     descriptors.push(
       this.buildDescriptor(
-        'get_outreach_tab',
-        this.getOutreachTabTool,
+        'read_project_people',
+        this.readProjectPeopleTool,
+        includeSchemas,
+        context.locale,
+      ),
+    );
+
+    descriptors.push(
+      this.buildDescriptor(
+        'read_project_companies',
+        this.readProjectCompaniesTool,
         includeSchemas,
         context.locale,
       ),

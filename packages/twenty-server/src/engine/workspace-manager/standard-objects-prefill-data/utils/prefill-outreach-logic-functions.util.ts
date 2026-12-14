@@ -15,7 +15,7 @@ import {
   OUTREACH_SEARCH_PEOPLE_FOR_COMPANY_LOGIC_FUNCTION_NAME,
   OUTREACH_SEARCH_PEOPLE_LOGIC_FUNCTION_NAME,
   OUTREACH_SEARCH_POSTS_LOGIC_FUNCTION_NAME,
-  OUTREACH_UPLOAD_PROFILES_LOGIC_FUNCTION_NAME,
+  OUTREACH_UPLOAD_PROFILES_TO_CRM_LOGIC_FUNCTION_NAME,
   OUTREACH_UPSERT_COMPANIES_LOGIC_FUNCTION_NAME,
   OUTREACH_ENRICH_CONTACT_LOGIC_FUNCTION_NAME,
   OUTREACH_FETCH_EMAIL_LOGIC_FUNCTION_NAME,
@@ -192,7 +192,10 @@ export const getOutreachLogicFunctionIds = (workspaceId: string) => ({
     `${workspaceId}:fetch-company-details`,
     OUTREACH_LOGIC_FUNCTION_ID_NAMESPACE,
   ),
-  uploadProfilesId: uuidv5(
+  // The seed key stays `upload-profiles`: the id is derived from it, and
+  // existing workspaces already hold a row under this id. Renaming the key
+  // would mint a new id and orphan the stored logic function.
+  uploadProfilesToCrmId: uuidv5(
     `${workspaceId}:upload-profiles`,
     OUTREACH_LOGIC_FUNCTION_ID_NAMESPACE,
   ),
@@ -1089,12 +1092,12 @@ export const getOutreachLogicFunctionDefinitions = (
       },
     },
     {
-      id: ids.uploadProfilesId,
-      name: OUTREACH_UPLOAD_PROFILES_LOGIC_FUNCTION_NAME,
+      id: ids.uploadProfilesToCrmId,
+      name: OUTREACH_UPLOAD_PROFILES_TO_CRM_LOGIC_FUNCTION_NAME,
       description:
-        'Enroll people or candidates as Person + Candidate on a Project via the upload-profiles pipeline (GTM projects get QUEUED + linkedinProfileId). Pass projectId, optional companyId, and people[] from search/fetch — or a candidate/linkedinUrl (URL-only rows are hydrated via fetch-linkedin-profile). Recruiter is taken from the Project. Optional limit truncates the batch; when omitted, all people are enrolled.',
+        'Save people to a Project as Person + Candidate together via the upload-profiles-to-crm pipeline (GTM projects get QUEUED + linkedinProfileId). This is the only way to save a person: a Person without a Candidate has no candidate thread and cannot be messaged. Pass projectId, optional companyId, and people[] from search/fetch — or a candidate/linkedinUrl (URL-only rows are hydrated via fetch-linkedin-profile). Pass peopleId on a row to attach the Candidate to an existing CRM Person instead of creating a duplicate. Recruiter is taken from the Project. Optional limit truncates the batch; when omitted, all people are enrolled.',
       sourceHandlerCode: getOutreachNativeLogicFunctionHandler(
-        OUTREACH_UPLOAD_PROFILES_LOGIC_FUNCTION_NAME,
+        OUTREACH_UPLOAD_PROFILES_TO_CRM_LOGIC_FUNCTION_NAME,
       ),
       workflowActionTriggerSettings: {
         label: 'Upload profiles',

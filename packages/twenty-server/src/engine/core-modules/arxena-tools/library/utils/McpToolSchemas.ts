@@ -217,7 +217,7 @@ export type EnrichContactFromDataInput = {
   contactData: Record<string, unknown>;
 };
 
-/** Descriptor for upload_profiles tool input. */
+/** Descriptor for upload_profiles_to_crm tool input. */
 export const UPLOAD_PROFILES_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
   [
     {

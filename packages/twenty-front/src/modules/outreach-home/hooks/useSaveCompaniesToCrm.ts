@@ -7,35 +7,33 @@ import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { REACT_APP_SERVER_BASE_URL } from '~/config';
 
-type SaveTargetsToCrmCounts = {
+type SaveCompaniesToCrmCounts = {
   created: number;
   matched: number;
   skipped: number;
 };
 
-type SaveTargetsToCrmResponse = {
+type SaveCompaniesToCrmResponse = {
   success: boolean;
   error?: string;
-  companies: SaveTargetsToCrmCounts;
-  people: SaveTargetsToCrmCounts;
+  companies: SaveCompaniesToCrmCounts;
 };
 
-type SaveTargetsToCrmArgs = {
-  target: 'companies' | 'people' | 'both';
+type SaveCompaniesToCrmArgs = {
   companyIds?: string[];
-  personIds?: string[];
 };
 
-// Plain Company / Person save for the ephemeral Find tabs. Unlike enroll, this
-// never creates a Candidate.
-export const useSaveOutreachTargetsToCrm = () => {
+// Plain Company save for the ephemeral Companies tab. Unlike enroll, this never
+// creates a Candidate, and it never writes people: people go through
+// upload-profiles-to-crm so the Person and the Candidate are created together.
+export const useSaveCompaniesToCrm = () => {
   const [isSaving, setIsSaving] = useState(false);
   const { enqueueSuccessSnackBar, enqueueErrorSnackBar } = useSnackBar();
   const outreachContext = useAtomStateValue(outreachContextState);
   const tokenPair = useAtomStateValue(tokenPairState);
 
-  const saveTargetsToCrm = useCallback(
-    async ({ target, companyIds, personIds }: SaveTargetsToCrmArgs) => {
+  const saveCompaniesToCrm = useCallback(
+    async ({ companyIds }: SaveCompaniesToCrmArgs) => {
       const projectId = outreachContext.projectId;
       const accessToken = tokenPair?.accessOrWorkspaceAgnosticToken?.token;
 
@@ -57,7 +55,7 @@ export const useSaveOutreachTargetsToCrm = () => {
 
       try {
         const response = await fetch(
-          `${REACT_APP_SERVER_BASE_URL}/outreach-command/save-targets-to-crm`,
+          `${REACT_APP_SERVER_BASE_URL}/outreach-command/save-companies-to-crm`,
           {
             method: 'POST',
             headers: {
@@ -66,13 +64,11 @@ export const useSaveOutreachTargetsToCrm = () => {
             },
             body: JSON.stringify({
               projectId,
-              target,
               companyIds,
-              personIds,
             }),
           },
         );
-        const result = (await response.json()) as SaveTargetsToCrmResponse;
+        const result = (await response.json()) as SaveCompaniesToCrmResponse;
 
         if (!response.ok || !result.success) {
           enqueueErrorSnackBar({
@@ -82,13 +78,10 @@ export const useSaveOutreachTargetsToCrm = () => {
           return null;
         }
 
-        const createdCount = result.companies.created + result.people.created;
-        const existingCount = result.companies.matched + result.people.matched;
-
         enqueueSuccessSnackBar({
-          message: `Saved ${createdCount} to CRM, ${existingCount} already there`,
+          message: `Saved ${result.companies.created} to CRM, ${result.companies.matched} already there`,
           options: {
-            detailedMessage: `Companies ${result.companies.created} new, people ${result.people.created} new, ${result.people.skipped} people skipped (no LinkedIn URL). Nobody was enrolled.`,
+            detailedMessage: `Companies ${result.companies.created} new, ${result.companies.matched} already existed, ${result.companies.skipped} skipped. Nobody was enrolled.`,
           },
         });
 
@@ -112,5 +105,5 @@ export const useSaveOutreachTargetsToCrm = () => {
     ],
   );
 
-  return { isSaving, saveTargetsToCrm };
+  return { isSaving, saveCompaniesToCrm };
 };

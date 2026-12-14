@@ -137,7 +137,10 @@ const BriefZodSchema = z.object({
   persona: z.enum(['sales', 'exec_search']).optional(),
   targetType: z
     .enum(['decision_maker', 'incumbent', 'candidate_pool'])
-    .optional(),
+    .optional()
+    .describe(
+      'Who the people are: decision_maker (sales), incumbent (the person in the role now), candidate_pool (people who could take the role elsewhere). candidate_pool means the named company is the client, not the employer to search',
+    ),
   roles: z.array(z.string().min(1)).max(10).optional(),
   ladder: z
     .object({

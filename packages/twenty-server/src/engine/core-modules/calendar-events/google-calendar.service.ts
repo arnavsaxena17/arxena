@@ -3,7 +3,7 @@ import moment from "moment";
 
 import { authenticate } from "@google-cloud/local-auth";
 import { promises as fs } from "fs";
-import { google } from "googleapis";
+import { google, type Auth } from "googleapis";
 import process from "process";
 import { CalendarEventType } from "src/engine/core-modules/calendar-events/services/calendar-data-objects-types";
 import { GoogleConnectedAccountAuthService } from "src/engine/core-modules/google-auth/google-connected-account-auth.service";
@@ -40,7 +40,7 @@ export class GoogleCalendarService {
    * @param {OAuth2Client} client
    * @return {Promise<void>}
    */
-  async saveCredentials(client) {
+  async saveCredentials(client: Auth.OAuth2Client) {
     // const content = await fs.readFile(CREDENTIALS_PATH);
     // const keys = JSON.parse(content.toString());
     // const key = keys.installed || keys.web;
@@ -71,7 +71,7 @@ export class GoogleCalendarService {
   /**
    * @param {google.auth.OAuth2} auth An authorized OAuth2 client.
    */
-  async createEvent(auth, calendarEventData: CalendarEventType): Promise<object> {
+  async createEvent(auth: Auth.OAuth2Client, calendarEventData: CalendarEventType): Promise<object> {
     console.log("Going to create calendar event with details::", calendarEventData);
     if (!auth?.credentials?.refresh_token) {
       throw new Error("No access token found");
@@ -113,8 +113,7 @@ export class GoogleCalendarService {
       const event = await calendar.events.insert({
         auth: auth,
         calendarId: "primary",
-        //@ts-expect-error
-        resource: calendarEventDataObj,
+        requestBody: calendarEventDataObj as never,
         conferenceDataVersion: 1,
         sendUpdates: "all",
       });

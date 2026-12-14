@@ -1,5 +1,6 @@
 import {
   getSkillFrontMatter,
+  isSubagentOnlySkill,
   listRoutedSkillNames,
 } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 
@@ -28,8 +29,11 @@ const joinHint = (hint: string): string =>
 
 // One line per route in each skill's front matter, ordered by skill priority.
 // Surfaces add text through routingLineSuffixes, at {suffix} in the hint or at the end.
+// Subagent-only skills are left out: the main agent delegates their work
+// instead of loading them.
 export const buildRoutingLines = (options: RoutingLineOptions = {}): string =>
   listRoutedSkillNames()
+    .filter((skillName) => !isSubagentOnlySkill(skillName))
     .map((skillName) => ({
       skillName,
       frontMatter: getSkillFrontMatter(skillName)!,

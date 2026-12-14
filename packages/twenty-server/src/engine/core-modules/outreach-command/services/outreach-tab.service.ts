@@ -35,6 +35,17 @@ export type OutreachTabRow = {
   employees?: string;
   segment?: string;
   icpFit?: string;
+  // Pipeline state, CRM rows only: the candidate's own status and the
+  // conversation stage the candidate lane drives. Ephemeral rows have neither.
+  status?: string;
+  candConversationStatus?: string;
+  // The subset of candidateFlags the agent needs to answer "who is already
+  // booked / waiting on the recruiter / stopped". Kept flat so a filter or a
+  // groupBy can read it like any other column.
+  interviewRound?: unknown;
+  bookedSlot?: unknown;
+  awaitingHuman?: unknown;
+  stopChat?: boolean;
   otherFields: Record<string, unknown>;
 };
 
@@ -59,6 +70,9 @@ type CandidateRecord = ObjectLiteral & {
   name?: string | null;
   projectId?: string | null;
   peopleId?: string | null;
+  status?: string | null;
+  candConversationStatus?: string | null;
+  candidateFlags?: unknown;
   otherFields?: unknown;
 };
 
@@ -681,6 +695,9 @@ export class OutreachTabService {
             id: true,
             name: true,
             peopleId: true,
+            status: true,
+            candConversationStatus: true,
+            candidateFlags: true,
             otherFields: true,
           },
           take: CRM_CANDIDATE_LIMIT,
@@ -711,6 +728,7 @@ export class OutreachTabService {
           const person = isNonEmptyString(candidate.peopleId)
             ? personById.get(candidate.peopleId)
             : undefined;
+          const flags = toRecord(candidate.candidateFlags);
 
           return {
             id: candidate.id,
@@ -720,6 +738,13 @@ export class OutreachTabService {
             companyName: person?.jobCompanyName ?? undefined,
             locationName: person?.locationName ?? undefined,
             linkedinUrl: person?.linkedinLink?.primaryLinkUrl ?? undefined,
+            status: candidate.status ?? undefined,
+            candConversationStatus:
+              candidate.candConversationStatus ?? undefined,
+            interviewRound: flags.interviewRound ?? undefined,
+            bookedSlot: flags.bookedSlot ?? undefined,
+            awaitingHuman: flags.awaitingHuman ?? undefined,
+            stopChat: flags.stopChat === true,
             otherFields: toRecord(candidate.otherFields),
           };
         });

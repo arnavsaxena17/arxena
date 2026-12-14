@@ -94,6 +94,42 @@ describe('run_subagent tool', () => {
     expect(RUN_SUBAGENT_TOOL_NAME).toBe('run_subagent');
   });
 
+  it('starts with the sourcing skill and the sourcing tools by default', async () => {
+    const getToolsByName = jest.fn().mockResolvedValue({});
+    const findFlatSkillsByNames = jest.fn().mockResolvedValue([
+      { name: 'sourcing', label: 'Sourcing', content: 'FIND PEOPLE RULES' },
+    ]);
+
+    generateText.mockResolvedValue({
+      text: 'done',
+      usage: { inputTokens: 1, outputTokens: 1 },
+      steps: [],
+    });
+
+    const tool = buildTool({
+      toolRegistry: { getToolsByName } as unknown as ToolRegistryService,
+      skillService: buildSkillService(findFlatSkillsByNames),
+    });
+
+    await execute(tool, {
+      name: 'people-sourcer',
+      task: 'Find CTOs at fintechs in India',
+    });
+
+    expect(findFlatSkillsByNames).toHaveBeenCalledWith(
+      ['sourcing'],
+      WORKSPACE_ID,
+    );
+    expect(generateText.mock.calls[0][0].system).toContain(
+      'FIND PEOPLE RULES',
+    );
+    expect(getToolsByName).toHaveBeenCalledWith(
+      expect.arrayContaining(['run_sourcing_query', 'fetch_profiles']),
+      expect.anything(),
+      expect.objectContaining({ spillLargeOutput: true }),
+    );
+  });
+
   it('puts the caller system prompt and loaded skills into the subagent system prompt', async () => {
     generateText.mockResolvedValue({
       text: 'done',
@@ -123,7 +159,7 @@ describe('run_subagent tool', () => {
     expect(prompt).toBe('Find CTOs at fintechs in India');
   });
 
-  it('hydrates requested tool names into the subagent tool set', async () => {
+  it('adds requested tool names on top of the sourcing tools', async () => {
     const findPeople = { description: 'find people', execute: jest.fn() };
     const getToolsByName = jest.fn().mockResolvedValue({
       find_people: findPeople,
@@ -146,7 +182,7 @@ describe('run_subagent tool', () => {
     });
 
     expect(getToolsByName).toHaveBeenCalledWith(
-      ['find_people'],
+      expect.arrayContaining(['find_people', 'run_sourcing_query']),
       expect.anything(),
       expect.objectContaining({ spillLargeOutput: true }),
     );

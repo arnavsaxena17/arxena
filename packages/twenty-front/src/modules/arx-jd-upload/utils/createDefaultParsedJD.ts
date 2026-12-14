@@ -13,7 +13,9 @@ const DEFAULT_VIDEO_QUESTIONS = [
 
 type CreateDefaultParsedJDInput = Partial<ParsedJD>;
 
-export const createDefaultParsedJD = (input: CreateDefaultParsedJDInput = {}): ParsedJD => {
+export const createDefaultParsedJD = (
+  input: CreateDefaultParsedJDInput = {},
+): ParsedJD => {
   return {
     name: input.name || '',
     description: input.description || '',
@@ -36,19 +38,22 @@ export const createDefaultParsedJD = (input: CreateDefaultParsedJDInput = {}): P
         videoInterview: input.chatFlow?.order?.videoInterview ?? false,
         meetingScheduling: input.chatFlow?.order?.meetingScheduling ?? false,
       },
-      questions: input.chatFlow?.questions?.length ? input.chatFlow.questions : DEFAULT_CHAT_QUESTIONS,
+      questions: input.chatFlow?.questions?.length
+        ? input.chatFlow.questions
+        : DEFAULT_CHAT_QUESTIONS,
     },
     videoInterview: {
-      questions: input.videoInterview?.questions?.length ? input.videoInterview.questions : DEFAULT_VIDEO_QUESTIONS,
+      questions: input.videoInterview?.questions?.length
+        ? input.videoInterview.questions
+        : DEFAULT_VIDEO_QUESTIONS,
     },
+    screeningPlan: input.screeningPlan ?? null,
     meetingScheduling: {
       meetingType: input.meetingScheduling?.meetingType || 'online',
       availableDates: input.meetingScheduling?.availableDates || [],
     },
   };
 };
-
-
 
 export const blankParsedJD: ParsedJD = {
   name: '',
@@ -83,8 +88,9 @@ export const blankParsedJD: ParsedJD = {
       'Why are you interested in working with us?',
     ],
   },
+  screeningPlan: null,
   meetingScheduling: {
     meetingType: 'online',
     availableDates: [],
   },
-}; 
+};

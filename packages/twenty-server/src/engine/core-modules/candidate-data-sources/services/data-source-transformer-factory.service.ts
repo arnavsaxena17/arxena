@@ -36,6 +36,36 @@ export enum DataSourceType {
   PARSED_CV = 'parsed_cv',
 }
 
+// The transformers build a fixed draft shape and drop keys they do not know, so
+// the fitment a sourcing run scored on the tab would be lost on the way to the
+// Candidate. It is copied back as a top-level key, which is where
+// buildOtherFieldsFromUnmapped reads it from.
+const FITMENT_KEYS = [
+  'fitmentOutcome',
+  'fitmentScore',
+  'fitmentReason',
+] as const;
+
+const carryFitmentOntoDraft = (
+  draft: PersonCandidateDraft,
+  rawCandidateData: unknown,
+): PersonCandidateDraft => {
+  if (typeof rawCandidateData !== 'object' || rawCandidateData === null) {
+    return draft;
+  }
+
+  const raw = rawCandidateData as Record<string, unknown>;
+  const fitment = Object.fromEntries(
+    FITMENT_KEYS.filter(
+      (key) => raw[key] !== undefined && raw[key] !== null && raw[key] !== '',
+    ).map((key) => [key, raw[key]]),
+  );
+
+  return Object.keys(fitment).length === 0
+    ? draft
+    : ({ ...draft, ...fitment } as PersonCandidateDraft);
+};
+
 @Injectable()
 export class DataSourceTransformerFactoryService {
   private transformers = new Map<DataSourceType, BaseDataSourceTransformerService>();
@@ -155,7 +185,7 @@ export class DataSourceTransformerFactoryService {
         if (transformed) {
           transformedCandidates.push(
             await this.candidateAvatarStorageService.ingestUserProfileImages(
-              transformed,
+              carryFitmentOntoDraft(transformed, candidateData),
             ),
           );
         }

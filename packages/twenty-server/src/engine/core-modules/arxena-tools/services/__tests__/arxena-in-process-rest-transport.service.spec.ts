@@ -53,12 +53,12 @@ describe('ArxenaInProcessRestTransportService', () => {
     );
   });
 
-  it('should answer outreach_tab by calling the tool', async () => {
+  it('should answer export_or_dedupe_project_tab by calling the tool', async () => {
     const { service, tabTool } = buildService();
 
     await service.forContext(CONTEXT)!({
       method: 'POST',
-      pathPrefix: 'outreach-tab',
+      pathPrefix: 'export-or-dedupe-project-tab',
       endpoint: 'run',
       body: { action: 'export', tab: 'companies' },
     });
@@ -76,7 +76,7 @@ describe('ArxenaInProcessRestTransportService', () => {
       service.forContext(CONTEXT)!({
         method: 'POST',
         pathPrefix: 'candidate-sourcing',
-        endpoint: 'upload-profiles',
+        endpoint: 'upload-profiles-to-crm',
         body: {},
       }),
     ).resolves.toEqual({ handled: false });
@@ -88,7 +88,7 @@ describe('ArxenaInProcessRestTransportService', () => {
     await expect(
       service.forContext(CONTEXT)!({
         method: 'GET',
-        pathPrefix: 'outreach-tab',
+        pathPrefix: 'export-or-dedupe-project-tab',
         endpoint: 'run',
       }),
     ).resolves.toEqual({ handled: false });

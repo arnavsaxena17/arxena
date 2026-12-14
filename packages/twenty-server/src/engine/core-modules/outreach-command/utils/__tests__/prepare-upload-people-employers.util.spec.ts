@@ -1,14 +1,14 @@
 import {
-  buildUploadSearchIntent,
+  buildUploadToCrmSearchIntent,
   collectUniqueEmployerHits,
-  prepareUploadPersonEmployer,
+  prepareUploadPersonToCrmEmployer,
   stampCrmCompanyIds,
 } from '../prepare-upload-people-employers.util';
 
-describe('buildUploadSearchIntent', () => {
+describe('buildUploadToCrmSearchIntent', () => {
   it('does not treat a person company or taxonomy as a skip filter', () => {
     expect(
-      buildUploadSearchIntent({
+      buildUploadToCrmSearchIntent({
         workflowCompany: undefined,
       }),
     ).toEqual({});
@@ -16,7 +16,7 @@ describe('buildUploadSearchIntent', () => {
 
   it('scopes only to the workflow company', () => {
     expect(
-      buildUploadSearchIntent({
+      buildUploadToCrmSearchIntent({
         workflowCompany: {
           id: '3616d8a1-0219-408a-a6e9-75105117be4e',
           name: 'Hinduja Hospital',
@@ -30,9 +30,9 @@ describe('buildUploadSearchIntent', () => {
   });
 });
 
-describe('prepareUploadPersonEmployer', () => {
+describe('prepareUploadPersonToCrmEmployer', () => {
   it('keeps classified search hits when there is no workflow company', () => {
-    const prepared = prepareUploadPersonEmployer(
+    const prepared = prepareUploadPersonToCrmEmployer(
       {
         name: 'Ziad Daoud',
         title: 'Chief Executive Officer',
@@ -50,7 +50,7 @@ describe('prepareUploadPersonEmployer', () => {
           },
         ],
       },
-      buildUploadSearchIntent({ workflowCompany: undefined }),
+      buildUploadToCrmSearchIntent({ workflowCompany: undefined }),
     );
 
     expect(prepared.skip).toBe(false);
@@ -60,7 +60,7 @@ describe('prepareUploadPersonEmployer', () => {
 
   it('keeps Gopala at Hinduja and skips Gaurav at Namokar', () => {
     const intent = { companyId: '946958', companyName: 'Hinduja Hospital' };
-    const kept = prepareUploadPersonEmployer(
+    const kept = prepareUploadPersonToCrmEmployer(
       {
         name: 'Gopala Krishnan',
         current_positions: [
@@ -74,7 +74,7 @@ describe('prepareUploadPersonEmployer', () => {
       intent,
       '3616d8a1-0219-408a-a6e9-75105117be4e',
     );
-    const skipped = prepareUploadPersonEmployer(
+    const skipped = prepareUploadPersonToCrmEmployer(
       {
         name: 'Gaurav Mittal',
         current_positions: [

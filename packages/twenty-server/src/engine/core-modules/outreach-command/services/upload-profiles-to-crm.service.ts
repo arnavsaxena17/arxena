@@ -12,15 +12,15 @@ import { OutreachWorkspaceAuthTokenService } from 'src/engine/core-modules/outre
 import { UpsertCompaniesService } from 'src/engine/core-modules/outreach-command/services/upsert-companies.service';
 import { mapUploadProfileToLinkedinSearchRow } from 'src/engine/core-modules/outreach-command/utils/map-upload-profile-to-linkedin-search-row.util';
 import {
-  collectUploadCandidateIds,
-  normalizeUploadPeople,
-  toUploadProfilesPerson,
-  type UploadProfilesPerson,
+  collectUploadToCrmCandidateIds,
+  normalizeUploadPeopleToCrm,
+  toUploadProfilesToCrmPerson,
+  type UploadProfilesToCrmPerson,
 } from 'src/engine/core-modules/outreach-command/utils/normalize-upload-people.util';
 import {
-  buildUploadSearchIntent,
+  buildUploadToCrmSearchIntent,
   collectUniqueEmployerHits,
-  prepareUploadPersonEmployer,
+  prepareUploadPersonToCrmEmployer,
   stampCrmCompanyIds,
 } from 'src/engine/core-modules/outreach-command/utils/prepare-upload-people-employers.util';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
@@ -47,7 +47,7 @@ type CandidateRecord = ObjectLiteral & {
   projectId?: string | null;
 };
 
-export type { UploadProfilesPerson };
+export type { UploadProfilesToCrmPerson };
 
 export type UploadProfilesInput = {
   projectId?: string;
@@ -60,8 +60,8 @@ export type UploadProfilesInput = {
 };
 
 @Injectable()
-export class UploadProfilesService {
-  private readonly logger = new Logger(UploadProfilesService.name);
+export class UploadProfilesToCrmService {
+  private readonly logger = new Logger(UploadProfilesToCrmService.name);
 
   constructor(
     private readonly processCandidatesService: ProcessCandidatesService,
@@ -91,9 +91,9 @@ export class UploadProfilesService {
     candidateIds?: string[];
     uploadSessionId?: string;
   }> {
-    const people = normalizeUploadPeople(input.people);
-    const legacyCandidates = normalizeUploadPeople(input.candidates);
-    const fromLinkedinUrl = normalizeUploadPeople(input.linkedinUrl);
+    const people = normalizeUploadPeopleToCrm(input.people);
+    const legacyCandidates = normalizeUploadPeopleToCrm(input.candidates);
+    const fromLinkedinUrl = normalizeUploadPeopleToCrm(input.linkedinUrl);
     const fromPayload =
       people.length > 0
         ? people
@@ -101,10 +101,10 @@ export class UploadProfilesService {
           ? legacyCandidates
           : fromLinkedinUrl.length > 0
             ? fromLinkedinUrl
-            : normalizeUploadPeople(input);
+            : normalizeUploadPeopleToCrm(input);
     const loaded = await this.loadCandidatesAsPeople({
       workspaceId,
-      candidateIds: collectUploadCandidateIds(
+      candidateIds: collectUploadToCrmCandidateIds(
         input.candidateId,
         input.people,
         input.candidates,
@@ -172,9 +172,9 @@ export class UploadProfilesService {
       companyId,
     );
     const prepared = hydrated.map((person) =>
-      prepareUploadPersonEmployer(
+      prepareUploadPersonToCrmEmployer(
         person,
-        buildUploadSearchIntent({ workflowCompany }),
+        buildUploadToCrmSearchIntent({ workflowCompany }),
         isValidUuid(companyId) ? companyId : undefined,
       ),
     );
@@ -246,7 +246,7 @@ export class UploadProfilesService {
     );
 
     this.logger.log(
-      `upload-profiles queued ${mapped.length} profiles for project ${projectId}${
+      `upload-profiles-to-crm queued ${mapped.length} profiles for project ${projectId}${
         shouldParkWorkflowStep ? ' (workflow step pending)' : ''
       }`,
     );
@@ -386,8 +386,10 @@ export class UploadProfilesService {
     return fromCreatedBy;
   }
 
-  private mergePeople(people: UploadProfilesPerson[]): UploadProfilesPerson[] {
-    const merged: UploadProfilesPerson[] = [];
+  private mergePeople(
+    people: UploadProfilesToCrmPerson[],
+  ): UploadProfilesToCrmPerson[] {
+    const merged: UploadProfilesToCrmPerson[] = [];
     const seen = new Set<string>();
 
     for (const person of people) {
@@ -414,7 +416,7 @@ export class UploadProfilesService {
   }: {
     workspaceId: string;
     candidateIds: string[];
-  }): Promise<{ people: UploadProfilesPerson[]; projectId: string }> {
+  }): Promise<{ people: UploadProfilesToCrmPerson[]; projectId: string }> {
     if (candidateIds.length === 0) {
       return { people: [], projectId: '' };
     }
@@ -435,7 +437,7 @@ export class UploadProfilesService {
               'person',
               { shouldBypassPermissionChecks: true },
             );
-          const mapped: UploadProfilesPerson[] = [];
+          const mapped: UploadProfilesToCrmPerson[] = [];
 
           for (const candidateId of candidateIds) {
             const candidate = await candidateRepository.findOne({
@@ -450,7 +452,7 @@ export class UploadProfilesService {
             const person = isNonEmptyString(peopleId)
               ? await personRepository.findOne({ where: { id: peopleId } })
               : null;
-            const uploadPerson = toUploadProfilesPerson({
+            const uploadPerson = toUploadProfilesToCrmPerson({
               ...(person ?? {}),
               candidateId: candidate.id,
               projectId: candidate.projectId,
@@ -481,9 +483,9 @@ export class UploadProfilesService {
     people,
   }: {
     workspaceId: string;
-    people: UploadProfilesPerson[];
-  }): Promise<UploadProfilesPerson[]> {
-    const hydrated: UploadProfilesPerson[] = [];
+    people: UploadProfilesToCrmPerson[];
+  }): Promise<UploadProfilesToCrmPerson[]> {
+    const hydrated: UploadProfilesToCrmPerson[] = [];
 
     for (const person of people) {
       if (!linkedinPremiumProfileNeedsFetch(person)) {
@@ -500,7 +502,7 @@ export class UploadProfilesService {
             candidateId: person.candidateId,
           },
         });
-        const mapped = toUploadProfilesPerson(fetched);
+        const mapped = toUploadProfilesToCrmPerson(fetched);
 
         hydrated.push(
           mapped

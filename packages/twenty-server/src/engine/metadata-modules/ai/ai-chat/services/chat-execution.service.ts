@@ -1,25 +1,25 @@
-import { type ToolProgressStreamEmitter } from 'src/engine/core-modules/tool-provider/interfaces/tool-progress-stream-emitter.type';
 import { Injectable, Logger } from '@nestjs/common';
+import { type ToolProgressStreamEmitter } from 'src/engine/core-modules/tool-provider/interfaces/tool-progress-stream-emitter.type';
 
+import { isNonEmptyString } from '@sniptt/guards';
 import {
   convertToModelMessages,
   hasToolCall,
-  type LanguageModelUsage,
   stepCountIs,
-  type StepResult,
   streamText,
+  zodSchema,
+  type LanguageModelUsage,
+  type StepResult,
   type SystemModelMessage,
   type ToolSet,
-  zodSchema,
 } from 'ai';
 import {
-  type ExtendedUIMessage,
   PAUSING_TOOL_NAMES,
   ToolCategory,
+  type ExtendedUIMessage,
 } from 'twenty-shared/ai';
 import { type APP_LOCALES } from 'twenty-shared/translations';
 import { AppPath, FileFolder } from 'twenty-shared/types';
-import { isNonEmptyString } from '@sniptt/guards';
 import { getAppPath, isDefined } from 'twenty-shared/utils';
 
 import { AI_LATENCY_MS_BUCKET_BOUNDARIES } from 'src/engine/core-modules/metrics/constants/ai-latency-ms-bucket-boundaries.constant';
@@ -31,15 +31,16 @@ import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-op
 
 import { type CodeExecutionStreamEmitter } from 'src/engine/core-modules/tool-provider/interfaces/code-execution-stream-emitter.type';
 
-import { CodeInterpreterService } from 'src/engine/core-modules/code-interpreter/code-interpreter.service';
 import {
   getAgentHiddenSearchToolNames,
   resolveSearchToolsConfig,
 } from 'src/engine/core-modules/arxena-tools/utils/search-tools-config.util';
-import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
+import { CodeInterpreterService } from 'src/engine/core-modules/code-interpreter/code-interpreter.service';
 import { WorkspaceDomainsService } from 'src/engine/core-modules/domain/workspace-domains/services/workspace-domains.service';
 import { ExceptionHandlerService } from 'src/engine/core-modules/exception-handler/exception-handler.service';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
+import { getPreloadToolNames } from 'src/engine/core-modules/tool-provider/constants/common-preload-tools.const';
+import { SOURCING_TOOL_NAME_SET } from 'src/engine/core-modules/tool-provider/constants/sourcing-tool-names.const';
 import { ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import {
   EXECUTE_TOOL_TOOL_NAME,
@@ -55,36 +56,8 @@ import { estimateToolOutputTokens } from 'src/engine/core-modules/tool-provider/
 import { getToolMetricName } from 'src/engine/core-modules/tool-provider/utils/get-tool-metric-name.util';
 import { isToolOutputSuccessful } from 'src/engine/core-modules/tool-provider/utils/is-tool-output-successful.util';
 import { resolveToolName } from 'src/engine/core-modules/tool-provider/utils/resolve-tool-name.util';
+import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 import { type WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
-import { AgentActorContextService } from 'src/engine/metadata-modules/ai/ai-agent-execution/services/agent-actor-context.service';
-import { finalizeDanglingToolParts } from 'src/engine/metadata-modules/ai/ai-agent-execution/utils/finalize-dangling-tool-parts.util';
-import { guideUncallableToolCallsToMetaTool } from 'src/engine/metadata-modules/ai/ai-agent-execution/utils/guide-uncallable-tool-calls-to-meta-tool.util';
-import {
-  RUN_SUBAGENT_TOOL_NAME,
-  createRunSubagentTool,
-} from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/run-subagent.tool';
-import { AGENT_CONFIG } from 'src/engine/metadata-modules/ai/ai-agent/constants/agent-config.const';
-import { BrowsingContextType } from 'src/engine/metadata-modules/ai/ai-agent/types/browsingContext.type';
-import { repairToolCall } from 'src/engine/metadata-modules/ai/ai-agent/utils/repair-tool-call.util';
-import { AiModelConfigService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-config.service';
-import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
-import { convertDollarsToBillingCredits } from 'src/engine/metadata-modules/ai/ai-billing/utils/convert-dollars-to-billing-credits.util';
-import { countNativeWebSearchCallsFromSteps } from 'src/engine/metadata-modules/ai/ai-billing/utils/count-native-web-search-calls-from-steps.util';
-import {
-  extractCacheCreationTokens,
-  extractCacheCreationTokensFromSteps,
-} from 'src/engine/metadata-modules/ai/ai-billing/utils/extract-cache-creation-tokens.util';
-import { getPreloadToolNames } from 'src/engine/core-modules/tool-provider/constants/common-preload-tools.const';
-import { buildSeededOutreachWorkflowInventoryLines } from 'src/engine/metadata-modules/ai/ai-chat/constants/chat-intent-skills.const';
-import { MessagePruningService } from 'src/engine/metadata-modules/ai/ai-chat/services/message-pruning.service';
-import { SystemPromptBuilderService } from 'src/engine/metadata-modules/ai/ai-chat/services/system-prompt-builder.service';
-import {
-  buildInputTokenBreakdown,
-  estimateToolDefinitionTokens,
-  formatInputTokenBreakdown,
-  isTokenBreakdownLoggingEnabled,
-  type InputTokenBreakdown,
-} from 'src/engine/metadata-modules/ai/ai-chat/utils/build-input-token-breakdown.util';
 import {
   ASK_QUESTION_TOOL_NAME,
   createAskQuestionTool,
@@ -98,31 +71,61 @@ import {
   createRequestFormTool,
 } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/request-form.pausing-tool';
 import {
+  WAIT_FOR_DURATION_TOOL_NAME,
   createWaitForDurationTool,
   type AgentWaitSlot,
-  WAIT_FOR_DURATION_TOOL_NAME,
 } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/wait-tools/create-wait-for-duration.tool';
+import { AgentActorContextService } from 'src/engine/metadata-modules/ai/ai-agent-execution/services/agent-actor-context.service';
+import {
+  RUN_SUBAGENT_TOOL_NAME,
+  createRunSubagentTool,
+} from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/run-subagent.tool';
+import { finalizeDanglingToolParts } from 'src/engine/metadata-modules/ai/ai-agent-execution/utils/finalize-dangling-tool-parts.util';
+import { guideUncallableToolCallsToMetaTool } from 'src/engine/metadata-modules/ai/ai-agent-execution/utils/guide-uncallable-tool-calls-to-meta-tool.util';
+import { AGENT_CONFIG } from 'src/engine/metadata-modules/ai/ai-agent/constants/agent-config.const';
+import { BrowsingContextType } from 'src/engine/metadata-modules/ai/ai-agent/types/browsingContext.type';
+import { repairToolCall } from 'src/engine/metadata-modules/ai/ai-agent/utils/repair-tool-call.util';
+import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
+import { convertDollarsToBillingCredits } from 'src/engine/metadata-modules/ai/ai-billing/utils/convert-dollars-to-billing-credits.util';
+import { countNativeWebSearchCallsFromSteps } from 'src/engine/metadata-modules/ai/ai-billing/utils/count-native-web-search-calls-from-steps.util';
+import {
+  extractCacheCreationTokens,
+  extractCacheCreationTokensFromSteps,
+} from 'src/engine/metadata-modules/ai/ai-billing/utils/extract-cache-creation-tokens.util';
+import { CAMPAIGN_FIND_RULES } from 'src/engine/metadata-modules/ai/ai-chat/constants/campaign-find-rules.const';
+import { buildSeededOutreachWorkflowInventoryLines } from 'src/engine/metadata-modules/ai/ai-chat/constants/chat-intent-skills.const';
+import { OUTREACH_ACTION_RULES } from 'src/engine/metadata-modules/ai/ai-chat/constants/outreach-action-rules.const';
 import { WHATSAPP_MAX_WAIT_MINUTES } from 'src/engine/metadata-modules/ai/ai-chat/constants/whatsapp-max-wait-minutes.constant';
+import { MessagePruningService } from 'src/engine/metadata-modules/ai/ai-chat/services/message-pruning.service';
+import { ProjectThreadContextService } from 'src/engine/metadata-modules/ai/ai-chat/services/project-thread-context.service';
+import { SystemPromptBuilderService } from 'src/engine/metadata-modules/ai/ai-chat/services/system-prompt-builder.service';
 import { type ExtractedFile } from 'src/engine/metadata-modules/ai/ai-chat/types/extracted-file.type';
+import {
+  buildInputTokenBreakdown,
+  estimateToolDefinitionTokens,
+  formatInputTokenBreakdown,
+  isTokenBreakdownLoggingEnabled,
+  type InputTokenBreakdown,
+} from 'src/engine/metadata-modules/ai/ai-chat/utils/build-input-token-breakdown.util';
+import { compactHistoryForModel } from 'src/engine/metadata-modules/ai/ai-chat/utils/compact-history-for-model.util';
 import { extractCodeInterpreterFiles } from 'src/engine/metadata-modules/ai/ai-chat/utils/extract-code-interpreter-files.util';
 import {
   formatContentPartsForLog,
   formatMessagesForLog,
   formatToolSetForLog,
 } from 'src/engine/metadata-modules/ai/ai-chat/utils/format-messages-for-log.util';
-import { compactHistoryForModel } from 'src/engine/metadata-modules/ai/ai-chat/utils/compact-history-for-model.util';
-import { shouldIncludeOutreachActionRules } from 'src/engine/metadata-modules/ai/ai-chat/utils/should-include-outreach-action-rules.util';
-import { OUTREACH_ACTION_RULES } from 'src/engine/metadata-modules/ai/ai-chat/constants/outreach-action-rules.const';
-import { CAMPAIGN_FIND_RULES } from 'src/engine/metadata-modules/ai/ai-chat/constants/campaign-find-rules.const';
 import { injectMessageTimestamps } from 'src/engine/metadata-modules/ai/ai-chat/utils/inject-message-timestamps.util';
+import { inlineFilePartsForModel } from 'src/engine/metadata-modules/ai/ai-chat/utils/inline-file-parts-for-model.util';
 import {
   getCacheProviderOptions,
   getCallLevelProviderOptions,
   injectCacheBreakpoint,
 } from 'src/engine/metadata-modules/ai/ai-chat/utils/provider-options.util';
-import { inlineFilePartsForModel } from 'src/engine/metadata-modules/ai/ai-chat/utils/inline-file-parts-for-model.util';
 import { replaceUnsupportedFileParts } from 'src/engine/metadata-modules/ai/ai-chat/utils/replace-unsupported-file-parts.util';
+import { getPausingToolNamesForChannel } from 'src/engine/metadata-modules/ai/ai-chat/utils/get-pausing-tool-names-for-channel.util';
+import { shouldIncludeOutreachActionRules } from 'src/engine/metadata-modules/ai/ai-chat/utils/should-include-outreach-action-rules.util';
 import { AI_TELEMETRY_CONFIG } from 'src/engine/metadata-modules/ai/ai-models/constants/ai-telemetry.const';
+import { AiModelConfigService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-config.service';
 import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
 import { NativeToolBinderService } from 'src/engine/metadata-modules/ai/ai-models/services/native-tool-binder.service';
 import { type AiModelConfig } from 'src/engine/metadata-modules/ai/ai-models/types/ai-model-config.type';
@@ -132,7 +135,6 @@ import {
   AiExceptionCode,
 } from 'src/engine/metadata-modules/ai/ai.exception';
 import { SkillService } from 'src/engine/metadata-modules/skill/skill.service';
-import { ProjectThreadContextService } from 'src/engine/metadata-modules/ai/ai-chat/services/project-thread-context.service';
 
 export type ChatExecutionOptions = {
   workspace: WorkspaceEntity;
@@ -225,6 +227,31 @@ export class ChatExecutionService {
         ? await this.projectThreadContextService.getThreadProjectId(threadId)
         : null;
 
+    // Ad hoc work has no project of its own, but every search tool needs one to
+    // write its tab. Default it to the workspace's Desk project instead of
+    // making the agent ask which project a one-off lookup belongs to. A page or
+    // thread that already names a project keeps its own.
+    const pageProjectId =
+      browsingContext?.type === 'outreachCommand'
+        ? browsingContext.projectId
+        : browsingContext?.type === 'recordPage' &&
+            browsingContext.objectNameSingular === 'project'
+          ? browsingContext.recordId
+          : null;
+
+    const threadProjectId = whatsappThreadProjectId ?? pageProjectId;
+
+    // The campaign page is the one place the user picks the project, so it
+    // keeps asking instead of silently defaulting to Desk.
+    const deskProjectId =
+      isNonEmptyString(threadProjectId) ||
+      browsingContext?.type === 'outreachCommand'
+        ? null
+        : await this.projectThreadContextService.getOrCreateDeskProjectId(
+            workspace.id,
+            workspaceMemberId,
+          );
+
     const toolContext = {
       workspaceId: workspace.id,
       roleId,
@@ -234,11 +261,7 @@ export class ChatExecutionService {
       threadId,
       turnId,
       // Search tools write the project tab when the model omits projectId
-      projectId:
-        browsingContext?.type === 'outreachCommand' &&
-        isNonEmptyString(browsingContext.projectId)
-          ? browsingContext.projectId
-          : (whatsappThreadProjectId ?? undefined),
+      projectId: threadProjectId ?? deskProjectId ?? undefined,
       locale,
       onCodeExecutionUpdate,
       onToolProgress,
@@ -269,13 +292,22 @@ export class ChatExecutionService {
     const disabledSearchToolNames = new Set(
       getAgentHiddenSearchToolNames(searchToolsConfig),
     );
-    const preloadedToolNameList = getPreloadToolNames(disabledSearchToolNames);
+    // Sourcing runs in the sourcing subagent, so the main agent cannot learn,
+    // execute or browse the sourcing tools itself
+    const mainAgentExcludedToolNames = new Set([
+      ...disabledSearchToolNames,
+      ...SOURCING_TOOL_NAME_SET,
+    ]);
+    const preloadedToolNameList = getPreloadToolNames(
+      mainAgentExcludedToolNames,
+    );
 
     this.logger.log(
       `[AI_CHAT] catalogs tools=${toolCatalog.length} skills=${skillCatalog.length} ` +
         `schemas_preloaded=${preloadedToolNameList.length} ` +
         `arxena=${arxenaCount} external_mcp=${externalMcpCount} ` +
         `skillNames=[${skillCatalog.map((skill) => skill.name).join(', ')}]`,
+      `toolNames=[${toolCatalog.map((tool) => tool.name).join(', ')}]`,
     );
 
     const preloadedTools = await this.toolRegistry.getToolsByName(
@@ -353,7 +385,8 @@ export class ChatExecutionService {
       toolContext,
       skillService: this.skillService,
       workspaceId: workspace.id,
-      excludeTools: disabledSearchToolNames,
+      excludeTools: mainAgentExcludedToolNames,
+      excludeSubagentOnlySkills: true,
       skillNote: createLinkedinChannelSkillNote(() =>
         this.systemPromptBuilder
           .resolveLinkedinConnectedAccountsContext(
@@ -392,29 +425,11 @@ export class ChatExecutionService {
     //     `names=[${Object.keys(coreTools).join(', ')}]\n${formatToolSetForLog(coreTools)}`,
     // );
 
-    // const activeTools: ToolSet = {
-    //   ...directTools,
-    //   [ASK_QUESTIONS_TOOL_NAME]: createAskQuestionsTool(),
-    //   // The prompt tells the model to browse with get_tool_catalog, so Ask AI
-    //   // must expose it like the MCP endpoint does.
-    //   [GET_TOOL_CATALOG_TOOL_NAME]: {
-    //     ...createGetToolCatalogTool(this.toolRegistry, workspace.id, roleId, {
-    //       userId,
-    //       userWorkspaceId,
-    //       excludeTools: disabledSearchToolNames,
-    //     }),
-    //     inputSchema: zodSchema(getToolCatalogInputSchema),
-    //   },
-    //   [LEARN_TOOLS_TOOL_NAME]: coreTools.learnTools,
-    //   [EXECUTE_TOOL_TOOL_NAME]: coreTools.executeTool,
-    //   [LOAD_SKILL_TOOL_NAME]: coreTools.loadSkills,
-    // };
-
     const getToolCatalogTool = {
       ...createGetToolCatalogTool(this.toolRegistry, workspace.id, roleId, {
         userId,
         userWorkspaceId,
-        excludeTools: disabledSearchToolNames,
+        excludeTools: mainAgentExcludedToolNames,
       }),
       inputSchema: zodSchema(getToolCatalogInputSchema),
     };
@@ -435,22 +450,35 @@ export class ChatExecutionService {
         toolContext,
       );
 
+    // WhatsApp has no approval card and no form renderer, so a call to either
+    // would park the thread on something the recruiter cannot answer. Only
+    // ask_question has a WhatsApp reply path, so only it is exposed there.
+    const isWhatsappChannel = browsingContext?.type === 'whatsapp';
+    const pausingToolNames = getPausingToolNamesForChannel(
+      browsingContext?.type,
+    );
+
     const activeTools: ToolSet = {
       // ...directTools,
       [ASK_QUESTION_TOOL_NAME]: createAskQuestionTool(),
-      [REQUEST_FORM_TOOL_NAME]: createRequestFormTool(),
-      [PROPOSE_TOOL_CALL_TOOL_NAME]: createProposeToolCallTool({
-        findTool: async (toolName) =>
-          toolCatalog.find((entry) => entry.name === toolName),
-        executeTool,
-      }),
+      ...(pausingToolNames.includes(REQUEST_FORM_TOOL_NAME)
+        ? { [REQUEST_FORM_TOOL_NAME]: createRequestFormTool() }
+        : {}),
+      ...(pausingToolNames.includes(PROPOSE_TOOL_CALL_TOOL_NAME)
+        ? {
+            [PROPOSE_TOOL_CALL_TOOL_NAME]: createProposeToolCallTool({
+              findTool: async (toolName) =>
+                toolCatalog.find((entry) => entry.name === toolName),
+              executeTool,
+            }),
+          }
+        : {}),
       [WAIT_FOR_DURATION_TOOL_NAME]: createWaitForDurationTool(waitSlot, {
         // WhatsApp cannot hold a turn open past its reply window, so a longer
         // wait would drop the reply. Anything longer belongs in a Task.
-        maxDurationInMinutes:
-          browsingContext?.type === 'whatsapp'
-            ? WHATSAPP_MAX_WAIT_MINUTES
-            : undefined,
+        maxDurationInMinutes: isWhatsappChannel
+          ? WHATSAPP_MAX_WAIT_MINUTES
+          : undefined,
       }),
       // A delegated subagent runs its own tool loop and hands back one answer,
       // so a long narrow job does not spend this conversation's context
@@ -473,6 +501,7 @@ export class ChatExecutionService {
               this.aiModelConfigService.getReasoningProviderOptions(model),
             promptCacheKey: `${threadId ?? 'subagent'}:${RUN_SUBAGENT_TOOL_NAME}`,
           }),
+        // The subagent keeps the sourcing tools the main agent is denied
         excludeTools: disabledSearchToolNames,
       }),
       // The prompt tells the model to browse with get_tool_catalog, so Ask AI
@@ -568,6 +597,19 @@ export class ChatExecutionService {
         processedMessages = this.injectBrowsingContextIntoLastUserMessage(
           processedMessages,
           projectContext,
+          'recordPage',
+        );
+      } else if (isDefined(deskProjectId)) {
+        // The desk thread is not tied to a job, so ad hoc work lands in Desk.
+        // Say so, so the agent never asks the recruiter to choose a project.
+        processedMessages = this.injectBrowsingContextIntoLastUserMessage(
+          processedMessages,
+          [
+            'This is the desk thread: no job project is open.',
+            `Ad hoc searches, profile lookups and imports that are not about a specific job belong to the workspace's Desk project (projectId: ${deskProjectId}).`,
+            'That id is already passed to your tools, so do not ask which project to tag results to and do not list projects. Use another project only when the recruiter names one or the request is clearly about a specific job.',
+            'A request to fill a role is about a specific job, not ad hoc work: check find_many_projects for a project that already covers the role, and create_one_project when none does, before the first search. Desk is only for lookups with no role behind them.',
+          ].join('\n'),
           'recordPage',
         );
       }
@@ -884,9 +926,9 @@ export class ChatExecutionService {
 
         this.logger.log(
           `[AI_CHAT] prepareStep #${nextStepIndex} ` +
-            `messageCount=${stepMessages.length} ` +
+            `stepMessageCount=${stepMessages.length} ` +
             `roles=[${stepMessages.map((message) => message.role).join(', ')}]\n` +
-            `$$# stepMessages\n\n${formatMessagesForLog(stepMessages)}`,
+            `$$#### stepMessages\n\n${formatMessagesForLog(stepMessages)}`,
         );
 
         return {
@@ -1131,7 +1173,7 @@ export class ChatExecutionService {
     const lastUserMessage = messages[lastUserIndex];
     // const note =
     //   browsingContextType === 'outreachCommand'
-    //     ? 'When the user asks to find/fetch/add/build target companies or people for this campaign, follow the rules below and the search skill write contract: pass projectId on every Find search so results write the ephemeral Companies or People tab. A project is required: never run a Find without one. Never create CRM Candidates until the user confirms Add to CRM / Enroll. Do not stop at a chat-only list. When the companies are named, including a set you confirmed with the user, find people with find_people_by_company (sourcing section people-by-company), not a people search. If projectId is missing or none, ask_questions which project — never guess from a similar name.'
+    //     ? 'When the user asks to find/fetch/add/build target companies or people for this campaign, follow the rules below and the search skill write contract: pass projectId on every Find search so results write the ephemeral Companies or People tab. A project is required: never run a Find without one. Never create CRM Candidates until the user confirms Add to CRM / Enroll. Do not stop at a chat-only list. When the companies are named, including a set you confirmed with the user, find people with find_people_by_company (sourcing section people-by-company), not a people search. If projectId is missing or none, ask_question which project — never guess from a similar name.'
     //     : browsingContextType === 'orgChart'
     //       ? 'When the user asks to find, show, or highlight people or teams on this org chart, load org-structure-insights and call highlight_org_chart for this companyId. Only use this context if the user asks about the current chart.'
     //       : 'Only use this if the user explicitly asks about the current page, record, or view. Do not call any tools based on this context.';
@@ -1273,7 +1315,7 @@ export class ChatExecutionService {
       ...(isDefined(browsingContext.projectId)
         ? []
         : [
-            'projectId is missing (none). Before any paid fetch or tab write: learn_tools find_many_projects + ask_questions, list projects, then MUST ask_questions "Which project should these results be tagged to?" with one option per project. A similar name is not enough — stop until the user answers. Use that id as projectId for the rest of the turn.',
+            'projectId is missing (none). Before any paid fetch or tab write: learn_tools find_many_projects + ask_question, list projects, then MUST ask_question "Which project should these results be tagged to?" with one option per project. A similar name is not enough — stop until the user answers. Use that id as projectId for the rest of the turn.',
           ]),
       ...CAMPAIGN_FIND_RULES,
       ...(includeOutreachActions

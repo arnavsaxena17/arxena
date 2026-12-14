@@ -32,9 +32,9 @@ import {
   OutreachPeopleCacheService,
 } from 'src/engine/core-modules/outreach-command/services/outreach-people-cache.service';
 import {
-  type SaveOutreachTargetsToCrmInput,
-  SaveOutreachTargetsToCrmService,
-} from 'src/engine/core-modules/outreach-command/services/save-outreach-targets-to-crm.service';
+  type SaveOutreachCompaniesToCrmInput,
+  SaveOutreachCompaniesToCrmService,
+} from 'src/engine/core-modules/outreach-command/services/save-outreach-companies-to-crm.service';
 import { OutreachTabService } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
 import { OutreachTableViewService } from 'src/engine/core-modules/outreach-command/services/outreach-table-view.service';
 import { type OutreachTableTab } from 'src/engine/core-modules/outreach-command/utils/outreach-cache-realtime.constants';
@@ -91,7 +91,7 @@ export class OutreachCommandController {
     private readonly outreachTableViewService: OutreachTableViewService,
     private readonly outreachCopyCandidatesService: OutreachCopyCandidatesService,
     private readonly outreachTabService: OutreachTabService,
-    private readonly saveOutreachTargetsToCrmService: SaveOutreachTargetsToCrmService,
+    private readonly saveOutreachCompaniesToCrmService: SaveOutreachCompaniesToCrmService,
   ) {}
 
   // CRM companies tagged to the project (company.projectIds), shaped like the
@@ -366,11 +366,11 @@ export class OutreachCommandController {
     }
   }
 
-  // Save-to-CRM for the ephemeral Find tabs: plain Company / Person records,
-  // never a Candidate (enrollment is a separate action).
-  @Post('save-targets-to-crm')
-  async saveTargetsToCrm(
-    @Body() body: Partial<SaveOutreachTargetsToCrmInput>,
+  // Save-to-CRM for the ephemeral Companies tab: plain Company records, never a
+  // Candidate and never a Person (enrollment is a separate action).
+  @Post('save-companies-to-crm')
+  async saveCompaniesToCrm(
+    @Body() body: Partial<SaveOutreachCompaniesToCrmInput>,
     @Req() request: { headers?: { authorization?: string } },
   ) {
     const apiToken = request.headers?.authorization?.replace?.('Bearer ', '');
@@ -388,13 +388,11 @@ export class OutreachCommandController {
     const workspaceId =
       await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
 
-    return this.saveOutreachTargetsToCrmService.execute({
+    return this.saveOutreachCompaniesToCrmService.execute({
       workspaceId,
       input: {
         projectId,
-        target: body.target ?? 'both',
         companyIds: body.companyIds,
-        personIds: body.personIds,
       },
     });
   }

@@ -18,21 +18,13 @@ import {
 
 export { ASK_QUESTION_TOOL_NAME };
 
-// The model fills the loose schema; the stored input is the normalized one
-const askQuestionCallSchema = z.object({
-  header: z.string(),
-  question: z.string(),
-  options: z.array(
-    z.object({
-      label: z.string(),
-      description: z.string().optional(),
-      isRecommended: z.boolean().optional(),
-    }),
-  ),
-  allowMultiSelect: z.boolean().optional(),
-  allowFreeText: z.boolean().optional(),
-  freeTextHint: z.string().optional(),
-});
+// The model fills the loose schema; the stored input is the normalized one.
+// The stored part keeps the model's raw input, so reading it back has to accept
+// the same shapes the draft schema does and normalize them again: a question
+// whose options were repaired on the way in must still be answerable.
+const askQuestionCallSchema = askQuestionInputSchema.transform(
+  normalizeAskQuestionInput,
+);
 
 export const buildAskQuestionPendingOutput = (
   question: AskQuestionToolInput,

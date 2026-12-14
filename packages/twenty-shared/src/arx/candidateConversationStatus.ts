@@ -345,16 +345,24 @@ export const getCandidateConversationStatusDefinition = (
 // The status to store when the transcript classifier proposes one. Hard facts
 // win over inference: an open question for the recruiter and a booked
 // interview hold until the conversation closes or moves past them.
+//
+// A status the recruiter set by hand is also a fact. The classifier rereads
+// the transcript and would otherwise undo a correction on its next pass, so a
+// recruiter status holds until the candidate speaks again (hasNewCandidateMessage).
 export const resolveNextCandidateConversationStatus = ({
   current,
   proposed,
   hasOpenRecruiterQuestion = false,
   hasBookedInterview = false,
+  currentStatusSource = null,
+  hasNewCandidateMessage = false,
 }: {
   current: string | null | undefined;
   proposed: string | null | undefined;
   hasOpenRecruiterQuestion?: boolean;
   hasBookedInterview?: boolean;
+  currentStatusSource?: string | null;
+  hasNewCandidateMessage?: boolean;
 }): CandidateConversationStatus => {
   const currentDefinition = getCandidateConversationStatusDefinition(current);
   const proposedDefinition = getCandidateConversationStatusDefinition(proposed);
@@ -366,6 +374,15 @@ export const resolveNextCandidateConversationStatus = ({
 
   if (proposedDefinition.isTerminal) {
     return proposedDefinition.value as CandidateConversationStatus;
+  }
+
+  // A recruiter correction outranks the classifier until the candidate speaks
+  if (
+    currentStatusSource === 'recruiter' &&
+    !hasNewCandidateMessage &&
+    currentDefinition
+  ) {
+    return currentDefinition.value as CandidateConversationStatus;
   }
 
   if (hasOpenRecruiterQuestion) {

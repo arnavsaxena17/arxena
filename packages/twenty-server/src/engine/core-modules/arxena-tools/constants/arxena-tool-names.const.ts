@@ -24,7 +24,14 @@ export const GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME =
   'generate_linkedin_query_set';
 export const SEARCH_HARVEST_LEADS_TOOL_NAME = 'search_harvest_leads';
 export const SEARCH_HARVEST_ACCOUNTS_TOOL_NAME = 'search_harvest_accounts';
-export const OUTREACH_TAB_TOOL_NAME = 'outreach_tab';
+// Export or dedupe a project tab. Named for the verb, not the UI tab, so it
+// cannot be confused with read_project_people / read_project_companies.
+export const EXPORT_OR_DEDUPE_PROJECT_TAB_TOOL_NAME =
+  'export_or_dedupe_project_tab';
+// Read a project's People or Companies tab. Two names, one implementation:
+// the tab is fixed per tool so the agent has one obvious answer per tab.
+export const READ_PROJECT_PEOPLE_TOOL_NAME = 'read_project_people';
+export const READ_PROJECT_COMPANIES_TOOL_NAME = 'read_project_companies';
 export const RESOLVE_COMPANY_FROM_RAW_NAME_TOOL_NAME =
   'resolve_company_from_raw_name';
 // The one search tool the agent uses; served by RunSourcingQueryTool

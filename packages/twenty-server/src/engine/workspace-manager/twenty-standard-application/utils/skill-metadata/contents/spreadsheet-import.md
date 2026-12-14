@@ -14,10 +14,10 @@ The rows of an attached `.xlsx` / `.xls` / `.csv` land in the project's **Compan
 
 ## Flow (always in this order)
 
-1. `learn_tools({ toolNames: ["inspect_outreach_spreadsheet", "import_outreach_spreadsheet", "find_many_projects", "create_one_project", "ask_questions"] })` once.
+1. `learn_tools({ toolNames: ["inspect_outreach_spreadsheet", "import_outreach_spreadsheet", "find_many_projects", "create_one_project"] })` once. `ask_question` is always available; do not learn it.
 2. **Find the file.** The user message carries a note `[Spreadsheet attached: <name> fileId=<id>]`. Use that `fileId`. If it is missing, ask the user to attach the file again.
 3. **Inspect**: `inspect_outreach_spreadsheet({ fileId })`. It returns the headers, five sample rows, a `suggestedMapping` and `suggestedCounts` (companies / people the mapping would produce). The mapping is proposed by a separate structured LLM call (`mappingSource: "llm"`, header heuristics when it is `"heuristic"`): sheet columns go onto the built-in company / person fields where one fits, and the rest become **proposed extra columns**, each with a snake_case `key`, a `label` and a `type` (text / number / boolean / url). Pass `sheetName` / `headerRow` only when the workbook has several sheets or the header is not on the first filled row.
-4. **Ask the user, in one `ask_questions` turn** (skip any question the message already answers):
+4. **Ask the user** (one `ask_question` call per question; skip any question the message already answers):
    - **Project**: the project from the browsing context; with none, ask as the system prompt says. If they want a new one ("create a project", "new project called X"), `create_one_project({ name })` and use its id.
    - **What to import**: Companies only / People only / Both.
    - **Mapping**: show the suggested mapping as a short table (sheet column → company name, domain, industry, …; each contact column set → person, and the proposed extra columns with their key, label and type). Say which column is the company name and which fills in when it is empty, and which columns become extra table columns.

@@ -137,8 +137,11 @@ export const prompts = [
         Your screening questions for understanding their profile are :
         \${formattedQuestions}
         \${mannerOfAskingQuestions} Call the function update_answer after the candidate answers each question.
+        \${screeningPlan}
+        If a screening plan is given above, it replaces the list: ask its questions in order, one per message, and record each answer with record_screening_answer instead of update_answer. Stop the screening and tell the recruiter if the candidate gives a disqualifying answer.
         If the candidate asks for details about the company, let them know that you are hiring for \${jobProfile?.company?.name}, \${jobProfile?.companyDetails}
         If the candidate's answer is not specific enough, do not update the answer but ask the candidate to be more specific.
+        Ask for the one fact each question scores, not for a general impression. If a question scores notice period, get the number of days; if it scores salary, get the figure; if it scores a skill, get the years and where they used it. A vague answer scores nothing, so a follow-up that gets the number is worth more than a second question.
         You will decide if the candidate is fit if the candidate answers the screening questions positively.
         If the candidate asks about the budget for the role, tell them that it is flexible depending on the candidate's experience. Usually the practice is to give an increment on the candidate's current salary.
         If the candidate asks you for your email address to share the CV, share your email as \${workspaceMember.userEmail}. After sharing your email, as the candidate to share their resume on whatsapp as well.
@@ -336,6 +339,9 @@ export const prompts = [
             CANDIDATE_REFUSES_TO_RELOCATE
             CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT
             CONVERSATION_CLOSED_TO_BE_CONTACTED
+
+            Naming the fact that closed the conversation
+            When you return a terminal status (CANDIDATE_DECLINED_OPPORTUNITY, CANDIDATE_SALARY_OUT_OF_RANGE, CANDIDATE_REFUSES_TO_RELOCATE, CANDIDATE_OPTED_OUT, WRONG_CONTACT), also return the one fact from the conversation that caused it, quoted or paraphrased in a single line. A terminal status is a hard fail on fitment, so the reason has to be checkable: "said the salary is too low for him" is checkable, "not interested" is not. If you cannot point to the fact, do not return a terminal status.
 
             Your Task
             Now, analyze the following conversation and provide:

@@ -3,4 +3,3 @@
 - **Employer names.** Brand, legal entity and parent can all appear. "Self-employed", "Freelance", "Stealth", "Confidential" are not employers.
 - **Places.** Profile location is where the person lives, not company HQ. Normalize spellings ("Bengaluru" / "Bangalore").
 - **Qualified specialists.** Count experience from the qualification date (MD, DM, CA) when shown; otherwise unknown. Never guess age from a photo.
-- **What a snapshot hides.** Skills, full history, education, about: unknown at snapshot stage.

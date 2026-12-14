@@ -9,7 +9,7 @@ import React from 'react';
  * (see `useUploadProgressSseSession`), not for the whole logged-in session.
  *
  * The provider automatically:
- * - Subscribes to upload progress when a session begins (spreadsheet import, upload-profiles, resume-upload, etc.)
+ * - Subscribes to upload progress when a session begins (spreadsheet import, upload-profiles-to-crm, resume-upload, etc.)
  * - Shows snackbars for upload progress updates
  * - Handles connection errors and reconnection while a session is active
  */

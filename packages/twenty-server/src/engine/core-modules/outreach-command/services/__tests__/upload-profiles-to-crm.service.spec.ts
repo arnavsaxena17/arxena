@@ -1,6 +1,6 @@
-import { UploadProfilesService } from '../upload-profiles.service';
+import { UploadProfilesToCrmService } from '../upload-profiles-to-crm.service';
 
-describe('UploadProfilesService', () => {
+describe('UploadProfilesToCrmService', () => {
   const projectRepository = {
     findOne: jest.fn(),
   };
@@ -24,7 +24,7 @@ describe('UploadProfilesService', () => {
     execute: jest.fn(),
   };
 
-  const service = new UploadProfilesService(
+  const service = new UploadProfilesToCrmService(
     processCandidatesService as never,
     gtmWorkspaceAuthTokenService as never,
     globalWorkspaceOrmManager as never,

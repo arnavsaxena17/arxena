@@ -1,18 +1,20 @@
+import { type ScreeningPlan } from 'twenty-shared/arx';
+
+import {
+  type ClassicCompaniesSearchParameters,
+  type ClassicJobsSearchParameters,
+  type ClassicPeopleSearchParameters,
+  type RecruiterPeopleSearchParameters,
+  type SalesNavigatorCompaniesSearchParameters,
+  type SalesNavigatorPeopleSearchParameters,
+  type SearchParametersResponse,
+} from '@/candidate-search/types/candidate-search.types';
+
 export type AiFilterConfig = {
   id: string;
   name: string;
   [key: string]: unknown;
 };
-
-  import {
-    type ClassicCompaniesSearchParameters,
-    type ClassicJobsSearchParameters,
-    type ClassicPeopleSearchParameters,
-    type RecruiterPeopleSearchParameters,
-    type SalesNavigatorCompaniesSearchParameters,
-    type SalesNavigatorPeopleSearchParameters,
-    type SearchParametersResponse,
-} from '@/candidate-search/types/candidate-search.types';
 
 export type ParsedJD = {
   name: string;
@@ -48,6 +50,8 @@ export type ParsedJD = {
   existingChatQuestions?: string[];
   /** Candidate field IDs parallel to existingChatQuestions (by index) */
   chatQuestionFieldIds?: string[];
+  /** The screening plan the candidate chat executes, when one exists */
+  screeningPlan?: ScreeningPlan | null;
   meetingScheduling: {
     meetingType: 'walkIn' | 'online' | 'inPerson';
     availableDates: Array<{
@@ -73,13 +77,12 @@ export interface GeneratedSearchParameters {
 
 // Re-export types for convenience
 export type {
-    ClassicCompaniesSearchParameters,
-    ClassicJobsSearchParameters,
-    // LinkedIn Search Parameter Types
-    ClassicPeopleSearchParameters,
-    RecruiterPeopleSearchParameters,
-    SalesNavigatorCompaniesSearchParameters,
-    SalesNavigatorPeopleSearchParameters,
-    SearchParametersResponse
+  ClassicCompaniesSearchParameters,
+  ClassicJobsSearchParameters,
+  // LinkedIn Search Parameter Types
+  ClassicPeopleSearchParameters,
+  RecruiterPeopleSearchParameters,
+  SalesNavigatorCompaniesSearchParameters,
+  SalesNavigatorPeopleSearchParameters,
+  SearchParametersResponse,
 };
-

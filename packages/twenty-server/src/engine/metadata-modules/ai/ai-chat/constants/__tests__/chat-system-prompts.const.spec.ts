@@ -1,36 +1,23 @@
 import { CHAT_SYSTEM_PROMPTS } from 'src/engine/metadata-modules/ai/ai-chat/constants/chat-system-prompts.const';
 
 describe('CHAT_SYSTEM_PROMPTS.CORE', () => {
-  it('should route every skill from front matter, including workflow, dashboard, and CRM', () => {
+  // CORE is the search-core stub: skill routing moved to the Skill Catalog
+  // section, and the routing lines are generated and tested in
+  // skill-library.spec.ts. CORE must stay short so it does not restate them.
+  it('should stay a short stub and not restate skill routing', () => {
     const core = CHAT_SYSTEM_PROMPTS.CORE;
 
-    expect(core).toContain('load_skills(["setup"])');
-    expect(core).toContain('load_skills(["sourcing"])');
-    expect(core).toContain('`["places"]` for places on a map');
-    expect(core).not.toContain('sections: ["companies"]');
-    expect(core).not.toContain('load_skills(["resolve-company-name"])');
-    expect(core).not.toContain('local-business-search');
-    expect(core).toContain('**Start outreach**');
-    expect(core).toContain(
-      'load_skills(["org-structure-insights"])`. Then call `highlight_org_chart` when a chart is open. Keep LinkedIn sourcing on `sourcing`.',
-    );
-    expect(core).toContain(
-      'load_skills(["outreach", "workflow-building"])`. Finish with `list_workflow_runs`.',
-    );
-    expect(core).toContain('load_skills(["workflow-building"])');
-    expect(core).toContain(
-      'load_skills(["dashboard-building"])`. Informational questions are not build requests',
-    );
-    expect(core).toContain('load_skills(["data-manipulation"])` when needed');
-    expect(core).toContain('load_skills(["view-building"])');
-    expect(core).toContain(
-      'load_skills(["view-filters-and-sorts"])`. This is the view\'s saved filter',
-    );
-    expect(core).toContain(
-      'load_skills(["metadata-building"])`. Objects and fields, not record data.',
-    );
-    expect(core).toContain('### Destination verbs (choose before tools)');
-    expect(core).toContain('## Complete multi-part requests');
+    expect(core).toContain('You are a helpful AI assistant integrated into Arxena');
+    expect(core).not.toContain('load_skills(["setup"])');
+    expect(core).not.toContain('load_skills(["sourcing"])');
+  });
+
+  it('should delegate sourcing to run_subagent instead of loading the skill', () => {
+    const core = CHAT_SYSTEM_PROMPTS.CORE;
+
+    expect(core).toContain('run_subagent');
+    expect(core).toContain('skillSections');
+    expect(core).not.toContain('load_skills(["sourcing"])');
   });
 });
 
@@ -46,7 +33,7 @@ describe('CHAT_SYSTEM_PROMPTS chat-only sections', () => {
     expect(CHAT_SYSTEM_PROMPTS.MCP_TRANSPORT).not.toContain('recordReferences');
   });
 
-  it('should require ask_questions when Outreach projectId is missing', () => {
+  it('should require ask_question when Outreach projectId is missing', () => {
     expect(CHAT_SYSTEM_PROMPTS.CHAT_UI).toContain(
       'Exception — Outreach `projectId`',
     );

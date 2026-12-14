@@ -108,7 +108,7 @@ const run = async () => {
   assert(instructions.includes('Anti-bloat'), 'missing MCP anti-bloat rules');
   assert(
     !instructions.includes('## Asking the user questions'),
-    'MCP instructions leaked chat-only ask_questions section',
+    'MCP instructions leaked chat-only ask_question section',
   );
   assert(!instructions.includes('[[record:'), 'MCP instructions leaked chat record-ref syntax');
 

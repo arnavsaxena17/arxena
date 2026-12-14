@@ -29,7 +29,7 @@ describe('outreach-mock-unipile-profiles', () => {
     ).toBe('sarbvirsingh');
   });
 
-  it('maps Unipile raw → upload-profiles person with experience details', () => {
+  it('maps Unipile raw → upload-profiles-to-crm person with experience details', () => {
     const raw = findOutreachMockUnipileRawProfile('saurabhsinghz');
 
     expect(raw).toBeDefined();

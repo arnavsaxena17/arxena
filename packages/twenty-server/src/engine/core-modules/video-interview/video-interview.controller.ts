@@ -127,7 +127,7 @@ export class VideoInterviewController {
     ),
   )
   async submitResponse(
-    @Req() req,
+    @Req() req: { headers: Record<string, string | undefined>; body: any; user?: { accessToken?: string } },
     @UploadedFiles()
     files: { video?: Express.Multer.File[]; audio?: Express.Multer.File[] },
   ) {
@@ -163,8 +163,8 @@ export class VideoInterviewController {
       const videoFile = files.video[0];
       console.log('Video file received:', videoFile);
 
-      let audioFile;
-      let audioFilePath;
+      let audioFile: Express.Multer.File | undefined;
+      let audioFilePath: string | undefined;
       if (files.audio && files.audio.length > 0) {
         // Audio file was provided
         audioFile = files.audio[0];
@@ -196,10 +196,10 @@ export class VideoInterviewController {
               '16000', // Set sample rate to 16kHz
               '-ac',
               '1', // Set to mono
-              audioFilePath,
+              audioFilePath as string,
             ]);
 
-            ffmpeg.on('close', (code) => {
+            ffmpeg.on('close', (code: number) => {
               if (code === 0) {
                 console.log(`Successfully extracted audio to ${audioFilePath}`);
                 resolve(null);
@@ -209,7 +209,7 @@ export class VideoInterviewController {
               }
             });
 
-            ffmpeg.stderr.on('data', (data) => {
+            ffmpeg.stderr.on('data', (data: unknown) => {
               console.log(`ffmpeg stderr: ${data}`);
             });
           });
@@ -222,9 +222,9 @@ export class VideoInterviewController {
             mimetype: 'audio/wav',
             destination: './uploads',
             filename: extractedAudioFilename,
-            path: audioFilePath,
-            size: fs.statSync(audioFilePath).size,
-          };
+            path: audioFilePath as string,
+            size: fs.statSync(audioFilePath as string).size,
+          } as Express.Multer.File;
         } catch (error) {
           console.error('Error extracting audio from video:', error);
           // Continue without audio if extraction fails
@@ -302,7 +302,7 @@ export class VideoInterviewController {
 
       console.log('Starting audio transcription');
       const transcript = await this.transcriptionService.transcribeAudio(
-        audioFile.path,
+        audioFile!.path,
       );
       console.log('Transcription completed::', transcript);
       const token = req.user?.accessToken;
@@ -565,7 +565,7 @@ export class VideoInterviewController {
   // leaqve unauthenticated due to public candidate access to this endpoint
   @Post('get-questions')
   async getQuestions(
-    @Req() req,
+    @Req() req: { headers: Record<string, string | undefined>; body: any; user?: { accessToken?: string } },
     @Body() interviewData: { videoInterviewTemplateId: string },
   ) {
     const apiToken = req.headers.authorization.split(' ')[1]; // Assuming Bearer token
@@ -591,11 +591,11 @@ export class VideoInterviewController {
       apiToken,
     );
     console.log('Result of video interview questions:', result);
-    return result.videoInterviewQuestions.edges.map((edge) => edge.node);
+    return result.videoInterviewQuestions.edges.map((edge: any) => edge.node);
   }
 
   @Post('update-feedback')
-  async updateFeedback(@Req() req, @Body() feedbackData) {
+  async updateFeedback(@Req() req: { headers: Record<string, string | undefined>; body: any; user?: { accessToken?: string } }, @Body() feedbackData) {
     const apiToken = req.headers.authorization.split(' ')[1]; // Assuming Bearer token
 
     console.log('This is the feedback obj', feedbackData);

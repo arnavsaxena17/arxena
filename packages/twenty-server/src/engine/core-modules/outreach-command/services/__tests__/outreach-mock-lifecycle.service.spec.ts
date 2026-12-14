@@ -11,7 +11,7 @@ import { OutreachCandidateJourneyService } from 'src/engine/core-modules/outreac
 import { OutreachCommandMaterializeService } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
 import { OutreachMessagePersistService } from 'src/engine/core-modules/outreach-command/services/outreach-message-persist.service';
 import { OutreachMockLifecycleService } from 'src/engine/core-modules/outreach-command/services/outreach-mock-lifecycle.service';
-import { UploadProfilesService } from 'src/engine/core-modules/outreach-command/services/upload-profiles.service';
+import { UploadProfilesToCrmService } from 'src/engine/core-modules/outreach-command/services/upload-profiles-to-crm.service';
 
 describe('OutreachMockLifecycleService', () => {
   let service: OutreachMockLifecycleService;
@@ -20,7 +20,7 @@ describe('OutreachMockLifecycleService', () => {
   let clearInboundWindow: jest.Mock;
   let executeGraphQL: jest.Mock;
   let decidePendingHitlForm: jest.Mock;
-  let uploadProfilesExecute: jest.Mock;
+  let uploadProfilesToCrmExecute: jest.Mock;
   let appendOutbound: jest.Mock;
 
   beforeEach(async () => {
@@ -39,7 +39,7 @@ describe('OutreachMockLifecycleService', () => {
       stepId: 'step-1',
       editedBody: 'Hello',
     });
-    uploadProfilesExecute = jest.fn().mockResolvedValue({
+    uploadProfilesToCrmExecute = jest.fn().mockResolvedValue({
       success: true,
       queued: 3,
       projectId: '11111111-1111-4111-8111-111111111111',
@@ -67,8 +67,8 @@ describe('OutreachMockLifecycleService', () => {
           useValue: { decidePendingHitlForm },
         },
         {
-          provide: UploadProfilesService,
-          useValue: { execute: uploadProfilesExecute },
+          provide: UploadProfilesToCrmService,
+          useValue: { execute: uploadProfilesToCrmExecute },
         },
         {
           provide: OutreachMessagePersistService,
@@ -309,7 +309,7 @@ describe('OutreachMockLifecycleService', () => {
     );
   });
 
-  it('uploadMockProfiles queues synthetic people via UploadProfilesService', async () => {
+  it('uploadMockProfiles queues synthetic people via UploadProfilesToCrmService', async () => {
     const projectId = '11111111-1111-4111-8111-111111111111';
 
     const result = await service.uploadMockProfiles({
@@ -318,7 +318,7 @@ describe('OutreachMockLifecycleService', () => {
       count: 3,
     });
 
-    expect(uploadProfilesExecute).toHaveBeenCalledWith({
+    expect(uploadProfilesToCrmExecute).toHaveBeenCalledWith({
       workspaceId: 'ws-1',
       input: {
         projectId,
@@ -333,7 +333,7 @@ describe('OutreachMockLifecycleService', () => {
         ]),
       },
     });
-    expect(uploadProfilesExecute.mock.calls[0][0].input.people).toHaveLength(3);
+    expect(uploadProfilesToCrmExecute.mock.calls[0][0].input.people).toHaveLength(3);
     expect(result).toEqual({
       ok: true,
       projectId,

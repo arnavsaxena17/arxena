@@ -16,7 +16,6 @@ import {
 } from 'src/engine/core-modules/tool-provider/tools';
 import { GET_TOOL_CATALOG_TOOL_NAME } from 'src/engine/core-modules/tool-provider/tools/get-tool-catalog.tool';
 import { type ToolIndexEntry } from 'src/engine/core-modules/tool-provider/types/tool-index-entry.type';
-import { getExternalMcpServerSlug } from 'src/engine/core-modules/tool-provider/utils/build-tool-catalog-response.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import {
   AgentActorContextService,
@@ -26,6 +25,7 @@ import { introLead } from 'src/engine/metadata-modules/ai/ai-chat/constants/camp
 import { CHAT_SYSTEM_PROMPTS } from 'src/engine/metadata-modules/ai/ai-chat/constants/chat-system-prompts.const';
 import { type FlatSkill } from 'src/engine/metadata-modules/flat-skill/types/flat-skill.type';
 import { SkillService } from 'src/engine/metadata-modules/skill/skill.service';
+import { isSubagentOnlySkill } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 import { ToolCategory } from 'twenty-shared/ai';
 
 export type SystemPromptSection = {
@@ -50,18 +50,6 @@ export type LinkedinConnectedAccountsContext = {
 // ~4 characters per token for mixed English/code content
 const estimateTokenCount = (text: string): number => Math.ceil(text.length / 4);
 
-// Categories above this size are summarized instead of listing every tool name
-const LARGE_CATEGORY_TOOL_LIST_THRESHOLD = 15;
-
-// Prompt order: the two hand-written catalogs first (CRUD grammar, Arxena
-// skills), then every remaining category in declaration order.
-const CATEGORIES_IN_PROMPT_ORDER: ToolCategory[] = Object.values(
-  ToolCategory,
-).filter(
-  (category) =>
-    category !== ToolCategory.DATABASE_CRUD && category !== ToolCategory.ARXENA,
-);
-
 const groupToolsByCategory = (
   tools: ToolIndexEntry[],
 ): Map<ToolCategory, ToolIndexEntry[]> =>
@@ -73,42 +61,6 @@ const groupToolsByCategory = (
 
     return accumulator;
   }, new Map<ToolCategory, ToolIndexEntry[]>());
-
-// CRUD tools are named {operation}_{object}; the prompt prints the grammar once
-// and lists the operations and objects it applies to
-const splitDatabaseCrudTools = (
-  tools: ToolIndexEntry[],
-): {
-  operationNames: string[];
-  objectNames: string[];
-  standaloneTools: ToolIndexEntry[];
-} => {
-  const operationNames: string[] = [];
-  const objectNames: string[] = [];
-  const standaloneTools: ToolIndexEntry[] = [];
-
-  for (const tool of tools) {
-    if (!tool.objectName || !tool.operation) {
-      standaloneTools.push(tool);
-
-      continue;
-    }
-
-    if (!operationNames.includes(tool.operation)) {
-      operationNames.push(tool.operation);
-    }
-
-    if (!objectNames.includes(tool.objectName)) {
-      objectNames.push(tool.objectName);
-    }
-  }
-
-  return {
-    operationNames,
-    objectNames: objectNames.sort(),
-    standaloneTools,
-  };
-};
 
 @Injectable()
 export class SystemPromptBuilderService {
@@ -173,7 +125,6 @@ export class SystemPromptBuilderService {
     const contextSection = this.buildContextSection({
       userContext,
       workspaceInstructions,
-      includeBrowsingContext: true,
     });
 
     sections.push({
@@ -241,7 +192,6 @@ export class SystemPromptBuilderService {
     const contextSection = this.buildContextSection({
       userContext,
       workspaceInstructions,
-      includeBrowsingContext: true,
     });
     this.logger.log(
       `[SYSTEM_PROMPT_BUILDER] contextSection\n${contextSection}`,
@@ -392,11 +342,9 @@ export class SystemPromptBuilderService {
   buildContextSection({
     userContext,
     workspaceInstructions,
-    includeBrowsingContext = false,
   }: {
     userContext?: UserContext;
     workspaceInstructions?: string;
-    includeBrowsingContext?: boolean;
   }): string {
     const blocks: string[] = [];
 
@@ -424,12 +372,6 @@ export class SystemPromptBuilderService {
       );
       blocks.push(userLines.join('\n'));
     }
-
-    // if (includeBrowsingContext) {
-    //   blocks.push(
-    //     "A <browsing_context> tag may appear in the user's last message. Only use it when directly relevant to the question.",
-    //   );
-    // }
 
     if (blocks.length === 0) {
       return '';
@@ -512,11 +454,17 @@ export class SystemPromptBuilderService {
   }
 
   buildSkillCatalogSection(skillCatalog: FlatSkill[]): string {
-    if (skillCatalog.length === 0) {
+    // Sourcing skills belong to the sourcing subagent; the main agent
+    // delegates instead of loading them
+    const loadableSkills = skillCatalog.filter(
+      (skill) => !isSubagentOnlySkill(skill.name),
+    );
+
+    if (loadableSkills.length === 0) {
       return '';
     }
 
-    const skillsList = skillCatalog
+    const skillsList = loadableSkills
       .map(
         (skill) => `- \`${skill.name}\`: ${skill.description ?? skill.label}`,
       )
@@ -561,55 +509,21 @@ export class SystemPromptBuilderService {
       ? preloadedTools.filter((name) => !excludeTools.has(name))
       : preloadedTools;
 
-    const preloadedSet = new Set(visiblePreloadedTools);
-
     const toolsByCategory = groupToolsByCategory(visibleTools);
     const availableToolsSection = this.buildAvailableToolsSection(
       visiblePreloadedTools,
       intro,
     );
 
-    const databaseCrudCatalogSection = this.buildDatabaseCrudCatalogSection(
-      toolsByCategory.get(ToolCategory.DATABASE_CRUD) ?? [],
-      preloadedSet,
-    );
-
     const arxenaCatalogSection = this.buildArxenaCatalogSection(
       toolsByCategory.get(ToolCategory.ARXENA) ?? [],
     );
 
-    const genericCategoryCatalogSections = CATEGORIES_IN_PROMPT_ORDER.map(
-      (category) =>
-        this.buildGenericCategoryCatalogSection(
-          category,
-          toolsByCategory.get(category) ?? [],
-          preloadedSet,
-        ),
-    );
-
     const toolUsageFooter = this.buildToolUsageFooter();
-
-    // this.logger.log(
-    //   `[SYSTEM_PROMPT_BUILDER] availableToolsSection\n${availableToolsSection}`,
-    // );
-    // this.logger.log(
-    //   `[SYSTEM_PROMPT_BUILDER] databaseCrudCatalogSection\n${databaseCrudCatalogSection}`,
-    // );
-    // this.logger.log(
-    //   `[SYSTEM_PROMPT_BUILDER] arxenaCatalogSection\n${arxenaCatalogSection}`,
-    // );
-    // this.logger.log(
-    //   `[SYSTEM_PROMPT_BUILDER] genericCategoryCatalogSections\n${genericCategoryCatalogSections.join('\n')}`,
-    // );
-    // this.logger.log(
-    //   `[SYSTEM_PROMPT_BUILDER] toolUsageFooter\n${toolUsageFooter}`,
-    // );
 
     const sections = [
       availableToolsSection,
-      // databaseCrudCatalogSection,
       arxenaCatalogSection,
-      // ...genericCategoryCatalogSections,
       toolUsageFooter,
     ];
     const filteredSections = sections.filter(isNonEmptyString).join('\n');
@@ -656,122 +570,6 @@ ${introLead}
     return `
       #### ${this.getCategoryLabel(ToolCategory.ARXENA)} (${tools.length} tools)
       Names come from the loaded skill. If the skill does not name the tool, search with \`${GET_TOOL_CATALOG_TOOL_NAME}({query: "..."})\`.`;
-  }
-
-  private buildGenericCategoryCatalogSection(
-    category: ToolCategory,
-    tools: ToolIndexEntry[],
-    preloadedSet: Set<string>,
-  ): string {
-    if (tools.length === 0) {
-      return '';
-    }
-
-    if (tools.length > LARGE_CATEGORY_TOOL_LIST_THRESHOLD) {
-      return category === ToolCategory.EXTERNAL_MCP
-        ? this.buildConnectedMcpServersCatalogSection(tools)
-        : this.buildLargeCategoryCatalogSection(category, tools);
-    }
-
-    return `
-      #### ${this.getCategoryLabel(category)} (${tools.length} tools)
-      ${tools
-        .map((tool) => {
-          const status = preloadedSet.has(tool.name) ? ' ✓' : '';
-
-          return `- \`${tool.name}\`${status}`;
-        })
-        .join('\n')}`;
-  }
-
-  private buildLargeCategoryCatalogSection(
-    category: ToolCategory,
-    tools: ToolIndexEntry[],
-  ): string {
-    return `
-      #### ${this.getCategoryLabel(category)} (${tools.length} tools)
-      Tool names are not listed here. Browse with \`${GET_TOOL_CATALOG_TOOL_NAME}({categories: ["${category}"]})\` or search with \`${GET_TOOL_CATALOG_TOOL_NAME}({query: "..."})\`.`;
-  }
-
-  private buildConnectedMcpServersCatalogSection(
-    tools: ToolIndexEntry[],
-  ): string {
-    const countsBySlug = tools.reduce<Map<string, number>>(
-      (accumulator, tool) => {
-        const slug = getExternalMcpServerSlug(tool.name) ?? 'other';
-
-        accumulator.set(slug, (accumulator.get(slug) ?? 0) + 1);
-
-        return accumulator;
-      },
-      new Map<string, number>(),
-    );
-
-    const serverLines = [...countsBySlug.entries()]
-      .sort((first, second) => second[1] - first[1])
-      .map(
-        ([slug, count]) =>
-          `- \`${slug}\` (${count} tools) → \`${GET_TOOL_CATALOG_TOOL_NAME}({server: "${slug}"})\``,
-      )
-      .join('\n');
-
-    return `
-      #### ${this.getCategoryLabel(ToolCategory.EXTERNAL_MCP)} (${tools.length} tools across ${countsBySlug.size} connected servers)
-      Tool names are not listed here. Browse a server, then \`${LEARN_TOOLS_TOOL_NAME}\` only the tools you will run. Use \`${GET_TOOL_CATALOG_TOOL_NAME}({query: "..."})\` to search by keyword.
-      ${serverLines}`;
-  }
-
-  private buildDatabaseCrudCatalogSection(
-    tools: ToolIndexEntry[],
-    preloadedSet: Set<string>,
-  ): string {
-    if (tools.length === 0) {
-      return '';
-    }
-
-    const { operationNames, objectNames, standaloneTools } =
-      splitDatabaseCrudTools(tools);
-
-    const lines: string[] = [
-      `\n#### ${this.getCategoryLabel(ToolCategory.DATABASE_CRUD)} (${tools.length} tools)`,
-    ];
-
-    if (objectNames.length > 0) {
-      lines.push(`Operations per object:`);
-      lines.push(
-        ...operationNames.map((operation) => `- \`${operation}_{object}\``),
-      );
-
-      lines.push(`\nObjects (${objectNames.length}):`);
-      lines.push(...objectNames.map((name) => `- \`${name}\``));
-
-      lines.push(
-        `\nTool name = operation + object name. *_many_* operations use the plural form, *_one_* use the singular form.${this.buildDatabaseCrudExample(tools)}`,
-      );
-    }
-
-    for (const tool of standaloneTools) {
-      const status = preloadedSet.has(tool.name) ? ' ✓' : '';
-
-      lines.push(`- \`${tool.name}\`${status}`);
-    }
-
-    return lines.join('\n');
-  }
-
-  private buildDatabaseCrudExample(tools: ToolIndexEntry[]): string {
-    const findManyExample = tools.find(
-      (tool) => tool.operation === 'find_many',
-    );
-    const findOneExample = tools.find(
-      (tool) =>
-        tool.operation === 'find_one' &&
-        tool.objectName === findManyExample?.objectName,
-    );
-
-    return findManyExample && findOneExample
-      ? ` e.g. \`${findManyExample.name}\` / \`${findOneExample.name}\``
-      : '';
   }
 
   private getCategoryLabel(category: ToolCategory): string {

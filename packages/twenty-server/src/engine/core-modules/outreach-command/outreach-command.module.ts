@@ -37,8 +37,8 @@ import { SearchCompaniesService } from 'src/engine/core-modules/outreach-command
 import { SearchCrunchbaseCompaniesService } from 'src/engine/core-modules/outreach-command/services/search-crunchbase-companies.service';
 import { SearchJobsService } from 'src/engine/core-modules/outreach-command/services/search-jobs.service';
 import { SearchPostsService } from 'src/engine/core-modules/outreach-command/services/search-posts.service';
-import { UploadProfilesService } from 'src/engine/core-modules/outreach-command/services/upload-profiles.service';
-import { SaveOutreachTargetsToCrmService } from 'src/engine/core-modules/outreach-command/services/save-outreach-targets-to-crm.service';
+import { UploadProfilesToCrmService } from 'src/engine/core-modules/outreach-command/services/upload-profiles-to-crm.service';
+import { SaveOutreachCompaniesToCrmService } from 'src/engine/core-modules/outreach-command/services/save-outreach-companies-to-crm.service';
 import { OutreachTabDedupeService } from 'src/engine/core-modules/outreach-command/services/outreach-tab-dedupe.service';
 import { OutreachTabExportService } from 'src/engine/core-modules/outreach-command/services/outreach-tab-export.service';
 import { UpsertCompaniesService } from 'src/engine/core-modules/outreach-command/services/upsert-companies.service';
@@ -218,8 +218,8 @@ import { OutreachCacheRealtimeModule } from 'src/engine/core-modules/outreach-co
     FetchLinkedinMessagesService,
     FetchUserCommentsService,
     FetchCompanyDetailsService,
-    UploadProfilesService,
-    SaveOutreachTargetsToCrmService,
+    UploadProfilesToCrmService,
+    SaveOutreachCompaniesToCrmService,
     OutreachTabDedupeService,
     OutreachTabExportService,
     UpsertCompaniesService,
@@ -278,8 +278,8 @@ import { OutreachCacheRealtimeModule } from 'src/engine/core-modules/outreach-co
     FetchLinkedinMessagesService,
     FetchUserCommentsService,
     FetchCompanyDetailsService,
-    UploadProfilesService,
-    SaveOutreachTargetsToCrmService,
+    UploadProfilesToCrmService,
+    SaveOutreachCompaniesToCrmService,
     UpsertCompaniesService,
     EnrichContactService,
     GetCalendarAvailabilityService,

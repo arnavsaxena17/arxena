@@ -1,14 +1,10 @@
 import { type ProviderOptions } from '@ai-sdk/provider-utils';
-import {
-  generateText,
-  stepCountIs,
-  type StepResult,
-  type ToolSet,
-} from 'ai';
+import { generateText, stepCountIs, type StepResult, type ToolSet } from 'ai';
 import { isDefined } from 'twenty-shared/utils';
 import { z } from 'zod';
 
 import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
+import { SOURCING_TOOL_NAMES } from 'src/engine/core-modules/tool-provider/constants/sourcing-tool-names.const';
 import { type ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import { buildCoreToolSet } from 'src/engine/core-modules/tool-provider/tools/build-core-tool-set.util';
 import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/tool-context.type';
@@ -22,8 +18,19 @@ import { AI_TELEMETRY_CONFIG } from 'src/engine/metadata-modules/ai/ai-models/co
 import { type RegisteredAiModel } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
 import { type ModelId } from 'src/engine/metadata-modules/ai/ai-models/types/model-id.type';
 import { type SkillService } from 'src/engine/metadata-modules/skill/skill.service';
+import { selectSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/select-skill-sections.util';
+import { resolveSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 
 export const RUN_SUBAGENT_TOOL_NAME = 'run_subagent';
+
+// The main agent cannot load the sourcing skills or call the sourcing tools
+// itself, so a subagent starts with them: the sourcing skill (its default
+// sections) and the search, fetch, scoring and tab-read tools.
+export const SUBAGENT_DEFAULT_SKILL_NAMES: readonly string[] = ['sourcing'];
+
+export const SUBAGENT_DEFAULT_TOOL_NAMES: readonly string[] = [
+  ...SOURCING_TOOL_NAMES,
+];
 
 // A delegated answer is a summary the parent re-reads in its own context, so a
 // runaway transcript is clipped rather than replayed whole. Upgrade path: spill
@@ -49,13 +56,19 @@ const runSubagentInputSchema = z.object({
     .array(z.string())
     .optional()
     .describe(
-      'Skills whose instructions the subagent starts with (e.g. ["sourcing"]).',
+      'Skills whose instructions the subagent starts with. Defaults to ["sourcing"]; add sections with skillSections.',
+    ),
+  skillSections: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'Sections of the sourcing skill to load (companies, people, industry-search, requirements, scoring, rubrics, query-planning). Omit for the default sections.',
     ),
   toolNames: z
     .array(z.string())
     .optional()
     .describe(
-      'Exact registry tool names to grant directly. The subagent can still discover others with learn_tools, so pass only the tools you know it needs to skip a discovery hop.',
+      'Extra registry tool names to grant on top of the sourcing tools the subagent already has. The subagent can still discover others with learn_tools.',
     ),
   modelId: z
     .string()
@@ -100,15 +113,22 @@ export const createRunSubagentTool = ({
   excludeTools,
 }: CreateRunSubagentToolArgs) => ({
   description:
-    'Delegate a self-contained job to a focused subagent that runs its own tool loop and returns only its final answer. Use it to keep long or narrow work (multi-step sourcing, bulk data work, focused research) out of this conversation, and to run independent jobs side by side. The subagent cannot ask the user questions, so put every needed fact in `task`; ask the user first if anything is unclear. Prefer passing the exact `toolNames` and `skillNames` it needs.',
+    'Delegate a self-contained job to a focused subagent that runs its own tool loop and returns only its final answer. Use it to keep long or narrow work (multi-step sourcing, bulk data work, focused research) out of this conversation, and to run independent jobs side by side. The subagent cannot ask the user questions, so put every needed fact in `task`; ask the user first if anything is unclear. A subagent starts with the sourcing skill and the sourcing tools; pass `skillSections` to narrow the skill and `toolNames` for anything else it needs.',
   inputSchema: runSubagentInputSchema,
   execute: async (
     parameters: RunSubagentInput,
     callOptions?: { toolCallId?: string; abortSignal?: AbortSignal },
   ): Promise<ToolOutput<RunSubagentResult>> => {
     const { workspaceId, userWorkspaceId, threadId, turnId } = toolContext;
-    const { name, task, systemPrompt, skillNames, toolNames, maxSteps } =
-      parameters;
+    const {
+      name,
+      task,
+      systemPrompt,
+      skillNames,
+      skillSections,
+      toolNames,
+      maxSteps,
+    } = parameters;
     const progressId =
       callOptions?.toolCallId ?? `${RUN_SUBAGENT_TOOL_NAME}-${name}`;
 
@@ -127,19 +147,36 @@ export const createRunSubagentTool = ({
 
     try {
       const model = await resolveModel(parameters.modelId);
-      const skills = isDefined(skillNames)
-        ? await skillService.findFlatSkillsByNames(skillNames, workspaceId)
-        : [];
+      const requestedSkillNames = isDefined(skillNames)
+        ? skillNames
+        : [...SUBAGENT_DEFAULT_SKILL_NAMES];
+      const skills = await skillService.findFlatSkillsByNames(
+        requestedSkillNames,
+        workspaceId,
+      );
+      const skillsWithSections = skills.map((skill) => ({
+        skill,
+        content: selectSkillSections(
+          skill.content,
+          resolveSkillSections(skill.name, skillSections),
+        ).content,
+      }));
 
       const subagentSystemPrompt = [
         `You are "${name}", a subagent delegated one task by another agent.`,
         'Work only on that task. You cannot talk to the user and you cannot hand off to another agent, so finish the job and reply with the result.',
         'Reply with the outcome and the facts that matter, not a transcript of your steps.',
         isDefined(systemPrompt) ? systemPrompt : '',
-        ...skills.map((skill) => `## ${skill.label}\n\n${skill.content}`),
+        ...skillsWithSections.map(
+          ({ skill, content }) => `## ${skill.label}\n\n${content}`,
+        ),
       ]
         .filter((part) => part !== '')
         .join('\n\n');
+
+      const grantedToolNames = [
+        ...new Set([...SUBAGENT_DEFAULT_TOOL_NAMES, ...(toolNames ?? [])]),
+      ];
 
       const tools: ToolSet = {
         ...buildCoreToolSet({
@@ -150,7 +187,7 @@ export const createRunSubagentTool = ({
           excludeTools: excludeTools ?? new Set<string>(),
           outputOptions: { compactOutput: true, spillLargeOutput: true },
         }),
-        ...(await toolRegistry.getToolsByName(toolNames ?? [], toolContext, {
+        ...(await toolRegistry.getToolsByName(grantedToolNames, toolContext, {
           compactOutput: true,
           spillLargeOutput: true,
         })),
@@ -222,8 +259,7 @@ export const createRunSubagentTool = ({
       });
 
       const steps: StepResult<ToolSet>[] = response.steps;
-      const cacheCreationTokens =
-        extractCacheCreationTokensFromSteps(steps);
+      const cacheCreationTokens = extractCacheCreationTokensFromSteps(steps);
       const totalTokens =
         (response.usage.inputTokens ?? 0) +
         (response.usage.outputTokens ?? 0) +
@@ -284,6 +320,7 @@ export const createRunSubagentTool = ({
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : String(error);
+      const isTimeout = /abort|timeout/i.test(errorMessage);
 
       reportProgress('error', `${name} failed`);
 
@@ -291,6 +328,13 @@ export const createRunSubagentTool = ({
         success: false,
         message: `Subagent "${name}" failed`,
         error: errorMessage,
+        ...(isTimeout
+          ? {
+              warnings: [
+                'The subagent ran out of time before it answered. Its searches already wrote rows to the project tab, so read the tab with read_project_people before re-running anything, and re-delegate only the rows still missing.',
+              ],
+            }
+          : {}),
       };
     }
   },

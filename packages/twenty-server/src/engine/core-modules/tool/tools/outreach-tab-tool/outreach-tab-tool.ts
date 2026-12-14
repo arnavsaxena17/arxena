@@ -97,7 +97,7 @@ export class OutreachTabTool implements Tool {
       if (rowIds.size === 0) {
         return this.fail(
           'rowIds is required for remove',
-          'Read the tab with get_outreach_tab, then pass the ids of the exact rows to drop.',
+          'Read the tab with read_project_people, then pass the ids of the exact rows to drop.',
         );
       }
 

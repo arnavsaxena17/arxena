@@ -250,3 +250,11 @@ export const getSkillLabel = (name: string): string =>
 
 export const getSkillIcon = (name: string): string =>
   requireFrontMatter(name).icon ?? 'IconBook';
+
+// Skills the main agent must not load: their work belongs to the sourcing
+// subagent, which is the only surface that can load them
+export const isSubagentOnlySkill = (name: string): boolean =>
+  getSkillFrontMatter(name)?.subagentOnly === true;
+
+export const listSubagentOnlySkillNames = (): string[] =>
+  listRoutedSkillNames().filter(isSubagentOnlySkill);

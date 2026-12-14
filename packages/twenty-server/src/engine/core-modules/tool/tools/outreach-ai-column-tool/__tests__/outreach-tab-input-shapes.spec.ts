@@ -7,7 +7,7 @@ const parse = (input: Record<string, unknown>) =>
     ...input,
   });
 
-describe('get_outreach_tab sort and filter shapes', () => {
+describe('read_project_people sort and filter shapes', () => {
   it('should accept the { field, order } form a model writes first', () => {
     const parsed = parse({ sort: { field: 'employees', order: 'desc' } });
 

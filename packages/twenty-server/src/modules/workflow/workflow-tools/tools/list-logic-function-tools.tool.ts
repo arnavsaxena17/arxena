@@ -20,7 +20,7 @@ export const createListLogicFunctionToolsTool = (
 ) => ({
   name: 'list_logic_function_tools' as const,
   description:
-    `List workflow LOGIC_FUNCTION actions with IDs, names, descriptions, and input/output schemas. Native GTM functions (${[...OUTREACH_NATIVE_LOGIC_FUNCTION_NAMES].join(', ')}) include isNative=true — do not read their source; use inputSchema. Search LFs return hits only. Persist people with upload-profiles; persist harvested companies with upsert-companies. enrich-contact and get-calendar-availability are native.`,
+    `List workflow LOGIC_FUNCTION actions with IDs, names, descriptions, and input/output schemas. Native GTM functions (${[...OUTREACH_NATIVE_LOGIC_FUNCTION_NAMES].join(', ')}) include isNative=true — do not read their source; use inputSchema. Search LFs return hits only. Persist people with upload-profiles-to-crm; persist harvested companies with upsert-companies. enrich-contact and get-calendar-availability are native.`,
   inputSchema: listLogicFunctionToolsSchema,
   execute: async () => {
     const { flatLogicFunctionMaps } =

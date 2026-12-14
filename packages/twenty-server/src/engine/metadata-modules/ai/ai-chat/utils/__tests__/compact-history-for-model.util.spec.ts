@@ -65,7 +65,7 @@ describe('compactHistoryForModel', () => {
     const { messages, stats } = compactHistoryForModel({
       messages: [
         { role: 'user', content: 'find nephrologists' },
-        executeCall('a', 'get_outreach_tab'),
+        executeCall('a', 'read_project_people'),
         executeCall('b', 'find_people_by_company'),
       ],
       skillCatalog,

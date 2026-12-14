@@ -4,7 +4,7 @@ import { isDefined } from 'twenty-shared/utils';
 
 import { tokenPairState } from '@/auth/states/tokenPairState';
 import { outreachContextState } from '@/outreach-home/states/outreachContextState';
-import { useAddOutreachRecordsToCrm } from '@/outreach-home/hooks/useAddOutreachRecordsToCrm';
+import { useEnsureCrmCompany } from '@/outreach-home/hooks/useEnsureCrmCompany';
 import {
   type OutreachCompanyRow,
   type OutreachPersonRow,
@@ -33,7 +33,7 @@ export const useOutreachEnroll = () => {
   const outreachContext = useAtomStateValue(outreachContextState);
   const tokenPair = useAtomStateValue(tokenPairState);
   const { updateOneRecord } = useUpdateOneRecord();
-  const { ensureCrmCompany } = useAddOutreachRecordsToCrm();
+  const { ensureCrmCompany } = useEnsureCrmCompany();
   const [isEnrolling, setIsEnrolling] = useState(false);
 
   const projectId = outreachContext.projectId;
@@ -130,7 +130,7 @@ export const useOutreachEnroll = () => {
 
       try {
         const response = await fetch(
-          `${REACT_APP_SERVER_BASE_URL}/candidate-sourcing/upload-profiles`,
+          `${REACT_APP_SERVER_BASE_URL}/candidate-sourcing/upload-profiles-to-crm`,
           {
             method: 'POST',
             headers: {

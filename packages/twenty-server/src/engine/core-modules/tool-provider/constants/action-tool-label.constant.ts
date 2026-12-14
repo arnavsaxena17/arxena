@@ -16,9 +16,10 @@ export const ACTION_TOOL_IDS = [
   'highlight_org_chart',
   'inspect_outreach_spreadsheet',
   'import_outreach_spreadsheet',
-  'save_outreach_targets_to_crm',
+  'save_companies_to_crm',
   'start_outreach',
-  'get_outreach_tab',
+  'read_project_people',
+  'read_project_companies',
   'find_people_by_company',
   'run_sourcing_query',
   'fetch_profiles',
@@ -73,8 +74,8 @@ export const ACTION_TOOL_LABELS: Record<ActionToolId, ActionToolLabel> = {
   import_outreach_spreadsheet: {
     label: i18nLabel(msg`Import Outreach Spreadsheet`),
   },
-  save_outreach_targets_to_crm: {
-    label: i18nLabel(msg`Save Outreach Targets to CRM`),
+  save_companies_to_crm: {
+    label: i18nLabel(msg`Save companies to CRM`),
   },
   start_outreach: {
     label: i18nLabel(msg`Start Outreach`),
@@ -85,8 +86,11 @@ export const ACTION_TOOL_LABELS: Record<ActionToolId, ActionToolLabel> = {
   run_sourcing_query: {
     label: i18nLabel(msg`Search a Database`),
   },
-  get_outreach_tab: {
-    label: i18nLabel(msg`Get Outreach Tab`),
+  read_project_people: {
+    label: i18nLabel(msg`Read Project People`),
+  },
+  read_project_companies: {
+    label: i18nLabel(msg`Read Project Companies`),
   },
   preview_sample_message_column: {
     label: i18nLabel(msg`Preview Sample Message Column`),

@@ -49,7 +49,7 @@ export const candidateTools: McpTool[] = [
     definition: {
       name: 'list_candidates_for_project',
       description:
-        'List candidates for a specific job. Optionally filter by status. Returns names, contact info, and current status of each candidate.',
+        'DEPRECATED alias of read_project_people. Kept callable for older prompts; it returns a narrower row (no otherFields, no candidateFlags) and cannot count. Use read_project_people instead.',
       inputSchema: descriptorToInputSchema(
         LIST_CANDIDATES_FOR_JOB_INPUT_DESCRIPTOR,
       ),
@@ -218,7 +218,7 @@ export const candidateTools: McpTool[] = [
     definition: {
       name: 'create_candidate',
       description:
-        'Create a new candidate in the Arxena Internal Database and link them to a job. Uses the post-candidates flow which creates both the person record and candidate node. Use list_active_projects first to get the correct projectId.',
+        'Create a new candidate in the Arxena Internal Database and link them to a job. Uses the post-candidates flow which creates both the person record and candidate node. Use list_active_projects first to get the correct projectId. If the person already exists in the CRM, do NOT use this (it creates a second Person): use upload_profiles_to_crm with peopleId so the existing Person gets the Candidate.',
       inputSchema: descriptorToInputSchema(CREATE_CANDIDATE_INPUT_DESCRIPTOR),
     },
     handler: async (args, config) => {
@@ -327,8 +327,18 @@ export const candidateTools: McpTool[] = [
     },
     handler: async (args, config) => {
       const candidateId = args.candidateId as string;
-      const phoneNumber = args.phoneNumber as string;
-      const countryCode = (args.countryCode as string | undefined) ?? '+91';
+      const rawPhoneNumber = args.phoneNumber as string;
+      const callingCode = (args.countryCode as string | undefined) ?? '+91';
+
+      // The person's phones field infers the country and calling code from an
+      // E.164 number. Passing a calling code as primaryPhoneCountryCode (which
+      // wants ISO "IN") stores a number the dialler cannot use, so normalise
+      // here and send one E.164 string.
+      const digits = rawPhoneNumber.replace(/\D/g, '');
+      const callingDigits = callingCode.replace(/\D/g, '');
+      const phoneNumber = rawPhoneNumber.trim().startsWith('+')
+        ? `+${digits}`
+        : `+${callingDigits}${digits.replace(new RegExp(`^${callingDigits}`), '')}`;
 
       // Step 1: Get the candidate's peopleId
       const data = await executeGraphQL(
@@ -360,7 +370,6 @@ export const candidateTools: McpTool[] = [
           input: {
             phones: {
               primaryPhoneNumber: phoneNumber,
-              primaryPhoneCountryCode: countryCode,
               additionalPhones: null,
             },
           },
@@ -435,7 +444,8 @@ export const candidateTools: McpTool[] = [
   {
     definition: {
       name: 'get_candidates_by_project_id',
-      description: 'Get candidates linked to a job.',
+      description:
+        'DEPRECATED alias of read_project_people. Kept callable for older prompts; it returns every candidate unpaginated with chat messages and cannot count. Use read_project_people instead.',
       inputSchema: descriptorToInputSchema(
         GET_CANDIDATES_BY_JOB_ID_INPUT_DESCRIPTOR,
       ),
@@ -454,9 +464,9 @@ export const candidateTools: McpTool[] = [
 
   {
     definition: {
-      name: 'upload_profiles',
+      name: 'upload_profiles_to_crm',
       description:
-        'Upload candidate profiles to a project(e.g. from Naukri, LinkedIn search, or JSON). Pass candidates array, projectId, jobName, and data_source. Progress is reported via SSE; table updates when processing completes.',
+        'Save people to a project as Person + Candidate together (e.g. from Naukri, LinkedIn search, or JSON). This is the only way to save a person: it writes both records in one step, so the person is immediately messageable and enrollable. Pass candidates array, projectId, jobName, and data_source. Pass peopleId on a row to attach the Candidate to an existing CRM Person instead of creating a duplicate. Progress is reported via SSE; table updates when processing completes.',
       inputSchema: (() => {
         const baseSchema = descriptorToInputSchema(
           UPLOAD_PROFILES_INPUT_DESCRIPTOR,
@@ -481,7 +491,7 @@ export const candidateTools: McpTool[] = [
         config.baseUrl,
         config.apiToken,
         'candidate-sourcing',
-        'upload-profiles',
+        'upload-profiles-to-crm',
         body,
       );
     },

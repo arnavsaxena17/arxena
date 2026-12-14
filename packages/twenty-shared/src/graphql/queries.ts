@@ -1885,6 +1885,7 @@ export const FindOneProject = `
         chatFlowOrder
         chatQuestions
         prompts
+        outreachConfig
     }
   }
   `;
@@ -2641,6 +2642,11 @@ export const graphqlToFetchAllCandidateData = `
             isActive
             googleSheetId
             recruiterId
+            createdBy {
+              source
+              workspaceMemberId
+              name
+            }
             companyDetails
             chatFlowOrder
             chatQuestions

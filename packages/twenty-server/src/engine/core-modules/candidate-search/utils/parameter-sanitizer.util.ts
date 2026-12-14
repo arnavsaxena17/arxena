@@ -511,7 +511,7 @@ export class ParameterSanitizer {
 
     // Only include industry if present and contains valid numeric IDs
     if (Array.isArray(request.industry) && request.industry.length > 0) {
-      const validIndustryIds = request.industry.filter(id => /^\d+$/.test(id));
+      const validIndustryIds = request.industry.filter((id: string) => /^\d+$/.test(id));
       if (validIndustryIds.length > 0) {
         sanitized.industry = validIndustryIds;
       }
@@ -519,7 +519,7 @@ export class ParameterSanitizer {
 
     // Only include location if present and contains valid numeric IDs
     if (Array.isArray(request.location) && request.location.length > 0) {
-      const validLocationIds = request.location.filter(id => /^\d+$/.test(id));
+      const validLocationIds = request.location.filter((id: string) => /^\d+$/.test(id));
       if (validLocationIds.length > 0) {
         sanitized.location = validLocationIds;
       }
@@ -532,7 +532,7 @@ export class ParameterSanitizer {
 
     // Only include company if present and contains valid numeric IDs
     if (Array.isArray(request.company) && request.company.length > 0) {
-      const validCompanyIds = request.company.filter(id => /^\d+$/.test(id));
+      const validCompanyIds = request.company.filter((id: string) => /^\d+$/.test(id));
       if (validCompanyIds.length > 0) {
         sanitized.company = validCompanyIds;
       }
@@ -540,7 +540,7 @@ export class ParameterSanitizer {
 
     // Only include past_company if present and contains valid numeric IDs
     if (Array.isArray(request.past_company) && request.past_company.length > 0) {
-      const validPastCompanyIds = request.past_company.filter(id => /^\d+$/.test(id));
+      const validPastCompanyIds = request.past_company.filter((id: string) => /^\d+$/.test(id));
       if (validPastCompanyIds.length > 0) {
         sanitized.past_company = validPastCompanyIds;
       }
@@ -548,7 +548,7 @@ export class ParameterSanitizer {
 
     // Only include school if present and contains valid numeric IDs
     if (Array.isArray(request.school) && request.school.length > 0) {
-      const validSchoolIds = request.school.filter(id => /^\d+$/.test(id));
+      const validSchoolIds = request.school.filter((id: string) => /^\d+$/.test(id));
       if (validSchoolIds.length > 0) {
         sanitized.school = validSchoolIds;
       }
@@ -556,7 +556,7 @@ export class ParameterSanitizer {
 
     // Only include service if present and contains valid numeric IDs
     if (Array.isArray(request.service) && request.service.length > 0) {
-      const validServiceIds = request.service.filter(id => /^\d+$/.test(id));
+      const validServiceIds = request.service.filter((id: string) => /^\d+$/.test(id));
       if (validServiceIds.length > 0) {
         sanitized.service = validServiceIds;
       }
@@ -612,7 +612,7 @@ export class ParameterSanitizer {
 
     // Only include industry if present and contains valid numeric IDs
     if (Array.isArray(request.industry) && request.industry.length > 0) {
-      const validIndustryIds = request.industry.filter(id => /^\d+$/.test(id));
+      const validIndustryIds = request.industry.filter((id: string) => /^\d+$/.test(id));
       if (validIndustryIds.length > 0) {
         sanitized.industry = validIndustryIds;
       }
@@ -620,7 +620,7 @@ export class ParameterSanitizer {
 
     // Only include location if present and contains valid numeric IDs
     if (Array.isArray(request.location) && request.location.length > 0) {
-      const validLocationIds = request.location.filter(id => /^\d+$/.test(id));
+      const validLocationIds = request.location.filter((id: string) => /^\d+$/.test(id));
       if (validLocationIds.length > 0) {
         sanitized.location = validLocationIds;
       }
@@ -703,7 +703,7 @@ export class ParameterSanitizer {
 
     // Handle network_distance parameter
     if (Array.isArray(request.network_distance) && request.network_distance.length > 0) {
-      const validNetworkDistances = request.network_distance.filter(val => 
+      const validNetworkDistances = request.network_distance.filter((val: unknown) => 
         typeof val === 'number' && [1, 2, 3].includes(val) || val === 'GROUP'
       );
       if (validNetworkDistances.length > 0) {
@@ -713,7 +713,7 @@ export class ParameterSanitizer {
 
     // Handle profile_language parameter
     if (Array.isArray(request.profile_language) && request.profile_language.length > 0) {
-      const validLanguages = request.profile_language.filter(lang => 
+      const validLanguages = request.profile_language.filter((lang: unknown) => 
         typeof lang === 'string' && lang.length === 2
       );
       if (validLanguages.length > 0) {
@@ -723,7 +723,7 @@ export class ParameterSanitizer {
 
     // Handle company_headcount parameter
     if (Array.isArray(request.company_headcount) && request.company_headcount.length > 0) {
-      const validHeadcounts = request.company_headcount.filter(hc => 
+      const validHeadcounts = request.company_headcount.filter((hc: { min?: unknown; max?: unknown }) => 
         hc && typeof hc.min === 'number' && typeof hc.max === 'number'
       );
       if (validHeadcounts.length > 0) {
@@ -803,7 +803,7 @@ export class ParameterSanitizer {
 
     // Only include location if present and contains valid numeric IDs
     if (Array.isArray(request.location) && request.location.length > 0) {
-      const validLocationIds = request.location.filter(id => /^\d+$/.test(id));
+      const validLocationIds = request.location.filter((id: string) => /^\d+$/.test(id));
       if (validLocationIds.length > 0) {
         sanitized.location = validLocationIds;
       }
@@ -811,7 +811,7 @@ export class ParameterSanitizer {
 
     // Only include industry if present and contains valid numeric IDs
     if (Array.isArray(request.industry) && request.industry.length > 0) {
-      const validIndustryIds = request.industry.filter(id => /^\d+$/.test(id));
+      const validIndustryIds = request.industry.filter((id: string) => /^\d+$/.test(id));
       if (validIndustryIds.length > 0) {
         sanitized.industry = validIndustryIds;
       }
@@ -819,7 +819,7 @@ export class ParameterSanitizer {
 
     // Only include function if present and contains valid IDs (alphanumeric pattern)
     if (Array.isArray(request.function) && request.function.length > 0) {
-      const validFunctionIds = request.function.filter(id => /^[a-z]+$/.test(id));
+      const validFunctionIds = request.function.filter((id: string) => /^[a-z]+$/.test(id));
       if (validFunctionIds.length > 0) {
         sanitized.function = validFunctionIds;
       }
@@ -827,7 +827,7 @@ export class ParameterSanitizer {
 
     // Only include role if present and contains valid numeric IDs
     if (Array.isArray(request.role) && request.role.length > 0) {
-      const validRoleIds = request.role.filter(id => /^\d+$/.test(id));
+      const validRoleIds = request.role.filter((id: string) => /^\d+$/.test(id));
       if (validRoleIds.length > 0) {
         sanitized.role = validRoleIds;
       }
@@ -835,7 +835,7 @@ export class ParameterSanitizer {
 
     // Only include company if present and contains valid numeric IDs
     if (Array.isArray(request.company) && request.company.length > 0) {
-      const validCompanyIds = request.company.filter(id => /^\d+$/.test(id));
+      const validCompanyIds = request.company.filter((id: string) => /^\d+$/.test(id));
       if (validCompanyIds.length > 0) {
         sanitized.company = validCompanyIds;
       }
@@ -912,7 +912,7 @@ export class ParameterSanitizer {
 
     // Handle headcount parameter
     if (Array.isArray(request.headcount) && request.headcount.length > 0) {
-      const validHeadcounts = request.headcount.filter(hc => 
+      const validHeadcounts = request.headcount.filter((hc: { min?: unknown; max?: unknown }) => 
         hc && typeof hc.min === 'number' && typeof hc.max === 'number'
       );
       if (validHeadcounts.length > 0) {
@@ -922,7 +922,7 @@ export class ParameterSanitizer {
 
     // Handle network_distance parameter
     if (Array.isArray(request.network_distance) && request.network_distance.length > 0) {
-      const validNetworkDistances = request.network_distance.filter(val => 
+      const validNetworkDistances = request.network_distance.filter((val: unknown) => 
         typeof val === 'number' && [1, 2, 3].includes(val)
       );
       if (validNetworkDistances.length > 0) {
@@ -937,7 +937,7 @@ export class ParameterSanitizer {
 
     // Handle technologies parameter
     if (Array.isArray(request.technologies) && request.technologies.length > 0) {
-      const validTechnologyIds = request.technologies.filter(id => /^\d+$/.test(id));
+      const validTechnologyIds = request.technologies.filter((id: string) => /^\d+$/.test(id));
       if (validTechnologyIds.length > 0) {
         sanitized.technologies = validTechnologyIds;
       }
@@ -945,8 +945,8 @@ export class ParameterSanitizer {
 
     // Handle recent_activities parameter
     if (Array.isArray(request.recent_activities) && request.recent_activities.length > 0) {
-      const validActivities = request.recent_activities.filter(activity => 
-        ['senior_leadership_changes', 'funding_events'].includes(activity)
+      const validActivities = request.recent_activities.filter((activity: unknown) => 
+        ['senior_leadership_changes', 'funding_events'].includes(activity as string)
       );
       if (validActivities.length > 0) {
         sanitized.recent_activities = validActivities;
@@ -955,7 +955,7 @@ export class ParameterSanitizer {
 
     // Handle saved_accounts parameter
     if (Array.isArray(request.saved_accounts) && request.saved_accounts.length > 0) {
-      const validSavedAccounts = request.saved_accounts.filter(account => 
+      const validSavedAccounts = request.saved_accounts.filter((account: unknown) => 
         typeof account === 'string' && account.trim().length > 0
       );
       if (validSavedAccounts.length > 0) {
@@ -967,13 +967,13 @@ export class ParameterSanitizer {
     if (request.account_lists && (request.account_lists.include || request.account_lists.exclude)) {
       sanitized.account_lists = {};
       if (Array.isArray(request.account_lists.include) && request.account_lists.include.length > 0) {
-        const validIncludeIds = request.account_lists.include.filter(id => /^(\d+|ALL)$/.test(id));
+        const validIncludeIds = request.account_lists.include.filter((id: string) => /^(\d+|ALL)$/.test(id));
         if (validIncludeIds.length > 0) {
           sanitized.account_lists.include = validIncludeIds;
         }
       }
       if (Array.isArray(request.account_lists.exclude) && request.account_lists.exclude.length > 0) {
-        const validExcludeIds = request.account_lists.exclude.filter(id => /^(\d+|ALL)$/.test(id));
+        const validExcludeIds = request.account_lists.exclude.filter((id: string) => /^(\d+|ALL)$/.test(id));
         if (validExcludeIds.length > 0) {
           sanitized.account_lists.exclude = validExcludeIds;
         }
@@ -1044,11 +1044,11 @@ export class ParameterSanitizer {
 
     // Handle location parameter - Recruiter format
     if (Array.isArray(request.location) && request.location.length > 0) {
-      const validLocations = request.location.filter(loc => 
+      const validLocations = request.location.filter((loc: { id?: unknown; priority?: string; scope?: string; title?: string }) => 
         loc && typeof loc.id === 'string' && /^\d+$/.test(loc.id)
       );
       if (validLocations.length > 0) {
-        sanitized.location = validLocations.map(loc => ({
+        sanitized.location = validLocations.map((loc: { id?: unknown; priority?: string; scope?: string; title?: string }) => ({
           id: loc.id,
           priority: loc.priority || 'CAN_HAVE',
           scope: loc.scope || 'CURRENT',
@@ -1066,13 +1066,13 @@ export class ParameterSanitizer {
     if (request.industry && (request.industry.include || request.industry.exclude)) {
       sanitized.industry = {};
       if (Array.isArray(request.industry.include) && request.industry.include.length > 0) {
-        const validIncludeIds = request.industry.include.filter(id => /^\d+$/.test(id));
+        const validIncludeIds = request.industry.include.filter((id: string) => /^\d+$/.test(id));
         if (validIncludeIds.length > 0) {
           sanitized.industry.include = validIncludeIds;
         }
       }
       if (Array.isArray(request.industry.exclude) && request.industry.exclude.length > 0) {
-        const validExcludeIds = request.industry.exclude.filter(id => /^\d+$/.test(id));
+        const validExcludeIds = request.industry.exclude.filter((id: string) => /^\d+$/.test(id));
         if (validExcludeIds.length > 0) {
           sanitized.industry.exclude = validExcludeIds;
         }
@@ -1081,7 +1081,7 @@ export class ParameterSanitizer {
 
     // Handle role parameter - Recruiter format
     if (Array.isArray(request.role) && request.role.length > 0) {
-      const validRoles = request.role.filter(role => {
+      const validRoles = request.role.filter((role: any) => {
         if (role.id && /^\d+$/.test(role.id) && typeof role.is_selection === 'boolean') {
           return true; // ID-based role
         }
@@ -1091,7 +1091,7 @@ export class ParameterSanitizer {
         return false;
       });
       if (validRoles.length > 0) {
-        sanitized.role = validRoles.map(role => ({
+        sanitized.role = validRoles.map((role: any) => ({
           ...role,
           keywords: role.keywords ? this.formatKeywordsWithQuotes(role.keywords) : role.keywords,
           priority: role.priority || 'CAN_HAVE',
@@ -1102,7 +1102,7 @@ export class ParameterSanitizer {
 
     // Handle skills parameter - Recruiter format
     if (Array.isArray(request.skills) && request.skills.length > 0) {
-      const validSkills = request.skills.filter(skill => {
+      const validSkills = request.skills.filter((skill: any) => {
         if (skill.id && /^\d+$/.test(skill.id)) {
           return true; // ID-based skill
         }
@@ -1112,7 +1112,7 @@ export class ParameterSanitizer {
         return false;
       });
       if (validSkills.length > 0) {
-        sanitized.skills = validSkills.map(skill => ({
+        sanitized.skills = validSkills.map((skill: any) => ({
           ...skill,
           keywords: skill.keywords ? this.formatKeywordsWithQuotes(skill.keywords) : skill.keywords,
           priority: skill.priority || 'CAN_HAVE'
@@ -1122,7 +1122,7 @@ export class ParameterSanitizer {
 
     // Handle company parameter - Recruiter format
     if (Array.isArray(request.company) && request.company.length > 0) {
-      const validCompanies = request.company.filter(company => {
+      const validCompanies = request.company.filter((company: any) => {
         if (company.id && /^\d+$/.test(company.id)) {
           return true; // ID-based company
         }
@@ -1132,7 +1132,7 @@ export class ParameterSanitizer {
         return false;
       });
       if (validCompanies.length > 0) {
-        sanitized.company = validCompanies.map(company => ({
+        sanitized.company = validCompanies.map((company: any) => ({
           ...company,
           keywords: company.keywords ? this.formatKeywordsWithQuotes(company.keywords) : company.keywords,
           priority: company.priority || 'CAN_HAVE',
@@ -1143,7 +1143,7 @@ export class ParameterSanitizer {
 
     // Handle company_headcount parameter
     if (Array.isArray(request.company_headcount) && request.company_headcount.length > 0) {
-      const validHeadcounts = request.company_headcount.filter(hc => 
+      const validHeadcounts = request.company_headcount.filter((hc: { min?: unknown; max?: unknown }) => 
         hc && typeof hc.min === 'number' && typeof hc.max === 'number'
       );
       if (validHeadcounts.length > 0) {
@@ -1153,11 +1153,11 @@ export class ParameterSanitizer {
 
     // Handle current_company parameter
     if (Array.isArray(request.current_company) && request.current_company.length > 0) {
-      const validCurrentCompanies = request.current_company.filter(company => 
+      const validCurrentCompanies = request.current_company.filter((company: any) => 
         company && typeof company.id === 'string' && /^\d+$/.test(company.id)
       );
       if (validCurrentCompanies.length > 0) {
-        sanitized.current_company = validCurrentCompanies.map(company => ({
+        sanitized.current_company = validCurrentCompanies.map((company: any) => ({
           id: company.id,
           priority: company.priority || 'CAN_HAVE'
         }));
@@ -1166,11 +1166,11 @@ export class ParameterSanitizer {
 
     // Handle past_company parameter
     if (Array.isArray(request.past_company) && request.past_company.length > 0) {
-      const validPastCompanies = request.past_company.filter(company => 
+      const validPastCompanies = request.past_company.filter((company: any) => 
         company && typeof company.id === 'string' && /^\d+$/.test(company.id)
       );
       if (validPastCompanies.length > 0) {
-        sanitized.past_company = validPastCompanies.map(company => ({
+        sanitized.past_company = validPastCompanies.map((company: any) => ({
           id: company.id,
           priority: company.priority || 'CAN_HAVE'
         }));
@@ -1179,11 +1179,11 @@ export class ParameterSanitizer {
 
     // Handle school parameter
     if (Array.isArray(request.school) && request.school.length > 0) {
-      const validSchools = request.school.filter(school => 
+      const validSchools = request.school.filter((school: any) => 
         school && typeof school.id === 'string' && /^\d+$/.test(school.id)
       );
       if (validSchools.length > 0) {
-        sanitized.school = validSchools.map(school => ({
+        sanitized.school = validSchools.map((school: any) => ({
           id: school.id,
           priority: school.priority || 'CAN_HAVE'
         }));
@@ -1192,7 +1192,7 @@ export class ParameterSanitizer {
 
     // Handle groups parameter
     if (Array.isArray(request.groups) && request.groups.length > 0) {
-      const validGroupIds = request.groups.filter(id => /^\d+$/.test(id));
+      const validGroupIds = request.groups.filter((id: string) => /^\d+$/.test(id));
       if (validGroupIds.length > 0) {
         sanitized.groups = validGroupIds;
       }
@@ -1215,16 +1215,16 @@ export class ParameterSanitizer {
     if (request.seniority && (request.seniority.include || request.seniority.exclude)) {
       sanitized.seniority = {};
       if (Array.isArray(request.seniority.include) && request.seniority.include.length > 0) {
-        const validIncludeValues = request.seniority.include.filter(val => 
-          ['owner', 'partner', 'cxo', 'vp', 'director', 'manager', 'senior', 'entry', 'training', 'unpaid'].includes(val)
+        const validIncludeValues = request.seniority.include.filter((val: unknown) => 
+          ['owner', 'partner', 'cxo', 'vp', 'director', 'manager', 'senior', 'entry', 'training', 'unpaid'].includes(val as string)
         );
         if (validIncludeValues.length > 0) {
           sanitized.seniority.include = validIncludeValues;
         }
       }
       if (Array.isArray(request.seniority.exclude) && request.seniority.exclude.length > 0) {
-        const validExcludeValues = request.seniority.exclude.filter(val => 
-          ['owner', 'partner', 'cxo', 'vp', 'director', 'manager', 'senior', 'entry', 'training', 'unpaid'].includes(val)
+        const validExcludeValues = request.seniority.exclude.filter((val: unknown) => 
+          ['owner', 'partner', 'cxo', 'vp', 'director', 'manager', 'senior', 'entry', 'training', 'unpaid'].includes(val as string)
         );
         if (validExcludeValues.length > 0) {
           sanitized.seniority.exclude = validExcludeValues;
@@ -1234,7 +1234,7 @@ export class ParameterSanitizer {
 
     // Handle function parameter
     if (Array.isArray(request.function) && request.function.length > 0) {
-      const validFunctionIds = request.function.filter(id => /^\d+$/.test(id));
+      const validFunctionIds = request.function.filter((id: string) => /^\d+$/.test(id));
       if (validFunctionIds.length > 0) {
         sanitized.function = validFunctionIds;
       }
@@ -1242,7 +1242,7 @@ export class ParameterSanitizer {
 
     // Handle network_distance parameter
     if (Array.isArray(request.network_distance) && request.network_distance.length > 0) {
-      const validNetworkDistances = request.network_distance.filter(val => 
+      const validNetworkDistances = request.network_distance.filter((val: unknown) => 
         typeof val === 'number' && [1, 2, 3].includes(val) || val === 'GROUP'
       );
       if (validNetworkDistances.length > 0) {
@@ -1252,11 +1252,11 @@ export class ParameterSanitizer {
 
     // Handle spoken_languages parameter
     if (Array.isArray(request.spoken_languages) && request.spoken_languages.length > 0) {
-      const validLanguages = request.spoken_languages.filter(lang => 
+      const validLanguages = request.spoken_languages.filter((lang: { language?: string }) => 
         lang && typeof lang.language === 'string' && lang.language.trim().length > 0
       );
       if (validLanguages.length > 0) {
-        sanitized.spoken_languages = validLanguages.map(lang => ({
+        sanitized.spoken_languages = validLanguages.map((lang: any) => ({
           language: lang.language,
           priority: lang.priority || 'CAN_HAVE',
           scope: lang.scope || 'PROFESSIONAL_WORKING'
@@ -1271,7 +1271,7 @@ export class ParameterSanitizer {
 
     // Handle profile_language parameter
     if (Array.isArray(request.profile_language) && request.profile_language.length > 0) {
-      const validLanguages = request.profile_language.filter(lang => 
+      const validLanguages = request.profile_language.filter((lang: unknown) => 
         typeof lang === 'string' && lang.length === 2
       );
       if (validLanguages.length > 0) {
@@ -1281,7 +1281,7 @@ export class ParameterSanitizer {
 
     // Handle recently_joined parameter
     if (Array.isArray(request.recently_joined) && request.recently_joined.length > 0) {
-      const validRecentlyJoined = request.recently_joined.filter(rj => 
+      const validRecentlyJoined = request.recently_joined.filter((rj: any) => 
         rj && typeof rj.min === 'number' && typeof rj.max === 'number'
       );
       if (validRecentlyJoined.length > 0) {
@@ -1291,7 +1291,7 @@ export class ParameterSanitizer {
 
     // Handle spotlights parameter
     if (Array.isArray(request.spotlights) && request.spotlights.length > 0) {
-      const validSpotlights = request.spotlights.filter(spotlight => 
+      const validSpotlights = request.spotlights.filter((spotlight: any) => 
         ['OPEN_TO_WORK', 'ACTIVE_TALENT', 'REDISCOVERED_CANDIDATES', 'INTERNAL_CANDIDATES', 
          'INTERESTED_IN_YOUR_COMPANY', 'HAVE_COMPANY_CONNECTIONS'].includes(spotlight)
       );
@@ -1302,7 +1302,7 @@ export class ParameterSanitizer {
 
     // Handle first_name parameter
     if (Array.isArray(request.first_name) && request.first_name.length > 0) {
-      const validFirstNames = request.first_name.filter(name => 
+      const validFirstNames = request.first_name.filter((name: any) => 
         typeof name === 'string' && name.trim().length > 0
       );
       if (validFirstNames.length > 0) {
@@ -1312,7 +1312,7 @@ export class ParameterSanitizer {
 
     // Handle last_name parameter
     if (Array.isArray(request.last_name) && request.last_name.length > 0) {
-      const validLastNames = request.last_name.filter(name => 
+      const validLastNames = request.last_name.filter((name: any) => 
         typeof name === 'string' && name.trim().length > 0
       );
       if (validLastNames.length > 0) {
@@ -1332,13 +1332,13 @@ export class ParameterSanitizer {
     if (request.hiring_projects && (request.hiring_projects.include || request.hiring_projects.exclude)) {
       sanitized.hiring_projects = {};
       if (Array.isArray(request.hiring_projects.include) && request.hiring_projects.include.length > 0) {
-        const validIncludeIds = request.hiring_projects.include.filter(id => /^\d+$/.test(id));
+        const validIncludeIds = request.hiring_projects.include.filter((id: string) => /^\d+$/.test(id));
         if (validIncludeIds.length > 0) {
           sanitized.hiring_projects.include = validIncludeIds;
         }
       }
       if (Array.isArray(request.hiring_projects.exclude) && request.hiring_projects.exclude.length > 0) {
-        const validExcludeIds = request.hiring_projects.exclude.filter(id => /^\d+$/.test(id));
+        const validExcludeIds = request.hiring_projects.exclude.filter((id: string) => /^\d+$/.test(id));
         if (validExcludeIds.length > 0) {
           sanitized.hiring_projects.exclude = validExcludeIds;
         }
@@ -1347,13 +1347,13 @@ export class ParameterSanitizer {
 
     // Handle recruiting_activity parameter
     if (Array.isArray(request.recruiting_activity) && request.recruiting_activity.length > 0) {
-      const validActivities = request.recruiting_activity.filter(activity => 
+      const validActivities = request.recruiting_activity.filter((activity: { id?: string; timespan?: number }) => 
         activity && typeof activity.id === 'string' && 
         ['messages', 'tags', 'notes', 'projects', 'resumes', 'reviews'].includes(activity.id) &&
         typeof activity.timespan === 'number'
       );
       if (validActivities.length > 0) {
-        sanitized.recruiting_activity = validActivities.map(activity => ({
+        sanitized.recruiting_activity = validActivities.map((activity: any) => ({
           id: activity.id,
           priority: activity.priority || 'CAN_HAVE',
           timespan: activity.timespan
@@ -1363,7 +1363,7 @@ export class ParameterSanitizer {
 
     // Handle notes parameter
     if (Array.isArray(request.notes) && request.notes.length > 0) {
-      const validNotes = request.notes.filter(note => 
+      const validNotes = request.notes.filter((note: any) => 
         typeof note === 'string' && note.trim().length > 0
       );
       if (validNotes.length > 0) {

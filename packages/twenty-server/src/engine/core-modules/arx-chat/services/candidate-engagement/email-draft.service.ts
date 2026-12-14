@@ -3,7 +3,7 @@ import axios from 'axios';
 import { getAttachmentDownloadUrl } from 'twenty-shared';
 
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
-import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { StaticGraphQLService, type StaticCurrentUser } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 export type EmailAttachment = {
@@ -26,7 +26,7 @@ export class EmailDraftService {
   ) {}
 
   async createDraftEmailWithShortlist(
-    user: Record<string, unknown>,
+    user: StaticCurrentUser | null,
     job: Record<string, unknown>,
     candidateIds: string[],
     shortlistPath: string,

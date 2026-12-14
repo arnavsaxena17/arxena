@@ -96,7 +96,7 @@ on it directly.
 Real catalog tools follow the pattern `find_many_<object>` / `find_one_<object>` /
 `create_one_<object>` / `create_many_<object>` / `update_one_<object>` / `update_many_<object>` /
 `delete_one_<object>` / `delete_many_<object>` / `group_by_<object>` —
-e.g. `find_many_companies`, `find_one_company`, `create_one_person`.
+e.g. `find_many_companies`, `find_one_company`, `create_one_company`.
 Call `arxena.list_tools()` to discover exact names. Catalog tools are routed
 through `execute_tool` automatically, and the helper raises an Exception on
 server-side failures with the error message.
@@ -143,10 +143,12 @@ the agent, and the computation stays server-side.
 If you need to know a tool's input schema (e.g. field names for `create_one_company`), call `learn_tools` as an LLM-level tool call **before** entering the sandbox:
 
 ```
-learn_tools(["create_one_company", "create_one_person"])
+learn_tools(["create_one_company", "upload_profiles_to_crm_to_crm"])
 ```
 
 Do NOT call `arxena.call_tool('learn_tools', ...)` from inside the sandbox to learn schemas — that costs a full round-trip, adds output to the conversation context, and is unnecessary when you can inspect the schema for free before writing any code. Only use `arxena.call_tool('learn_tools', ...)` inside the sandbox if you discover at runtime that you need a schema you could not have anticipated beforehand.
+
+People are never written with `create_one_person` / `create_many_people`: a Person must always have a Candidate, so import people with `upload_profiles_to_crm` (Person + Candidate together).
 
 ## One sandbox run per task
 

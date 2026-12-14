@@ -780,7 +780,7 @@ export class LinkedInSearchTransformerService extends BaseDataSourceTransformerS
         updatedAt: timestamp,
         createdAt: timestamp,
       };
-      // Keep summary + large picture on the table row so upload-profiles / otherFields retain them
+      // Keep summary + large picture on the table row so upload-profiles-to-crm / otherFields retain them
       if (peopleResult.summary) {
         transformedCandidate.linkedinSummary = peopleResult.summary;
       }

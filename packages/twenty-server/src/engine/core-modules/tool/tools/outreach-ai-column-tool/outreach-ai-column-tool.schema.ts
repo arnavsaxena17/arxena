@@ -110,11 +110,12 @@ const flexibleSortSchema = z
   .union([z.array(sortEntrySchema), sortEntrySchema])
   .transform((value) => (Array.isArray(value) ? value : [value]));
 
-export const GetOutreachTabInputZodSchema = z.object({
+// The two named tools fix the tab, so their schema drops the argument: a
+// model that sees `tab` on read_project_people will try to pass it.
+const readProjectTabFields = {
   projectId: z
     .string()
     .describe('Project id from the outreachCommand browsing context'),
-  tab: tabSchema,
   limit: z
     .number()
     .int()
@@ -171,9 +172,25 @@ export const GetOutreachTabInputZodSchema = z.object({
     .describe(
       'Order the rows before limit, so "top 10 by headcount" is a sort, not a page-through. Write { field: "employees", order: "desc" } (or columnId/direction, or an array of up to two). A key is an otherFields key (employees, turnover, fitmentScore) or a built-in column (name, title, company, location, industry, employees). Numbers compare as numbers; a row with no value sorts last. Applies to rows only, not to groupBy or summarize.',
     ),
+};
+
+// The REST route and the legacy tool still take the tab as an argument.
+export const GetOutreachTabInputZodSchema = z.object({
+  ...readProjectTabFields,
+  tab: tabSchema,
 });
 
 export type GetOutreachTabInput = z.infer<typeof GetOutreachTabInputZodSchema>;
+
+export const ReadProjectPeopleInputZodSchema = z.object(readProjectTabFields);
+
+export const ReadProjectCompaniesInputZodSchema = z.object(
+  readProjectTabFields,
+);
+
+export type ReadProjectTabInput = z.infer<
+  typeof ReadProjectPeopleInputZodSchema
+>;
 
 const fieldSchema = z.object({
   name: z
@@ -431,7 +448,7 @@ export const RemoveOutreachAiColumnInputZodSchema = z.object({
     .array(z.string().min(1))
     .min(1)
     .describe(
-      'AI column keys to remove from every tab row (value + aiColumns meta). Use keys from get_outreach_tab.aiColumns.',
+      'AI column keys to remove from every tab row (value + aiColumns meta). Use keys from read_project_people.aiColumns.',
     ),
 });
 

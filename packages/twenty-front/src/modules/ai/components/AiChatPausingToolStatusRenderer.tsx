@@ -4,12 +4,10 @@ import { isNonEmptyString } from '@sniptt/guards';
 import { getToolName, type DynamicToolUIPart, type ToolUIPart } from 'ai';
 import { useContext } from 'react';
 import {
-  ASK_QUESTIONS_TOOL_NAME,
   ASK_QUESTION_TOOL_NAME,
   PROPOSE_TOOL_CALL_TOOL_NAME,
   REQUEST_FORM_TOOL_NAME,
   type AskQuestionToolResult,
-  type AskQuestionsToolResult,
   type ProposeToolCallToolResult,
   type RequestFormToolResult,
 } from 'twenty-shared/ai';
@@ -100,30 +98,6 @@ const buildAnswerRows = (
 
       return value.length > 0 ? [{ prompt: question.question, value }] : [];
     }
-    // Answers recorded by the plural tool before it was replaced
-    case ASK_QUESTIONS_TOOL_NAME: {
-      const { questions, answers } =
-        result as unknown as AskQuestionsToolResult;
-
-      return (questions ?? []).flatMap((question, index) => {
-        const answer = answers?.find(
-          (candidate) => candidate.questionIndex === index,
-        );
-
-        if (!isDefined(answer)) {
-          return [];
-        }
-
-        const value = readAnswerText(
-          answer.freeText,
-          answer.selectedOptionIndices.map(
-            (optionIndex) => question.options[optionIndex]?.label,
-          ),
-        );
-
-        return value.length > 0 ? [{ prompt: question.question, value }] : [];
-      });
-    }
     case REQUEST_FORM_TOOL_NAME: {
       const { values } = result as unknown as RequestFormToolResult;
 
@@ -174,13 +148,11 @@ export const AiChatPausingToolStatusRenderer = ({
     const label =
       toolName === ASK_QUESTION_TOOL_NAME
         ? t`Asking a question...`
-        : toolName === ASK_QUESTIONS_TOOL_NAME
-          ? t`Asking questions...`
-          : toolName === REQUEST_FORM_TOOL_NAME
-            ? t`Waiting for your form...`
-            : toolName === PROPOSE_TOOL_CALL_TOOL_NAME
-              ? t`Waiting for your approval...`
-              : t`Waiting for your input...`;
+        : toolName === REQUEST_FORM_TOOL_NAME
+          ? t`Waiting for your form...`
+          : toolName === PROPOSE_TOOL_CALL_TOOL_NAME
+            ? t`Waiting for your approval...`
+            : t`Waiting for your input...`;
 
     return (
       <StyledContainer>

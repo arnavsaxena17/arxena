@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { isDefined } from 'twenty-shared/utils';
+import { isDefined, toSnakeCaseKey } from 'twenty-shared/utils';
 
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
@@ -46,6 +46,12 @@ const CORE_COLUMNS: Record<OutreachTableTab, OutreachTableColumn[]> = {
     { columnId: 'title', label: 'Job title', type: 'text' },
     { columnId: 'company', label: 'Company', type: 'text' },
     { columnId: 'location', label: 'Location', type: 'text' },
+    { columnId: 'status', label: 'Status', type: 'text' },
+    {
+      columnId: 'candConversationStatus',
+      label: 'Conversation status',
+      type: 'text',
+    },
   ],
   companies: [
     { columnId: 'name', label: 'Name', type: 'text' },
@@ -58,11 +64,31 @@ const CORE_COLUMNS: Record<OutreachTableTab, OutreachTableColumn[]> = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+// Enrollment writes otherFields through buildOtherFieldsFromUnmapped, which
+// snake_cases every key (fitmentScore -> fitment_score). A column keyed in
+// camelCase must still find its value, or a scored row reads as unscored once
+// it leaves the tab.
+const readOtherFieldValue = (
+  otherFields: Record<string, unknown>,
+  key: string,
+): unknown => {
+  if (key in otherFields) {
+    return otherFields[key];
+  }
+
+  const snakeKey = toSnakeCaseKey(key);
+
+  return snakeKey in otherFields ? otherFields[snakeKey] : undefined;
+};
+
 // Text shown in the table cell for this column. Filters compare against it,
 // exactly like the table does on the front end.
 export const readCellText = (row: OutreachTabRow, columnId: string): string => {
   if (columnId.startsWith(AI_COLUMN_PREFIX)) {
-    const value = row.otherFields[columnId.slice(AI_COLUMN_PREFIX.length)];
+    const value = readOtherFieldValue(
+      row.otherFields,
+      columnId.slice(AI_COLUMN_PREFIX.length),
+    );
 
     if (typeof value === 'boolean') {
       return value ? 'Yes' : 'No';
@@ -86,6 +112,16 @@ export const readCellText = (row: OutreachTabRow, columnId: string): string => {
       return row.industry ?? '';
     case 'employees':
       return row.employees ?? '';
+    case 'status':
+      return row.status ?? '';
+    case 'candConversationStatus':
+      return row.candConversationStatus ?? '';
+    case 'bookedSlot':
+      return isRecord(row.bookedSlot) && typeof row.bookedSlot.start === 'string'
+        ? row.bookedSlot.start
+        : '';
+    case 'stopChat':
+      return row.stopChat === true ? 'Yes' : 'No';
     default:
       return '';
   }

@@ -1,4 +1,5 @@
 import type { chatControlType } from './ArxChatTypes';
+import { parseScreeningPlan, type ScreeningPlan } from './screeningPlan';
 
 export const CANDIDATE_BOOLEAN_FLAG_KEYS = [
   'isProfilePurchased',
@@ -49,6 +50,25 @@ export type CandidateWakeUp = {
   note?: string | null;
 };
 
+// A lane turn the central agent asked for. The agent gets an id back at once
+// and can ask what became of it, instead of assuming "queued" means "sent".
+export type CandidateLaneTurn = {
+  turnId: string;
+  // The stage the turn runs
+  stage: string;
+  // Why the agent asked for it: a stage start, an answer relay, a wake-up
+  reason: 'stage_start' | 'answer' | 'wake_up' | 'request_info';
+  // ISO time the agent asked
+  requestedAt: string;
+  // queued: waiting for the lane. sent: the lane wrote a reply. failed: the
+  // lane could not run it, with the reason.
+  state: 'queued' | 'sent' | 'failed';
+  // ISO time the state last moved
+  updatedAt: string;
+  // Set when state is failed
+  error?: string | null;
+};
+
 // A question only the recruiter or client can answer. The candidate got a
 // holding reply; the main agent answers through answer_candidate_question.
 export type CandidateAwaitingHuman = {
@@ -79,6 +99,21 @@ export type CandidateBookedSlot = CandidateInterviewSlot & {
   bookedAt: string;
 };
 
+// Who last wrote candConversationStatus. A recruiter correction outranks the
+// transcript classifier until the candidate speaks again.
+export type CandidateStatusSource = 'classifier' | 'system' | 'recruiter';
+
+// One screening answer as the candidate lane recorded it. The answer text also
+// goes into otherFields under the question id, so the existing UI and the
+// question/answer pairing keep working.
+export type CandidateScreeningAnswer = {
+  questionId: string;
+  // 0–2
+  score: number;
+  answer: string;
+  recordedAt: string;
+};
+
 export type CandidateFlags = {
   isProfilePurchased?: boolean;
   engagementStatus?: boolean;
@@ -96,6 +131,19 @@ export type CandidateFlags = {
   awaitingHuman?: CandidateAwaitingHuman | null;
   interviewRound?: CandidateInterviewRound | null;
   bookedSlot?: CandidateBookedSlot | null;
+  // Screening answers the candidate lane scored, keyed by question id
+  screeningAnswers?: CandidateScreeningAnswer[];
+  // A per_candidate screening plan, generated once at chat start
+  screeningPlan?: ScreeningPlan | null;
+  // The last few lane turns the agent asked for, newest last. Bounded so the
+  // flag cannot grow without limit.
+  laneTurns?: CandidateLaneTurn[];
+  // Who last wrote candConversationStatus. A recruiter correction outranks the
+  // transcript classifier until the candidate speaks again.
+  statusSource?: CandidateStatusSource | null;
+  // ISO time the status was last written, so a classifier pass can tell
+  // whether the candidate has spoken since a recruiter correction
+  statusSetAt?: string | null;
 };
 
 export type CandidateWithFlags = {
@@ -138,9 +186,7 @@ const readBooleanFlag = (value: unknown): boolean | undefined => {
   return undefined;
 };
 
-export const parseCandidateFlags = (
-  value: unknown,
-): CandidateFlags | null => {
+export const parseCandidateFlags = (value: unknown): CandidateFlags | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null;
   }
@@ -186,6 +232,32 @@ export const parseCandidateFlags = (
       : null;
   }
 
+  if (Array.isArray(record.screeningAnswers)) {
+    flags.screeningAnswers = record.screeningAnswers.filter(
+      isCandidateScreeningAnswer,
+    );
+  }
+
+  if ('screeningPlan' in record) {
+    flags.screeningPlan = parseScreeningPlan(record.screeningPlan);
+  }
+
+  if (Array.isArray(record.laneTurns)) {
+    flags.laneTurns = record.laneTurns.filter(isCandidateLaneTurn);
+  }
+
+  if (
+    record.statusSource === 'classifier' ||
+    record.statusSource === 'system' ||
+    record.statusSource === 'recruiter'
+  ) {
+    flags.statusSource = record.statusSource;
+  }
+
+  if (typeof record.statusSetAt === 'string') {
+    flags.statusSetAt = record.statusSetAt;
+  }
+
   return flags;
 };
 
@@ -224,6 +296,46 @@ const isCandidateInterviewRound = (
 const isCandidateBookedSlot = (value: unknown): value is CandidateBookedSlot =>
   isCandidateInterviewSlot(value) &&
   typeof (value as Record<string, unknown>).bookedAt === 'string';
+
+const isCandidateLaneTurn = (value: unknown): value is CandidateLaneTurn => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const entry = value as Record<string, unknown>;
+
+  return (
+    typeof entry.turnId === 'string' &&
+    typeof entry.stage === 'string' &&
+    (entry.reason === 'stage_start' ||
+      entry.reason === 'answer' ||
+      entry.reason === 'wake_up' ||
+      entry.reason === 'request_info') &&
+    typeof entry.requestedAt === 'string' &&
+    (entry.state === 'queued' ||
+      entry.state === 'sent' ||
+      entry.state === 'failed') &&
+    typeof entry.updatedAt === 'string'
+  );
+};
+
+const isCandidateScreeningAnswer = (
+  value: unknown,
+): value is CandidateScreeningAnswer => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const entry = value as Record<string, unknown>;
+
+  return (
+    typeof entry.questionId === 'string' &&
+    typeof entry.score === 'number' &&
+    Number.isFinite(entry.score) &&
+    typeof entry.answer === 'string' &&
+    typeof entry.recordedAt === 'string'
+  );
+};
 
 const isCandidateWakeUp = (value: unknown): value is CandidateWakeUp => {
   if (!value || typeof value !== 'object') {
@@ -304,7 +416,10 @@ export const buildCandidateFlagsUpdate = ({
   existingFlags: unknown;
   patch: Partial<CandidateFlags>;
 }): { candidateFlags: CandidateFlags } => ({
-  candidateFlags: mergeCandidateFlags(parseCandidateFlags(existingFlags), patch),
+  candidateFlags: mergeCandidateFlags(
+    parseCandidateFlags(existingFlags),
+    patch,
+  ),
 });
 
 export const buildCandidateFlagsPatchUpdate = (
@@ -380,8 +495,12 @@ export const detectChatControlStarts = (
   before: unknown,
   after: unknown,
 ): CandidateChatStartControlField[] => {
-  const beforeFlags = resolveCandidateFlags({ candidateFlags: parseCandidateFlags(before) });
-  const afterFlags = resolveCandidateFlags({ candidateFlags: parseCandidateFlags(after) });
+  const beforeFlags = resolveCandidateFlags({
+    candidateFlags: parseCandidateFlags(before),
+  });
+  const afterFlags = resolveCandidateFlags({
+    candidateFlags: parseCandidateFlags(after),
+  });
 
   return CANDIDATE_CHAT_START_CONTROL_FIELDS.filter((fieldName) => {
     const wasOff = beforeFlags[fieldName] !== true;

@@ -5,7 +5,7 @@ import { ExtSockWhatsappWhitelistProcessingService } from 'src/engine/core-modul
 import { CandidateService } from 'src/engine/core-modules/candidate-sourcing/services/candidate.service';
 import { DataSourceTransformerFactoryService } from 'src/engine/core-modules/candidate-data-sources/services/data-source-transformer-factory.service';
 import { UploadProgressPubSubService } from 'src/engine/core-modules/candidate-sourcing/services/upload-progress-pubsub.service';
-import { UploadProfilesWorkflowResumeService } from 'src/engine/core-modules/linkedin-profile-runtime/services/upload-profiles-workflow-resume.service';
+import { UploadProfilesToCrmWorkflowResumeService } from 'src/engine/core-modules/linkedin-profile-runtime/services/upload-profiles-to-crm-workflow-resume.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { Process } from 'src/engine/core-modules/message-queue/decorators/process.decorator';
 import { Processor } from 'src/engine/core-modules/message-queue/decorators/processor.decorator';
@@ -22,7 +22,7 @@ export class CandidateQueueProcessor {
     private readonly whitelistProcessingService: ExtSockWhatsappWhitelistProcessingService,
     private readonly dataSourceTransformerFactory: DataSourceTransformerFactoryService,
     private readonly uploadProgressPubSubService: UploadProgressPubSubService,
-    private readonly uploadProfilesWorkflowResumeService: UploadProfilesWorkflowResumeService,
+    private readonly uploadProfilesToCrmWorkflowResumeService: UploadProfilesToCrmWorkflowResumeService,
   ) {
     console.log('CandidateQueueProcessor initialized');
   }
@@ -145,7 +145,7 @@ export class CandidateQueueProcessor {
       );
 
       if (workflowCorrelation) {
-        await this.uploadProfilesWorkflowResumeService.recordBatchSuccess({
+        await this.uploadProfilesToCrmWorkflowResumeService.recordBatchSuccess({
           correlation: workflowCorrelation,
           candidateIds: createdCandidateIds ?? [],
           batchNumber: batchNumber || 1,
@@ -216,7 +216,7 @@ export class CandidateQueueProcessor {
         const attempts = context?.attempts ?? 1;
         const isTerminalAttempt = attemptsMade + 1 >= attempts;
 
-        await this.uploadProfilesWorkflowResumeService.recordBatchFailure({
+        await this.uploadProfilesToCrmWorkflowResumeService.recordBatchFailure({
           correlation: workflowCorrelation,
           errorMessage:
             error instanceof Error ? error.message : 'Unknown error occurred',

@@ -288,7 +288,7 @@ export const formatInputTokenBreakdown = ({
   const staticTokens =
     breakdown.systemPrompt.total + breakdown.toolDefinitions.total;
   const lines: Array<string | null> = [
-    `Input tokens, step ${stepNumber}: estimated ${formatCount(breakdown.estimatedTotal)}` +
+    `TOKEN RESULTS : Input tokens, step ${stepNumber}: estimated ${formatCount(breakdown.estimatedTotal)}` +
       (isDefined(reportedInputTokens)
         ? `, reported ${formatCount(reportedInputTokens)}` +
           (isDefined(cacheReadTokens)

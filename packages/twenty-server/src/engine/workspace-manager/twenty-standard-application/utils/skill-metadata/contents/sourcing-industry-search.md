@@ -39,6 +39,7 @@ Start at the first row whose tool you have. Go to the next step only when the po
 | Companies in an industry | The steps above, with every label from the mapping, unioned and deduped |
 | People whose employer is in an industry | Build the list of companies first. Bright Data people `current_company_industry` and the Sales Navigator / Harvest industry facet also work, but they match the employer's self-chosen label. LinkedIn Classic has no reliable industry filter |
 | Peers of a named company | Same label and sibling labels, similar size band and geography; then look-alikes from the about text |
+| Peers of a client, for a hire | The client is the employer of the role, so its own people are the incumbent, not the pool. Build the peer set first (same industry and sub-segment, similar size band, same region), confirm it, then `find_people_by_company` on the peers. A group with several businesses (a conglomerate, a promoter family) needs the business the role sits in, not the group name |
 | Adjacent industries (shortfall) | Sibling labels under the same parent first, then the parent sector. Never jump sectors without saying so |
 | Industry plus size or revenue | The industry finds the pool; size and revenue are separate criteria (size from the row, revenue from a web column) |
 

@@ -1,18 +1,21 @@
 import { isNonEmptyString } from '@sniptt/guards';
 import { z } from 'zod';
 import {
-    allStatusesArray,
-    CandidateNode,
-    graphqlQueryToFetchProjectPrompts,
-    Project,
-    statusesArray,
-    workspaceMemberFirstName,
-    type WorkspaceMemberArxGraphqlNode,
+  allStatusesArray,
+  CandidateNode,
+  graphqlQueryToFetchProjectPrompts,
+  Project,
+  type ScreeningPlan,
+  statusesArray,
+  workspaceMemberFirstName,
+  type WorkspaceMemberArxGraphqlNode,
 } from 'twenty-shared';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { buildScreeningPrompt } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
+import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
 import { NameProcessor } from 'src/engine/core-modules/workspace-modifications/object-apis/data/nameProcessor';
 import { resolveProjectPrompt } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -53,16 +56,24 @@ export class PromptingAgents {
   ) {
     let questions: string[] = [];
     const location = candidateJob.jobLocation;
-    // const questions = ["What is your current & expected CTC?", "Who do you report to and which functions report to you?", "Are you okay to relocate to {location}?"];
-    // const location = "Surat";
-    // const formattedQuestions = questions.map((question, index) =>  `${index + 1}. ${question.replace("{location}", location)}`).join("\n");
-    // return formattedQuestions
     const projectId = candidate?.project?.id;
 
-    console.log(
-      'Project Name:',
-      candidate?.project?.name,
+    console.log('Project Name:', candidate?.project?.name);
+
+    // A screening plan decides the questions and their order; the flat
+    // chatQuestions list is the fallback for projects without one
+    const screening = await this.getScreeningPlanForCandidate(
+      candidate,
+      apiToken,
     );
+
+    if (screening) {
+      return screening.plan.questions.map(
+        (question, index) =>
+          `${index + 1}. ${question.text.replace('{location}', location)}`,
+      );
+    }
+
     const { questionArray, questionIdArray } = await new FilterCandidates(
       this.workspaceQueryService,
       this.staticGraphQLService,
@@ -98,12 +109,47 @@ export class PromptingAgents {
     return formattedQuestions;
   }
 
+  // The plan lives on the project (or, for per_candidate, on the candidate).
+  // Reached through the candidate-lane registry because this class is built
+  // with `new`, outside Nest DI.
+  private async getScreeningPlanForCandidate(
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<{
+    plan: ScreeningPlan;
+    answeredQuestionIds: string[];
+  } | null> {
+    const candidateLane = getCandidateLane();
+
+    if (!candidateLane || !candidate?.id) {
+      return null;
+    }
+
+    try {
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+      if (!workspaceId) {
+        return null;
+      }
+
+      return await candidateLane.getScreeningPlan({
+        workspaceId,
+        candidateId: candidate.id,
+      });
+    } catch (error) {
+      console.error('Error fetching the screening plan:', error);
+
+      return null;
+    }
+  }
+
   async getVideoInterviewPrompt(
     candidate: CandidateNode,
     candidateJob: Project,
     apiToken: string,
   ) {
-      const jobProfile = candidate?.project;
+    const jobProfile = candidate?.project;
     const current_job_position = jobProfile.name;
     const candidate_conversation_summary =
       'The candidate has mentioned that he/ she is interested in the role. They are okay to relocate and their salary falls in the bracket that the client is hiring for';
@@ -197,7 +243,6 @@ export class PromptingAgents {
       '',
     );
 
-
     return cleanedTemplate;
   }
 
@@ -251,10 +296,7 @@ export class PromptingAgents {
         },
       );
 
-      console.log(
-        'Generated getStartChatPrompt sales prompt:',
-        SYSTEM_PROMPT,
-      );
+      console.log('Generated getStartChatPrompt sales prompt:', SYSTEM_PROMPT);
 
       return SYSTEM_PROMPT;
     }
@@ -298,10 +340,16 @@ export class PromptingAgents {
 
     let mannerOfAskingQuestions;
 
-    mannerOfAskingQuestions =
-      'Ask these questions in any order one by one and ensure a natural continuous conversation.';
-    mannerOfAskingQuestions =
-      'Ask these questions in a single message and ask the candidate to answer each of them.';
+    // A screening plan asks one question per message; the flat list keeps the
+    // old single-message behaviour
+    const screeningPlan = await this.getScreeningPlanForCandidate(
+      candidate,
+      apiToken,
+    );
+
+    mannerOfAskingQuestions = screeningPlan
+      ? 'Ask these questions one at a time, in order, one per message. Wait for the answer before the next.'
+      : 'Ask these questions in a single message and ask the candidate to answer each of them.';
 
     const dayText = this.getCallAvailabilityDayText();
     const variables = {
@@ -312,6 +360,12 @@ export class PromptingAgents {
       receiveCV: receiveCV,
       formattedQuestions: formattedQuestions,
       mannerOfAskingQuestions: mannerOfAskingQuestions,
+      screeningPlan: screeningPlan
+        ? buildScreeningPrompt({
+            plan: screeningPlan.plan,
+            answeredQuestionIds: screeningPlan.answeredQuestionIds,
+          })
+        : '',
       workingConditions: workingConditions,
       dayText,
     };
@@ -333,7 +387,10 @@ export class PromptingAgents {
         Your first message when you receive the prompt "startChat" must be exactly:
 ${firstChatMessage}`;
 
-    console.log('Generated getStartChatPrompt prompt:', SYSTEM_PROMPT_WITH_FORMATTING);
+    console.log(
+      'Generated getStartChatPrompt prompt:',
+      SYSTEM_PROMPT_WITH_FORMATTING,
+    );
 
     return SYSTEM_PROMPT_WITH_FORMATTING;
   }
@@ -384,7 +441,9 @@ ${firstChatMessage}`;
     const companyDescription = workspaceCompany?.summary?.trim();
     const companySuffix = companyDescription ? `, ${companyDescription}` : '';
     const companyDetails = jobProfile?.companyDetails?.trim() ?? '';
-    const companyDetailsSegment = companyDetails ? ` for ${companyDetails}` : '';
+    const companyDetailsSegment = companyDetails
+      ? ` for ${companyDetails}`
+      : '';
 
     return [
       `Hey ${candidate.firstName ?? 'there'},`,
@@ -409,10 +468,7 @@ ${firstChatMessage}`;
         apiToken,
       );
     } catch (error) {
-      console.log(
-        'Error in getStartMeetingSchedulingPrompt:',
-        error,
-      );
+      console.log('Error in getStartMeetingSchedulingPrompt:', error);
     }
   }
 
@@ -589,8 +645,11 @@ ${firstChatMessage}`;
     // const TIME_MANAGEMENT_PROMPT = `
     //   The current time is `+ new Date() +`. Calculate the amount of time that has passed from the last message. If the time elapsed has gone beyond 1 minute and less than 5 minutes and the user has not been sent the first reminder, Return the stage as "reminder_necessary" else return "reminder_unnecessary". Do not return any other text.
     // `;
-    const TIME_MANAGEMENT_PROMPT = `
-      The current time is ` + new Date() + `. Continue the conversation with the candidate based on the message history.
+    const TIME_MANAGEMENT_PROMPT =
+      `
+      The current time is ` +
+      new Date() +
+      `. Continue the conversation with the candidate based on the message history.
     `;
 
     return TIME_MANAGEMENT_PROMPT;

@@ -30,6 +30,7 @@ import {
   ChatControlsObjType,
   ChatHistoryItem,
   getAttachmentDownloadUrl,
+  isCandidateFlagTrue,
   Project,
   whatappUpdateMessageObjType,
   workspaceMemberDisplayName,
@@ -594,6 +595,15 @@ export class MessagingControls {
 
     if (!candidateNode) {
       return { status: 'failed', message: 'Candidate not found' };
+    }
+
+    // The candidate lane owns the transcript. A direct send must not revive a
+    // stopped chat or message someone who opted out, whatever called it.
+    if (isCandidateFlagTrue(candidateNode, 'stopChat')) {
+      return {
+        status: 'failed',
+        message: 'The candidate chat is stopped; resume it before sending.',
+      };
     }
 
     const candidateJob = candidateNode?.project as Project;

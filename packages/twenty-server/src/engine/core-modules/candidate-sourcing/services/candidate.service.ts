@@ -2921,7 +2921,7 @@ export class CandidateService {
           first_name: nameData.first_name,
           last_name: nameData.last_name,
         };
-        // Create candidate using upload-profiles flow - phone/email/profile info included in data
+        // Create candidate using upload-profiles-to-crm flow - phone/email/profile info included in data
         await this.createCandidateFromContactData(
           contactData,
           enhancedJsonData,
@@ -3026,7 +3026,7 @@ export class CandidateService {
   }
 
   /**
-   * Create candidate from contact data using upload-profiles flow
+   * Create candidate from contact data using upload-profiles-to-crm flow
    */
   private async createCandidateFromContactData(
     contactData: any,
@@ -3177,7 +3177,7 @@ export class CandidateService {
         recruiterId: actualRecruiterId,
       });
 
-      // Queue candidate for processing using upload-profiles flow
+      // Queue candidate for processing using upload-profiles-to-crm flow
       if (this.processCandidatesService.isDataSourceSupported(dataSource)) {
         await this.processCandidatesService.queueRawDataForProcessing(
           [candidateData],
@@ -3848,7 +3848,7 @@ export class CandidateService {
           }
         }
 
-        // Create candidate using upload-profiles flow with CV file path
+        // Create candidate using upload-profiles-to-crm flow with CV file path
         // CV upload will be handled automatically in the queue after candidate creation
         await this.createCandidateFromContactData(
           contactData,
@@ -4159,7 +4159,7 @@ export class CandidateService {
           }
         }
 
-        // Create candidate using upload-profiles flow
+        // Create candidate using upload-profiles-to-crm flow
         await this.createCandidateFromContactData(
           contactData || {},
           jsonData,

@@ -10,6 +10,7 @@ import {
   type SkillNoteFunction,
 } from 'src/engine/core-modules/tool-provider/tools/load-skill.tool';
 import { type SkillService } from 'src/engine/metadata-modules/skill/skill.service';
+import { isSubagentOnlySkill } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 
 type BuildCoreToolSetArgs = {
   toolRegistry: ToolRegistryService;
@@ -26,10 +27,13 @@ type BuildCoreToolSetArgs = {
   // Lets a tool reached through execute_tool (the computer tool) hand its
   // screenshots to the model as image parts
   loadImage?: ToolImageLoader;
+  // The main agent delegates sourcing to a subagent, so it must not load the
+  // sourcing skills itself. The subagent leaves this off.
+  excludeSubagentOnlySkills?: boolean;
 };
 
 // The discovery/execution core shared by Ask AI and the MCP endpoint. Callers add
-// their own surface-specific tools (MCP annotations, search/fetch, ask_questions, ...).
+// their own surface-specific tools (MCP annotations, search/fetch, ask_question, ...).
 export const buildCoreToolSet = ({
   toolRegistry,
   toolContext,
@@ -39,6 +43,7 @@ export const buildCoreToolSet = ({
   skillNote,
   outputOptions,
   loadImage,
+  excludeSubagentOnlySkills,
 }: BuildCoreToolSetArgs) => ({
   learnTools: createLearnToolsTool(toolRegistry, toolContext, {
     excludeTools,
@@ -51,11 +56,25 @@ export const buildCoreToolSet = ({
     loadImage,
   }),
   loadSkills: createLoadSkillTool(
-    (skillNames) => skillService.findFlatSkillsByNames(skillNames, workspaceId),
+    async (skillNames) => {
+      const skills = await skillService.findFlatSkillsByNames(
+        skillNames,
+        workspaceId,
+      );
+
+      return excludeSubagentOnlySkills
+        ? skills.filter((skill) => !isSubagentOnlySkill(skill.name))
+        : skills;
+    },
     async () => {
       const allSkills = await skillService.findAllFlatSkills(workspaceId);
 
-      return allSkills.map((skill) => skill.name);
+      return allSkills
+        .filter(
+          (skill) =>
+            !excludeSubagentOnlySkills || !isSubagentOnlySkill(skill.name),
+        )
+        .map((skill) => skill.name);
     },
     skillNote,
   ),

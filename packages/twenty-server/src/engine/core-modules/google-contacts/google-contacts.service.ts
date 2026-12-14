@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { google } from "googleapis";
+import { google, type Auth } from "googleapis";
 import { graphqlToFetchAllCandidateData } from "twenty-shared";
 import { GoogleConnectedAccountAuthService } from "src/engine/core-modules/google-auth/google-connected-account-auth.service";
 import { StaticGraphQLService } from "../graphql/static-graphql.service";

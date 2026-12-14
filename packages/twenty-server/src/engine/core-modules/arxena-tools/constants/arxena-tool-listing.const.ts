@@ -6,6 +6,17 @@
 export const UNLISTED_LIBRARY_TOOLS = new Set([
   'search',
   'fetch',
+  // The candidate lane is the only writer to a candidate transcript. These
+  // send straight to a candidate with no stop/terminal check and no lane turn,
+  // so the agent must not see them; the drawer and the UI still call them.
+  'send_chat',
+  'send_bulk_chats_by_candidate_ids',
+  'share_jd_to_candidate',
+  // Superseded by read_project_people: they read the same project but return a
+  // narrower row and cannot count. Kept callable for older prompts, not listed
+  // so the model has one obvious read tool.
+  'list_candidates_for_project',
+  'get_candidates_by_project_id',
   'generate_linkedin_query_agent1',
   'generate_linkedin_query_agent2',
   'generate_linkedin_query_agent3',

@@ -26,12 +26,12 @@ export class CallAndSMSProcessingService {
     const thirtyMinutesAgo = currentTime - (30 * 60 * 1000);
 
     // Filter calls and SMS from last 30 minutes
-    const recentCalls = callsData.calls.call.filter(call =>
+    const recentCalls = callsData.calls.call.filter((call: { $: { date: string; number: string } }) =>
       parseInt(call.$.date) >= thirtyMinutesAgo
     );
     console.log("Recent calls numbers are:", recentCalls.length)
 
-    const recentSMS = smsData.smses.sms.filter(sms =>
+    const recentSMS = smsData.smses.sms.filter((sms: { $: { date: string; address: string } }) =>
       parseInt(sms.$.date) >= thirtyMinutesAgo
     );
 
@@ -39,8 +39,8 @@ export class CallAndSMSProcessingService {
 
     // Get unique phone numbers only from recent communications
     const phoneNumbers = new Set([
-      ...recentCalls.map(call => call.$.number),
-      ...recentSMS.map(sms => sms.$.address)
+      ...recentCalls.map((call: { $: { date: string; number: string } }) => call.$.number),
+      ...recentSMS.map((sms: { $: { date: string; address: string } }) => sms.$.address)
     ]);
 
     for (const phoneNumber of phoneNumbers) {
@@ -76,7 +76,7 @@ export class CallAndSMSProcessingService {
 
     if (!person) return;
 
-    const personCalls = callsData.calls.call.filter(call => call.$.number === phoneNumber);
+    const personCalls = callsData.calls.call.filter((call: { $: { date: string; number: string } }) => call.$.number === phoneNumber);
     for (const call of personCalls) {
       const callData = call.$;
       try {
@@ -126,7 +126,7 @@ export class CallAndSMSProcessingService {
     }
 
     // Process SMS
-    const personSMS = smsData.smses.sms.filter(sms => sms.$.address === phoneNumber);
+    const personSMS = smsData.smses.sms.filter((sms: { $: { date: string; address: string } }) => sms.$.address === phoneNumber);
     for (const sms of personSMS) {
       const smsData = sms.$;
       await this.createOrUpdateSMS({
@@ -147,7 +147,7 @@ export class CallAndSMSProcessingService {
       '3': 'MISSED',
       '5': 'REJECTED'
     };
-    return types[type] || 'UNKNOWN';
+    return (types as Record<string, string>)[type] || 'UNKNOWN';
   }
 
   private mapSMSType(type: string): string {
@@ -160,7 +160,7 @@ export class CallAndSMSProcessingService {
   }
 
   // Add GraphQL mutation implementations for PhoneCall and SMS objects
-  async createOrUpdatePhoneCall({personId, phoneNumber, callType, duration, timestamp, recordingAttachmentId, apiToken}) {
+  async createOrUpdatePhoneCall({ personId, phoneNumber, callType, duration, timestamp, recordingAttachmentId, apiToken }: { personId: string; phoneNumber: string; callType: string; duration: number; timestamp: Date; recordingAttachmentId?: string; apiToken: string }) {
     const query = JSON.stringify({
       query: findManyPhoneCalls,
       variables: {
@@ -207,7 +207,7 @@ export class CallAndSMSProcessingService {
 
 
 
-  async createOrUpdateSMS({personId, phoneNumber, messageType, message, timestamp, apiToken}) {
+  async createOrUpdateSMS({ personId, phoneNumber, messageType, message, timestamp, apiToken }: { personId: string; phoneNumber: string; messageType: string; message: string; timestamp: Date; apiToken: string }) {
     const query = JSON.stringify({
       query: graphqlQueryToFindSMS,
       variables: {

@@ -15,7 +15,7 @@ export class NameProcessor {
         this.titles = new Set(['dr', 'dr.', 'prof', 'prof.', 'professor', 'mr', 'mr.', 'mrs', 'mrs.', 'ms', 'ms.','ca']);
     }
   
-    getUniqueStringKey(firstName, lastName, companyName) {
+    getUniqueStringKey(firstName: string, lastName: string, companyName?: string) {
         if (firstName && lastName) {
             let uniqueStringKey = String(firstName) + String(lastName);
             if (companyName) {
@@ -35,7 +35,7 @@ export class NameProcessor {
         }
     }
   
-    getUniqueStringKeyFromFullNameCompanyNameData(fullName, companyName) {
+    getUniqueStringKeyFromFullNameCompanyNameData(fullName: string, companyName?: string) {
         if (fullName) {
             this.processName(fullName);
             const firstName = this.masterDataJson.first_name;
@@ -62,7 +62,7 @@ export class NameProcessor {
         }
     }
   
-    processName(record) {
+    processName(record: string | Record<string, unknown>) {
         try {
             
             // Get full name from record
@@ -95,7 +95,7 @@ export class NameProcessor {
         }
     }
   
-    _extractFullName(record) {
+    _extractFullName(record: string | Record<string, unknown>) {
         try {
             if (typeof record === 'string') {
                 return record.trim();
@@ -106,13 +106,13 @@ export class NameProcessor {
         }
     }
   
-    _toTitleCase(str) {
+    _toTitleCase(str: string) {
         return str.replace(/\w\S*/g, (txt) => 
             txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase()
         );
     }
   
-    _splitName(fullName) {
+    _splitName(fullName: string) {
         // First split by spaces
         const parts = fullName.split(' ').filter(part => part.length > 0);
         
@@ -136,7 +136,7 @@ export class NameProcessor {
         return processedParts;
     }
   
-    _extractTitle(nameParts) {
+    _extractTitle(nameParts: string[]): [string[], string] {
         if (nameParts.length === 0) {
             return [nameParts, ''];
         }
@@ -148,7 +148,7 @@ export class NameProcessor {
         return [nameParts, ''];
     }
   
-    _processNameParts(nameParts, fullName, title) {
+    _processNameParts(nameParts: string[], fullName: string, title: string) {
         // Handle different name formats
         if (nameParts.length === 1) {
             this._processSinglePartName(nameParts, fullName, title);
@@ -159,7 +159,7 @@ export class NameProcessor {
         }
     }
   
-    _processSinglePartName(nameParts, fullName, title) {
+    _processSinglePartName(nameParts: string[], fullName: string, title: string) {
         const nameData = {
             first_name: nameParts[0],
             last_name: '',
@@ -170,7 +170,7 @@ export class NameProcessor {
         this._updateMasterData(nameData, fullName);
     }
   
-    _processTwoPartName(nameParts, fullName, title) {
+    _processTwoPartName(nameParts: string[], fullName: string, title: string) {
         // Check if first part is initials
         const firstPart = nameParts[0];
         
@@ -195,7 +195,7 @@ export class NameProcessor {
         }
     }
   
-    _processMultiPartName(nameParts, fullName, title) {
+    _processMultiPartName(nameParts: string[], fullName: string, title: string) {
         // Handle cases with multiple parts (including possible initials)
         if (nameParts[0].length === 1 && nameParts[1].length === 1) {  // Two initials
             const nameData = {
@@ -238,7 +238,7 @@ export class NameProcessor {
         return this.masterDataJson.names;
     }
   
-    _updateMasterData(nameData, fullName) {
+    _updateMasterData(nameData: Record<string, unknown>, fullName: string) {
         this.masterDataJson.names = nameData;
         Object.assign(this.masterDataJson, {
             first_name: nameData.first_name,

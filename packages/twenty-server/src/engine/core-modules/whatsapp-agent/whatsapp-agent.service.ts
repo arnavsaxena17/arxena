@@ -5,39 +5,61 @@ import { randomUUID } from 'crypto';
 import { appendFileSync } from 'fs';
 import { DataSource, Repository } from 'typeorm';
 
+import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
+import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
+import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
 import { AgentChatStreamingService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-streaming.service';
+import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { WorkspaceDomainsService } from 'src/engine/core-modules/domain/workspace-domains/services/workspace-domains.service';
 import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
-import type { AskQuestionItem } from 'twenty-shared/ai';
+import type { AskQuestionItem, ProposedToolCall } from 'twenty-shared/ai';
 
 import {
   AgentMessageLogService,
   type AgentMessageRoute,
 } from './agent-message-log.service';
+import { DELIVER_WHATSAPP_TURN_JOB_NAME } from './jobs/deliver-whatsapp-turn-job-name.constant';
+import { type DeliverWhatsappTurnJobData } from './jobs/deliver-whatsapp-turn-job.types';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
 import {
   type ProjectSummary,
+  type WhatsappRoute,
   WhatsappAgentRouterService,
 } from './whatsapp-agent-router.service';
 import {
   buildAnswer,
+  buildProposalDecision,
   buildProjectReply,
   errorMessage,
   extractText,
   formatForWhatsapp,
   isNonEmpty,
+  renderPendingProposalPrompt,
   renderPendingQuestionPrompt,
+  stripRecordReferences,
   type WhatsappInboundMessage,
 } from './utils/whatsapp-agent-reply.util';
 import {
   buildWhatsappSignupUrl,
   createWhatsappSignupRef,
 } from './utils/whatsapp-signup-ref.util';
+import {
+  parseWhatsappCommand,
+  type WhatsappCommand,
+} from './utils/whatsapp-command.util';
 
+// How long the webhook handler holds a turn open before handing it to the
+// delivery job. Meta expects a fast 200 and the handler runs off the request
+// path, but a turn that runs long should not keep this process busy.
 const REPLY_TIMEOUT_MS = 240_000;
+// How long a job-path caller (the delivery job, a resumed turn, an agent turn)
+// waits. These already run off the request path, so they can hold much longer
+// than the webhook handler. Bounded because each waiter occupies one of the
+// ai-stream queue's 20 worker slots for the whole time.
+const JOB_WAIT_TIMEOUT_MS = 540_000;
 const CUSTOMER_SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const POLL_INTERVAL_MS = 2_000;
 const DEBUG_LOG_PATH = '/tmp/wa-agent.log';
@@ -57,9 +79,14 @@ export type WhatsappStatusChangeValue = {
 
 type StoredToolOutput = { result?: { question?: AskQuestionItem } } | null;
 
-// What the poller found: a finished reply, a deliberate pause, or a timeout
+// What the poller found: a finished reply, a question the turn parked on, a
+// deliberate pause, or a timeout
 type ReplyOutcome =
   | { kind: 'reply'; text: string }
+  // text is the rendered question, ready to send as plain text
+  | { kind: 'question'; text: string }
+  // text is the rendered proposal, ready to send as plain text
+  | { kind: 'proposal'; text: string }
   // text is whatever the model wrote alongside the wait call, if anything
   | { kind: 'waiting'; resumeAt: Date; text: string | null }
   | { kind: 'timeout' };
@@ -81,12 +108,15 @@ export class WhatsappAgentService {
 
   constructor(
     private readonly agentChatStreamingService: AgentChatStreamingService,
+    private readonly agentChatService: AgentChatService,
     private readonly aiModelRegistryService: AiModelRegistryService,
     private readonly aiBillingService: AiBillingService,
     private readonly workspaceDomainsService: WorkspaceDomainsService,
     private readonly whatsappCloudSenderService: WhatsappCloudSenderService,
     private readonly agentMessageLogService: AgentMessageLogService,
     private readonly whatsappAgentRouterService: WhatsappAgentRouterService,
+    @InjectMessageQueue(MessageQueue.aiStreamQueue)
+    private readonly messageQueueService: MessageQueueService,
     @InjectRepository(UserWorkspaceEntity)
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
     @InjectRepository(WorkspaceEntity)
@@ -245,13 +275,23 @@ export class WhatsappAgentService {
       return;
     }
 
-    const route = await this.whatsappAgentRouterService.route({
-      workspaceId: workspace.id,
-      userWorkspace,
-      recruiterId,
-      text,
-      replyToMessageId,
-    });
+    // Commands are answered before any model call, so they cost nothing and
+    // work even when the thread is parked on a question
+    const command = parseWhatsappCommand(text);
+
+    const route = command
+      ? await this.whatsappAgentRouterService.resolveCommandThread({
+          workspaceId: workspace.id,
+          userWorkspace,
+          recruiterId,
+        })
+      : await this.whatsappAgentRouterService.route({
+          workspaceId: workspace.id,
+          userWorkspace,
+          recruiterId,
+          text,
+          replyToMessageId,
+        });
 
     this.debug('inbound', {
       phoneE164,
@@ -281,6 +321,20 @@ export class WhatsappAgentService {
     await this.userWorkspaceRepository.update(userWorkspace.id, {
       whatsappLastInboundAt: new Date(),
     });
+
+    if (command) {
+      await this.handleCommand({
+        command,
+        route,
+        workspaceId: workspace.id,
+        userWorkspace,
+        recruiterId,
+        fromPhone,
+        replyToMessageId: wamid,
+      });
+
+      return;
+    }
 
     const threadId = route.threadId;
     const startedAt = new Date();
@@ -344,7 +398,104 @@ export class WhatsappAgentService {
         });
       }
 
+      if (answeredReply.kind === 'question') {
+        await this.deliverReply({
+          ...deliveryTarget,
+          text: answeredReply.text,
+          isPlainText: true,
+        });
+      }
+
+      if (answeredReply.kind === 'timeout') {
+        await this.handOffToDeliveryJob({
+          deliveryTarget,
+          userWorkspaceId: userWorkspace.id,
+          since: startedAt,
+        });
+      }
+
       return;
+    }
+
+    // A proposed call parks the thread the same way a question does. WhatsApp
+    // has no approval card, so the reply is read as approve/reject here; a
+    // message that is neither skips the proposal and runs as a new turn.
+    const pendingProposal = await this.getPendingProposal(threadId);
+
+    if (pendingProposal) {
+      const decision = buildProposalDecision(text);
+
+      if (decision === null) {
+        await this.deliverReply({
+          ...deliveryTarget,
+          text: renderPendingProposalPrompt(pendingProposal.proposal),
+          isPlainText: true,
+        });
+
+        return;
+      }
+
+      this.debug('answering-proposal', {
+        threadId,
+        decision: JSON.stringify(decision),
+      });
+
+      await this.agentChatStreamingService.answerToolCallAndResumeStream({
+        threadId,
+        toolCallId: pendingProposal.toolCallId,
+        response: decision,
+        userWorkspaceId: userWorkspace.id,
+        workspace,
+        modelId,
+      });
+
+      const proposalReply = await this.waitForReply({
+        threadId,
+        since: startedAt,
+      });
+
+      if (proposalReply.kind === 'reply') {
+        await this.deliverReply({
+          ...deliveryTarget,
+          text: proposalReply.text,
+        });
+
+        return;
+      }
+
+      if (proposalReply.kind === 'question') {
+        await this.deliverReply({
+          ...deliveryTarget,
+          text: proposalReply.text,
+          isPlainText: true,
+        });
+
+        return;
+      }
+
+      if (proposalReply.kind === 'timeout') {
+        await this.handOffToDeliveryJob({
+          deliveryTarget,
+          userWorkspaceId: userWorkspace.id,
+          since: startedAt,
+        });
+      }
+
+      return;
+    }
+
+    // A form cannot be filled in a chat. Close it as skipped so the message
+    // that arrived instead is not queued behind it forever.
+    const pendingFormToolCallId = await this.getPendingFormToolCallId(threadId);
+
+    if (pendingFormToolCallId) {
+      this.debug('skipping-form', { threadId });
+
+      await this.agentChatService.skipPendingToolCall({
+        threadId,
+        toolCallId: pendingFormToolCallId,
+        workspaceId: workspace.id,
+      });
     }
 
     const streamResult = await this.agentChatStreamingService.streamAgentChat({
@@ -366,6 +517,16 @@ export class WhatsappAgentService {
 
     const reply = await this.waitForReply({ threadId, since: startedAt });
 
+    if (reply.kind === 'question' || reply.kind === 'proposal') {
+      await this.deliverReply({
+        ...deliveryTarget,
+        text: reply.text,
+        isPlainText: true,
+      });
+
+      return;
+    }
+
     if (reply.kind === 'waiting') {
       // The agent is deliberately paused. Send whatever it wrote alongside the
       // wait call; the resume job sends the real reply when the wait ends.
@@ -377,16 +538,242 @@ export class WhatsappAgentService {
     }
 
     if (reply.kind === 'timeout') {
-      await this.deliverReply({
-        ...deliveryTarget,
-        text: 'That took longer than I can hold the chat open. Try asking again in a moment.',
-        isPlainText: true,
+      // The turn is still running. Hand it to the delivery job instead of
+      // dropping it: the recruiter gets an acknowledgement now and the real
+      // reply when the turn lands.
+      await this.handOffToDeliveryJob({
+        deliveryTarget,
+        userWorkspaceId: userWorkspace.id,
+        since: startedAt,
       });
 
       return;
     }
 
     await this.deliverReply({ ...deliveryTarget, text: reply.text });
+  }
+
+  private async handleCommand({
+    command,
+    route,
+    workspaceId,
+    userWorkspace,
+    recruiterId,
+    fromPhone,
+    replyToMessageId,
+  }: {
+    command: WhatsappCommand;
+    route: WhatsappRoute;
+    workspaceId: string;
+    userWorkspace: UserWorkspaceEntity;
+    recruiterId: string | null;
+    fromPhone: string;
+    replyToMessageId: string | null;
+  }): Promise<void> {
+    const freshThread = await this.agentChatService.resetThread({
+      threadId: route.threadId,
+      userWorkspaceId: userWorkspace.id,
+      workspaceId,
+      projectId: route.project?.id ?? null,
+      title: route.project?.label ?? null,
+    });
+
+    if (!route.project) {
+      await this.whatsappAgentRouterService.repointDeskThread({
+        userWorkspace,
+        threadId: freshThread.id,
+      });
+    }
+
+    this.debug('command', {
+      command: command.name,
+      threadId: freshThread.id,
+      projectId: route.project?.id ?? null,
+    });
+
+    await this.sendAndLog({
+      to: fromPhone,
+      body: route.project
+        ? `Context cleared for ${route.project.label}. Ask me anything to start fresh.`
+        : 'Context cleared. Ask me anything to start fresh.',
+      workspaceId,
+      recruiterId,
+      project: route.project,
+      threadId: freshThread.id,
+      replyToMessageId,
+      routedBy: route.routedBy,
+    });
+  }
+
+  // The handler cannot hold the chat open any longer, so the turn is handed to
+  // a job that keeps waiting. The recruiter gets one short acknowledgement now
+  // rather than a failure, and the reply arrives when the turn finishes.
+  private async handOffToDeliveryJob({
+    deliveryTarget,
+    userWorkspaceId,
+    since,
+  }: {
+    deliveryTarget: DeliveryTarget;
+    userWorkspaceId: string;
+    since: Date;
+  }): Promise<void> {
+    const { threadId, workspace, recruiterId, project, to } = deliveryTarget;
+
+    if (!threadId) {
+      return;
+    }
+
+    await this.deliverReply({
+      ...deliveryTarget,
+      text: 'Still working on this — I will send the answer here as soon as it is ready.',
+      isPlainText: true,
+    });
+
+    await this.messageQueueService
+      .add<DeliverWhatsappTurnJobData>(
+        DELIVER_WHATSAPP_TURN_JOB_NAME,
+        {
+          workspaceId: workspace.id,
+          userWorkspaceId,
+          threadId,
+          since: since.toISOString(),
+          deadline: new Date(Date.now() + JOB_WAIT_TIMEOUT_MS).toISOString(),
+          replyToMessageId: null,
+          routedBy: deliveryTarget.routedBy,
+        },
+        { id: `deliver-whatsapp-turn-${threadId}-${since.getTime()}` },
+      )
+      .catch((error: unknown) => {
+        this.logger.error(
+          `Could not hand off WhatsApp turn for thread ${threadId}: ${errorMessage(error)}`,
+        );
+      });
+
+    this.debug('handed-off', {
+      threadId,
+      to,
+      recruiterId,
+      projectId: project?.id ?? null,
+    });
+  }
+
+  // Called by the delivery job once the handler has let go. It keeps waiting
+  // for the turn and sends whatever it produced, so a long turn still reaches
+  // the recruiter instead of being dropped.
+  async deliverTurn({
+    workspaceId,
+    userWorkspaceId,
+    threadId,
+    since,
+    deadline,
+    replyToMessageId,
+    routedBy,
+  }: {
+    workspaceId: string;
+    userWorkspaceId: string;
+    threadId: string;
+    since: Date;
+    deadline: Date;
+    replyToMessageId: string | null;
+    routedBy: AgentMessageRoute;
+  }): Promise<{ delivered: boolean }> {
+    const [userWorkspace, workspace] = await Promise.all([
+      this.userWorkspaceRepository.findOne({ where: { id: userWorkspaceId } }),
+      this.workspaceRepository.findOne({ where: { id: workspaceId } }),
+    ]);
+
+    if (!userWorkspace || !workspace) {
+      return { delivered: false };
+    }
+
+    const recipient = this.getReachablePhone(userWorkspace);
+
+    if (!recipient) {
+      return { delivered: false };
+    }
+
+    const remainingMs = deadline.getTime() - Date.now();
+
+    if (remainingMs <= 0) {
+      return { delivered: false };
+    }
+
+    const reply = await this.waitForReply({
+      threadId,
+      since,
+      timeoutMs: remainingMs,
+    });
+
+    if (reply.kind === 'timeout') {
+      // The turn outlived even the delivery window. Say so once, so the
+      // recruiter is not left waiting on a message that will never come.
+      await this.deliverReply({
+        to: recipient,
+        workspace,
+        recruiterId:
+          await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
+            workspaceId,
+            userWorkspace.userId,
+          ),
+        project: await this.whatsappAgentRouterService.findThreadProject(
+          workspaceId,
+          threadId,
+        ),
+        threadId,
+        replyToMessageId,
+        routedBy,
+        text: 'That one did not finish. Ask me again and I will pick it up from here.',
+        isPlainText: true,
+      });
+
+      return { delivered: false };
+    }
+
+    if (reply.kind === 'waiting') {
+      // The turn paused on a wait; the resume job delivers the real reply.
+      if (isNonEmpty(reply.text)) {
+        await this.deliverReply({
+          to: recipient,
+          workspace,
+          recruiterId:
+            await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
+              workspaceId,
+              userWorkspace.userId,
+            ),
+          project: await this.whatsappAgentRouterService.findThreadProject(
+            workspaceId,
+            threadId,
+          ),
+          threadId,
+          replyToMessageId,
+          routedBy,
+          text: reply.text,
+        });
+      }
+
+      return { delivered: isNonEmpty(reply.text) };
+    }
+
+    await this.deliverReply({
+      to: recipient,
+      workspace,
+      recruiterId:
+        await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
+          workspaceId,
+          userWorkspace.userId,
+        ),
+      project: await this.whatsappAgentRouterService.findThreadProject(
+        workspaceId,
+        threadId,
+      ),
+      threadId,
+      replyToMessageId,
+      routedBy,
+      text: reply.text,
+      isPlainText: reply.kind === 'question' || reply.kind === 'proposal',
+    });
+
+    return { delivered: true };
   }
 
   // Delivers the reply of a turn that resumed on its own (a wait_for_duration
@@ -418,7 +805,12 @@ export class WhatsappAgentService {
       return { delivered: false };
     }
 
-    const reply = await this.waitForReply({ threadId, since });
+    // Already off the request path, so it can wait out a long turn
+    const reply = await this.waitForReply({
+      threadId,
+      since,
+      timeoutMs: JOB_WAIT_TIMEOUT_MS,
+    });
 
     if (reply.kind === 'waiting') {
       // The resumed turn paused again: send its own line if it wrote one, and
@@ -446,7 +838,7 @@ export class WhatsappAgentService {
       return { delivered: isNonEmpty(reply.text) };
     }
 
-    if (reply.kind !== 'reply') {
+    if (reply.kind !== 'reply' && reply.kind !== 'proposal') {
       return { delivered: false };
     }
 
@@ -466,6 +858,7 @@ export class WhatsappAgentService {
       replyToMessageId: null,
       routedBy: 'agent',
       text: reply.text,
+      isPlainText: reply.kind === 'proposal',
     });
 
     return { delivered: true };
@@ -511,10 +904,16 @@ export class WhatsappAgentService {
       return { delivered: false };
     }
 
-    const reply = await this.waitForReply({ threadId, since: startedAt });
+    // This already runs in a job, so it can hold the turn open far longer than
+    // the webhook handler can
+    const reply = await this.waitForReply({
+      threadId,
+      since: startedAt,
+      timeoutMs: JOB_WAIT_TIMEOUT_MS,
+    });
 
     if (reply.kind !== 'reply') {
-      // A wait or a timeout leaves the reply to the resume job or the next turn
+      // A wait leaves the reply to the resume job
       return { delivered: false };
     }
 
@@ -646,6 +1045,62 @@ export class WhatsappAgentService {
   private async getPendingQuestion(
     threadId: string,
   ): Promise<{ toolCallId: string; questions: AskQuestionItem[] } | null> {
+    const pending = await this.getPendingToolCallPart(
+      threadId,
+      '%ask_question%',
+    );
+
+    // One question per call now, so a WhatsApp reply answers the single
+    // question the call asked
+    const question = (pending?.toolOutput as StoredToolOutput)?.result
+      ?.question;
+
+    if (!pending || !question) {
+      return null;
+    }
+
+    return { toolCallId: pending.toolCallId, questions: [question] };
+  }
+
+  // WhatsApp has no approval card, so a proposed call is answered in words.
+  // Without this the thread stays parked on the proposal and every later
+  // message is queued behind it.
+  private async getPendingProposal(
+    threadId: string,
+  ): Promise<{ toolCallId: string; proposal: ProposedToolCall } | null> {
+    const pending = await this.getPendingToolCallPart(
+      threadId,
+      '%propose_tool_call%',
+    );
+
+    const proposal = (
+      pending?.toolOutput as { result?: { proposal?: ProposedToolCall } } | null
+    )?.result?.proposal;
+
+    if (!pending || !proposal) {
+      return null;
+    }
+
+    return { toolCallId: pending.toolCallId, proposal };
+  }
+
+  // A form cannot be filled in a chat, so it is dropped rather than left
+  // parked: the message that arrived instead runs as a new turn.
+  private async getPendingFormToolCallId(
+    threadId: string,
+  ): Promise<string | null> {
+    const pending = await this.getPendingToolCallPart(
+      threadId,
+      '%request_form%',
+    );
+
+    return pending?.toolCallId ?? null;
+  }
+
+  private async getPendingToolCallPart(
+    threadId: string,
+    typePattern: string,
+  ): Promise<{ toolCallId: string; toolOutput: unknown } | null> {
     const threadRows: Array<{ pendingToolCallId: string | null }> =
       await this.dataSource.query(
         `SELECT "pendingToolCallId" FROM core."agentChatThread" WHERE id = $1`,
@@ -658,22 +1113,16 @@ export class WhatsappAgentService {
       return null;
     }
 
-    const partRows: Array<{ toolOutput: StoredToolOutput }> =
+    const partRows: Array<{ toolOutput: unknown }> =
       await this.dataSource.query(
         `SELECT "toolOutput" FROM core."agentMessagePart"
-         WHERE "toolCallId" = $1 AND type LIKE '%ask_question%' LIMIT 1`,
-        [toolCallId],
+       WHERE "toolCallId" = $1 AND type LIKE $2 LIMIT 1`,
+        [toolCallId, typePattern],
       );
 
-    // One question per call now, so a WhatsApp reply answers the single
-    // question the call asked
-    const question = partRows[0]?.toolOutput?.result?.question;
-
-    if (!question) {
-      return null;
-    }
-
-    return { toolCallId, questions: [question] };
+    return partRows[0]
+      ? { toolCallId, toolOutput: partRows[0].toolOutput }
+      : null;
   }
 
   // A TIME wait (wait_for_duration) suspends the turn with no assistant text
@@ -717,11 +1166,13 @@ export class WhatsappAgentService {
   private async waitForReply({
     threadId,
     since,
+    timeoutMs = REPLY_TIMEOUT_MS,
   }: {
     threadId: string;
     since: Date;
+    timeoutMs?: number;
   }): Promise<ReplyOutcome> {
-    const deadline = Date.now() + REPLY_TIMEOUT_MS;
+    const deadline = Date.now() + timeoutMs;
 
     while (Date.now() < deadline) {
       await sleep(POLL_INTERVAL_MS);
@@ -766,6 +1217,35 @@ export class WhatsappAgentService {
 
       const streamDone = !isNonEmpty(threadRows[0]?.activeStreamId);
 
+      // The turn parked on ask_question. The question is the reply: without
+      // this the poller waits out the full timeout and the recruiter sees
+      // nothing at all. Checked before the text so a line the model wrote
+      // alongside the call cannot swallow the options.
+      const pendingQuestion = await this.getPendingQuestion(threadId);
+
+      if (pendingQuestion) {
+        return {
+          kind: 'question',
+          text: [text, renderPendingQuestionPrompt(pendingQuestion.questions)]
+            .filter(isNonEmpty)
+            .join('\n\n'),
+        };
+      }
+
+      // A proposed call parks the turn the same way. WhatsApp has no approval
+      // card, so the proposal is rendered as a yes/no prompt; without this the
+      // poller waits out the timeout and the thread stays parked.
+      const pendingProposal = await this.getPendingProposal(threadId);
+
+      if (pendingProposal) {
+        return {
+          kind: 'proposal',
+          text: [text, renderPendingProposalPrompt(pendingProposal.proposal)]
+            .filter(isNonEmpty)
+            .join('\n\n'),
+        };
+      }
+
       if (isNonEmpty(text) && streamDone) {
         return { kind: 'reply', text };
       }
@@ -800,7 +1280,11 @@ export class WhatsappAgentService {
     text,
     isPlainText = false,
   }: DeliveryTarget & { text: string; isPlainText?: boolean }): Promise<void> {
-    const formatted = isPlainText ? text : formatForWhatsapp(text);
+    // Record references are stripped on both paths: the plain-text path still
+    // carries model prose (a question reply), not just our own strings.
+    const formatted = isPlainText
+      ? stripRecordReferences(text)
+      : formatForWhatsapp(text);
     const projectUrl = project
       ? this.workspaceDomainsService
           .buildWorkspaceURL({

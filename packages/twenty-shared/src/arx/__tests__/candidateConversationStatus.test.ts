@@ -111,4 +111,46 @@ describe('resolveNextCandidateConversationStatus', () => {
       }),
     ).toBe('CANDIDATE_IS_KEEN_TO_CHAT');
   });
+
+  it('should hold a recruiter correction until the candidate speaks again', () => {
+    expect(
+      resolveNextCandidateConversationStatus({
+        current: 'CANDIDATE_ASKED_TO_CONNECT_LATER',
+        proposed: 'CANDIDATE_IS_KEEN_TO_CHAT',
+        currentStatusSource: 'recruiter',
+        hasNewCandidateMessage: false,
+      }),
+    ).toBe('CANDIDATE_ASKED_TO_CONNECT_LATER');
+  });
+
+  it('should let the classifier move on once the candidate has spoken', () => {
+    expect(
+      resolveNextCandidateConversationStatus({
+        current: 'CANDIDATE_ASKED_TO_CONNECT_LATER',
+        proposed: 'CANDIDATE_IS_KEEN_TO_CHAT',
+        currentStatusSource: 'recruiter',
+        hasNewCandidateMessage: true,
+      }),
+    ).toBe('CANDIDATE_IS_KEEN_TO_CHAT');
+  });
+
+  it('should not hold a status the classifier itself set', () => {
+    expect(
+      resolveNextCandidateConversationStatus({
+        current: 'CANDIDATE_ASKED_TO_CONNECT_LATER',
+        proposed: 'CANDIDATE_IS_KEEN_TO_CHAT',
+        currentStatusSource: 'classifier',
+      }),
+    ).toBe('CANDIDATE_IS_KEEN_TO_CHAT');
+  });
+
+  it('should still accept a closing status over a recruiter correction', () => {
+    expect(
+      resolveNextCandidateConversationStatus({
+        current: 'CANDIDATE_ASKED_TO_CONNECT_LATER',
+        proposed: 'CANDIDATE_OPTED_OUT',
+        currentStatusSource: 'recruiter',
+      }),
+    ).toBe('CANDIDATE_OPTED_OUT');
+  });
 });

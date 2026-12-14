@@ -1,13 +1,13 @@
 import {
-  collectUploadCandidateIds,
-  normalizeUploadPeople,
-  toUploadProfilesPerson,
+  collectUploadToCrmCandidateIds,
+  normalizeUploadPeopleToCrm,
+  toUploadProfilesToCrmPerson,
 } from '../normalize-upload-people.util';
 
-describe('normalizeUploadPeople', () => {
+describe('normalizeUploadPeopleToCrm', () => {
   it('keeps search-people hits', () => {
     expect(
-      normalizeUploadPeople({
+      normalizeUploadPeopleToCrm({
         success: true,
         people: [
           {
@@ -28,7 +28,7 @@ describe('normalizeUploadPeople', () => {
 
   it('wraps a fetch-linkedin-profile result as one person', () => {
     expect(
-      normalizeUploadPeople({
+      normalizeUploadPeopleToCrm({
         success: true,
         firstName: 'Prenisha',
         lastName: 'Harry',
@@ -87,7 +87,7 @@ describe('normalizeUploadPeople', () => {
 
   it('accepts a LinkedIn URL string', () => {
     expect(
-      normalizeUploadPeople(
+      normalizeUploadPeopleToCrm(
         'https://www.linkedin.com/in/prenisha-harry-075760b',
       ),
     ).toEqual([
@@ -100,13 +100,13 @@ describe('normalizeUploadPeople', () => {
 
   it('does not treat a candidate UUID as a LinkedIn slug', () => {
     expect(
-      normalizeUploadPeople('02143774-8d09-44e8-bb72-9a0d1e5104f3'),
+      normalizeUploadPeopleToCrm('02143774-8d09-44e8-bb72-9a0d1e5104f3'),
     ).toEqual([]);
   });
 
   it('maps a candidate record with Links + nested name', () => {
     expect(
-      toUploadProfilesPerson({
+      toUploadProfilesToCrmPerson({
         id: '02143774-8d09-44e8-bb72-9a0d1e5104f3',
         name: { firstName: 'Prenisha', lastName: 'Harry' },
         jobTitle: 'Senior People Director',
@@ -133,16 +133,16 @@ describe('normalizeUploadPeople', () => {
   });
 });
 
-describe('collectUploadCandidateIds', () => {
+describe('collectUploadToCrmCandidateIds', () => {
   it('collects a candidate UUID string', () => {
     expect(
-      collectUploadCandidateIds('02143774-8d09-44e8-bb72-9a0d1e5104f3'),
+      collectUploadToCrmCandidateIds('02143774-8d09-44e8-bb72-9a0d1e5104f3'),
     ).toEqual(['02143774-8d09-44e8-bb72-9a0d1e5104f3']);
   });
 
   it('collects candidate ids from people and candidateId without treating projectId as a candidate', () => {
     expect(
-      collectUploadCandidateIds(
+      collectUploadToCrmCandidateIds(
         '02143774-8d09-44e8-bb72-9a0d1e5104f3',
         [
           {

@@ -192,12 +192,17 @@ export class BrightDataBusinessSearchService {
     const parsed = BRIGHT_DATA_FILTER_SCHEMA.safeParse(input.filters);
 
     if (!parsed.success) {
+      // The valid keys are listed with the error: a model that guessed a field
+      // name has no other way to learn the real one, and a bare "unrecognized
+      // key" sends it guessing again.
       throw new BrightDataFilterError(
         `Bright Data filters are invalid: ${parsed.error.issues
           .map(
             (issue) => `${issue.path.join('.') || '(root)'} ${issue.message}`,
           )
-          .join('; ')}`,
+          .join('; ')}. Valid filter keys: ${Object.keys(
+          BRIGHT_DATA_FILTER_SCHEMA.shape,
+        ).join(', ')}.`,
       );
     }
 

@@ -661,11 +661,14 @@ export class CandidateEngagementArx {
       candidateId,
     );
     const candidate = await this.fetchCandidateById(candidateId, apiToken);
+
+    // A stop is the recruiter's decision, not a stage-transition side effect.
+    // Clearing it here let the next cron tick or stage start message someone
+    // who had opted out, so the flag is left exactly as it is.
     const graphqlVariables = {
       idToUpdate: candidateId,
       input: buildCandidateFlagsPatchUpdate(candidate, {
         [chatControl.chatControlType]: true,
-        stopChat: false,
       }),
     };
     const response = await this.staticGraphQLService.executeGraphQL(

@@ -1,5 +1,5 @@
 import {
-  OUTREACH_TAB_TOOL_NAME,
+  EXPORT_OR_DEDUPE_PROJECT_TAB_TOOL_NAME,
   SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
 } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
 
@@ -120,7 +120,7 @@ export const brightDataBusinessSearchTools: McpTool[] = [
   },
   {
     definition: {
-      name: OUTREACH_TAB_TOOL_NAME,
+      name: EXPORT_OR_DEDUPE_PROJECT_TAB_TOOL_NAME,
       title: 'Export or dedupe a project tab',
       description:
         'Export a project Companies or People tab as CSV, or dedupe it against the CRM. There is no list: the tab is the result store. Pass projectId and tab. dedupe marks matched rows with otherFields.inCrm, or removes them with remove: true. Never read the whole tab into the conversation.',
@@ -160,7 +160,7 @@ export const brightDataBusinessSearchTools: McpTool[] = [
       callRestAPI(
         config.baseUrl,
         config.apiToken,
-        'outreach-tab',
+        'export-or-dedupe-project-tab',
         'run',
         {
           action: args.action,

@@ -14,7 +14,7 @@ import {
   OUTREACH_SEARCH_PEOPLE_FOR_COMPANY_LOGIC_FUNCTION_NAME,
   OUTREACH_SEARCH_PEOPLE_LOGIC_FUNCTION_NAME,
   OUTREACH_SEARCH_POSTS_LOGIC_FUNCTION_NAME,
-  OUTREACH_UPLOAD_PROFILES_LOGIC_FUNCTION_NAME,
+  OUTREACH_UPLOAD_PROFILES_TO_CRM_LOGIC_FUNCTION_NAME,
   OUTREACH_UPSERT_COMPANIES_LOGIC_FUNCTION_NAME,
   OUTREACH_ENRICH_CONTACT_LOGIC_FUNCTION_NAME,
   OUTREACH_FETCH_EMAIL_LOGIC_FUNCTION_NAME,
@@ -62,7 +62,7 @@ import { SearchJobsService } from 'src/engine/core-modules/outreach-command/serv
 import { SearchPeopleForCompanyService } from 'src/engine/core-modules/outreach-command/services/search-people-for-company.service';
 import { SearchPeopleService } from 'src/engine/core-modules/outreach-command/services/search-people.service';
 import { SearchPostsService } from 'src/engine/core-modules/outreach-command/services/search-posts.service';
-import { UploadProfilesService } from 'src/engine/core-modules/outreach-command/services/upload-profiles.service';
+import { UploadProfilesToCrmService } from 'src/engine/core-modules/outreach-command/services/upload-profiles-to-crm.service';
 import { UpsertCompaniesService } from 'src/engine/core-modules/outreach-command/services/upsert-companies.service';
 import { EnrichContactService } from 'src/engine/core-modules/outreach-command/services/enrich-contact.service';
 import {
@@ -100,7 +100,7 @@ export class OutreachLogicFunctionNativeExecutor
     private readonly searchCrunchbaseCompaniesService: SearchCrunchbaseCompaniesService,
     private readonly searchJobsService: SearchJobsService,
     private readonly searchPostsService: SearchPostsService,
-    private readonly uploadProfilesService: UploadProfilesService,
+    private readonly uploadProfilesToCrmService: UploadProfilesToCrmService,
     private readonly upsertCompaniesService: UpsertCompaniesService,
     private readonly enrichContactService: EnrichContactService,
     private readonly getCalendarAvailabilityService: GetCalendarAvailabilityService,
@@ -266,8 +266,8 @@ export class OutreachLogicFunctionNativeExecutor
       });
     }
 
-    if (name === OUTREACH_UPLOAD_PROFILES_LOGIC_FUNCTION_NAME) {
-      return this.uploadProfilesService.execute({
+    if (name === OUTREACH_UPLOAD_PROFILES_TO_CRM_LOGIC_FUNCTION_NAME) {
+      return this.uploadProfilesToCrmService.execute({
         workspaceId,
         workflowRunId,
         stepId,

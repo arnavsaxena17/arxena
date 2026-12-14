@@ -17,6 +17,11 @@ export class GoogleCalendarController {
     const calendarEventDataObj: CalendarEventType = request.body;
     try {
       const auth = await this.googleCalendarService.authorize(apiToken);
+
+      if (!auth) {
+        throw new Error('Failed to authenticate with Google');
+      }
+
       const eventCreationResponse = await this.googleCalendarService.createEvent(auth, calendarEventDataObj);
       console.log("Event creation response::", eventCreationResponse);
       return { status: eventCreationResponse };

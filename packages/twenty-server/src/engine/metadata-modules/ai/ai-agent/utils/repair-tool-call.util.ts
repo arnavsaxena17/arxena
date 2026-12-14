@@ -9,6 +9,7 @@ import {
 } from 'ai';
 import { type z } from 'zod';
 
+import { EXECUTE_TOOL_TOOL_NAME } from 'src/engine/core-modules/tool-provider/tools/execute-tool.tool';
 import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
 import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
 import { extractCacheCreationTokensFromSteps } from 'src/engine/metadata-modules/ai/ai-billing/utils/extract-cache-creation-tokens.util';
@@ -29,6 +30,48 @@ type RepairToolCallBillingContext = {
   operationType: UsageOperationType;
 };
 
+// The model is told to run every non-native tool through execute_tool, but it
+// sometimes calls one by name. The SDK raises NoSuchToolError for that, and an
+// unhandled one aborts the stream. Wrapping the call in execute_tool turns it
+// into the call the model meant to make.
+const rewriteDirectCallToExecuteTool = ({
+  toolCall,
+  tools,
+}: {
+  toolCall: ToolCall;
+  tools: Record<string, unknown>;
+}): ToolCall | null => {
+  if (!(EXECUTE_TOOL_TOOL_NAME in tools)) {
+    return null;
+  }
+
+  if (toolCall.toolName === EXECUTE_TOOL_TOOL_NAME) {
+    return null;
+  }
+
+  let args: unknown;
+
+  try {
+    args = JSON.parse(toolCall.input);
+  } catch {
+    return null;
+  }
+
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+    return null;
+  }
+
+  return {
+    type: 'tool-call',
+    toolCallId: toolCall.toolCallId,
+    toolName: EXECUTE_TOOL_TOOL_NAME,
+    input: JSON.stringify({
+      toolName: toolCall.toolName,
+      arguments: args,
+    }),
+  };
+};
+
 export const repairToolCall = async ({
   toolCall,
   tools,
@@ -44,9 +87,11 @@ export const repairToolCall = async ({
   model: LanguageModel;
   billingContext?: RepairToolCallBillingContext;
 }): Promise<ToolCall | null> => {
-  // Don't attempt to fix invalid tool names
+  // A tool the model called directly but that is only reachable through
+  // execute_tool. Rewriting the call keeps the turn alive: returning null here
+  // fails the whole stream, which loses every step already taken.
   if (NoSuchToolError.isInstance(error)) {
-    return null;
+    return rewriteDirectCallToExecuteTool({ toolCall, tools });
   }
 
   const tool = tools[toolCall.toolName];

@@ -1,7 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { render } from '@react-email/render';
 import { InsufficientCreditsEmail } from 'twenty-emails';
-import { buildCandidateFlagsPatchUpdate, CandidateNode, CandidatesEdge, graphqlQueryToCreateOneNewChatMessage, graphqlToFetchAllCandidateData, graphQltoUpdateOneCandidate, PageInfo, whatappUpdateMessageObjType, workspaceMemberDisplayName, workspaceMemberEmail } from 'twenty-shared';
+import {
+  buildCandidateFlagsPatchUpdate,
+  CandidateNode,
+  CandidatesEdge,
+  graphqlQueryToCreateOneNewChatMessage,
+  graphqlToFetchAllCandidateData,
+  graphQltoUpdateOneCandidate,
+  PageInfo,
+  whatappUpdateMessageObjType,
+  workspaceMemberDisplayName,
+  workspaceMemberEmail,
+} from 'twenty-shared';
 import {
   getCandidateConversationStatusDefinition,
   parseCandidateFlags,
@@ -21,6 +32,45 @@ import { FilterCandidates } from './filter-candidates';
 // EngagedCandidateQueueService. It lives in its own service because both need
 // the same chain: UpdateChat calls it while sending, the queue service calls it
 // while processing. Injecting one into the other would make them a cycle.
+// A candidate message after the status was set means the conversation moved on,
+// so a recruiter correction no longer holds. Our own interim prompts are stored
+// as candidate messages too; they start with [Arxena] and are not replies.
+const hasCandidateMessageSince = (
+  messages:
+    | Array<{
+        createdAt?: string;
+        whatsappDeliveryStatus?: string;
+        message?: string;
+      }>
+    | null
+    | undefined,
+  since: string | null | undefined,
+): boolean => {
+  if (!since || !Array.isArray(messages)) {
+    return false;
+  }
+
+  const sinceTime = new Date(since).getTime();
+
+  if (Number.isNaN(sinceTime)) {
+    return false;
+  }
+
+  return messages.some((message) => {
+    if (message?.whatsappDeliveryStatus !== 'receivedFromCandidate') {
+      return false;
+    }
+
+    if (message.message?.startsWith('[Arxena]')) {
+      return false;
+    }
+
+    const createdAt = new Date(message.createdAt ?? '').getTime();
+
+    return !Number.isNaN(createdAt) && createdAt > sinceTime;
+  });
+};
+
 @Injectable()
 export class CandidateEngagementDataUpdateService {
   constructor(
@@ -278,6 +328,12 @@ export class CandidateEngagementDataUpdateService {
         (candidateItem) => candidateItem.id === result.candidateId,
       );
       const currentFlags = parseCandidateFlags(candidateRecord?.candidateFlags);
+      // A recruiter correction holds until the candidate speaks again, so the
+      // classifier cannot undo it on its next pass
+      const hasNewCandidateMessage = hasCandidateMessageSince(
+        result.chatMessages,
+        currentFlags?.statusSetAt,
+      );
       // Hard facts (an open recruiter question, a booking) win over what the
       // classifier infers from the transcript
       const nextStatus = resolveNextCandidateConversationStatus({
@@ -285,6 +341,8 @@ export class CandidateEngagementDataUpdateService {
         proposed: result.candidateStatus,
         hasOpenRecruiterQuestion: !!currentFlags?.awaitingHuman,
         hasBookedInterview: !!currentFlags?.bookedSlot,
+        currentStatusSource: currentFlags?.statusSource ?? null,
+        hasNewCandidateMessage,
       });
 
       result.candidateStatus = nextStatus;
@@ -295,7 +353,15 @@ export class CandidateEngagementDataUpdateService {
 
       const updateCandidateObjectVariables = {
         idToUpdate: result.candidateId,
-        input: { candConversationStatus: nextStatus },
+        input: {
+          candConversationStatus: nextStatus,
+          // The classifier's own write is marked, so a later pass can tell it
+          // apart from a recruiter correction
+          ...buildCandidateFlagsPatchUpdate(candidateRecord, {
+            statusSource: 'classifier',
+            statusSetAt: new Date().toISOString(),
+          }),
+        },
       };
 
       // Screening done moves the candidate to the next chat stage; a

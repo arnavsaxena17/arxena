@@ -29,7 +29,7 @@ export const OutreachTabToolInputZodSchema = z.object({
     .array(z.string())
     .optional()
     .describe(
-      'remove only: the exact row ids to drop from the tab (ids come from get_outreach_tab). Use this to delete one ephemeral row',
+      'remove only: the exact row ids to drop from the tab (ids come from read_project_people). Use this to delete one ephemeral row',
     ),
 });
 

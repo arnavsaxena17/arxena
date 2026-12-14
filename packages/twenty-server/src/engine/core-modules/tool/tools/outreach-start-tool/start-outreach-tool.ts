@@ -15,7 +15,7 @@ export class StartOutreachTool implements Tool {
   description = `Start outreach (the Candidate Sequencer) for enrolled prospects of a project. Same effect as the Start Outreach record action: sets candidateFlags.startOutreach=true so the sequencer fires.
 Use this when the user says "start outreach" on /outreach-home. Treat that as execute authorization; do not ask again.
 Scope: pass candidateIds from selectedCandidateIds when rows are selected; otherwise personIds from selectedPersonIds; only when the user asked for the whole table and nothing is selected pass startAllQueuedInProject=true.
-Prospects must already be enrolled (Candidates). If none are, enroll first (upload-profiles), then call this tool.`;
+Prospects must already be enrolled (Candidates). If none are, enroll first (upload-profiles-to-crm), then call this tool.`;
 
   inputSchema = StartOutreachInputZodSchema;
 

@@ -15,7 +15,7 @@ import {
   OutreachMessagePersistService,
   type OutreachTranscriptChannel,
 } from 'src/engine/core-modules/outreach-command/services/outreach-message-persist.service';
-import { UploadProfilesService } from 'src/engine/core-modules/outreach-command/services/upload-profiles.service';
+import { UploadProfilesToCrmService } from 'src/engine/core-modules/outreach-command/services/upload-profiles-to-crm.service';
 import {
   buildOutreachMockUploadPeople,
   resolveOutreachMockUploadCount,
@@ -41,7 +41,7 @@ export class OutreachMockLifecycleService {
     private readonly materializeService: OutreachCommandMaterializeService,
     private readonly inboundReplyWindowService: OutreachInboundReplyWindowService,
     private readonly outreachCandidateJourneyService: OutreachCandidateJourneyService,
-    private readonly uploadProfilesService: UploadProfilesService,
+    private readonly uploadProfilesToCrmService: UploadProfilesToCrmService,
     private readonly gtmOutreachMessagePersistService: OutreachMessagePersistService,
   ) {}
 
@@ -377,7 +377,7 @@ export class OutreachMockLifecycleService {
       projectId,
     });
 
-    const result = await this.uploadProfilesService.execute({
+    const result = await this.uploadProfilesToCrmService.execute({
       workspaceId,
       input: {
         projectId,

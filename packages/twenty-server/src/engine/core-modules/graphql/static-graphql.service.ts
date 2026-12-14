@@ -30,6 +30,25 @@ type WorkspaceScopedTokenPayload = {
   workspaceMemberId?: string;
 };
 
+// The shape getCurrentUser builds from the token plus the core repositories.
+// Callers read workspaceMember.id and currentWorkspace.* off it, so it is typed
+// rather than `unknown` to keep those reads checked.
+export type StaticCurrentUser = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  workspaceMember: { id?: string };
+  currentWorkspace: {
+    id: string;
+    subdomain: string;
+    displayName: string;
+    companyName: string | null;
+    summary: string | null;
+  };
+  workspaces: Array<{ workspace: unknown }>;
+};
+
 @Injectable()
 export class StaticGraphQLService {
   constructor(
@@ -66,7 +85,9 @@ export class StaticGraphQLService {
     return graphQLExecutionService.executeGraphQL(query, variables, apiToken);
   }
 
-  async getCurrentUser(apiToken: string): Promise<unknown> {
+  async getCurrentUser(
+    apiToken: string,
+  ): Promise<StaticCurrentUser | null> {
     let payload: WorkspaceScopedTokenPayload;
 
     try {

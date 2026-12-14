@@ -1,4 +1,4 @@
-import { type UploadProfilesPerson } from 'src/engine/core-modules/outreach-command/utils/normalize-upload-people.util';
+import { type UploadProfilesToCrmPerson } from 'src/engine/core-modules/outreach-command/utils/normalize-upload-people.util';
 import {
   buildOutreachMockUnipileUploadPeople,
   OUTREACH_MOCK_UNIPILE_RAW_PROFILES,
@@ -864,7 +864,7 @@ const buildCatalogUploadPeople = ({
   count: number;
   projectId: string;
   stamp: number;
-}): UploadProfilesPerson[] =>
+}): UploadProfilesToCrmPerson[] =>
   Array.from({ length: count }, (_, index) => {
     const executive = OUTREACH_MOCK_MD_CEO_PROFILES[index];
     const profileNumber = index + 1;
@@ -895,7 +895,7 @@ export const buildOutreachMockUploadPeople = ({
   count: number;
   projectId: string;
   stamp?: number;
-}): UploadProfilesPerson[] => {
+}): UploadProfilesToCrmPerson[] => {
   const unipilePeople = buildOutreachMockUnipileUploadPeople({ projectId });
   const remaining = Math.max(0, count - unipilePeople.length);
 

@@ -1,11 +1,9 @@
 import { getToolName, type DynamicToolUIPart, type ToolUIPart } from 'ai';
 import {
-  ASK_QUESTIONS_TOOL_NAME,
   ASK_QUESTION_TOOL_NAME,
   PROPOSE_TOOL_CALL_TOOL_NAME,
   REQUEST_FORM_TOOL_NAME,
   type AskQuestionToolResult,
-  type AskQuestionsToolResult,
   type ProposeToolCallToolResult,
   type RequestFormToolInput,
 } from 'twenty-shared/ai';
@@ -37,14 +35,6 @@ export const readPendingPausingTool = ({
 
       return isDefined(question)
         ? { kind: 'question', messageId, toolCallId, questions: [question] }
-        : null;
-    }
-    // Calls asked before ask_question replaced it still need an answer
-    case ASK_QUESTIONS_TOOL_NAME: {
-      const { questions } = result as unknown as AskQuestionsToolResult;
-
-      return isNonEmptyArray(questions)
-        ? { kind: 'question', messageId, toolCallId, questions }
         : null;
     }
     case REQUEST_FORM_TOOL_NAME: {

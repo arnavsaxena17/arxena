@@ -1,7 +1,7 @@
 import { isValidUuid } from 'twenty-shared/utils';
 
 import { extractLinkedinCompanyId } from 'src/engine/core-modules/company-api/utils/company-identity.util';
-import type { UploadProfilesPerson } from 'src/engine/core-modules/outreach-command/utils/normalize-upload-people.util';
+import type { UploadProfilesToCrmPerson } from 'src/engine/core-modules/outreach-command/utils/normalize-upload-people.util';
 import {
   extractCompanyFromPositionLike,
   extractCompanyIdFromPositionLike,
@@ -19,11 +19,11 @@ export type UploadEmployerHit = {
   name: string;
 };
 
-export type PreparedUploadPerson = UploadProfilesPerson & {
+export type PreparedUploadPersonToCrm = UploadProfilesToCrmPerson & {
   skip?: boolean;
 };
 
-export const buildUploadSearchIntent = ({
+export const buildUploadToCrmSearchIntent = ({
   workflowCompany,
 }: {
   workflowCompany?: {
@@ -41,16 +41,16 @@ export const buildUploadSearchIntent = ({
   };
 };
 
-export const prepareUploadPersonEmployer = (
-  person: UploadProfilesPerson,
+export const prepareUploadPersonToCrmEmployer = (
+  person: UploadProfilesToCrmPerson,
   intent: SearchPositionIntent,
   workflowCompanyId?: string,
 ): {
-  person: PreparedUploadPerson;
+  person: PreparedUploadPersonToCrm;
   employerHit?: UploadEmployerHit;
   skip: boolean;
 } => {
-  const candidate = person as UploadProfilesPerson & Record<string, unknown>;
+  const candidate = person as UploadProfilesToCrmPerson & Record<string, unknown>;
   const matched = pickCurrentPositionForSearchIntent(candidate, intent);
   const scoped = isScopedSearchIntent(intent);
 
@@ -61,7 +61,7 @@ export const prepareUploadPersonEmployer = (
   const flattened = flattenCandidateFromMatchedPosition(
     candidate,
     matched,
-  ) as PreparedUploadPerson;
+  ) as PreparedUploadPersonToCrm;
   const linkedinCompanyId = matched
     ? extractCompanyIdFromPositionLike(matched)
     : null;
@@ -123,10 +123,10 @@ export const collectUniqueEmployerHits = (
 };
 
 export const stampCrmCompanyIds = (
-  people: PreparedUploadPerson[],
+  people: PreparedUploadPersonToCrm[],
   employerHits: UploadEmployerHit[],
   companyIds: string[],
-): PreparedUploadPerson[] => {
+): PreparedUploadPersonToCrm[] => {
   const crmIdByLinkedinId = new Map<string, string>();
 
   for (const [index, hit] of employerHits.entries()) {

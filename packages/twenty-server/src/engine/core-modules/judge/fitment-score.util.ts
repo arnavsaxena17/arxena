@@ -4,30 +4,21 @@
 // profile, so at that stage a criterion it cannot answer is unknown, never
 // fail: the row goes on to a profile fetch. On any later stage there is nothing
 // left to fetch, so an unknown must-have fails the row.
+//
+// The stage, verdict and criterion shapes live in twenty-shared/arx so the
+// project config parser and this scorer agree on one definition; the scoring
+// itself is here because it is server-only.
 
-export type FitmentVerdict = 'pass' | 'fail' | 'unknown';
+import {
+  type FitmentCriterion,
+  type FitmentStage,
+  type FitmentVerdict,
+  isFitmentVerdict,
+} from 'twenty-shared/arx';
 
-// A snapshot holds only what a search previews; every later stage holds the
-// full evidence (profile, CV, chat, client feedback), so unknown must-haves
-// fail there.
-export type FitmentStage =
-  | 'snapshot'
-  | 'profile'
-  | 'cv'
-  | 'conversation'
-  | 'client_feedback';
+export type { FitmentCriterion, FitmentStage, FitmentVerdict };
 
-export type FitmentCriterion = {
-  key: string;
-  description: string;
-  mustHave: boolean;
-  weight: number;
-  // The answers the model may give. Omit for the plain pass/fail/unknown.
-  values?: string[];
-  // Which answers count as pass and fail. Any other answer is unknown.
-  passValues?: string[];
-  failValues?: string[];
-};
+export { isFitmentVerdict };
 
 export type FitmentResult = {
   // 0..1. Snapshot: share of the judged weight that passed. Later stages: share
@@ -43,9 +34,6 @@ const weightOf = (criterion: FitmentCriterion): number =>
   Number.isFinite(criterion.weight) && criterion.weight > 0
     ? criterion.weight
     : 1;
-
-export const isFitmentVerdict = (value: unknown): value is FitmentVerdict =>
-  value === 'pass' || value === 'fail' || value === 'unknown';
 
 // A criterion may answer in its own words (same/related/different, exact/
 // none). Map that answer onto the score's pass/fail/unknown.

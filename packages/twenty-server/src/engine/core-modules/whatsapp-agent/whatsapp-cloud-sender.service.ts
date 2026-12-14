@@ -5,6 +5,7 @@ import {
   postWhatsappMessage,
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
+import { stripRecordReferences } from 'src/engine/core-modules/whatsapp-agent/utils/whatsapp-agent-reply.util';
 
 const MAX_WHATSAPP_TEXT_LENGTH = 4000;
 
@@ -93,8 +94,15 @@ export class WhatsappCloudSenderService {
 
     const sent: SentWhatsappChunk[] = [];
 
-    for (const chunk of chunkWhatsappText(body, MAX_WHATSAPP_TEXT_LENGTH)) {
+    // Last line of defence: record-reference markup is an in-app affordance and
+    // must never reach a phone, whichever caller built the body.
+    for (const chunk of chunkWhatsappText(
+      stripRecordReferences(body),
+      MAX_WHATSAPP_TEXT_LENGTH,
+    )) {
       try {
+
+        this.logger.log(`Sending WhatsApp chunk to ${to}: ${chunk}`);
         const response = await postWhatsappMessage({
           credentials: {
             phoneNumberId: this.agentPhoneNumberId,
@@ -108,7 +116,7 @@ export class WhatsappCloudSenderService {
             text: { body: chunk, preview_url: false },
           },
         });
-
+        this.logger.log(`WhatsApp send succeeded: ${JSON.stringify(response?.data)}`);
         const messageId = extractWhatsappMessageId(response?.data);
 
         sent.push({ text: chunk, messageId });

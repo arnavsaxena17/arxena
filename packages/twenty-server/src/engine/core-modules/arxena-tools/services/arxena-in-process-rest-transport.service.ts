@@ -40,7 +40,7 @@ export class ArxenaInProcessRestTransportService {
       this.moduleRef
         .get(SearchBrightDataBusinessTool, { strict: false })
         .execute({ ...request.body, entity: 'people' }, context),
-    'POST outreach-tab/run': (request, context) =>
+    'POST export-or-dedupe-project-tab/run': (request, context) =>
       this.moduleRef
         .get(OutreachTabTool, { strict: false })
         .execute({ ...request.body }, context),

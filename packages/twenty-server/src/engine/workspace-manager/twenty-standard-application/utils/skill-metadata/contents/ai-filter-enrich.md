@@ -2,6 +2,7 @@
 description: |-
   Add an AI-computed column (filter or enrichment) to the project people / companies: preview on ~10 rows, then run for all
 priority: 40
+subagentOnly: true
 routes:
   - when: |-
       Filter / classify / enrich the people or companies in the list ("who is a CEO", "revenue of each", "employees in each")
@@ -29,9 +30,9 @@ Authentic / real / worthy / clean up fakes is `validate-profiles`. Sourcing agai
 1. **Scope = the tab the user is on.** The browsing context has `activeTab` (people when missing). Pass `tab: "people"` or `tab: "companies"` on every call.
    - **People tab:** "these / the list / each" means the people. Questions about their **companies** ("revenues of each of these companies", "which are in fintech") are still people-tab columns about the person's employer; the server handles that. Do not switch tabs and do not ask where the companies come from.
    - **Companies tab:** "these / each" means the project's companies (CRM companies tagged to the project plus the Find list, merged).
-2. **Reuse before you create.** `get_outreach_tab({ projectId, tab, limit: 1 })` returns `aiColumns` (key, label, type, rows filled). If a column already answers the request, do not preview or run a new one (it costs money): go to filter and sort. Source columns count too (Headquarters Country, Employees On Linkedin, Size Band, Industry, About, Specialties are on every Bright Data row): filter on them instead of asking a model. To count or choose a cut-off, never page rows: `get_outreach_tab({ ..., limit: 1, summarize: ["<column key>"], onlyViewMatches: true })` returns value counts or min, quartiles and max over all rows. Page rows (`limit: 10`) only to see a few.
+2. **Reuse before you create.** `read_project_people({ projectId, tab, limit: 1 })` returns `aiColumns` (key, label, type, rows filled). If a column already answers the request, do not preview or run a new one (it costs money): go to filter and sort. Source columns count too (Headquarters Country, Employees On Linkedin, Size Band, Industry, About, Specialties are on every Bright Data row): filter on them instead of asking a model. To count or choose a cut-off, never page rows: `read_project_people({ ..., limit: 1, summarize: ["<column key>"], onlyViewMatches: true })` returns value counts or min, quartiles and max over all rows. Page rows (`limit: 10`) only to see a few.
    - `groupBy` (one or two keys, e.g. `["finalState", "rung"]`) and `filter` (the `apply_table_view` filter shape, e.g. turnover `empty` and location `contains` Gujarat) replace paging rows to count: they return counts per group and `matchCount` over every matching row; add `fields` to see only a few keys on the sample rows.
-3. **Row scope when the tab already has other rows.** After a write that returns `writtenRowIds`, or when a preview's `selection` shows `chatUpsertedCount < tabTotal`, ask once with `ask_questions` before the first preview or run:
+3. **Row scope when the tab already has other rows.** After a write that returns `writtenRowIds`, or when a preview's `selection` shows `chatUpsertedCount < tabTotal`, the parent asks once with `ask_question` before delegating, and the answer arrives in the `task`:
    - **This chat's upserts only** (recommended on a non-empty project): `rowScope: "chat_upserts"` (or pass `rowIds` / `writtenRowIds`).
    - **Existing unfilled rows too:** `rowScope: "unfilled"` (or omit it).
    - **All rows including re-score:** `rowScope: "all"` and `rerunAll: true`.
@@ -45,7 +46,7 @@ Authentic / real / worthy / clean up fakes is `validate-profiles`. Sourcing agai
 7. **Report** the column name(s) and types, rows answered and failed, `usage` (`engine`, tokens, `estimatedCostUsd`; jev reports none, say so), a few sample rows, and for a yes/no filter how many matched.
 8. **Filter and sort only when the request asks for it** (`filter-and-sort` section), after the column is filled.
 
-Tools: `learn_tools({ toolNames: ["get_outreach_tab", "preview_ai_column", "preview_sample_message_column", "run_ai_column", "get_ai_column_run_status", "cancel_ai_column_run", "remove_ai_column", "generate_table_view", "apply_table_view"] })` once, before the first call.
+Tools: `learn_tools({ toolNames: ["read_project_people", "preview_ai_column", "preview_sample_message_column", "run_ai_column", "get_ai_column_run_status", "cancel_ai_column_run", "remove_ai_column", "generate_table_view", "apply_table_view"] })` once, before the first call.
 
 ## One column per fact
 

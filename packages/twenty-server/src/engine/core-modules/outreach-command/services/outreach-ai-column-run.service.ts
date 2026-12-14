@@ -42,6 +42,7 @@ import {
 import { type AiColumnRowScope } from 'src/engine/core-modules/outreach-command/types/ai-column-row-scope.type';
 import { isAiColumnFilled } from 'src/engine/core-modules/outreach-command/utils/ai-column-filled.util';
 import { type OutreachTableTab } from 'src/engine/core-modules/outreach-command/utils/outreach-cache-realtime.constants';
+import { ProjectFitmentRubricService } from 'src/engine/core-modules/recruiter-agent/services/project-fitment-rubric.service';
 
 export const OUTREACH_AI_COLUMN_CHUNK_JOB_NAME =
   'ProcessOutreachAiColumnChunkJob';
@@ -112,6 +113,9 @@ export class OutreachAiColumnRunService {
     private readonly sourcingLedgerService?: SourcingLedgerService,
     @Optional()
     private readonly chatTabWritesService?: ChatTabWritesService,
+    // RecruiterAgentModule is @Global, so this needs no import here
+    @Optional()
+    private readonly projectFitmentRubricService?: ProjectFitmentRubricService,
   ) {}
 
   async startSampleLinkedinMessageForSelection({
@@ -644,7 +648,27 @@ export class OutreachAiColumnRunService {
   private async recordFitmentRun(state: RunState): Promise<void> {
     const fitment = state.filter.fitment;
 
-    if (!isDefined(fitment) || !isDefined(this.sourcingLedgerService)) {
+    if (!isDefined(fitment)) {
+      return;
+    }
+
+    // The rubric that scored this list is the one a later CV or conversation
+    // re-score must use, so it is copied onto the project before the ledger
+    // (a 30-day cache) can expire
+    await this.projectFitmentRubricService
+      ?.save({
+        workspaceId: state.workspaceId,
+        projectId: state.projectId,
+        criteria: fitment.criteria,
+        threshold: fitment.threshold,
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `Could not save the fitment rubric: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+
+    if (!isDefined(this.sourcingLedgerService)) {
       return;
     }
 

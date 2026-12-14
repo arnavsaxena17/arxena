@@ -408,7 +408,7 @@ export const ProjectPage: React.FC = () => {
       try {
         console.log('Saving selected candidates:', candidates.length);
 
-        // Prepare the request body for upload-profiles endpoint
+        // Prepare the request body for upload-profiles-to-crm endpoint
         const uploadRequestBody = {
           linkedin_search_results: candidates,
           data_source: 'linkedin_search',
@@ -427,7 +427,7 @@ export const ProjectPage: React.FC = () => {
         };
 
         const response = await fetch(
-          `${REACT_APP_SERVER_BASE_URL}/candidate-sourcing/upload-profiles`,
+          `${REACT_APP_SERVER_BASE_URL}/candidate-sourcing/upload-profiles-to-crm`,
           {
             method: 'POST',
             headers: {

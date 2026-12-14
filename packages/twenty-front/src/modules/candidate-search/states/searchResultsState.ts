@@ -424,8 +424,8 @@ export const removeSavedFromSearchResults =
     });
   };
 
-// Helper to handle successful upload-profiles response
-export const handleUploadProfilesSuccess =
+// Helper to handle successful upload-profiles-to-crm response
+export const handleUploadProfilesToCrmSuccess =
   (setSearchResults: any, setSearchMetadata: any, projectId?: string) =>
   (response: any) => {
     if (response.status === 'ok' && response.savedCandidates) {

@@ -1193,6 +1193,15 @@ export class CandidateSourcingController {
         .replace(/[\r\n]+/g, '');
       const data = request.body;
 
+      // A project with no recruiter cannot start a candidate chat: the chat
+      // resolves its sender from recruiterId. Fall back to the caller when the
+      // request does not name one.
+      const currentUser = await new WorkspaceMemberArxService(
+        this.staticGraphQLService,
+      ).getCurrentUser(apiToken, request.headers.origin);
+      const recruiterId =
+        data?.recruiterId || currentUser?.workspaceMember?.id || undefined;
+
       const graphqlVariables = {
         input: {
           name: data?.job_name,
@@ -1200,7 +1209,7 @@ export class CandidateSourcingController {
           isActive: true,
           jobLocation: data?.jobLocation,
           jobCode: data?.jobCode,
-          recruiterId: data?.recruiterId,
+          recruiterId,
           companyId: data?.companyId,
         },
       };

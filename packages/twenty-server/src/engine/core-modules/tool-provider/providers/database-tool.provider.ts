@@ -166,7 +166,15 @@ export class DatabaseToolProvider implements ToolProvider {
 
       const personWriteHint =
         objectMetadata.nameSingular === 'person'
-          ? ' Person writes: name must be { firstName, lastName } (never a bare string); companyId/projectId and other *Id fields must be Arxena CRM UUIDs (never LinkedIn facet IDs).'
+          ? ' Person writes: name must be { firstName, lastName } (never a bare string); companyId/projectId and other *Id fields must be Arxena CRM UUIDs (never LinkedIn facet IDs). A Person must never be created alone: save people with upload_profiles_to_crm (Person + Candidate together), or attach a Candidate to an existing Person with upload_profiles_to_crm peopleId.'
+          : '';
+
+      // The project tab is the agent's view of a project; a raw CRM query is
+      // the escape hatch, and saying so stops it being used to answer "what is
+      // on this project" (no ephemeral rows, no counts).
+      const projectReadHint =
+        objectMetadata.nameSingular === 'candidate'
+          ? ' This is the raw-CRM escape hatch only: CRM records, no ephemeral Find rows, no counts. To answer "what is on this project" use read_project_people.'
           : '';
 
       if (permission.canReadObjectRecords && canExposeReadTools) {
@@ -178,7 +186,7 @@ export class DatabaseToolProvider implements ToolProvider {
             this.i18nService,
             context.locale,
           ),
-          description: `Search for ${objectMetadata.labelPlural} records using flexible filtering criteria. Supports exact matches, pattern matching, ranges, and null checks. Use limit/offset for pagination and orderBy for sorting. Filter fields are top-level arguments — pass each field as its own key with an operator object (e.g. TEXT: { name: { ilike: "%Acme%" } }, UUID: { id: { eq: "record-id" } }, FULL_NAME: { name: { firstName: { ilike: "%ada%" } } }). select is required. Do NOT use "filters", "filter", or "where" wrappers; do NOT pass a bare string like { name: "Acme" }; do NOT use { value, operator } shapes; do NOT place a bare operator like "ilike"/"eq" at the top level. Combine conditions with and/or/not. Returns an array of matching records with their full data.`,
+          description: `Search for ${objectMetadata.labelPlural} records using flexible filtering criteria. Supports exact matches, pattern matching, ranges, and null checks. Use limit/offset for pagination and orderBy for sorting. Filter fields are top-level arguments — pass each field as its own key with an operator object (e.g. TEXT: { name: { ilike: "%Acme%" } }, UUID: { id: { eq: "record-id" } }, FULL_NAME: { name: { firstName: { ilike: "%ada%" } } }). select is required. Do NOT use "filters", "filter", or "where" wrappers; do NOT pass a bare string like { name: "Acme" }; do NOT use { value, operator } shapes; do NOT place a bare operator like "ilike"/"eq" at the top level. Combine conditions with and/or/not. Returns an array of matching records with their full data.${projectReadHint}`,
           category: ToolCategory.DATABASE_CRUD,
           ...(shouldIncludeSchema(`find_many_${snakePlural}`) && {
             inputSchema: toToolJsonSchema(

@@ -23,6 +23,10 @@ const CORE_COLUMN_IDS: Record<string, string> = {
   domain: 'domain',
   industry: 'industry',
   employees: 'employees',
+  status: 'status',
+  candConversationStatus: 'candConversationStatus',
+  bookedSlot: 'bookedSlot',
+  stopChat: 'stopChat',
 };
 
 // The agent may pass a bare otherFields key (finalState) or the table column

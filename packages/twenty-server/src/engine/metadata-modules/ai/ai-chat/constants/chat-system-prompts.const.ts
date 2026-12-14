@@ -32,7 +32,7 @@ export const CHAT_SYSTEM_PROMPTS = {
   //   SHARED_ROUTING_LINES_PLACEHOLDER,
   //   SHARED_ROUTING_LINES,
   // ),
-  CORE: loadPromptSection('search-core.md'),
+  CORE: loadPromptSection('core.md'),
   CHAT_UI: loadPromptSection('chat-ui.md'),
   MCP_TRANSPORT: loadPromptSection('mcp-transport.md'),
   RESPONSE_FORMAT: loadPromptSection('response-format.md'),

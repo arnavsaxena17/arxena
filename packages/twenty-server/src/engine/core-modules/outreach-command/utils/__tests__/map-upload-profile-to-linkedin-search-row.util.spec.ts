@@ -113,7 +113,7 @@ describe('mapUploadProfileToLinkedinSearchRow', () => {
     expect(mapped.jobCompanyId).toBe('946958');
   });
 
-  it('prefers a per-person companyId over the upload-profiles argument', () => {
+  it('prefers a per-person companyId over the upload-profiles-to-crm argument', () => {
     const mapped = mapUploadProfileToLinkedinSearchRow(
       {
         linkedinUrl: 'https://www.linkedin.com/in/ann',

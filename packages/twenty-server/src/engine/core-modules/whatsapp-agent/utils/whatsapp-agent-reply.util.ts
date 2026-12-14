@@ -1,4 +1,9 @@
-import type { AskQuestionItem, AskQuestionResponse } from 'twenty-shared/ai';
+import type {
+  AskQuestionItem,
+  AskQuestionResponse,
+  ProposedToolCall,
+  ToolCallApprovalResponse,
+} from 'twenty-shared/ai';
 
 import { type ProjectSummary } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent-router.service';
 
@@ -108,6 +113,59 @@ export const buildAnswer = (
     : null;
 };
 
+// WhatsApp has no approval card, so a proposed call is answered in words. Only
+// a leading yes/no counts as a decision; anything else is a new instruction and
+// the proposal is skipped rather than guessed at.
+const APPROVE_PATTERN =
+  /^(?:1|y|yes|yeah|yep|ok|okay|sure|approve|approved|go ahead|do it|send it|confirm)\b/i;
+const REJECT_PATTERN =
+  /^(?:2|n|no|nope|reject|rejected|cancel|stop|don'?t|do not)\b/i;
+
+export const buildProposalDecision = (
+  text: string,
+): ToolCallApprovalResponse | null => {
+  const trimmed = text.trim();
+
+  const readFeedback = (pattern: RegExp): string | undefined => {
+    const rest = trimmed
+      .replace(pattern, '')
+      .replace(/^[\s,.:;-]+/, '')
+      .trim();
+
+    return rest.length > 0 ? rest : undefined;
+  };
+
+  if (APPROVE_PATTERN.test(trimmed)) {
+    const feedback = readFeedback(APPROVE_PATTERN);
+
+    return feedback
+      ? { decision: 'approve', feedback }
+      : { decision: 'approve' };
+  }
+
+  if (REJECT_PATTERN.test(trimmed)) {
+    const feedback = readFeedback(REJECT_PATTERN);
+
+    return feedback ? { decision: 'reject', feedback } : { decision: 'reject' };
+  }
+
+  return null;
+};
+
+export const renderPendingProposalPrompt = (
+  proposal: ProposedToolCall,
+): string =>
+  [
+    'I need a quick answer before I can run this:',
+    '',
+    proposal.summary,
+    '',
+    '1) Approve',
+    '2) Reject',
+    '',
+    'Reply 1 to approve, 2 to reject, or type what you want changed.',
+  ].join('\n');
+
 export const renderPendingQuestionPrompt = (
   questions: AskQuestionItem[],
 ): string => {
@@ -128,9 +186,33 @@ export const renderPendingQuestionPrompt = (
   return lines.join('\n');
 };
 
+// Record references are an in-app affordance: the chat UI turns them into
+// clickable chips. WhatsApp has no renderer for them, so the raw markup would
+// reach the recruiter verbatim. The name is already in the prose, so drop it.
+// The leading whitespace goes with it, so a reference on its own line leaves
+// no blank gap and one mid-sentence does not leave a double space.
+const RECORD_REFERENCE_PATTERNS: RegExp[] = [
+  // Canonical form the prompt asks for, closed with [[/record]]
+  /[ \t]*\[\[(?:record:)?[a-zA-Z]+:[0-9a-fA-F-]{36}:[^\n]*?\[\[\/record\]\]/g,
+  // Short form the chat UI also accepts, closed with ]]
+  /[ \t]*\[\[(?:record:)?[a-zA-Z]+:[0-9a-fA-F-]{36}:[^\n]*?\]\]/g,
+  // Truncated: no close tag at all, so drop the rest of the line
+  /[ \t]*\[\[(?:record:)?[a-zA-Z]+:[^\n]*$/gm,
+  // Any leftover tag fragment
+  /\[\[\/?record[^\]]*\]\]?/g,
+];
+
+export const stripRecordReferences = (text: string): string =>
+  RECORD_REFERENCE_PATTERNS.reduce(
+    (result, pattern) => result.replace(pattern, ''),
+    text,
+  )
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
 // WhatsApp renders *bold*, _italic_ and plain lines. Markdown tables and headings are noise there.
 export const formatForWhatsapp = (markdown: string): string => {
-  const lines = markdown.split('\n');
+  const lines = stripRecordReferences(markdown).split('\n');
   const output: string[] = [];
 
   for (const rawLine of lines) {

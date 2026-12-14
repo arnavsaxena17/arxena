@@ -31,4 +31,7 @@ export type SkillFrontMatter = {
   // Sections returned when the caller passes none, so an unscoped load does not
   // return the whole skill
   defaultSections?: string[];
+  // The main agent never loads this skill: it delegates the work to the
+  // sourcing subagent, which is the only surface that can load it
+  subagentOnly?: boolean;
 };

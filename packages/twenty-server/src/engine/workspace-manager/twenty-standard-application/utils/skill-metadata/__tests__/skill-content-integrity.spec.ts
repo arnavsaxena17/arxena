@@ -1,7 +1,10 @@
 import { RECRUITER_AGENT_TOOL_NAMES } from 'src/engine/core-modules/tool-provider/constants/recruiter-agent-tool-names.const';
+import { RUN_SUBAGENT_TOOL_NAME } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/run-subagent.tool';
+import { PAUSING_TOOL_NAMES } from 'twenty-shared/ai';
 import {
   ARXENA_INTERNAL_TOOL_NAMES,
   ARXENA_TOOL_CATALOG,
+  UNLISTED_LIBRARY_TOOLS,
 } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-catalog.const';
 import { SEARCH_EXA_APP_TOOL_NAME } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
 import { ACTION_TOOL_IDS } from 'src/engine/core-modules/tool-provider/constants/action-tool-label.constant';
@@ -33,8 +36,22 @@ const SKILL_TOKEN_BUDGETS: Record<string, number> = {
   // removed: their step-0 and match-the-words paragraphs went with them. Lowered
   // again when the for-recruiting, for-sales, playbook-shortfall, run-edge and
   // source-profiles sections were dropped, and to 17_000 when the per-source
-  // `src-*` sections were folded away.
-  sourcing: 17_000,
+  // `src-*` sections were folded away. Raised to 17_500 for the Person +
+  // Candidate save rule (people save with upload_profiles_to_crm, never a Person
+  // alone), offset by dropping the duplicated "never read rows into chat"
+  // sentence and the repeated source-off line. Raised to 17_600 for the client
+  // vs employer rule (a hire at a named client searches its peers, not its own
+  // staff) and the headcount rule (N hires is a population, not a company
+  // lookup), which the exec-search and volume batches both need. Raised to
+  // 17_900 for the fitment stage ladder (a score is re-taken at profile, CV and
+  // conversation, and can move either way), offset by folding the duplicated
+  // "When to fetch" paragraph into step 3 of the scoring loop. Raised to 18_100
+  // for the Delegate section: sourcing must run in a run_subagent, never in the
+  // parent turn, and the parent needs the exact call shape (skillNames,
+  // toolNames, maxSteps, and a task carrying the whole brief) to hand it over.
+  // Offset by folding Results into the write contract, dropping the duplicated
+  // "ask once" bullet and the plan-line bullet the core prompt already states.
+  sourcing: 18_100,
   outreach: 4_700,
   'workflow-building': 4_500,
   'ai-filter-enrich': 3_200,
@@ -59,7 +76,12 @@ const SKILL_TOKEN_BUDGETS: Record<string, number> = {
 
 // A playbook is one short single-purpose instruction, so it needs no budget
 // entry of its own: this is the default, and a longer one belongs in a core skill
-const PLAYBOOK_TOKEN_BUDGET = 1_500;
+// Raised from 1_500 for the shortlist section: the deliverable the recruiting
+// flow exists to produce had no instructions at all, so the ranked-list read,
+// the ranking rule and the client-send gate live here. Raised to 2_400 for the
+// fitment-movement section: what to do when a re-score promotes, demotes or
+// closes a candidate.
+const PLAYBOOK_TOKEN_BUDGET = 2_600;
 
 // The other half of the ratchet. A budget above a skill whose content has since
 // been cut is dead slack that the next addition quietly consumes, so a skill we
@@ -91,8 +113,15 @@ const OTHER_KNOWN_TOOLS = [
   'learn_tools',
   'execute_tool',
   'load_skills',
-  'ask_questions',
+  'ask_question',
   'get_tool_catalog',
+  // Native tool handed to the model directly, not a registry entry: sourcing
+  // delegates its whole funnel to it.
+  RUN_SUBAGENT_TOOL_NAME,
+  // Deprecated aliases of read_project_people. Unlisted from the catalog, but a
+  // skill names them to say not to call them.
+  'list_candidates_for_project',
+  'get_candidates_by_project_id',
 ];
 
 // Tools built per workspace by the CRUD, workflow, dashboard, view and metadata
@@ -113,7 +142,7 @@ const TOOL_LIKE_NAME = /`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`/g;
 
 // Only names that read like a tool call are checked
 const TOOL_CALL_PREFIX =
-  /^(app|exa|search|find|get|list|upsert|run|apply|generate|fetch|linkedin|outreach|start|preview|cancel|inspect|import|check|google|visit|send|draft|resolve|activate)_/;
+  /^(app|ask|exa|search|find|get|list|upsert|run|apply|generate|fetch|linkedin|outreach|start|preview|cancel|inspect|import|check|google|visit|send|draft|resolve|activate)_/;
 
 describe('standard skill content', () => {
   const skills = loadAllSkills();
@@ -127,6 +156,7 @@ describe('standard skill content', () => {
       ...RECRUITER_AGENT_TOOL_NAMES,
       // Hidden from the catalog; a skill may mention them to say not to call them
       ...ARXENA_INTERNAL_TOOL_NAMES,
+      ...UNLISTED_LIBRARY_TOOLS,
     ]);
 
     it.each(Object.entries(skills))(
@@ -145,6 +175,28 @@ describe('standard skill content', () => {
         );
 
         expect(unknownNames).toEqual([]);
+      },
+    );
+
+    // Pausing tools are handed to the model directly on every turn, so they are
+    // not in the registry catalog: learn_tools answers notFound for them. A
+    // skill that lists one teaches the model a call that always fails.
+    it.each(Object.entries(skills))(
+      'should not tell the model to learn a pausing tool in %s',
+      (_skillName, content) => {
+        const learnedNames = [
+          ...content.matchAll(
+            /learn_tools\((?:\[|\{[^}]*toolNames:\s*\[)([^\]]*)\]/g,
+          ),
+        ].flatMap((match) =>
+          [
+            ...match[1].matchAll(/"([a-z][a-z0-9_]*)"|'([a-z][a-z0-9_]*)'/g),
+          ].map((nameMatch) => nameMatch[1] ?? nameMatch[2]),
+        );
+
+        expect(
+          learnedNames.filter((name) => PAUSING_TOOL_NAMES.has(name)),
+        ).toEqual([]);
       },
     );
   });
@@ -188,5 +240,44 @@ describe('standard skill content', () => {
         expect(tokens).toBeGreaterThanOrEqual(floor);
       },
     );
+  });
+
+  // A Person saved without a Candidate has no candidate thread, so it cannot be
+  // messaged or enrolled. Every skill that tells the model how to save people
+  // must say so, and must name upload-profiles-to-crm as the way to do it.
+  describe('person save rule', () => {
+    it.each(['sourcing', 'outreach', 'data-manipulation', 'code-interpreter'])(
+      'should save people as Person + Candidate in %s',
+      (skillName) => {
+        const content = skills[skillName];
+
+        expect(content).toMatch(/upload[_-]profiles[_-]to[_-]crm/);
+        expect(content).toMatch(/Person \+ Candidate|Person and the Candidate/);
+      },
+    );
+
+    it('should not tell the model to save people with a company save tool', () => {
+      expect(skills['sourcing']).not.toMatch(
+        /save_companies_to_crm` with `target: "people"/,
+      );
+      expect(getSkillContent('sourcing-people')).not.toMatch(
+        /Save to CRM: `save_companies_to_crm`/,
+      );
+    });
+
+    it('should name save_companies_to_crm as the company save tool', () => {
+      expect(skills['sourcing']).toMatch(/save_companies_to_crm/);
+      expect(getSkillContent('sourcing-companies')).toMatch(
+        /Save to CRM: `save_companies_to_crm`/,
+      );
+    });
+
+    it('should not teach create_one_person as the way to write people', () => {
+      for (const skillName of ['data-manipulation', 'code-interpreter']) {
+        expect(skills[skillName]).not.toMatch(
+          /learn_tools\(\[[^\]]*"create_one_person"/,
+        );
+      }
+    });
   });
 });

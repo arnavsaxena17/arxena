@@ -1,6 +1,6 @@
 // google-drive.service.ts
 import { Injectable } from "@nestjs/common";
-import { google } from "googleapis";
+import { google, type Auth } from "googleapis";
 import { GoogleConnectedAccountAuthService } from "src/engine/core-modules/google-auth/google-connected-account-auth.service";
 
 @Injectable()
@@ -16,7 +16,7 @@ export class GoogleDriveService {
     );
   }
 
-  async listFiles(auth, folderId?: string, pageSize?: number) {
+  async listFiles(auth: Auth.OAuth2Client, folderId?: string, pageSize?: number) {
     const drive = google.drive({ version: 'v3', auth });
 
     // Only include pageSize in params if it's a valid number
@@ -42,7 +42,7 @@ export class GoogleDriveService {
 }
 
 
-  async uploadFile(auth, fileData: {
+  async uploadFile(auth: Auth.OAuth2Client, fileData: {
     name: string,
     mimeType: string,
     content: Buffer,
@@ -69,7 +69,7 @@ export class GoogleDriveService {
     return response.data;
   }
 
-  async createFolder(auth, folderData: {
+  async createFolder(auth: Auth.OAuth2Client, folderData: {
     name: string,
     parentFolderId?: string
   }) {
@@ -89,7 +89,7 @@ export class GoogleDriveService {
     return response.data;
   }
 
-  async copyFile(auth, fileId: string, destinationFolderId?: string) {
+  async copyFile(auth: Auth.OAuth2Client, fileId: string, destinationFolderId?: string) {
     const drive = google.drive({ version: 'v3', auth });
 
     const fileMetadata = destinationFolderId ? {
@@ -105,7 +105,7 @@ export class GoogleDriveService {
     return response.data;
   }
 
-  async deleteFile(auth, fileId: string) {
+  async deleteFile(auth: Auth.OAuth2Client, fileId: string) {
     const drive = google.drive({ version: 'v3', auth });
     await drive.files.delete({ fileId });
     return { success: true };

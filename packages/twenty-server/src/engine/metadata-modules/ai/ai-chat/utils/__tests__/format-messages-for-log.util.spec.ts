@@ -117,7 +117,7 @@ describe('formatMessagesForLog', () => {
 describe('formatToolSetForLog', () => {
   it('prints a zod input schema as JSON Schema, not zod internals', () => {
     const text = formatToolSetForLog({
-      ask_questions: {
+      ask_question: {
         description: 'Ask the user.',
         inputSchema: z.object({ query: z.string() }),
       },

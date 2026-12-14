@@ -51,12 +51,14 @@ import {
   GetOutreachAiColumnRunStatusTool,
   GetOutreachTabTool,
   PreviewOutreachAiColumnTool,
+  ReadProjectCompaniesTool,
+  ReadProjectPeopleTool,
   RemoveOutreachAiColumnTool,
   RunOutreachAiColumnTool,
 } from 'src/engine/core-modules/tool/tools/outreach-ai-column-tool/outreach-ai-column-tools';
 import { OutreachSampleMessageService } from 'src/engine/core-modules/tool/tools/outreach-sample-message-tool/outreach-sample-message.service';
 import { PreviewSampleMessageColumnTool } from 'src/engine/core-modules/tool/tools/outreach-sample-message-tool/preview-sample-message-column-tool';
-import { SaveOutreachTargetsToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-to-crm-tool/save-outreach-targets-to-crm-tool';
+import { SaveCompaniesToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-companies-to-crm-tool/save-companies-to-crm-tool';
 import {
   ImportOutreachSpreadsheetTool,
   InspectOutreachSpreadsheetTool,
@@ -161,7 +163,7 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     UpsertOutreachTargetPeopleTool,
     InspectOutreachSpreadsheetTool,
     ImportOutreachSpreadsheetTool,
-    SaveOutreachTargetsToCrmTool,
+    SaveCompaniesToCrmTool,
     StartOutreachTool,
     FindPeopleByCompanyTool,
     FetchProfilesService,
@@ -179,6 +181,8 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     GoogleResultExtractionService,
     LinkedinProfileResolverService,
     GetOutreachTabTool,
+    ReadProjectPeopleTool,
+    ReadProjectCompaniesTool,
     PreviewOutreachAiColumnTool,
     RunOutreachAiColumnTool,
     GetOutreachAiColumnRunStatusTool,
@@ -230,7 +234,7 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     UpsertOutreachTargetPeopleTool,
     InspectOutreachSpreadsheetTool,
     ImportOutreachSpreadsheetTool,
-    SaveOutreachTargetsToCrmTool,
+    SaveCompaniesToCrmTool,
     StartOutreachTool,
     FindPeopleByCompanyTool,
     FetchProfilesTool,
@@ -239,6 +243,8 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     GetProjectCostsTool,
     GetSourcingLedgerTool,
     GetOutreachTabTool,
+    ReadProjectPeopleTool,
+    ReadProjectCompaniesTool,
     PreviewOutreachAiColumnTool,
     RunOutreachAiColumnTool,
     GetOutreachAiColumnRunStatusTool,

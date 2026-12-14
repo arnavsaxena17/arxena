@@ -8,9 +8,9 @@ routes:
 ---
 # Setup Skill
 
-Agree the ICP and outreach preferences with the user, save what you can, and hand off to Setup → Find companies / Find people. Do not search, enroll (`create_candidate`) or send from this skill.
+Agree the ICP and outreach preferences with the user, save what you can, and hand off to Setup → Find companies / Find people. Do not search, save people (`upload_profiles_to_crm`) or send from this skill.
 
-Tools: `learn_tools(["ask_questions", "find_one_project", "update_one_project", "create_one_project"])` once.
+Tools: `learn_tools(["find_one_project", "update_one_project", "create_one_project"])` once. `ask_question` is always available; do not learn it.
 
 ## Where each ICP is read
 
@@ -24,7 +24,7 @@ Find people (`search-people-for-company`) takes each field from the Project `icp
 
 ## Steps
 
-1. **Ask** with `ask_questions` (1–4 per call), skipping what the browsing context or the user's brief already answers: target titles, locations, send mode (`APPROVAL` / `AUTO`), max personas per company, InMail fallback, send timezone and window. Ask whether this is the workspace default (recommended) or a project-only override.
+1. **Ask** with `ask_question` (one question per call), skipping what the browsing context or the user's brief already answers: target titles, locations, send mode (`APPROVAL` / `AUTO`), max personas per company, InMail fallback, send timezone and window. Ask whether this is the workspace default (recommended) or a project-only override.
 2. **Propose** the ICP and settings; get Approve / Edit before saving, unless the user already asked to save.
 3. **Save**:
    - Workspace default: you cannot write Workspace fields. Show the drafted `icpSpec` and ask the user to click **Save** on Setup, or **Regenerate ICP** to re-enrich from their company.

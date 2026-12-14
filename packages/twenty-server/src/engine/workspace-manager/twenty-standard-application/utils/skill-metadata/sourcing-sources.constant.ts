@@ -62,8 +62,8 @@ export type SourcingSource = {
 export const SOURCING_ALWAYS_LEARNED_TOOLS: Readonly<
   Record<SourcingEntity, readonly string[]>
 > = {
-  people: ['get_outreach_tab'],
-  companies: ['get_outreach_tab'],
+  people: ['read_project_people'],
+  companies: ['read_project_companies'],
 };
 
 export const SOURCING_SOURCES: readonly SourcingSource[] = [

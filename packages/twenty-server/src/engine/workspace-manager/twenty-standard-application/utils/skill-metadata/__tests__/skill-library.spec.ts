@@ -9,6 +9,8 @@ import {
   getSkillContent,
   getSkillFragment,
   getSkillFrontMatter,
+  isSubagentOnlySkill,
+  listSubagentOnlySkillNames,
   resolveSkillSections,
   listPlaybookNames,
   listRoutedSkillNames,
@@ -183,7 +185,11 @@ describe('sourcing skill section sizes', () => {
 });
 
 describe('skill front matter and playbooks', () => {
-  const PLAYBOOK_TOKEN_BUDGET = 1_500;
+  // Raised from 1_500 for the shortlist section in hiring-funnel: the
+  // deliverable the recruiting flow exists to produce had no instructions.
+  // Raised to 2_600 for the fitment-movement section: what to do when a
+  // candidate is promoted, demoted or closed by a re-score.
+  const PLAYBOOK_TOKEN_BUDGET = 2_600;
 
   it.each(listRoutedSkillNames())(
     'should give %s a description and at least one route',
@@ -220,16 +226,30 @@ describe('skill front matter and playbooks', () => {
 
   it('should write one routing line per route, ordered by priority', () => {
     const lines = buildRoutingLines().split('\n');
-    const routeCount = listRoutedSkillNames().reduce(
-      (total, skillName) =>
-        total + (getSkillFrontMatter(skillName)?.routes.length ?? 0),
-      0,
-    );
+    const routeCount = listRoutedSkillNames()
+      .filter((skillName) => !isSubagentOnlySkill(skillName))
+      .reduce(
+        (total, skillName) =>
+          total + (getSkillFrontMatter(skillName)?.routes.length ?? 0),
+        0,
+      );
 
     expect(lines).toHaveLength(routeCount);
     expect(lines[0]).toContain('load_skills(["setup"])');
-    expect(lines.join('\n')).toContain('load_skills(["sourcing"])');
     expect(lines.join('\n')).not.toContain('find-people-by-company');
+  });
+
+  it('should leave subagent-only skills out of the main agent routing', () => {
+    const lines = buildRoutingLines();
+
+    expect(listSubagentOnlySkillNames().sort()).toEqual([
+      'ai-filter-enrich',
+      'sourcing',
+      'validate-profiles',
+    ]);
+    expect(lines).not.toContain('load_skills(["sourcing"])');
+    expect(lines).not.toContain('load_skills(["ai-filter-enrich"])');
+    expect(lines).not.toContain('load_skills(["validate-profiles"])');
   });
 
   it('should add a surface suffix at the {suffix} marker or at the end', () => {

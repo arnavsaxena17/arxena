@@ -22,7 +22,8 @@ const BODY_VALIDATION_PIPE = new ValidationPipe({
 });
 
 // Export or dedupe a project's Companies / People tab. There is no list.
-@Controller('outreach-tab')
+// The route is named for the verb so it cannot be confused with the read tool.
+@Controller('export-or-dedupe-project-tab')
 export class OutreachTabController {
   constructor(private readonly outreachTabTool: OutreachTabTool) {}
 

@@ -40,6 +40,8 @@ You import bulk data (CSV, Excel, spreadsheets, pasted tables) into **CRM record
 
 **Scope:** this skill is for CRM writes (`create_one_*`, `bulk_upsert`, …). It does **not** apply to Outreach Find / ephemeral Redis lists — use the **sourcing** skill’s **Write contract** (pass `projectId` on the search so the tab is written).
 
+**People are never written alone.** A Person must always have a Candidate: a Person without one has no candidate thread, no outreach stage and cannot be messaged. Import people with `upload_profiles_to_crm` (`projectId` + `candidates[]`), which writes the Person and the Candidate together; pass `peopleId` on a row to attach the Candidate to an existing Person. Never use `create_one_person` or `create_many_people` for people.
+
 ### Golden Rule: one code_interpreter run, not many tool calls
 
 For anything beyond a handful of rows (>~50), do the ENTIRE import inside a SINGLE `code_interpreter` execution. Do NOT loop `execute_tool` from chat: every chat tool call re-sends the whole conversation as new input tokens, so dozens of small writes explode cost. Inside the sandbox the loop runs server-side and the agent only sees one small summary.
@@ -53,7 +55,7 @@ The sandbox exposes a pre-bound `arxena` object (see the code-interpreter skill)
 **Before your first `code_interpreter` call**, use `learn_tools` at the LLM level (not inside the sandbox) to fetch the input schemas for every object you will create or update. For example, if importing companies, people, and opportunities:
 
 ```
-learn_tools(["create_one_company", "create_one_person", "create_one_opportunity"])
+learn_tools(["create_one_company", "upload_profiles_to_crm_to_crm", "create_one_opportunity"])
 ```
 
 This is free — it runs before the sandbox and does not add a code_interpreter round-trip. You will know the exact field names before writing any code. Do NOT call `arxena.call_tool('learn_tools', ...)` from inside the sandbox to learn schemas — that wastes a full sandbox round-trip per schema and pollutes the conversation context.

@@ -3,19 +3,29 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ArxChatAgentModule } from 'src/engine/core-modules/arx-chat/arx-chat-agent.module';
 import { TokenModule } from 'src/engine/core-modules/auth/token/token.module';
+import { CandidateSourcingModule } from 'src/engine/core-modules/candidate-sourcing/candidate-sourcing.module';
+import { JudgeModule } from 'src/engine/core-modules/judge/judge.module';
+import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
+import { OutreachCommandModule } from 'src/engine/core-modules/outreach-command/outreach-command.module';
 import { AgentTaskWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/agent-task-wake.job';
 import { CandidateWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/candidate-wake.job';
 import { DeliverResumedWhatsappTurnJob } from 'src/engine/core-modules/recruiter-agent/jobs/deliver-resumed-whatsapp-turn.job';
 import { RecruiterAgentTurnJob } from 'src/engine/core-modules/recruiter-agent/jobs/recruiter-agent-turn.job';
 import { AgentTaskListener } from 'src/engine/core-modules/recruiter-agent/listeners/agent-task.listener';
 import { CandidateNewsListener } from 'src/engine/core-modules/recruiter-agent/listeners/candidate-news.listener';
+import { CandidateCvFitmentListener } from 'src/engine/core-modules/recruiter-agent/listeners/candidate-cv-fitment.listener';
 import { AgentTaskWakeRecoveryService } from 'src/engine/core-modules/recruiter-agent/services/agent-task-wake-recovery.service';
 import { AgentTaskWakeService } from 'src/engine/core-modules/recruiter-agent/services/agent-task-wake.service';
 import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
+import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
 import { CandidateNewsService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news.service';
+import { CandidateScreeningService } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
+import { CandidateWakeRecoveryService } from 'src/engine/core-modules/recruiter-agent/services/candidate-wake-recovery.service';
 import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
+import { ProjectFitmentRubricService } from 'src/engine/core-modules/recruiter-agent/services/project-fitment-rubric.service';
 import { RecruiterAgentToolServiceImpl } from 'src/engine/core-modules/recruiter-agent/services/recruiter-agent-tool.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
+import { ScreeningPlanService } from 'src/engine/core-modules/recruiter-agent/services/screening-plan.service';
 import { RECRUITER_AGENT_TOOL_SERVICE_TOKEN } from 'src/engine/core-modules/tool-provider/constants/recruiter-agent-tool-service.token';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WhatsappAgentModule } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.module';
@@ -34,6 +44,12 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     WhatsappAgentModule,
     AiChatModule,
     TokenModule,
+    MeteredLlmModule,
+    // CandidateFitmentService writes fitment keys through OutreachTabService
+    // and reads the CV via CandidateDataService; the judge scores the rubric.
+    OutreachCommandModule,
+    CandidateSourcingModule,
+    JudgeModule,
     WorkspaceModificationsModule,
     TypeOrmModule.forFeature([UserWorkspaceEntity, WorkspaceEntity]),
   ],
@@ -43,7 +59,12 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     AgentTaskWakeRecoveryService,
     CandidateLaneService,
     CandidateNewsService,
+    CandidateScreeningService,
+    CandidateFitmentService,
+    CandidateWakeRecoveryService,
     HiringPlanService,
+    ProjectFitmentRubricService,
+    ScreeningPlanService,
     RecruiterAgentToolServiceImpl,
     {
       provide: RECRUITER_AGENT_TOOL_SERVICE_TOKEN,
@@ -51,11 +72,19 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     },
     AgentTaskListener,
     CandidateNewsListener,
+    CandidateCvFitmentListener,
     AgentTaskWakeJob,
     CandidateWakeJob,
     RecruiterAgentTurnJob,
     DeliverResumedWhatsappTurnJob,
   ],
-  exports: [RECRUITER_AGENT_TOOL_SERVICE_TOKEN, CandidateLaneService],
+  exports: [
+    RECRUITER_AGENT_TOOL_SERVICE_TOKEN,
+    CandidateLaneService,
+    CandidateScreeningService,
+    CandidateFitmentService,
+    ProjectFitmentRubricService,
+    ScreeningPlanService,
+  ],
 })
 export class RecruiterAgentModule {}

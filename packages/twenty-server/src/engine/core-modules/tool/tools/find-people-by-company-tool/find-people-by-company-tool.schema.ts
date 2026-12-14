@@ -19,7 +19,7 @@ export const FindPeopleByCompanyInputZodSchema = z.object({
           .string()
           .optional()
           .describe(
-            'Row id of this company on the Companies tab (from get_outreach_tab). When set with projectId, the found people are linked to that row and its "People found" column is updated, including when nobody is found.',
+            'Row id of this company on the Companies tab (from read_project_people). When set with projectId, the found people are linked to that row and its "People found" column is updated, including when nobody is found.',
           ),
         name: z
           .string()
@@ -90,7 +90,7 @@ export const FindPeopleByCompanyInputZodSchema = z.object({
     .min(1)
     .default(['CEO', 'Managing Director', 'Founder'])
     .describe(
-      'Roles the user asked for, in their words (CEO, MD, managing director, founder, owner, CFO, ...). Each is classified by the job-title taxonomy service, which supplies the matching titles. Pass every role the user named.',
+      'Roles the user asked for, in their words (CEO, MD, managing director, founder, owner, CFO, ...). Each is classified by the job-title taxonomy service, which supplies the matching titles. Pass every role the user named. A grade word is not a role: "Customer Service Executive" is the customer service function at an individual-contributor grade, not a leadership role.',
     ),
   criteria: z
     .array(z.string().min(1).max(200))

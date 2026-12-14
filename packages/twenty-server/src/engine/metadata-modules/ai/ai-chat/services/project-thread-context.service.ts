@@ -2,12 +2,17 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
 import { getCandidateConversationStatusDefinition } from 'twenty-shared/arx';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 const MAX_OPEN_TASKS = 20;
 const MAX_BRIEF_LENGTH = 2_000;
+
+// The desk thread is not tied to a job, so ad hoc work lands in this project
+const DESK_PROJECT_NAME = 'Desk';
+const DESK_PROJECT_DESCRIPTION =
+  'Desk search project — general ad-hoc searches (people and companies) that are not tied to a specific hiring project land here.';
 
 type ProjectRow = {
   id: string;
@@ -46,6 +51,74 @@ export class ProjectThreadContextService {
       );
 
     return rows[0]?.projectId ?? null;
+  }
+
+  // The desk thread is not tied to a job, but every search tool needs a project
+  // to write its tab. Ad hoc work goes to the workspace's Desk project, created
+  // on first use so the agent never has to ask which project a one-off lookup
+  // belongs to.
+  async getOrCreateDeskProjectId(
+    workspaceId: string,
+    recruiterId?: string | null,
+  ): Promise<string | null> {
+    const schema = getWorkspaceSchemaName(workspaceId);
+
+    try {
+      const existing = await this.findDeskProjectId(schema);
+
+      if (existing) {
+        return existing;
+      }
+
+      return await this.dataSource.transaction(async (manager) => {
+        // Two turns can arrive together on a fresh workspace; the lock keeps
+        // them from creating two Desk projects.
+        await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+          `desk-project:${workspaceId}`,
+        ]);
+
+        const raced = await this.findDeskProjectId(schema, manager);
+
+        if (raced) {
+          return raced;
+        }
+
+        // A project with no recruiter cannot start a candidate chat: the chat
+        // resolves its sender from recruiterId and fails with "Workspace member
+        // not found for job". Stamp the member who triggered the turn.
+        const created: Array<{ id: string }> = await manager.query(
+          `INSERT INTO "${schema}"."_project"
+             (name, description, "isActive", "recruiterId", "createdBySource", "updatedBySource")
+           VALUES ($1, $2, true, $3, 'AGENT', 'AGENT')
+           RETURNING id`,
+          [DESK_PROJECT_NAME, DESK_PROJECT_DESCRIPTION, recruiterId ?? null],
+        );
+
+        return created[0]?.id ?? null;
+      });
+    } catch (error) {
+      // A missing desk project should degrade the turn, not fail it
+      this.logger.warn(
+        `Desk project lookup failed for ${workspaceId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+
+      return null;
+    }
+  }
+
+  private async findDeskProjectId(
+    schema: string,
+    manager?: EntityManager,
+  ): Promise<string | null> {
+    const runner = manager ?? this.dataSource;
+    const rows: Array<{ id: string }> = await runner.query(
+      `SELECT id FROM "${schema}"."_project"
+       WHERE lower(name) = lower($1) AND "deletedAt" IS NULL
+       ORDER BY "createdAt" ASC LIMIT 1`,
+      [DESK_PROJECT_NAME],
+    );
+
+    return rows[0]?.id ?? null;
   }
 
   async buildProjectBrief(
@@ -149,7 +222,46 @@ export class ProjectThreadContextService {
       .sort((left, right) => right.rank - left.rank)
       .map((entry) => entry.text);
 
-    return `Candidates on this project: ${total}. By conversation status: ${counts.join('; ')}.`;
+    const fitment = await this.summariseFitment(schema, projectId);
+
+    return (
+      `Candidates on this project: ${total}. By conversation status: ${counts.join('; ')}.` +
+      (fitment ? ` ${fitment}` : '')
+    );
+  }
+
+  // Fitment drift, so the brief shows a candidate who fell below the bar
+  // without needing a wake. A row with no score is not counted.
+  private async summariseFitment(
+    schema: string,
+    projectId: string,
+  ): Promise<string | null> {
+    const rows: Array<{ outcome: string | null; count: string }> =
+      await this.dataSource.query(
+        `SELECT "otherFields"->>'fitmentOutcome' AS outcome, COUNT(*)::text AS count
+         FROM "${schema}"."_candidate"
+         WHERE "projectId" = $1 AND "deletedAt" IS NULL
+           AND "otherFields"->>'fitmentOutcome' IN ('pass', 'unknown', 'fail')
+         GROUP BY 1`,
+        [projectId],
+      );
+
+    if (rows.length === 0) {
+      return null;
+    }
+
+    const byOutcome = new Map(
+      rows.map((row) => [row.outcome, Number(row.count)]),
+    );
+    const parts = ['pass', 'unknown', 'fail']
+      .map((outcome) => {
+        const count = byOutcome.get(outcome) ?? 0;
+
+        return count > 0 ? `${count} ${outcome}` : null;
+      })
+      .filter((part): part is string => part !== null);
+
+    return parts.length > 0 ? `Fitment: ${parts.join(' / ')}.` : null;
   }
 
   private async findOpenTasks(

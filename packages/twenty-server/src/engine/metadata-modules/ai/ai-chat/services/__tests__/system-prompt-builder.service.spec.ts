@@ -88,7 +88,6 @@ describe('SystemPromptBuilderService', () => {
           timezone: 'America/New_York',
         },
         workspaceInstructions: 'Always reply in French',
-        includeBrowsingContext: true,
       });
 
       expect(result).toContain('## Context');
@@ -96,7 +95,8 @@ describe('SystemPromptBuilderService', () => {
       expect(result).not.toContain('## Workspace Instructions');
       expect(result).toContain('Always reply in French');
       expect(result).toContain('User: John Doe');
-      expect(result).toContain('<browsing_context>');
+      // The browsing-context tag is no longer injected into the context section
+      expect(result).not.toContain('<browsing_context>');
       expect(result).not.toContain('LinkedIn (Unipile)');
     });
   });
@@ -143,16 +143,11 @@ describe('SystemPromptBuilderService', () => {
       const service = buildService();
       const prompt = service.buildFullPrompt([], [], ['search_help_center']);
 
-      expect(prompt).toContain('Plan → Skill → Learn → Execute');
-      expect(prompt).toContain('load_skills(["sourcing"])');
-      expect(prompt).toContain('load_skills(["setup"])');
-      expect(prompt).toContain('load_skills(["org-structure-insights"])');
-      expect(prompt).toContain('highlight_org_chart');
-      expect(prompt).toContain('Destination verbs');
-      expect(prompt).not.toContain('Category `ARXENA`');
-      expect(prompt).not.toContain('Category `EXTERNAL_MCP`');
-      expect(prompt).toContain('ask_questions');
-      expect(prompt).toContain('[[record:');
+      // CORE is the search-core stub; the routing lines live in the skills
+      expect(prompt).toContain(CHAT_SYSTEM_PROMPTS.CORE);
+      expect(prompt).toContain('## In-app Ask AI');
+      expect(prompt).toContain('## Asking the user questions');
+      expect(prompt).toContain('Record References');
       expect(prompt).not.toContain(CHAT_SYSTEM_PROMPTS.MCP_TRANSPORT);
     });
 
@@ -191,6 +186,8 @@ describe('SystemPromptBuilderService', () => {
       // WhatsApp has no page, so the agent must never ask for one to be opened
       expect(whatsappPrompt).toContain('### No page, no browsing context');
       expect(whatsappPrompt).toContain('Never say "open the project"');
+      // Record-reference markup is an in-app affordance; WhatsApp shows it raw
+      expect(whatsappPrompt).toContain('No record references');
       expect(inAppPrompt).not.toContain('### No page, no browsing context');
       // The channel section is additive: everything else is still there
       expect(whatsappPrompt).toContain(CHAT_SYSTEM_PROMPTS.CORE);
@@ -206,17 +203,18 @@ describe('SystemPromptBuilderService', () => {
         new Set(['code_interpreter']),
       );
 
-      expect(section).toContain('find_many');
-      expect(section).toContain('companies');
+      // Only the Arxena section is emitted; CRUD/action categories are dropped
+      expect(section).toContain('People and company search');
       expect(section).toContain('Names come from the loaded skill');
-      expect(section).not.toContain('prospecting');
+      expect(section).not.toContain('Database Tools (CRUD operations)');
+      expect(section).not.toContain('Action Tools');
       expect(section).not.toContain('`code_interpreter`');
       expect(section).not.toContain('inputSchema');
     });
   });
 
   describe('buildToolCatalogSection', () => {
-    it('puts categories in prompt order and drops empty ones', () => {
+    it('emits only the Arxena category and drops the rest', () => {
       const service = buildService();
       const externalTools = Array.from({ length: 16 }, (_, index) => ({
         name: `postman__tool_${index}`,
@@ -233,96 +231,27 @@ describe('SystemPromptBuilderService', () => {
 
       expect(section).toContain('### Pre-loaded Tools');
       expect(section).toContain('### How to Use Tools');
-
-      const crudIndex = section.indexOf('Database Tools (CRUD operations)');
-      const arxenaIndex = section.indexOf('People and company search');
-      const actionIndex = section.indexOf('Action Tools');
-      const externalIndex = section.indexOf('Connected apps');
-
-      expect(crudIndex).toBeLessThan(arxenaIndex);
-      expect(arxenaIndex).toBeLessThan(actionIndex);
-      expect(actionIndex).toBeLessThan(externalIndex);
+      expect(section).toContain('People and company search');
+      expect(section).not.toContain('Database Tools (CRUD operations)');
+      expect(section).not.toContain('Action Tools');
+      expect(section).not.toContain('Connected apps');
       expect(section).not.toContain('Workflow Tools');
       expect(section).not.toContain('Webhook Tools');
     });
 
-    it('lists CRUD operations once, the grammar with an example, and a standalone tool', () => {
+    it('lists pre-loaded tools and points other tools at learn_tools', () => {
       const service = buildService();
-      const standaloneCrudTool = {
-        ...crudCompany,
-        name: 'search_records',
-        objectName: undefined,
-        operation: undefined,
-      };
 
       const section = service.buildToolCatalogSection(
-        [
-          crudCompany,
-          {
-            ...crudCompany,
-            name: 'find_one_company',
-            operation: 'find_one',
-          },
-          {
-            ...crudCompany,
-            name: 'delete_many_companies',
-            operation: 'delete_many',
-          },
-          standaloneCrudTool,
-        ],
-        ['search_records'],
+        [crudCompany, arxenaSearch],
+        ['search_help_center'],
       );
 
-      expect(section.match(/- `find_many_\{object\}`/g)).toHaveLength(1);
-      expect(section.match(/- `companies`/g)).toHaveLength(1);
-      expect(section).toContain(
-        'e.g. `find_many_companies` / `find_one_company`',
-      );
-      expect(section).toContain('- `search_records` ✓');
-    });
-  });
-
-  describe('large category summaries', () => {
-    const buildExternalTool = (
-      slug: string,
-      index: number,
-    ): ToolIndexEntry => ({
-      name: `${slug}__tool_${index}`,
-      label: `${slug} ${index}`,
-      description: 'external tool',
-      category: ToolCategory.EXTERNAL_MCP,
-      executionRef: { kind: 'static', toolId: `${slug}__tool_${index}` },
-    });
-
-    it('should summarize connected servers instead of listing every external tool', () => {
-      const service = buildService();
-      const externalTools = [
-        ...Array.from({ length: 20 }, (_, index) =>
-          buildExternalTool('postman', index),
-        ),
-        ...Array.from({ length: 3 }, (_, index) =>
-          buildExternalTool('unipile', index),
-        ),
-      ];
-
-      const section = service.buildMcpCompactToolCatalogSection(
-        externalTools,
-        [],
-      );
-
-      expect(section).toContain('`postman` (20 tools)');
-      expect(section).toContain('get_tool_catalog({server: "unipile"})');
-      expect(section).not.toContain('`postman__tool_0`');
-    });
-
-    it('should keep listing tool names for small categories', () => {
-      const service = buildService();
-      const section = service.buildMcpCompactToolCatalogSection(
-        [buildExternalTool('unipile', 0)],
-        [],
-      );
-
-      expect(section).toContain('`unipile__tool_0`');
+      expect(section).toContain('- `search_help_center` ✓');
+      expect(section).toContain('learn_tools({toolNames: ["tool_name"]})');
+      expect(section).toContain('execute_tool({toolName: "tool_name"');
+      // The Arxena section names the skill, never the individual tool
+      expect(section).not.toContain('`search_people_api`');
     });
   });
 
@@ -356,9 +285,8 @@ describe('SystemPromptBuilderService', () => {
         excludeTools: new Set(['code_interpreter', 'http_request']),
       });
 
-      expect(instructions).toContain('Plan → Skill → Learn → Execute');
+      expect(instructions).toContain(CHAT_SYSTEM_PROMPTS.CORE);
       expect(instructions).toContain('load_skills');
-      expect(instructions).toContain('search');
       expect(instructions).toContain('setup');
       expect(instructions).toContain('People and company search');
       expect(instructions).not.toContain('Category `ARXENA`');
@@ -368,6 +296,36 @@ describe('SystemPromptBuilderService', () => {
       expect(instructions).not.toContain('## In-app Ask AI');
       expect(instructions).not.toContain('[[record:');
       expect(instructions).not.toContain('<browsing_context>');
+    });
+
+    it('leaves subagent-only skills out of the skill catalog', async () => {
+      const service = buildService({
+        toolRegistry: {
+          buildToolIndex: jest.fn().mockResolvedValue([]),
+        },
+        skillService: {
+          findAllFlatSkills: jest.fn().mockResolvedValue([
+            {
+              name: 'sourcing',
+              label: 'Sourcing',
+              description: 'Source companies and people',
+            },
+            {
+              name: 'setup',
+              label: 'Setup',
+              description: 'Campaign setup',
+            },
+          ]),
+        },
+      });
+
+      const instructions = await service.buildMcpInstructions({
+        workspaceId: 'workspace-1',
+        roleId: 'role-1',
+      });
+
+      expect(instructions).toContain('- `setup`: Campaign setup');
+      expect(instructions).not.toContain('- `sourcing`: Source companies and people');
     });
   });
 });

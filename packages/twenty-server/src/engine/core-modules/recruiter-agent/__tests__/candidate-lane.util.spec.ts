@@ -8,6 +8,7 @@ import {
 import {
   buildWakeUpPrompt,
   findBookedSlotConflict,
+  getStageStartRefusal,
   isSlotOffered,
 } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
 
@@ -125,5 +126,34 @@ describe('isWakeableAgentTask', () => {
     ).toBe(false);
     expect(isWakeableAgentTask({ ...task, status: 'DONE' })).toBe(false);
     expect(isWakeableAgentTask({ ...task, dueAt: null })).toBe(false);
+  });
+});
+
+describe('getStageStartRefusal', () => {
+  it('should allow an open conversation', () => {
+    expect(
+      getStageStartRefusal({
+        candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT',
+        candidateFlags: { stopChat: false },
+      }),
+    ).toBeNull();
+  });
+
+  it('should refuse a stopped chat', () => {
+    expect(
+      getStageStartRefusal({
+        candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT',
+        candidateFlags: { stopChat: true },
+      }),
+    ).toBe('stopped');
+  });
+
+  it('should refuse a closed conversation even when the chat is not stopped', () => {
+    expect(
+      getStageStartRefusal({
+        candConversationStatus: 'CANDIDATE_OPTED_OUT',
+        candidateFlags: { stopChat: false },
+      }),
+    ).toBe('closed');
   });
 });

@@ -9,6 +9,7 @@ import {
 } from 'src/engine/core-modules/record-crud/exceptions/record-crud.exception';
 import { CommonApiContextBuilderService } from 'src/engine/core-modules/record-crud/services/common-api-context-builder.service';
 import { type UpsertManyRecordsParams } from 'src/engine/core-modules/record-crud/types/upsert-many-records-params.type';
+import { applyProjectRecruiterDefault } from 'src/engine/core-modules/record-crud/utils/apply-project-recruiter-default.util';
 import { getRecordDisplayName } from 'src/engine/core-modules/record-crud/utils/get-record-display-name.util';
 import { isFreshlyCreatedRecord } from 'src/engine/core-modules/record-crud/utils/is-freshly-created-record.util';
 import { removeUndefinedFromRecord } from 'src/engine/core-modules/record-crud/utils/remove-undefined-from-record.util';
@@ -52,7 +53,11 @@ export class UpsertManyRecordsService {
       }
 
       const cleanedRecords = objectRecords.map((record) => ({
-        ...removeUndefinedFromRecord(record),
+        ...applyProjectRecruiterDefault(
+          objectName,
+          removeUndefinedFromRecord(record),
+          authContext,
+        ),
         ...(isDefined(params.createdBy) && { createdBy: params.createdBy }),
       }));
 

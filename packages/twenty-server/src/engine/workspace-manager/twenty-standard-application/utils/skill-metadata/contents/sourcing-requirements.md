@@ -12,7 +12,7 @@ Settle the brief before the first search, with as few questions as the request a
 - **Destination** (the project; it is in the browsing context).
 - **Assumptions**: the defaults you chose. Say them to the user in one line.
 - **Data sources**: which sources the user lets this run use (below).
-- For a role at a set of companies, also: **persona** (`sales`: decision-makers to sell to; `exec_search`: candidates or the incumbent) and **target type** (`decision_maker`, `incumbent`, `candidate_pool`). Decide both from the wording; ask only when a wrong guess would waste the run.
+- For a role at a set of companies, also: **persona** (`sales`: decision-makers to sell to; `exec_search`: candidates or the incumbent) and **target type** (`decision_maker`, `incumbent`, `candidate_pool`). Decide both from the wording; ask only when a wrong guess would waste the run. `candidate_pool` means the named company is the client, so the pool is its peers, not its own staff.
 
 State the brief in a few lines, ask only what is missing in one batch (at most four questions, each with a recommended option; free text is always allowed), then call `get_sourcing_ledger` with `brief` so the final report can quote it. `brief` is an object (`requestType`, `target`, `who`, `criteria`, `geography`, `capsUsd`, `coverage`, `universe`, `queries`, `assumptions`, `persona`, `targetType`, `roles`, `ladder`, `sources`, `confidential`); a plain prose string is also accepted as `briefText`. A later `brief` is merged over the latest one: pass only what changed.
 
@@ -29,7 +29,7 @@ Ask coverage and its run cap as one question; they replace the target count on a
 
 ### Data sources
 
-Ask once, at the start, in the same `ask_questions` batch: "Which data sources should I use for this search?" Multi-select, with cost and speed on each option. Offer only sources whose tool is in the catalog (the workspace's provider flags switch the rest off), and a LinkedIn account only when one is connected. Two or three options are enough; never list a source you cannot call. Pre-select the last run's choice (`brief.sources` from `get_sourcing_ledger`); the first time, pre-select the Arxena index, Bright Data and Google search.
+Ask once, at the start, with `ask_question` (the parent asks; a subagent gets the answer in its `task`): "Which data sources should I use for this search?" Multi-select, with cost and speed on each option. Offer only sources whose tool is in the catalog (the workspace's provider flags switch the rest off), and a LinkedIn account only when one is connected. Two or three options are enough; never list a source you cannot call. Pre-select the last run's choice (`brief.sources` from `get_sourcing_ledger`); the first time, pre-select the Arxena index, Bright Data and Google search.
 
 | Option | Key | Companies | People | Cost / speed |
 | --- | --- | --- | --- | --- |
@@ -53,6 +53,9 @@ Write the plan questions only from the "What each source can filter on" table in
 | Role plus an industry and country | "MD/CEO/heads of operations and manufacturing of glass manufacturing companies in India" | Company-first, with an exhaustive-or-top-N scope question: a named industry in a named country is a universe | Sub-segments, size band, geography and coverage first; then sources and the budget. Do not recommend ~100 companies without an "all" option |
 | Population | "React engineers in Mumbai" | Current roles; the workspace HQ country when none is given | The count; the seniority band if the title spans levels |
 | Named role at named companies | "the CEO of each company" | Every role named and no others; up to three per company; the company's HQ country | Which roles, only for "leaders" or similar. Never which companies when the project has them |
+| A hire at a named client | "Head of HR at Luthra Group, reports to MD, Surat" | The client employs the role, so it is not the pool: build its peers (same industry, size band, region), confirm them, then `find_people_by_company` on the peers. `persona: "exec_search"`, `targetType: "candidate_pool"` | The peer set when the client is a group |
+| N hires of one role | "20 customer service executives" | A population, not a company lookup: `target: N`, `people`, one city. Never `find_people_by_company`, which returns one person per company × role | The city; the shift/language for a contact centre |
+| A company attribute the source cannot filter | "Series A startup" | A criterion, not a filter: search the industry and size band, then score the stage from the about or a web column | Nothing; say stage is scored |
 | Company list | "QSR restaurants in India" | Headquartered in the country; skip those already in the project's unexpired lists or the CRM | The unit and the count |
 | Scored list of about N | "60 multi-store Indian brands that run digital marketing" | Stated attributes are must-haves; the server's fitment threshold | Thresholds not stated and the evidence each is read from ("20 or more stores" from what); the caps, once; the count |
 | Look-alikes of seeds | "more like these" | The industry, size band and geography the seeds share | Which attributes, only if the seeds differ on them |
@@ -61,6 +64,14 @@ Write the plan questions only from the "What each source can filter on" table in
 ### Ambiguous terms
 
 Settle them with the intake gate above.
+
+### A title that is not the job
+
+When the user describes the work rather than the title ("their R&D is a marketing unit where customers get samples"), the title is a misnomer: search the function the work belongs to (marketing, application/technical services) and put the title and the background in `criteria`. Say you read it that way; never search the literal title and call the result the pool.
+
+### Several requirements in one message
+
+One project per role: a project carries one location, one reporting line and one hiring plan. Plan each funnel, then sequence the waves by location difficulty (metro first, small town last), not by client.
 
 ### Age, later checks, conflicts
 
@@ -73,3 +84,4 @@ Settle them with the intake gate above.
 ### Never ask
 
 The `projectId` when the context has it; which source to use; whether to run a column; which model; how many rows to preview.
+

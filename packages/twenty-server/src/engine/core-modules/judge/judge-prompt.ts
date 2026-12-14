@@ -1,3 +1,5 @@
+import { toFitmentPercent } from 'twenty-shared/arx';
+
 import { type FilterFieldSpec } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-contract';
 import {
   describeFitment,
@@ -153,7 +155,7 @@ export const computeFitmentColumns = ({
     result,
     values: {
       [FITMENT_OUTCOME_KEY]: result.outcome,
-      [FITMENT_SCORE_KEY]: Math.round(result.score * 100),
+      [FITMENT_SCORE_KEY]: toFitmentPercent(result.score),
       [FITMENT_REASON_KEY]:
         evidence === '' ? description : `${description}. ${evidence}`,
     },

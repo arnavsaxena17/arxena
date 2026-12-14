@@ -38,7 +38,7 @@ import { appendOutreachRawJsonColumns } from '@/outreach-home/components/record-
 import { OutreachAiColumnProgressBar } from '@/outreach-home/components/OutreachAiColumnProgressBar';
 import { OutreachAiViewBar } from '@/outreach-home/components/OutreachAiViewBar';
 import { type OutreachAiColumnRunProgress } from '@/outreach-home/constants/outreach-cache-realtime.constants';
-import { useSaveOutreachTargetsToCrm } from '@/outreach-home/hooks/useSaveOutreachTargetsToCrm';
+import { useSaveCompaniesToCrm } from '@/outreach-home/hooks/useSaveCompaniesToCrm';
 import { useOutreachAiTableView } from '@/outreach-home/hooks/useOutreachAiTableView';
 import { type OutreachTableView } from '@/outreach-home/constants/outreach-cache-realtime.constants';
 import { OutreachTableEmptyState } from '@/outreach-home/components/record-table/OutreachTableEmptyState';
@@ -234,7 +234,7 @@ export const OutreachCompaniesPanel = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedCompanyIds, setSelectedCompanyIds] = useState<string[]>([]);
-  const { isSaving, saveTargetsToCrm } = useSaveOutreachTargetsToCrm();
+  const { isSaving, saveCompaniesToCrm } = useSaveCompaniesToCrm();
   const {
     columnLayout,
     persistLayout,
@@ -522,8 +522,7 @@ export const OutreachCompaniesPanel = ({
         Icon={IconDatabase}
         disabled={isSaving}
         onClick={() => {
-          void saveTargetsToCrm({
-            target: 'companies',
+          void saveCompaniesToCrm({
             companyIds:
               selectedCompanyIds.length > 0 ? selectedCompanyIds : undefined,
           });

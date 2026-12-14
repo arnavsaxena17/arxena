@@ -4,6 +4,9 @@ import {
   isPersonKnownDoNotContact,
   matchCandidateByPersonIdentity,
   partitionSelectedPersonIds,
+  readFitmentOutcome,
+  readFitmentReason,
+  readFitmentScore,
 } from 'src/engine/core-modules/outreach-command/utils/outreach-selection-enrollment.util';
 
 describe('partitionSelectedPersonIds', () => {
@@ -32,7 +35,7 @@ describe('partitionSelectedPersonIds', () => {
 });
 
 describe('buildEnrollmentProfileRows', () => {
-  it('should map People-tab rows to the upload-profiles payload', () => {
+  it('should map People-tab rows to the upload-profiles-to-crm payload', () => {
     expect(
       buildEnrollmentProfileRows([
         {
@@ -69,6 +72,76 @@ describe('buildEnrollmentProfileRows', () => {
 
     expect(profile.title).toBe('');
     expect(profile.email).toBe('');
+  });
+
+  it('should carry the fitment that justified enrolling the row', () => {
+    const [profile] = buildEnrollmentProfileRows([
+      {
+        id: 'hash',
+        name: 'Rahul Sharma',
+        companyName: 'Modern Insulators',
+        linkedinUrl: 'https://linkedin.com/in/rahul-sharma',
+        fitmentOutcome: 'pass',
+        fitmentScore: 82,
+        fitmentReason: 'Kiln operations, 18 years',
+      },
+    ]);
+
+    expect(profile.fitmentOutcome).toBe('pass');
+    expect(profile.fitmentScore).toBe(82);
+    expect(profile.fitmentReason).toBe('Kiln operations, 18 years');
+  });
+
+  it('should not write fitment keys for an unscored row', () => {
+    const [profile] = buildEnrollmentProfileRows([
+      {
+        id: 'hash',
+        name: 'Unscored',
+        companyName: 'Acme',
+        linkedinUrl: 'https://linkedin.com/in/unscored',
+      },
+    ]);
+
+    expect(profile).not.toHaveProperty('fitmentOutcome');
+    expect(profile).not.toHaveProperty('fitmentScore');
+    expect(profile).not.toHaveProperty('fitmentReason');
+  });
+});
+
+describe('readFitment*', () => {
+  it('should read the camelCase keys the judge writes', () => {
+    const otherFields = {
+      fitmentOutcome: 'pass',
+      fitmentScore: 71,
+      fitmentReason: 'plant head',
+    };
+
+    expect(readFitmentOutcome(otherFields)).toBe('pass');
+    expect(readFitmentScore(otherFields)).toBe(71);
+    expect(readFitmentReason(otherFields)).toBe('plant head');
+  });
+
+  it('should fall back to the snake_case spelling on older rows', () => {
+    const otherFields = {
+      fitment_outcome: 'fail',
+      fitment_score: 12,
+      fitment_reason: 'no plant exposure',
+    };
+
+    expect(readFitmentOutcome(otherFields)).toBe('fail');
+    expect(readFitmentScore(otherFields)).toBe(12);
+    expect(readFitmentReason(otherFields)).toBe('no plant exposure');
+  });
+
+  it('should return undefined when the row was never scored', () => {
+    expect(readFitmentOutcome({})).toBeUndefined();
+    expect(readFitmentScore({})).toBeUndefined();
+    expect(readFitmentReason({})).toBeUndefined();
+  });
+
+  it('should read a legacy 0..1 score as a percentage so it ranks with a new one', () => {
+    expect(readFitmentScore({ fitmentScore: 0.71 })).toBe(71);
+    expect(readFitmentScore({ fitment_score: 0.12 })).toBe(12);
   });
 });
 

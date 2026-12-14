@@ -73,7 +73,7 @@ describe('GTM outreach workflow graphs', () => {
     }
   });
 
-  it('keeps upload-profiles on Find people by company', () => {
+  it('keeps upload-profiles-to-crm on Find people by company', () => {
     const companySearch = OUTREACH_WORKFLOW_GRAPH_TEMPLATES.find(
       (graph) => graph.name === 'Find people by company',
     );
@@ -83,7 +83,7 @@ describe('GTM outreach workflow graphs', () => {
     expect(steps.some((step) => step.type === 'AI_FILTERING')).toBe(true);
   });
 
-  it('seeds Fetch & Save as a manual upload-profiles workflow', () => {
+  it('seeds Fetch & Save as a manual upload-profiles-to-crm workflow', () => {
     const fetchAndSave = OUTREACH_WORKFLOW_GRAPH_TEMPLATES.find(
       (graph) => graph.name === 'Add people',
     );

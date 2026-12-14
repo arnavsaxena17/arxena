@@ -1,6 +1,5 @@
 import {
   ASK_QUESTION_TOOL_NAME,
-  ASK_QUESTIONS_TOOL_NAME,
   PROPOSE_TOOL_CALL_TOOL_NAME,
   REQUEST_FORM_TOOL_NAME,
 } from 'twenty-shared/ai';
@@ -14,8 +13,6 @@ import { type PausingTool } from 'src/engine/metadata-modules/ai/ai-agent-execut
 // delayed job, so nothing ever answers it
 export const PAUSING_TOOLS: ReadonlyMap<string, PausingTool> = new Map([
   [ASK_QUESTION_TOOL_NAME, ASK_QUESTION_PAUSING_TOOL],
-  // No longer offered, but calls asked before can still be answered or closed
-  [ASK_QUESTIONS_TOOL_NAME, ASK_QUESTION_PAUSING_TOOL],
   [PROPOSE_TOOL_CALL_TOOL_NAME, PROPOSE_TOOL_CALL_PAUSING_TOOL],
   [REQUEST_FORM_TOOL_NAME, REQUEST_FORM_PAUSING_TOOL],
 ]);

@@ -1842,6 +1842,12 @@ export interface Project {
   name: string;
   id: string;
   recruiterId: string;
+  // Who created the project. Used as the sender when recruiterId is unset.
+  createdBy?: {
+    source?: string | null;
+    workspaceMemberId?: string | null;
+    name?: string | null;
+  } | null;
   companyDetails?: string;
   jobLocation: string;
   jobCode: string;

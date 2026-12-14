@@ -6,7 +6,7 @@ import {
 import { type InputSchema } from 'twenty-shared/workflow';
 
 describe('applyOutreachNativeLogicFunctionInputSchema', () => {
-  const leftoverUploadProfilesSchema: InputSchema = [
+  const leftoverUploadProfilesToCrmSchema: InputSchema = [
     {
       type: 'object',
       properties: {
@@ -20,10 +20,10 @@ describe('applyOutreachNativeLogicFunctionInputSchema', () => {
     },
   ];
 
-  it('keeps project, company, people, candidate, and limit for upload-profiles', () => {
+  it('keeps project, company, people, candidate, and limit for upload-profiles-to-crm', () => {
     const result = applyOutreachNativeLogicFunctionInputSchema(
-      'upload-profiles',
-      leftoverUploadProfilesSchema,
+      'upload-profiles-to-crm',
+      leftoverUploadProfilesToCrmSchema,
     );
 
     expect(Object.keys(result?.[0].properties ?? {})).toEqual([
@@ -135,9 +135,9 @@ describe('applyOutreachNativeLogicFunctionInputSchema', () => {
     expect(
       applyOutreachNativeLogicFunctionInputSchema(
         'some-custom-logic-function',
-        leftoverUploadProfilesSchema,
+        leftoverUploadProfilesToCrmSchema,
       ),
-    ).toBe(leftoverUploadProfilesSchema);
+    ).toBe(leftoverUploadProfilesToCrmSchema);
   });
 
   it('hides data source and account ID and keeps limit last for search-people', () => {

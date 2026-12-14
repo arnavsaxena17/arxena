@@ -23,7 +23,7 @@ describe('sourcing source guard', () => {
     expect(sourceKeyOfTool('find_people_by_company')).toBeUndefined();
     expect(sourceKeyOfTool('resolve_company_from_raw_name')).toBeUndefined();
     expect(
-      sourceRefusalFor('get_outreach_tab', ['bright-data']),
+      sourceRefusalFor('read_project_people', ['bright-data']),
     ).toBeUndefined();
   });
 

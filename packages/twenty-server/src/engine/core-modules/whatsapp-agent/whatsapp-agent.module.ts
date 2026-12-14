@@ -9,6 +9,7 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
 import { AiModelsModule } from 'src/engine/metadata-modules/ai/ai-models/ai-models.module';
 
 import { AgentMessageLogService } from './agent-message-log.service';
+import { DeliverWhatsappTurnJob } from './jobs/deliver-whatsapp-turn.job';
 import { WhatsappAgentRouterService } from './whatsapp-agent-router.service';
 import { WhatsappAgentService } from './whatsapp-agent.service';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
@@ -30,6 +31,7 @@ import { WhatsappPhoneBindingService } from './whatsapp-phone-binding.service';
     WhatsappAgentService,
     WhatsappPhoneBindingService,
     WhatsappPhoneBindingResolver,
+    DeliverWhatsappTurnJob,
   ],
   exports: [
     WhatsappAgentService,

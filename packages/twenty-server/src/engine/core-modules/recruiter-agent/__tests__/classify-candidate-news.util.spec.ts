@@ -1,3 +1,5 @@
+import { renderCandidateLaneEvent } from 'twenty-shared/arx';
+
 import { classifyCandidateNews } from 'src/engine/core-modules/recruiter-agent/utils/classify-candidate-news.util';
 
 const base = {
@@ -11,21 +13,24 @@ const base = {
 
 describe('classifyCandidateNews', () => {
   it('should note interest without starting a turn', () => {
-    expect(
-      classifyCandidateNews(base, {
-        ...base,
-        candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT',
-      }),
-    ).toEqual([
-      {
-        kind: 'note',
-        line: 'Asha Rao (candidateId: c1) is now "Interested Screening Pending" (CANDIDATE_IS_KEEN_TO_CHAT).',
-      },
-    ]);
+    const events = classifyCandidateNews(base, {
+      ...base,
+      candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT',
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'status',
+      attention: 'note',
+      candidateId: 'c1',
+      projectId: 'p1',
+      status: 'CANDIDATE_IS_KEEN_TO_CHAT',
+      previousStatus: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
+    });
   });
 
   it('should start a turn with the question when the candidate needs the recruiter', () => {
-    const news = classifyCandidateNews(base, {
+    const events = classifyCandidateNews(base, {
       ...base,
       candConversationStatus: 'CANDIDATE_HAS_QUESTION_FOR_RECRUITER',
       candidateFlags: {
@@ -37,13 +42,19 @@ describe('classifyCandidateNews', () => {
       },
     });
 
-    expect(news).toHaveLength(1);
-    expect(news[0].kind).toBe('turn');
-    expect(news[0].line).toContain('Is the salary negotiable?');
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'question_asked',
+      attention: 'turn',
+      question: 'Is the salary negotiable?',
+    });
+    expect(renderCandidateLaneEvent(events[0])).toContain(
+      'Is the salary negotiable?',
+    );
   });
 
-  it('should start a turn with the time when an interview is scheduled', () => {
-    const news = classifyCandidateNews(base, {
+  it('should start a turn with the slot when an interview is scheduled', () => {
+    const events = classifyCandidateNews(base, {
       ...base,
       candConversationStatus: 'INTERVIEW_SCHEDULED',
       candidateFlags: {
@@ -57,8 +68,11 @@ describe('classifyCandidateNews', () => {
       },
     });
 
-    expect(news[0].kind).toBe('turn');
-    expect(news[0].line).toContain('2026-12-15T05:30:00.000Z');
+    expect(events[0]).toMatchObject({
+      kind: 'interview_booked',
+      attention: 'turn',
+      slot: { start: '2026-12-15T05:30:00.000Z', timeZone: 'Asia/Kolkata' },
+    });
   });
 
   it('should start a turn when screening is complete', () => {
@@ -66,8 +80,17 @@ describe('classifyCandidateNews', () => {
       classifyCandidateNews(base, {
         ...base,
         candConversationStatus: 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
-      })[0].kind,
-    ).toBe('turn');
+      })[0],
+    ).toMatchObject({ kind: 'status', attention: 'turn' });
+  });
+
+  it('should report an opt-out as its own kind', () => {
+    expect(
+      classifyCandidateNews(base, {
+        ...base,
+        candConversationStatus: 'CANDIDATE_OPTED_OUT',
+      })[0],
+    ).toMatchObject({ kind: 'opted_out', attention: 'note' });
   });
 
   it('should stay quiet for statuses that are only noise', () => {
@@ -81,5 +104,98 @@ describe('classifyCandidateNews', () => {
 
   it('should report nothing when no watched value changed', () => {
     expect(classifyCandidateNews(base, { ...base })).toEqual([]);
+  });
+
+  it('should give the same fact the same event id', () => {
+    const after = {
+      ...base,
+      candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT' as const,
+    };
+
+    expect(classifyCandidateNews(base, after)[0].eventId).toBe(
+      classifyCandidateNews(base, after)[0].eventId,
+    );
+  });
+});
+
+describe('classifyCandidateNews on a fitment move', () => {
+  const scored = (
+    outcome: 'pass' | 'fail' | 'unknown',
+    score: number,
+    stage: string,
+    reason?: string,
+  ) => ({
+    ...base,
+    otherFields: {
+      fitmentOutcome: outcome,
+      fitmentScore: score,
+      fitmentStage: stage,
+      ...(reason && { fitmentReason: reason }),
+    },
+  });
+
+  it('should note a score that moved inside the same outcome', () => {
+    const events = classifyCandidateNews(
+      scored('pass', 62, 'snapshot'),
+      scored('pass', 81, 'profile'),
+    );
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'fitment',
+      attention: 'note',
+      fitment: {
+        outcome: 'pass',
+        score: 81,
+        previousOutcome: 'pass',
+        previousScore: 62,
+        stage: 'profile',
+      },
+    });
+  });
+
+  it('should start a turn when the outcome flips', () => {
+    const events = classifyCandidateNews(
+      scored('pass', 81, 'profile'),
+      scored('fail', 40, 'cv', 'CV shows no plant experience'),
+    );
+
+    expect(events[0]).toMatchObject({ kind: 'fitment', attention: 'turn' });
+    expect(renderCandidateLaneEvent(events[0])).toContain(
+      'CV shows no plant experience',
+    );
+  });
+
+  it('should start a turn when an unknown becomes a pass', () => {
+    expect(
+      classifyCandidateNews(
+        scored('unknown', 50, 'snapshot'),
+        scored('pass', 90, 'conversation'),
+      )[0],
+    ).toMatchObject({ kind: 'fitment', attention: 'turn' });
+  });
+
+  it('should stay quiet when the first score lands', () => {
+    expect(classifyCandidateNews(base, scored('pass', 81, 'profile'))).toEqual(
+      [],
+    );
+  });
+
+  it('should stay quiet when the score is unchanged', () => {
+    expect(
+      classifyCandidateNews(
+        scored('pass', 81, 'profile'),
+        scored('pass', 81, 'profile'),
+      ),
+    ).toEqual([]);
+  });
+
+  it('should read a legacy 0..1 score as a percentage', () => {
+    const events = classifyCandidateNews(
+      { ...base, otherFields: { fitmentOutcome: 'pass', fitmentScore: 0.62 } },
+      scored('pass', 81, 'profile'),
+    );
+
+    expect(events[0].fitment?.previousScore).toBe(62);
   });
 });

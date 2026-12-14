@@ -9,6 +9,7 @@ import {
 } from 'src/engine/core-modules/record-crud/exceptions/record-crud.exception';
 import { CommonApiContextBuilderService } from 'src/engine/core-modules/record-crud/services/common-api-context-builder.service';
 import { type UpsertRecordParams } from 'src/engine/core-modules/record-crud/types/upsert-record-params.type';
+import { applyProjectRecruiterDefault } from 'src/engine/core-modules/record-crud/utils/apply-project-recruiter-default.util';
 import { removeUndefinedFromRecord } from 'src/engine/core-modules/record-crud/utils/remove-undefined-from-record.util';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 
@@ -46,7 +47,11 @@ export class UpsertRecordService {
 
       // Clean undefined values from the record data (including nested composite fields)
       // This prevents validation errors for partial composite field inputs
-      const cleanedRecord = removeUndefinedFromRecord(objectRecord);
+      const cleanedRecord = applyProjectRecruiterDefault(
+        objectName,
+        removeUndefinedFromRecord(objectRecord),
+        authContext,
+      );
 
       // Use Common API with upsert flag - it handles conflict detection automatically
       const { results: upsertedRecord } =

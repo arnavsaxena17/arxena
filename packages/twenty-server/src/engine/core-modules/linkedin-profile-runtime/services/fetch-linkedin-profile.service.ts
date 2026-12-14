@@ -16,7 +16,7 @@ import {
 import { extractLinkedinProfileId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-profile-id.util';
 import { isValidLinkedInProviderId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-attendee-id.util';
 import { mapUnipileLinkedinProfile } from 'src/engine/core-modules/outreach-command/utils/map-unipile-linkedin-profile.util';
-import { toUploadProfilesPerson } from 'src/engine/core-modules/outreach-command/utils/normalize-upload-people.util';
+import { toUploadProfilesToCrmPerson } from 'src/engine/core-modules/outreach-command/utils/normalize-upload-people.util';
 import {
   findOutreachMockUnipileRawProfile,
   mapOutreachMockUnipileProfile,
@@ -285,7 +285,7 @@ export class FetchLinkedinProfileService {
       phones: mapped.phones,
     });
 
-    const person = toUploadProfilesPerson(mapped);
+    const person = toUploadProfilesToCrmPerson(mapped);
 
     return this.withStampedEnrichment({
       workspaceId,
@@ -318,7 +318,7 @@ export class FetchLinkedinProfileService {
 
     if (isDefined(fixture)) {
       const mapped = mapOutreachMockUnipileProfile(fixture);
-      const person = toUploadProfilesPerson({
+      const person = toUploadProfilesToCrmPerson({
         ...mapped,
         current_positions: mapped.experience,
       });
@@ -363,7 +363,7 @@ export class FetchLinkedinProfileService {
       phones: [] as string[],
       snapshot: `Mock profile for ${identifier}`,
     };
-    const person = toUploadProfilesPerson(mapped);
+    const person = toUploadProfilesToCrmPerson(mapped);
 
     return this.withStampedEnrichment({
       workspaceId,

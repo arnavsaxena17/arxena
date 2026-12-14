@@ -27,6 +27,9 @@ import {
   isPersonKnownDoNotContact,
   matchCandidateByPersonIdentity,
   partitionSelectedPersonIds,
+  readFitmentOutcome,
+  readFitmentReason,
+  readFitmentScore,
 } from 'src/engine/core-modules/outreach-command/utils/outreach-selection-enrollment.util';
 import {
   readPersonIdentity,
@@ -74,7 +77,7 @@ type ProjectRecord = ObjectLiteral & {
   experimentConfig?: string | null;
 };
 
-// upload-profiles is the same entry point the People tab's Enroll action uses.
+// upload-profiles-to-crm is the same entry point the People tab's Enroll action uses.
 const OUTREACH_ENROLLMENT_DATA_SOURCE = 'linkedin_search';
 const OUTREACH_ENROLLMENT_JOB_NAME = 'Outreach';
 // Enrollment is queued, so the request waits for the worker to create the
@@ -454,7 +457,7 @@ export class OutreachProjectOutreachControlService {
     // "Whole table": every enrolled, not-yet-started QUEUED candidate of the project
     startAllQueuedInProject?: boolean;
     // Only needed to enroll a selection the CRM has never seen: the queued
-    // upload-profiles job writes through the caller's token.
+    // upload-profiles-to-crm job writes through the caller's token.
     apiToken?: string;
     workspaceMemberId?: string;
     origin?: string;
@@ -679,7 +682,7 @@ export class OutreachProjectOutreachControlService {
 
   // Maps a People-tab hash selection onto enrolled Candidates: people who are
   // already Candidates resolve immediately, the rest are queued through
-  // upload-profiles and matched again until the worker creates them.
+  // upload-profiles-to-crm and matched again until the worker creates them.
   private async resolveAndEnrollSelectedPeople({
     workspaceId,
     projectId,
@@ -712,7 +715,7 @@ export class OutreachProjectOutreachControlService {
       return { ...nothingResolved, unenrolledPersonIds: [] };
     }
 
-    // The People cache is project-scoped, and upload-profiles writes through a
+    // The People cache is project-scoped, and upload-profiles-to-crm writes through a
     // caller token. Without either there is nothing to read and nothing to write.
     const canEnroll =
       isNonEmptyString(projectId) &&
@@ -741,6 +744,8 @@ export class OutreachProjectOutreachControlService {
       const row = rowById.get(personId);
 
       if (isDefined(row)) {
+        const otherFields = row.otherFields ?? {};
+
         selectedRows.push({
           id: row.id,
           name: row.name,
@@ -748,6 +753,9 @@ export class OutreachProjectOutreachControlService {
           companyName: row.companyName,
           linkedinUrl: row.linkedinUrl,
           email: row.email,
+          fitmentOutcome: readFitmentOutcome(otherFields),
+          fitmentScore: readFitmentScore(otherFields),
+          fitmentReason: readFitmentReason(otherFields),
         });
       } else {
         unknownPersonIds.push(personId);
@@ -778,7 +786,7 @@ export class OutreachProjectOutreachControlService {
         continue;
       }
 
-      // upload-profiles matches on the LinkedIn profile, so a row without one
+      // upload-profiles-to-crm matches on the LinkedIn profile, so a row without one
       // can never become a Candidate.
       if (!isNonEmptyString(row.name) || !isNonEmptyString(row.linkedinUrl)) {
         unenrollablePersonIds.push(row.id);

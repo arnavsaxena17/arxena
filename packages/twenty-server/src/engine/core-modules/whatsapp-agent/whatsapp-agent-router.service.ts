@@ -135,6 +135,76 @@ export class WhatsappAgentRouterService {
     return { threadId: deskThreadId, project: null, routedBy: 'desk' };
   }
 
+  // A command has no text to route on, so it applies to the thread the
+  // recruiter is in: the one waiting on them, else the last one they used.
+  async resolveCommandThread({
+    workspaceId,
+    userWorkspace,
+    recruiterId,
+  }: {
+    workspaceId: string;
+    userWorkspace: UserWorkspaceEntity;
+    recruiterId: string | null;
+  }): Promise<WhatsappRoute> {
+    const deskThreadId = await this.resolveDeskThread(
+      userWorkspace,
+      workspaceId,
+    );
+    const pending = await this.findThreadAwaitingAnswer({
+      workspaceId,
+      userWorkspaceId: userWorkspace.id,
+      deskThreadId,
+    });
+
+    if (pending) {
+      return {
+        threadId: pending.threadId,
+        project: pending.projectId
+          ? await this.findProject(workspaceId, pending.projectId)
+          : null,
+        routedBy: 'pending_question',
+      };
+    }
+
+    if (isNonEmpty(recruiterId)) {
+      const latest = await this.agentMessageLogService.findLatestForRecruiter(
+        workspaceId,
+        recruiterId,
+      );
+
+      if (
+        latest &&
+        isNonEmpty(latest.projectId) &&
+        Date.now() - new Date(latest.createdAt).getTime() < FOCUS_WINDOW_MS
+      ) {
+        return this.routeToProject({
+          workspaceId,
+          userWorkspace,
+          projectId: latest.projectId,
+          routedBy: 'focus',
+        });
+      }
+    }
+
+    return { threadId: deskThreadId, project: null, routedBy: 'desk' };
+  }
+
+  // The desk thread is the one without a project, kept at
+  // userWorkspace.whatsappActiveThreadId. A reset replaces it, so the pointer
+  // has to move with it.
+  async repointDeskThread({
+    userWorkspace,
+    threadId,
+  }: {
+    userWorkspace: UserWorkspaceEntity;
+    threadId: string;
+  }): Promise<void> {
+    await this.userWorkspaceRepository.update(userWorkspace.id, {
+      whatsappActiveThreadId: threadId,
+    });
+    userWorkspace.whatsappActiveThreadId = threadId;
+  }
+
   async routeToProject({
     workspaceId,
     userWorkspace,
@@ -238,7 +308,8 @@ export class WhatsappAgentRouterService {
   }): Promise<{ threadId: string; projectId: string | null } | null> {
     // Only threads WhatsApp can reach: the desk thread and project threads.
     // A wait_for_duration pause also sets pendingToolCallId, so the part type
-    // is checked too.
+    // is checked too. A proposed call parks the same way and is answered in
+    // words, so it routes back here as well.
     const rows: Array<{ id: string; projectId: string | null }> =
       await this.dataSource.query(
         `SELECT t.id, t."projectId" FROM core."agentChatThread" t
@@ -247,7 +318,8 @@ export class WhatsappAgentRouterService {
            AND (t.id = $3 OR t."projectId" IS NOT NULL)
            AND EXISTS (
              SELECT 1 FROM core."agentMessagePart" p
-             WHERE p."toolCallId" = t."pendingToolCallId" AND p.type LIKE '%ask_question%'
+             WHERE p."toolCallId" = t."pendingToolCallId"
+               AND (p.type LIKE '%ask_question%' OR p.type LIKE '%propose_tool_call%')
            )
          ORDER BY t."updatedAt" DESC LIMIT 1`,
         [userWorkspaceId, workspaceId, deskThreadId],

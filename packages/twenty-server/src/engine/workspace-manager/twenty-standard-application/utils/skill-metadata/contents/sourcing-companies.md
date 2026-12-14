@@ -33,7 +33,7 @@ The server dedupes on one key per row: domain, else LinkedIn company URL, else n
 
 - On Outreach Companies tab, a Find must write the tab before ending. Do not end on a chat-only list.
 - Present results with name, domain, industry, location, size, and source so the user can assess quality.
-- Save to CRM: `save_outreach_targets_to_crm` with `target: "companies"`.
+- Save to CRM: `save_companies_to_crm` with `projectId` (omit `companyIds` to save the whole tab).
 
 
 ## Places on a map
@@ -58,7 +58,7 @@ learn_tools({
     "fetch-and-upsert-local-businesses",
     "resolve_company_from_raw_name",
     "run_sourcing_query",
-    "get_outreach_tab"
+    "read_project_companies"
   ]
 })
 ```

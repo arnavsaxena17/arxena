@@ -34,7 +34,7 @@ describe('formatValueForLog', () => {
   it('keeps a long single-line value inline, since lifting recovers no lines', () => {
     const description = 'Ask the user when in doubt. '.repeat(30);
 
-    const text = formatValueForLog({ ask_questions: { description } });
+    const text = formatValueForLog({ ask_question: { description } });
 
     expect(text).not.toContain('printed below');
     expect(text).toContain(description.trim());

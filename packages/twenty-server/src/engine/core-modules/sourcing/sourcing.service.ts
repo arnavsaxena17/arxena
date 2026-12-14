@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { isNonEmptyString } from '@sniptt/guards';
 import { v4 } from 'uuid';
+import { toFitmentPercent } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 
 import {
@@ -112,6 +113,23 @@ const TOP_FAIL_REASONS = 3;
 
 const isSearchEvent = (event: SourcingLedgerEvent): event is SearchEvent =>
   event.kind === 'search';
+
+// The funnel's own vocabulary (sourcing-ledger.util.ts). A pass is qualified, a
+// fail is out, and an unknown is either still waiting for a profile or needs a
+// person to confirm it.
+const judgeOutcomeOf = (
+  verdict: JudgementOutcome,
+): 'qualified' | 'unknown' | 'to_confirm' | 'fail' => {
+  if (verdict.outcome === 'pass') {
+    return 'qualified';
+  }
+
+  if (verdict.outcome === 'fail') {
+    return 'fail';
+  }
+
+  return verdict.unknownKeys.length > 0 ? 'to_confirm' : 'unknown';
+};
 
 const countVerdicts = (
   rows: OutreachRow[],
@@ -600,7 +618,7 @@ export class SourcingService {
     const nextStep = emptyResult
       ? 'The search returned no rows. It is recorded for coverage; the tab is unchanged.'
       : tab.error === undefined
-        ? `${tab.summary} To create CRM records call save_outreach_targets_to_crm with the same projectId. Use get_outreach_tab to read the tab.`
+        ? `${tab.summary} To create CRM records call save_companies_to_crm with the same projectId. Use read_project_people to read the tab.`
         : `The search returned rows but the tab write failed: ${tab.error}. Retry the search.`;
 
     const result: Record<string, unknown> = {
@@ -750,7 +768,9 @@ export class SourcingService {
   }
 
   // The tab keeps the verdict and the CRM match on the row, in the keys the
-  // funnel and the outreach_tab dedupe already read
+  // funnel and the export_or_dedupe_project_tab dedupe already read. The score
+  // is stored 0..100, the same scale the AI column writes, so a sort or a
+  // shortlist ranks both kinds of row together.
   private stampRow(
     row: OutreachRow,
     crmKeys: Set<string>,
@@ -770,8 +790,24 @@ export class SourcingService {
         ...(inCrm && { inCrm: true }),
         ...(isDefined(verdict) && {
           fitmentOutcome: verdict.outcome,
-          fitmentScore: verdict.score,
+          fitmentScore: toFitmentPercent(verdict.score),
           fitmentReason: verdict.reason,
+          fitmentStage: 'snapshot',
+          fitmentScoredAt: new Date().toISOString(),
+          // The funnel reads judgeOutcome for qualified / to_confirm; without
+          // it every judged row counted as unscored
+          judgeOutcome: judgeOutcomeOf(verdict),
+          // A must-have fail leaves the run; the row stays with its reason so
+          // includeRejected can show it
+          ...(verdict.outcome === 'fail' && {
+            sourcingStage: 'rejected',
+            sourcingRejectedBy: {
+              by: 'judge',
+              flags: verdict.failedMustHaves,
+              evidence: verdict.reason,
+              at: new Date().toISOString(),
+            },
+          }),
         }),
       },
     };

@@ -16,7 +16,7 @@ spec.loader.exec_module(digest)
 LOG = '''\
 32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m    LOG39m 38;5;3m[ChatExecutionService] 39m32m[AI_CHAT] start threadId=t1 turnId=u1 modelId=m browsingContext=outreachCommand39m
 32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m    LOG39m 38;5;3m[ChatExecutionService] 39m32m[AI_CHAT] catalogs tools=646 skills=21 arxena=83 external_mcp=206 skillNames=[sourcing, outreach]39m
-32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m    LOG39m 38;5;3m[ChatExecutionService] 39m32m[AI_CHAT] activeTools count=2 names=[ask_questions, get_tool_catalog]39m
+32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m    LOG39m 38;5;3m[ChatExecutionService] 39m32m[AI_CHAT] activeTools count=2 names=[ask_question, get_tool_catalog]39m
 32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m    LOG39m 38;5;3m[ChatExecutionService] 39m32m[AI_CHAT] streamText starting modelMessageCount=1 maxSteps=30039m
 32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m    LOG39m 38;5;3m[ChatExecutionService] 39m32m[AI_CHAT_STEP] #1 output39m
 
@@ -44,7 +44,7 @@ error:
 }
 ```39m
 32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m    LOG39m 38;5;3m[ChatExecutionService] 39m32m[AI_CHAT_STEP] #1 finishReason=tool-calls latencyMs=100 toolNames=[load_skills] toolCallIds=[c1] contentPartTypes=[reasoning, tool-call, tool-error]39m
-32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m   WARN39m 38;5;3m[ChatExecutionService] 39m33m[AI_CHAT] repairToolCall tool=load_skills toolCallId=c1 error=Model tried to call unavailable tool 'load_skills'. Available tools: ask_questions.39m
+32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m   WARN39m 38;5;3m[ChatExecutionService] 39m33m[AI_CHAT] repairToolCall tool=load_skills toolCallId=c1 error=Model tried to call unavailable tool 'load_skills'. Available tools: ask_question.39m
 32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m    LOG39m 38;5;3m[ChatExecutionService] 39m32m[AI_CHAT] toolResult step=#1 tool=load_skills type=tool-error succeeded=false39m
 32m[Nest] 1  - 39m19/11/2026, 4:01:26 pm 32m    LOG39m 38;5;3m[ChatExecutionService] 39m32m[AI_CHAT_STEP] #2 output39m
 
@@ -88,7 +88,7 @@ def main():
     turn = turns[0]
     assert turn['catalogs']['tools'] == '646'
     assert turn['catalogs']['skillNames'] == ['sourcing', 'outreach']
-    assert turn['activeTools'] == ['ask_questions', 'get_tool_catalog']
+    assert turn['activeTools'] == ['ask_question', 'get_tool_catalog']
     assert turn['maxSteps'] == 300
     assert [step['step'] for step in turn['steps']] == [1, 2]
     assert turn['steps'][0]['contentPartTypes'] == ['reasoning', 'tool-call', 'tool-error']

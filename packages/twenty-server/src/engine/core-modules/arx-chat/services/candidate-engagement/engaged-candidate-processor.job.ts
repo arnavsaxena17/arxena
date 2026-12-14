@@ -9,12 +9,13 @@ import {
   messagingChannelEquals,
 } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
 import {
-    ChatControlsObjType,
-    chatControlType,
-    getCandidateChatControlValue,
-    isCandidateFlagTrue,
-    isChatControlCompleted,
+  ChatControlsObjType,
+  chatControlType,
+  getCandidateChatControlValue,
+  isCandidateFlagTrue,
+  isChatControlCompleted,
 } from 'twenty-shared';
 import { Process } from '../../../message-queue/decorators/process.decorator';
 import { Processor } from '../../../message-queue/decorators/processor.decorator';
@@ -34,6 +35,8 @@ export interface EngagedCandidateJobData {
   slidingWindowDelayMinutes?: number;
   /** Skip debounce; inbound grouping already flushed via Redis delayed job. */
   processImmediately?: boolean;
+  /** The lane turn this interim prompt belongs to, so the agent can ask what became of it. */
+  laneTurnId?: string;
 }
 
 const PROCESSING_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes timeout per candidate
@@ -58,7 +61,16 @@ export class EngagedCandidateProcessor {
 
   @Process(EngagedCandidateProcessor.name)
   async handle(jobData: EngagedCandidateJobData): Promise<void> {
-    const { candidateId, workspaceId, timestamp, interimChat, apiToken, chatControlType, isIncomingMessage } = jobData;
+    const {
+      candidateId,
+      workspaceId,
+      timestamp,
+      interimChat,
+      apiToken,
+      chatControlType,
+      isIncomingMessage,
+      laneTurnId,
+    } = jobData;
 
     // Kill switch: drain queued engagement jobs to a no-op instead of firing
     // sends when the switch is flipped back off.
@@ -70,19 +82,32 @@ export class EngagedCandidateProcessor {
       return;
     }
 
-    this.logger.log(`🚀 PROCESSING ENGAGED CANDIDATE QUEUE JOB: ${candidateId} from workspace ${workspaceId} at ${new Date(timestamp).toISOString()}`);
+    this.logger.log(
+      `🚀 PROCESSING ENGAGED CANDIDATE QUEUE JOB: ${candidateId} from workspace ${workspaceId} at ${new Date(timestamp).toISOString()}`,
+    );
     this.logger.log(`Job data: ${JSON.stringify(jobData, null, 2)}`);
 
     try {
       // Validate inputs
       if (!candidateId || !workspaceId) {
-        throw new Error(`Invalid job data: candidateId=${candidateId}, workspaceId=${workspaceId}`);
+        throw new Error(
+          `Invalid job data: candidateId=${candidateId}, workspaceId=${workspaceId}`,
+        );
       }
 
       // If this is an interim chat queue job, handle the heavy operations here
       if (interimChat && apiToken) {
-        this.logger.log(`📝 Handling interim chat queue for candidate ${candidateId} with message: ${interimChat}`);
-        await this.handleInterimChatQueue(candidateId, workspaceId, interimChat, apiToken, chatControlType);
+        this.logger.log(
+          `📝 Handling interim chat queue for candidate ${candidateId} with message: ${interimChat}`,
+        );
+        await this.handleInterimChatQueue(
+          candidateId,
+          workspaceId,
+          interimChat,
+          apiToken,
+          chatControlType,
+          laneTurnId,
+        );
         return;
       }
 
@@ -94,9 +119,11 @@ export class EngagedCandidateProcessor {
         workspaceId,
         isIncomingMessage,
       );
-
     } catch (error) {
-      this.logger.error(`Error handling engaged candidate job for ${candidateId}:`, error);
+      this.logger.error(
+        `Error handling engaged candidate job for ${candidateId}:`,
+        error,
+      );
       throw error;
     }
   }
@@ -107,26 +134,36 @@ export class EngagedCandidateProcessor {
     interimChat: string,
     apiToken: string,
     chatControlType: string = 'startChat',
+    laneTurnId?: string,
   ): Promise<void> {
-    this.logger.log(`Handling interim chat queue for candidate ${candidateId} with message: ${interimChat} and chat control: ${chatControlType}`);
+    this.logger.log(
+      `Handling interim chat queue for candidate ${candidateId} with message: ${interimChat} and chat control: ${chatControlType}`,
+    );
 
     try {
       // Step 0: Get workspace ID from token (moved from main thread)
       let actualWorkspaceId = workspaceId;
       if (workspaceId === 'TBD') {
-        actualWorkspaceId = await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+        actualWorkspaceId =
+          await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
         if (!actualWorkspaceId) {
           this.logger.error('No workspace ID found for queuing candidate');
           return;
         }
-        this.logger.log(`Resolved workspace ID: ${actualWorkspaceId} for candidate ${candidateId}`);
+        this.logger.log(
+          `Resolved workspace ID: ${actualWorkspaceId} for candidate ${candidateId}`,
+        );
       }
 
       // Import required services
-      const { FilterCandidates } = await import('src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates');
-      const { WorkspaceMemberArxService } = await import('src/engine/core-modules/arx-chat/services/workspace-member-arx.service');
-      const { EngagedCandidateQueueService } = await import('src/engine/core-modules/arx-chat/services/candidate-engagement/engaged-candidate-queue.service');
-      const { CandidateEngagementArx } = await import('src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement');
+      const { FilterCandidates } =
+        await import('src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates');
+      const { WorkspaceMemberArxService } =
+        await import('src/engine/core-modules/arx-chat/services/workspace-member-arx.service');
+      const { EngagedCandidateQueueService } =
+        await import('src/engine/core-modules/arx-chat/services/candidate-engagement/engaged-candidate-queue.service');
+      const { CandidateEngagementArx } =
+        await import('src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement');
 
       // Step 1: Create chat control (moved from main thread)
       const candidateEngagement = CandidateEngagementArx.create(
@@ -139,14 +176,19 @@ export class EngagedCandidateProcessor {
         chatControlType: chatControlType as any,
       };
 
-      this.logger.log(`Creating chat control for candidate ${candidateId} with type: ${chatControlType}`);
+      this.logger.log(
+        `Creating chat control for candidate ${candidateId} with type: ${chatControlType}`,
+      );
       const chatControlResponse = await candidateEngagement.createChatControl(
         candidateId,
         chatControl,
-        apiToken
+        apiToken,
       );
 
-      this.logger.log('Response from create chat control:', chatControlResponse);
+      this.logger.log(
+        'Response from create chat control:',
+        chatControlResponse,
+      );
 
       // Step 2: Get candidate details
       const candidate = await new FilterCandidates(
@@ -167,7 +209,24 @@ export class EngagedCandidateProcessor {
         return;
       }
 
-      const workspaceMember = await new WorkspaceMemberArxService(this.staticGraphQLService).getByProject(candidateJob, apiToken);
+      // An interim prompt is a lane turn like any other: a stopped chat must
+      // not be revived by a queued wake-up, an answer relay or a stage start.
+      if (isCandidateFlagTrue(candidate, 'stopChat')) {
+        this.logger.log(
+          `Candidate ${candidateId} has stopChat enabled, dropping interim chat`,
+        );
+        await this.settleLaneTurn(
+          actualWorkspaceId,
+          candidateId,
+          laneTurnId,
+          'stopped',
+        );
+        return;
+      }
+
+      const workspaceMember = await new WorkspaceMemberArxService(
+        this.staticGraphQLService,
+      ).getByProject(candidateJob, apiToken);
       const chatReply = interimChat;
 
       // Set the appropriate message identifier based on messaging channel
@@ -212,19 +271,24 @@ export class EngagedCandidateProcessor {
         chatReply,
         messageFrom,
         messageTo,
-        apiToken
+        apiToken,
       );
 
       if (isDuplicate) {
-        this.logger.log(`Message '${chatReply}' already exists for candidate ${candidateId} (job ${candidateJob.id}), skipping processing`);
+        this.logger.log(
+          `Message '${chatReply}' already exists for candidate ${candidateId} (job ${candidateJob.id}), skipping processing`,
+        );
         return;
       } else {
-        this.logger.log(`Message '${chatReply}' is new for candidate ${candidateId} (job ${candidateJob.id}), proceeding with processing`);
+        this.logger.log(
+          `Message '${chatReply}' is new for candidate ${candidateId} (job ${candidateJob.id}), proceeding with processing`,
+        );
       }
 
       this.logger.log(
         'This is the candidate who has sent us the message, we have to update the database that this message has been received and queue for engagement::',
-        chatReply, "candidateProfileData"
+        chatReply,
+        'candidateProfileData',
       );
 
       const replyObject = {
@@ -235,12 +299,13 @@ export class EngagedCandidateProcessor {
       };
 
       // Step 4: Use the new queue service to process all engagement operations
-      const responseAfterMessageUpdate = await queueService.processEngagementOperations(
-        replyObject,
-        candidateProfileData,
-        candidateJob,
-        apiToken,
-      );
+      const responseAfterMessageUpdate =
+        await queueService.processEngagementOperations(
+          replyObject,
+          candidateProfileData,
+          candidateJob,
+          apiToken,
+        );
 
       this.logger.log(
         'This is the response after message update::',
@@ -249,7 +314,9 @@ export class EngagedCandidateProcessor {
 
       // Step 5: Process the candidate for engagement after message processing,
       // respecting silent hours for outgoing messages when enabled.
-      this.logger.log(`Processing candidate ${candidateId} for engagement after interim chat`);
+      this.logger.log(
+        `Processing candidate ${candidateId} for engagement after interim chat`,
+      );
 
       const silentHoursEnabled =
         process.env.ENGAGEMENT_SILENT_HOURS_ENABLED === 'true';
@@ -273,6 +340,13 @@ export class EngagedCandidateProcessor {
             candidateJob,
             activeChatControl,
             apiToken,
+          );
+
+          await this.settleLaneTurn(
+            actualWorkspaceId,
+            candidateId,
+            laneTurnId,
+            'sent',
           );
 
           this.logger.log(
@@ -323,16 +397,73 @@ export class EngagedCandidateProcessor {
       }
 
       await processCandidateNow();
-
     } catch (error) {
-      this.logger.error(`Error handling interim chat queue for candidate ${candidateId}:`, error);
+      this.logger.error(
+        `Error handling interim chat queue for candidate ${candidateId}:`,
+        error,
+      );
+      await this.settleLaneTurn(
+        workspaceId,
+        candidateId,
+        laneTurnId,
+        'failed',
+        error instanceof Error ? error.message : String(error),
+      );
       throw error;
     }
   }
 
-  private async processCandidateEngagement(candidateId: string, workspaceId: string, isIncomingMessage: boolean = false): Promise<void> {
+  // The agent holds a turn id and asks what became of it. Nothing else closes
+  // that loop, so every exit from an interim prompt reports back.
+  private async settleLaneTurn(
+    workspaceId: string,
+    candidateId: string,
+    laneTurnId: string | undefined,
+    outcome: 'sent' | 'failed' | 'stopped',
+    error?: string,
+  ): Promise<void> {
+    if (!laneTurnId) {
+      return;
+    }
+
+    const candidateLane = getCandidateLane();
+
+    if (!candidateLane) {
+      return;
+    }
+
+    try {
+      if (outcome === 'sent') {
+        await candidateLane.markLaneTurnSent({
+          workspaceId,
+          candidateId,
+          turnId: laneTurnId,
+        });
+        return;
+      }
+
+      await candidateLane.markLaneTurnFailed({
+        workspaceId,
+        candidateId,
+        turnId: laneTurnId,
+        error: error ?? outcome,
+      });
+    } catch (settleError) {
+      this.logger.warn(
+        `Could not settle lane turn ${laneTurnId} for candidate ${candidateId}: ${settleError instanceof Error ? settleError.message : String(settleError)}`,
+      );
+    }
+  }
+
+  private async processCandidateEngagement(
+    candidateId: string,
+    workspaceId: string,
+    isIncomingMessage: boolean = false,
+  ): Promise<void> {
     const startTime = Date.now();
-    this.logger.log(`Starting candidate engagement processing for candidate ${candidateId} in workspace ${workspaceId}`);
+    this.logger.log(
+      `Starting candidate engagement processing for candidate ${candidateId} in workspace ${workspaceId}`,
+    );
 
     try {
       // Set up timeout for processing
@@ -344,8 +475,12 @@ export class EngagedCandidateProcessor {
 
       const processingPromise = async () => {
         // Get API keys for the workspace
-        const schema = this.workspaceQueryService.getDataSourceSchema(workspaceId);
-        const apiKeys = await this.workspaceQueryService.getApiKeys(workspaceId, schema);
+        const schema =
+          this.workspaceQueryService.getDataSourceSchema(workspaceId);
+        const apiKeys = await this.workspaceQueryService.getApiKeys(
+          workspaceId,
+          schema,
+        );
 
         if (!apiKeys || !apiKeys.length) {
           this.logger.warn(`No API keys found for workspace ${workspaceId}`);
@@ -353,9 +488,15 @@ export class EngagedCandidateProcessor {
         }
 
         // Generate token for the workspace
-        const token = await this.workspaceQueryService.apiKeyService.generateApiKeyToken(workspaceId, apiKeys[0].id);
+        const token =
+          await this.workspaceQueryService.apiKeyService.generateApiKeyToken(
+            workspaceId,
+            apiKeys[0].id,
+          );
         if (!token?.token) {
-          this.logger.warn(`Could not generate token for workspace ${workspaceId}`);
+          this.logger.warn(
+            `Could not generate token for workspace ${workspaceId}`,
+          );
           return;
         }
 
@@ -366,13 +507,17 @@ export class EngagedCandidateProcessor {
         ).fetchCandidateByCandidateId(candidateId, token.token);
 
         if (!candidate || !candidate.project) {
-          this.logger.warn(`Candidate ${candidateId} not found or has no active project`);
+          this.logger.warn(
+            `Candidate ${candidateId} not found or has no active project`,
+          );
           return;
         }
 
         // Check if candidate is still eligible for engagement
         if (isCandidateFlagTrue(candidate, 'stopChat')) {
-          this.logger.log(`Candidate ${candidateId} has stopChat enabled, not eligible for engagement`);
+          this.logger.log(
+            `Candidate ${candidateId} has stopChat enabled, not eligible for engagement`,
+          );
           return;
         }
 
@@ -380,7 +525,9 @@ export class EngagedCandidateProcessor {
           !isIncomingMessage &&
           !isCandidateFlagTrue(candidate, 'engagementStatus')
         ) {
-          this.logger.log(`Candidate ${candidateId} has engagementStatus false and this is not an incoming message, not eligible for engagement`);
+          this.logger.log(
+            `Candidate ${candidateId} has engagementStatus false and this is not an incoming message, not eligible for engagement`,
+          );
           return;
         }
 
@@ -445,11 +592,10 @@ export class EngagedCandidateProcessor {
                   const chatFlowOrderNow =
                     refreshedJob.chatFlowOrder ||
                     this.chatFlowConfigBuilder.getDefaultChatFlowOrder();
-                  const activeChatControlNow =
-                    this.determineActiveChatControl(
-                      refreshedCandidate,
-                      chatFlowOrderNow,
-                    );
+                  const activeChatControlNow = this.determineActiveChatControl(
+                    refreshedCandidate,
+                    chatFlowOrderNow,
+                  );
 
                   if (!activeChatControlNow) {
                     this.logger.log(
@@ -514,18 +660,25 @@ export class EngagedCandidateProcessor {
       const endTime = Date.now();
       const processingTime = endTime - startTime;
 
-      this.logger.log(`Candidate ${candidateId} processing completed in ${processingTime}ms`);
-
+      this.logger.log(
+        `Candidate ${candidateId} processing completed in ${processingTime}ms`,
+      );
     } catch (error) {
       const endTime = Date.now();
       const processingTime = endTime - startTime;
 
-      this.logger.error(`Candidate ${candidateId} processing failed after ${processingTime}ms:`, error);
+      this.logger.error(
+        `Candidate ${candidateId} processing failed after ${processingTime}ms:`,
+        error,
+      );
       throw error;
     }
   }
 
-  private determineActiveChatControl(candidate: any, chatFlowOrder: string[]): ChatControlsObjType | null {
+  private determineActiveChatControl(
+    candidate: any,
+    chatFlowOrder: string[],
+  ): ChatControlsObjType | null {
     // Determine which chat control should be active based on candidate's current state
     for (const chatControlTypeValue of chatFlowOrder) {
       if (

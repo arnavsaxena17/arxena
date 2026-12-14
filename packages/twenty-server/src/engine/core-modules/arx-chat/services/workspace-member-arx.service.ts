@@ -26,7 +26,13 @@ export class WorkspaceMemberArxService {
     candidateJob: Project,
     apiToken: string,
   ): Promise<WorkspaceMemberArxGraphqlNode | null> {
-    const workspaceMemberId = candidateJob?.recruiterId;
+    // A project created without a recruiter still has a creator. Falling back to
+    // it keeps candidate chats working for those rows instead of failing with
+    // "Workspace member not found for job".
+    const workspaceMemberId =
+      candidateJob?.recruiterId ||
+      candidateJob?.createdBy?.workspaceMemberId ||
+      null;
 
     if (!workspaceMemberId) {
       console.warn(

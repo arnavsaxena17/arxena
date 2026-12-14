@@ -1,5 +1,6 @@
 import { normalizeAskQuestionInput } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/utils/normalize-ask-question-input.util';
 import {
+  ASK_QUESTION_PAUSING_TOOL,
   ASK_QUESTION_TOOL_NAME,
   createAskQuestionTool,
 } from 'src/engine/metadata-modules/ai/ai-agent-execution/pausing-tools/ask-question.pausing-tool';
@@ -118,5 +119,28 @@ describe('ask_question tool', () => {
 
     expect(normalized.allowFreeText).toBe(true);
     expect(normalized.freeTextHint).toBe('₹500-800 Cr, FY25');
+  });
+
+  it('reads back a stored question whose options had no label', () => {
+    // The part keeps the model's raw input, so an option repaired on the way
+    // in must still parse when the answer comes back.
+    const storedInput = {
+      header: 'Start chats',
+      question: 'Start chats for all five?',
+      options: [
+        {
+          description: 'The candidate chat writes the introduction itself.',
+          isRecommended: true,
+        },
+        { label: 'Yes, message all five' },
+      ],
+    };
+
+    const parsed = ASK_QUESTION_PAUSING_TOOL.parseCall(storedInput, null);
+
+    expect(parsed).not.toBeNull();
+    expect(
+      parsed?.validate({ selectedOptionIndices: [1] }).isValid,
+    ).toBe(true);
   });
 });

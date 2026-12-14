@@ -586,9 +586,9 @@ export class IncomingWhatsappMessages {
     }
   }
 
-  isWithinLast5Minutes(unixTimestamp) {
+  isWithinLast5Minutes(unixTimestamp: string | number) {
     const currentTime = Math.floor(Date.now() / 1000);
-    const providedTime = parseInt(unixTimestamp, 10);
+    const providedTime = parseInt(String(unixTimestamp), 10);
     const differenceInSeconds = currentTime - providedTime;
 
     return differenceInSeconds < 300;
@@ -795,18 +795,17 @@ export class IncomingWhatsappMessages {
       recentMessageQuery,
     );
 
-    const recentMessage =
-      await this.workspaceQueryService.executeWorkspaceRawQuery(
+    const recentMessage = (await this.workspaceQueryService.executeWorkspaceRawQuery(
         recentMessageQuery,
         [],
         workspaceId,
-      );
+      )) as Array<Record<string, unknown>>;
 
     console.log('recentMessage for LinkedIn::', recentMessage);
 
     const normalizedRecipientIdentifierId = incomingRecipientIdentifierId;
 
-    const isMessageDuplicate = recentMessage.some((msg) => {
+    const isMessageDuplicate = recentMessage.some((msg: Record<string, unknown>) => {
       // A webhook redelivery carries the same message_id; treat that as the
       // authoritative duplicate signal now that the phone columns are unused.
       if (
@@ -818,9 +817,11 @@ export class IncomingWhatsappMessages {
       }
 
       const normalizedPhoneFrom = normalizeLinkedinIdentifier(
-        msg.phoneFrom || '',
+        String(msg.phoneFrom ?? ''),
       );
-      const normalizedPhoneTo = normalizeLinkedinIdentifier(msg.phoneTo || '');
+      const normalizedPhoneTo = normalizeLinkedinIdentifier(
+        String(msg.phoneTo ?? ''),
+      );
 
       const messageMatches = msg.message === message;
       const senderMatches =
@@ -1081,18 +1082,17 @@ export class IncomingWhatsappMessages {
             messageData,
           );
 
-          const recentMessage =
-            await this.workspaceQueryService.executeWorkspaceRawQuery(
+          const recentMessage = (await this.workspaceQueryService.executeWorkspaceRawQuery(
               recentMessageQuery,
               [],
               workspaceId,
-            );
+            )) as Array<Record<string, unknown>>;
 
           console.log('recentMessage::', recentMessage);
 
           // Check if current message matches any recent message
           if (recentMessage.length > 0 && messageData) {
-            const isMessageDuplicate = recentMessage.some((msg) => {
+            const isMessageDuplicate = recentMessage.some((msg: Record<string, unknown>) => {
               const messageMatches = msg.message === messageData?.body;
               const senderMatches =
                 msg.phoneFrom === messageData?.from?.replace('@c.us', '') ||
@@ -1138,18 +1138,16 @@ export class IncomingWhatsappMessages {
             personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."linkedinLinkPrimaryLinkUrl" ILIKE '%${senderIdentifierForWorkspace}%'`;
           }
 
-          const person =
-            await this.workspaceQueryService.executeWorkspaceRawQuery(
+          const person = (await this.workspaceQueryService.executeWorkspaceRawQuery(
               personQuery,
               [],
               workspaceId,
-            );
+            )) as Array<Record<string, unknown>>;
 
           if (person.length > 0) {
             const apiKeys = await this.workspaceQueryService.getApiKeys(
               workspaceId,
               dataSourceSchema,
-              transactionManager,
             );
 
             if (apiKeys && apiKeys.length > 0) {
@@ -1311,12 +1309,11 @@ export class IncomingWhatsappMessages {
       ORDER BY "updatedAt" DESC
       LIMIT 1`;
 
-    const recentMessage =
-      await this.workspaceQueryService.executeWorkspaceRawQuery(
+    const recentMessage = (await this.workspaceQueryService.executeWorkspaceRawQuery(
         recentMessageQuery,
         [],
         workspaceId,
-      );
+      )) as Array<Record<string, unknown>>;
 
     if (recentMessage.length === 0) {
       console.log(
@@ -1342,16 +1339,16 @@ export class IncomingWhatsappMessages {
       );
     };
 
-    const isMessageDuplicate = recentMessage.some((msg) => {
+    const isMessageDuplicate = recentMessage.some((msg: Record<string, unknown>) => {
       const messageMatches = msg.message === message;
       const senderMatches =
-        phoneDigitsMatch(msg.phoneFrom, normalizedPhoneNumber) ||
-        phoneDigitsMatch(msg.phoneTo, normalizedPhoneNumber) ||
-        phoneDigitsMatch(msg.phoneFrom, phoneNumberForLookup) ||
-        phoneDigitsMatch(msg.phoneTo, phoneNumberForLookup);
+        phoneDigitsMatch(msg.phoneFrom as string, normalizedPhoneNumber) ||
+        phoneDigitsMatch(msg.phoneTo as string, normalizedPhoneNumber) ||
+        phoneDigitsMatch(msg.phoneFrom as string, phoneNumberForLookup) ||
+        phoneDigitsMatch(msg.phoneTo as string, phoneNumberForLookup);
       const recipientMatches =
-        phoneDigitsMatch(msg.phoneFrom, normalizedRecipientPhoneNumber) ||
-        phoneDigitsMatch(msg.phoneTo, normalizedRecipientPhoneNumber);
+        phoneDigitsMatch(msg.phoneFrom as string, normalizedRecipientPhoneNumber) ||
+        phoneDigitsMatch(msg.phoneTo as string, normalizedRecipientPhoneNumber);
 
       return messageMatches && senderMatches && recipientMatches;
     });
@@ -1362,11 +1359,11 @@ export class IncomingWhatsappMessages {
 
     const personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."phonesPrimaryPhoneNumber" ILIKE '%${phoneNumberForLookup}%'`;
 
-    const person = await this.workspaceQueryService.executeWorkspaceRawQuery(
+    const person = (await this.workspaceQueryService.executeWorkspaceRawQuery(
       personQuery,
       [],
       workspaceId,
-    );
+    )) as Array<Record<string, unknown>>;
 
     if (person.length === 0) {
       console.log(
@@ -1587,12 +1584,11 @@ export class IncomingWhatsappMessages {
             WHERE "externalMessageId" = $1 AND "message" = $2 LIMIT 1`;
 
           try {
-            const duplicateResult =
-              await this.workspaceQueryService.executeWorkspaceRawQuery(
+            const duplicateResult = (await this.workspaceQueryService.executeWorkspaceRawQuery(
                 duplicateCheckQuery,
                 [externalMessageId, messageBody],
                 workspaceId,
-              );
+              )) as Array<Record<string, unknown>>;
 
             if (duplicateResult.length > 0) {
               console.log(

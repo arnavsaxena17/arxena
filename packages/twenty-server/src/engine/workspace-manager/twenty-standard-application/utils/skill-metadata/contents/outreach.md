@@ -24,27 +24,27 @@ Seeded graphs ship as **DRAFT**. Triggers are CRON / `company.created` / `candid
 | --- | --- | --- |
 | `Find companies` | WEBHOOK | Search companies → AI company-fit filter → upsert kept |
 | `Find people by company` | WEBHOOK | One company: search people → AI keep filter → upload kept |
-| `Add people` | MANUAL | Manual enroll via upload-profiles |
-| `Find people by search` | WEBHOOK | Search-people → AI keep filter → upload-profiles (POST body: `projectId` + search fields) |
+| `Add people` | MANUAL | Manual enroll via upload-profiles-to-crm |
+| `Find people by search` | WEBHOOK | Search-people → AI keep filter → upload-profiles-to-crm (POST body: `projectId` + search fields) |
 | `Outreach — Candidate Sequencer` | `candidate.upserted` (+ entry stages + `candidateFlags.startOutreach`) | Sequencer (QUEUED / accepted / replied / meeting) |
 
 **Ignite path:**
 
 1. `list_workflows` by the names above (or use browsing-context `outreachWorkflowId` for the Sequencer).
 2. Prefer reuse: activate DRAFT with `activate_workflow_version`. Clone via `create_draft_from_workflow_version` before editing — do not rebuild the Sequencer from scratch. Edit Workflow has no Manual trigger toggle; sequencer is always automated.
-3. Enroll: native `upload-profiles` / Candidates with `outreachSequenceStage=QUEUED` and `candidateFlags.startOutreach=false` — enroll alone does **not** fire the Sequencer.
+3. Enroll: native `upload-profiles-to-crm` / Candidates with `outreachSequenceStage=QUEUED` and `candidateFlags.startOutreach=false` — enroll alone does **not** fire the Sequencer.
 4. Start: record action **Start Outreach** on Candidate or Person (or People tab) sets `candidateFlags.startOutreach=true` → Sequencer runs. **Stop Outreach** sets `candidateFlags.stopOutreach=true` / stage `STOPPED` and blocks reply re-entry.
 5. Harvest and company-created run once ACTIVE — no manual fire.
 6. Finish with `list_workflow_runs`.
 
 ## Tools
 
-1. `list_logic_function_tools` — use `inputSchema` / `isNative`. Enroll with native `upload-profiles`. Persist harvested companies with native `upsert-companies`.
+1. `list_logic_function_tools` — use `inputSchema` / `isNative`. Enroll with native `upload-profiles-to-crm`. Persist harvested companies with native `upsert-companies`.
 2. `learn_tools` for `create_complete_workflow` (or clone tools). Do **not** grep spilled JSON Schema with `code_interpreter`.
 
-Native workflow actions (kebab-case LFs — **not** the `sourcing` skill): `search-people-for-company`, `search-people`, `search-companies`, `search-jobs`, `search-posts`, `fetch-user-comments`, `fetch-linkedin-profile`, `visit-linkedin-profile`, `fetch-linkedin-messages`, `fetch-company-details`, `upload-profiles`, `upsert-companies`, `enrich-contact`, `get-calendar-availability`. They have stub source — do **not** call `get_logic_function_source` for them.
+Native workflow actions (kebab-case LFs — **not** the `sourcing` skill): `search-people-for-company`, `search-people`, `search-companies`, `search-jobs`, `search-posts`, `fetch-user-comments`, `fetch-linkedin-profile`, `visit-linkedin-profile`, `fetch-linkedin-messages`, `fetch-company-details`, `upload-profiles-to-crm`, `upsert-companies`, `enrich-contact`, `get-calendar-availability`. They have stub source — do **not** call `get_logic_function_source` for them.
 
-Search LFs return hits only. People persist with `upload-profiles`. Company persist for automation is CRM + `projectIds` (not Find/Redis).
+Search LFs return hits only. People persist with `upload-profiles-to-crm` — the only way to save a person, because it writes the Person and the Candidate together. Never create a Person alone (`create_one_person`, `create_many_people`): a Person without a Candidate has no candidate thread and cannot be messaged. Company persist for automation is CRM + `projectIds` (not Find/Redis).
 
 ## GTM workflows (do not conflate)
 
@@ -72,10 +72,10 @@ Do **not** add a workflow whose only job is “mark connection accepted” — U
 | Workflow | Trigger | Role |
 | --- | --- | --- |
 | **Harvest** | `CRON` `HOURS` | Native `search-companies` `{ query, keywords, limit }` → native `upsert-companies` `{ projectId, companies: "{{searchUuid.companies}}" }` (CRM + `projectIds`). Seed Project **Harvest**. Skip rows already tagged to this project. |
-| **Workflow 1** (company people search) | `company.created` | LOGIC_FUNCTION `search-people-for-company` → LOGIC_FUNCTION `upload-profiles`. Optional FORM between only if the user wants to approve enroll. |
-| **Fetch & Save** (`Add people`) | MANUAL | Native `upload-profiles` for ad-hoc enroll from the workflow launcher (org-chart / People tab paths may still use HTTP `upload-profiles` directly). |
-| **Search and Upload** (`Find people by search`) | WEBHOOK POST | Native `search-people` → `upload-profiles`. Body: `projectId` (required for enroll) plus search fields (`naturalLanguage`, `searchUrl`, `companyName`, `website`, `companyId`, `jobTitle`, `country`, `limit`). Activate then POST the workflow webhook URL. |
-| **Workflow U** (manual HTTP) | HTTP Ask AI / org-chart / GTM Home `upload-profiles` | Same enroll path; GTM projects get `QUEUED` + `linkedinProfileId` — not a seeded workflow. |
+| **Workflow 1** (company people search) | `company.created` | LOGIC_FUNCTION `search-people-for-company` → LOGIC_FUNCTION `upload-profiles-to-crm`. Optional FORM between only if the user wants to approve enroll. |
+| **Fetch & Save** (`Add people`) | MANUAL | Native `upload-profiles-to-crm` for ad-hoc enroll from the workflow launcher (org-chart / People tab paths may still use HTTP `upload-profiles-to-crm` directly). |
+| **Search and Upload** (`Find people by search`) | WEBHOOK POST | Native `search-people` → `upload-profiles-to-crm`. Body: `projectId` (required for enroll) plus search fields (`naturalLanguage`, `searchUrl`, `companyName`, `website`, `companyId`, `jobTitle`, `country`, `limit`). Activate then POST the workflow webhook URL. |
+| **Workflow U** (manual HTTP) | HTTP Ask AI / org-chart / GTM Home `upload-profiles-to-crm` | Same enroll path; GTM projects get `QUEUED` + `linkedinProfileId` — not a seeded workflow. |
 | **Candidate Sequencer** (`Outreach — Candidate Sequencer`) | `candidate.upserted` + entry-stage allowlist | Routes QUEUED / CONNECTION_ACCEPTED / REPLIED / MEETING_BOOKED. QUEUED: qualify → connection note → gate on empty `outreachAnalytics.connectionSentAt` → `SEND_LINKEDIN_CONNECTION_REQUEST`. Accepted / replied / meeting branches match the former Stage C recipes. Do **not** DELAY-poll accept. Do not add NEGOTIATING / DEFERRED as separate sequence branches. |
 | **Stage C inbound classify** | silence-window flush (not a workflow) | LinkedIn + WhatsApp Unipile webhooks and inbound CRM email (`messageChannelMessageAssociation` INCOMING) all buffer into the same silence window. Flush writes `chatMessage` with `channel` `LINKEDIN` / `WHATSAPP` / `EMAIL` (do not merge email/WhatsApp into the LinkedIn row). LLM classifies the **recipient burst** → stamps cadence + conversation stage. Cadence: `unsubscribe`→`STOPPED` (no send); every other intent→`REPLIED` (fires Candidate Sequencer replied branch). Conversation: `unsubscribe`→`NOT_INTERESTED`, `not_now`→`SNOOZED`, `interested`→`INTENT`, `times_proposed`→`FOLLOW_UP_MEETING`, `book`→`MEETING_BOOKED`, `question`→`ACKNOWLEDGEMENT`. Keyword fallback if the model fails. Do **not** trigger on `chatMessage.created` / `updated`. |
 
@@ -87,7 +87,7 @@ AI drafts (before FORM): opener = short hook + one question, meeting as a light 
 
 ## Workflow 1 — company created → ICP people → enroll
 
-Do **not** FIND_RECORDS Project or pass `icpSpec`. `search-people-for-company` loads the Project, resolves the ICP itself (Project `outreachConfig.icpSpec` override, else the operator sender profile `targetTitles` / `locations`; each field inherits separately) and parses std function/grade itself. Optional `jobTitle` takes precedence over the resolved `targetTitles[0]` and is classified the same way as `search-people`. Company trigger payload has **no** `projectId` field. Search returns hits only; `upload-profiles` persists Person + Candidate.
+Do **not** FIND_RECORDS Project or pass `icpSpec`. `search-people-for-company` loads the Project, resolves the ICP itself (Project `outreachConfig.icpSpec` override, else the operator sender profile `targetTitles` / `locations`; each field inherits separately) and parses std function/grade itself. Optional `jobTitle` takes precedence over the resolved `targetTitles[0]` and is classified the same way as `search-people`. Company trigger payload has **no** `projectId` field. Search returns hits only; `upload-profiles-to-crm` persists Person + Candidate.
 
 Use `create_complete_workflow` with:
 
@@ -124,7 +124,7 @@ Use `create_complete_workflow` with:
       "valid": true,
       "settings": {
         "input": {
-          "logicFunctionId": "<upload-profiles id from list_logic_function_tools>",
+          "logicFunctionId": "<upload-profiles-to-crm id from list_logic_function_tools>",
           "logicFunctionInput": {
             "projectId": "{{<uuid-search>.projectId}}",
             "people": "{{<uuid-search>.people}}"
@@ -150,7 +150,7 @@ When the user is **tweaking** an existing graph (especially Stage B / `outreachW
 
 When the user asks for the **full sequencer**, create **missing** graphs from the table above. Do not fold harvest / email fallback / follow-ups / calendar into Stage B.
 
-**Execute** enroll with native `upload-profiles` (`projectId` + `people[]`) → `QUEUED` + LinkedIn ids → `candidate.created` → Stage B. Then `list_workflow_runs`. Do not burn the turn on metadata rabbit holes.
+**Execute** enroll with native `upload-profiles-to-crm` (`projectId` + `people[]`) → `QUEUED` + LinkedIn ids → `candidate.created` → Stage B. Then `list_workflow_runs`. Do not burn the turn on metadata rabbit holes.
 
 ## Outreach “start LinkedIn connection outreach”
 
@@ -208,24 +208,21 @@ Rules:
 
 ## Direct candidate messaging (pack `outreach`)
 
-Send and read candidate messages outside a sequencer workflow.
+**Human-initiated only.** `send_chat`, `send_bulk_chats_by_candidate_ids` and `share_jd_to_candidate` are not in your catalog: the candidate chat lane is the only writer to a candidate transcript, so it sees every reply and can stop on a disqualifier. Do not try to learn or call them. When the recruiter wants a candidate messaged, use the lane: `start_candidate_stage` for a stage, `answer_candidate_question` for a question, `request_candidate_info` for one more fact.
+
+Reading a thread is fine and needs no send tool:
 
 ```
 learn_tools({
   toolNames: [
-    "send_chat",
-    "send_bulk_chats_by_candidate_ids",
     "get_all_messages_by_candidate_id",
     "fetch_linkedin_messages",
-    "share_jd_to_candidate",
-    "upload_jd",
     "linkedin_unipile_get_own_profile",
-    "linkedin_unipile_get_profile",
-    "linkedin_unipile_send_message"
+    "linkedin_unipile_get_profile"
   ]
 })
 ```
 
-Confirm recipient + channel before any send tool. Prefer read tools first when the user asks about thread history.
+Prefer read tools first when the user asks about thread history.
 
 `linkedin_unipile_get_own_profile` loads this user's LinkedIn profile; pass `accountId` from the LinkedIn status appended when this skill loads. `fetch_linkedin_messages` reads one person's LinkedIn chat (`linkedinUrl`, `linkedinProfileId`, or `candidateId`); pass `linkedinApi=sales_navigator` for a Sales Navigator inbox. `visit_linkedin_profile` notifies them of the view. Use `linkedin_unipile_get_profile` only when you need the profile without notifying. Per-user posts, comments, and the comment-before-connect warm-up are in **LinkedIn posts / comment-before-connect** above.

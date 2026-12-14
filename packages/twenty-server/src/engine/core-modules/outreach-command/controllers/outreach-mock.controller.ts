@@ -195,7 +195,7 @@ export class OutreachMockController {
   }
 
   // Queue N synthetic LinkedIn profiles onto a project for Stage B/C workflow testing.
-  @Post('projects/:projectId/upload-profiles')
+  @Post('projects/:projectId/upload-profiles-to-crm')
   async uploadMockProfiles(
     @Param('projectId') projectId: string,
     @Body() body: { count?: number },
@@ -215,12 +215,12 @@ export class OutreachMockController {
       });
     } catch (error) {
       this.logger.warn(
-        `Mock upload-profiles failed for ${projectId}: ${
+        `Mock upload-profiles-to-crm failed for ${projectId}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
       throw new HttpException(
-        error instanceof Error ? error.message : 'Mock upload-profiles failed',
+        error instanceof Error ? error.message : 'Mock upload-profiles-to-crm failed',
         HttpStatus.BAD_REQUEST,
       );
     }

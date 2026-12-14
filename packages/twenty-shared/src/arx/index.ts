@@ -204,10 +204,13 @@ export type {
   CandidateChatStartControlField,
   CandidateWakeUpKind,
   CandidateWakeUp,
+  CandidateLaneTurn,
   CandidateAwaitingHuman,
   CandidateInterviewSlot,
   CandidateInterviewRound,
   CandidateBookedSlot,
+  CandidateStatusSource,
+  CandidateScreeningAnswer,
   CandidateFlags,
   CandidateWithFlags,
   CandidateFlagFilterOperator,
@@ -232,6 +235,15 @@ export {
   getCandidateChatControlValue,
   isChatControlCompleted,
 } from './candidateFlags';
+export type {
+  CandidateLaneEventAttention,
+  CandidateLaneEventKind,
+  CandidateLaneEvent,
+} from './candidateLaneEvent';
+export {
+  renderCandidateLaneEvent,
+  buildCandidateLaneEventId,
+} from './candidateLaneEvent';
 export {
   cleanCompanyNameForDisplay,
   cleanPersonNameForDisplay,
@@ -242,6 +254,21 @@ export {
   companyIdentityKey,
   companyCacheKeyOf,
 } from './companyName';
+export type {
+  FitmentStage,
+  FitmentVerdict,
+  FitmentCriterion,
+  FitmentRubric,
+} from './fitmentRubric';
+export {
+  FITMENT_STAGES,
+  FITMENT_VERDICTS,
+  isFitmentStage,
+  isFitmentVerdict,
+  normalizeFitmentScore,
+  toFitmentPercent,
+  parseFitmentRubric,
+} from './fitmentRubric';
 export type {
   HiringPlanStageKey,
   HiringPlanStage,
@@ -373,6 +400,34 @@ export {
   validateOutreachDraftTemplate,
 } from './outreachDraftTemplates';
 export { OUTREACH_HITL_CONTEXT_TEMPLATES } from './outreachHitl';
+export type {
+  ScreeningPlanMode,
+  ScreeningQuestionKind,
+  ScreeningQuestion,
+  ScreeningRubric,
+  ScreeningPlan,
+  ScreeningAnswerScore,
+  ScreeningOutcome,
+  ScreeningResult,
+} from './screeningPlan';
+export {
+  SCREENING_PLAN_MODES,
+  DEFAULT_SCREENING_PLAN_MODE,
+  SCREENING_PLAN_MODE_LABELS,
+  SCREENING_QUESTION_KINDS,
+  SCREENING_QUESTION_SCORE_MIN,
+  SCREENING_QUESTION_SCORE_MAX,
+  DEFAULT_SCREENING_RUBRIC_SCALE,
+  DEFAULT_SCREENING_QUESTION_WEIGHT,
+  isScreeningPlanMode,
+  resolveScreeningPlanMode,
+  parseScreeningPlan,
+  screeningPlanToChatQuestions,
+  computeScreeningMaxScore,
+  scoreScreeningAnswers,
+  buildScreeningPlanPrompt,
+  buildScreeningPlanGenerationPrompt,
+} from './screeningPlan';
 export type { SendWindowWeekday } from './sendWindowDays';
 export {
   DEFAULT_SEND_WINDOW_DAYS,

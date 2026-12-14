@@ -318,7 +318,7 @@ export const MergeProjectsModal = ({
       beginUploadProgressSseSession();
       try {
         const response = await fetch(
-          `${baseUrl}/candidate-sourcing/upload-profiles`,
+          `${baseUrl}/candidate-sourcing/upload-profiles-to-crm`,
           {
             method: 'POST',
             headers: {

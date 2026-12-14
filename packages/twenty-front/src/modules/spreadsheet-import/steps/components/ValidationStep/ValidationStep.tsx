@@ -323,7 +323,7 @@ export const ValidationStep = ({
     };
 
     const response = await fetch(
-      `${REACT_APP_SERVER_BASE_URL}/candidate-sourcing/upload-profiles`,
+      `${REACT_APP_SERVER_BASE_URL}/candidate-sourcing/upload-profiles-to-crm`,
       {
         method: 'POST',
         headers: {

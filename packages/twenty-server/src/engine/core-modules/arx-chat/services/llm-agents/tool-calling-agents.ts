@@ -70,6 +70,14 @@ export class ToolCallingAgents {
         apiToken: string,
       ) => this.updateAnswer(inputs, candidate, candidateJob, apiToken),
 
+      record_screening_answer: (
+        inputs: { questionId: string; answer: string; score: number },
+        candidate: CandidateNode,
+        candidateJob: Project,
+        chatControl: ChatControlsObjType,
+        apiToken: string,
+      ) => this.recordScreeningAnswer(inputs, candidate, apiToken),
+
       schedule_meeting: (
         inputs: any,
         candidate: CandidateNode,
@@ -305,6 +313,60 @@ export class ToolCallingAgents {
     }
 
     return 'Updated the candidate updateAnswer.';
+  }
+
+  // The plan's answer path: the score goes into candidateFlags and the text
+  // into otherFields, so the recruiter sees both the answer and the total.
+  async recordScreeningAnswer(
+    inputs: { questionId: string; answer: string; score: number },
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<string> {
+    const candidateLane = getCandidateLane();
+    const questionId = inputs?.questionId?.trim();
+    const answer = inputs?.answer?.trim();
+    const score = Number(inputs?.score);
+
+    if (!candidateLane || !candidate?.id || !questionId || !answer) {
+      return 'Could not record the answer. Ask the candidate again, briefly.';
+    }
+
+    if (!Number.isFinite(score)) {
+      return 'Could not record the answer: the score must be 0, 1 or 2.';
+    }
+
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+    if (!workspaceId) {
+      return 'Could not record the answer. Ask the candidate again, briefly.';
+    }
+
+    const { result, status } = await candidateLane.recordScreeningAnswer({
+      workspaceId,
+      candidateId: candidate.id,
+      questionId,
+      answer,
+      score,
+    });
+
+    if (!result) {
+      return 'Could not record the answer: that question is not in the plan.';
+    }
+
+    if (status === 'CANDIDATE_DECLINED_OPPORTUNITY') {
+      return `Recorded. The answer disqualifies the candidate (${result.disqualifiedBy.join(', ')}). Stop the screening, thank them, and tell them the recruiter will be in touch.`;
+    }
+
+    if (result.outcome === 'pass') {
+      return `Recorded. Total ${result.total} of ${result.maxScore}, which passes. Tell the candidate the recruiter will get back to them with next steps.`;
+    }
+
+    if (result.outcome === 'incomplete') {
+      return `Recorded. Total so far ${result.total} of ${result.maxScore}. Ask the next question.`;
+    }
+
+    return `Recorded. Total ${result.total} of ${result.maxScore}, below the pass mark. Finish the remaining questions, then tell the candidate the recruiter will get back to them.`;
   }
 
   async scheduleMeeting(
@@ -678,6 +740,35 @@ export class ToolCallingAgents {
               },
             },
             required: ['question', 'answer'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'record_screening_answer',
+          description:
+            'Record one screening answer from the plan, with its 0–2 score. Use this instead of update_answer when a screening plan is given. Call it once per question, right after the candidate answers.',
+          parameters: {
+            type: 'object',
+            properties: {
+              questionId: {
+                type: 'string',
+                description:
+                  'The id of the plan question this answers, exactly as given',
+              },
+              answer: {
+                type: 'string',
+                description:
+                  "The candidate's answer, in their own words, trimmed to the facts",
+              },
+              score: {
+                type: 'number',
+                description:
+                  '0 = no evidence or wrong, 1 = partial or vague, 2 = specific with numbers, scope and outcome',
+              },
+            },
+            required: ['questionId', 'answer', 'score'],
           },
         },
       },

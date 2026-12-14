@@ -12,14 +12,15 @@ export const WORKFLOW_AGENT_EXCLUDED_TOOL_NAMES = [
   'highlight_org_chart',
   'inspect_outreach_spreadsheet',
   'import_outreach_spreadsheet',
-  'save_outreach_targets_to_crm',
+  'save_companies_to_crm',
   'start_outreach',
   // Chat discovery tool — LinkedIn opener agents were calling this mid-draft
   // (Mock Co / employer lookups) and stalling AI-column sample-message chunks.
   'find_people_by_company',
   'fetch_profiles',
   'get_sourcing_ledger',
-  'get_outreach_tab',
+  'read_project_people',
+  'read_project_companies',
   'preview_sample_message_column',
   'preview_ai_column',
   'run_ai_column',

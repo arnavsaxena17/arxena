@@ -202,7 +202,7 @@ export class OutreachWorkspaceProfileProvisioningService {
           employeeRange: draft.employeeRange,
           hq: draft.hq,
           enrichmentJson: draft.enrichmentJson,
-        },
+        } as never,
       );
 
       await this.maybeEnrichWorkspaceMemberLinkedInProfile({
@@ -263,6 +263,8 @@ export class OutreachWorkspaceProfileProvisioningService {
       return;
     }
 
+    const linkedInAccountId = input.linkedInAccountId;
+
     const firstName = input.userFirstName?.trim() ?? '';
     const lastName = input.userLastName?.trim() ?? '';
     if (!isNonEmptyString(firstName) && !isNonEmptyString(lastName)) {
@@ -299,33 +301,20 @@ export class OutreachWorkspaceProfileProvisioningService {
           }
 
           const searchResponse =
-            await this.linkedInSearchService.searchPeopleClassic(
+            await this.linkedInSearchService!.searchPeopleClassic(
               {
-                keywords: null,
-                industry: null,
-                location: null,
-                profile_language: null,
-                network_distance: null,
-                company: isNonEmptyString(input.companyName)
-                  ? [input.companyName]
-                  : null,
-                past_company: null,
-                school: null,
-                service: null,
-                connections_of: null,
-                followers_of: null,
-                open_to: null,
+                ...(isNonEmptyString(input.companyName)
+                  ? { company: [input.companyName] }
+                  : {}),
                 advanced_keywords: {
-                  first_name: isNonEmptyString(firstName) ? firstName : null,
-                  last_name: isNonEmptyString(lastName) ? lastName : null,
-                  title: null,
-                  company: isNonEmptyString(input.companyName)
-                    ? input.companyName
-                    : null,
-                  school: null,
+                  ...(isNonEmptyString(firstName) ? { first_name: firstName } : {}),
+                  ...(isNonEmptyString(lastName) ? { last_name: lastName } : {}),
+                  ...(isNonEmptyString(input.companyName)
+                    ? { company: input.companyName }
+                    : {}),
                 },
               },
-              input.linkedInAccountId,
+              linkedInAccountId,
               { limit: 5 },
             );
 
@@ -359,8 +348,8 @@ export class OutreachWorkspaceProfileProvisioningService {
 
           try {
             linkedinProfile =
-              await this.linkedinUnipileRequestService.fetchLinkedinUserProfile(
-                input.linkedInAccountId,
+              await this.linkedinUnipileRequestService!.fetchLinkedinUserProfile(
+                linkedInAccountId,
                 personIdentifier,
                 { linkedinSections: ['*'] },
               );
@@ -386,7 +375,7 @@ export class OutreachWorkspaceProfileProvisioningService {
 
           await memberRepository.update(
             { id: workspaceMember.id },
-            profileFields,
+            profileFields as never,
           );
 
           this.logger.log(

@@ -56,6 +56,9 @@ export class PrefillLogicFunctionService {
             updateLogicFunctionFromSourceInput: {
               id: definition.id,
               update: {
+                // The id is stable across a rename, so the stored row keeps its
+                // id while the name follows the definition.
+                name: definition.name,
                 description: definition.description,
                 sourceHandlerCode: definition.sourceHandlerCode,
                 workflowActionTriggerSettings,

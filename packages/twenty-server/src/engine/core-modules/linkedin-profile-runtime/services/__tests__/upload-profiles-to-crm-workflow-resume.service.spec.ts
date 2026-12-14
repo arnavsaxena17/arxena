@@ -1,10 +1,10 @@
 import { StepStatus } from 'twenty-shared/workflow';
 
-import { UploadProfilesWorkflowResumeService } from '../upload-profiles-workflow-resume.service';
+import { UploadProfilesToCrmWorkflowResumeService } from '../upload-profiles-to-crm-workflow-resume.service';
 import { WorkflowRunStatus } from 'src/modules/workflow/common/standard-objects/workflow-run.workspace-entity';
 import { RunWorkflowJob } from 'src/modules/workflow/workflow-runner/jobs/run-workflow.job';
 
-describe('UploadProfilesWorkflowResumeService', () => {
+describe('UploadProfilesToCrmWorkflowResumeService', () => {
   const cache = {
     setAdd: jest.fn(),
     getSetLength: jest.fn(),
@@ -20,7 +20,7 @@ describe('UploadProfilesWorkflowResumeService', () => {
     add: jest.fn(),
   };
 
-  const service = new UploadProfilesWorkflowResumeService(
+  const service = new UploadProfilesToCrmWorkflowResumeService(
     cache as never,
     workflowRunWorkspaceService as never,
     workflowQueue as never,
