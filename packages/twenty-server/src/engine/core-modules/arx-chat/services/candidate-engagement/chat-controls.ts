@@ -1,12 +1,12 @@
 import {
-    CandidateNode,
-    ChatControlsObjType,
-    ChatRequestBody,
-    Project,
-    SendWhatsappUtilityMessageObjectType,
-    whatappUpdateMessageObjType,
-    workspaceMemberDisplayName,
-    workspaceMemberFirstName,
+  CandidateNode,
+  ChatControlsObjType,
+  ChatRequestBody,
+  Project,
+  SendWhatsappUtilityMessageObjectType,
+  whatappUpdateMessageObjType,
+  workspaceMemberDisplayName,
+  workspaceMemberFirstName,
 } from 'twenty-shared';
 
 import { ToolCallingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/tool-calling-agents';
@@ -26,28 +26,12 @@ export class ChatControls {
   ) {}
 
   async getTools(candidateJob: Project, chatControl: ChatControlsObjType) {
-    if (chatControl.chatControlType === 'startChat') {
-      return new ToolCallingAgents(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-        this.workspaceMemberUnipileService,
-        this.calendarEmailService,
-      ).getStartChatTools(candidateJob);
-    } else if (chatControl.chatControlType === 'startVideoInterviewChat') {
-      return new ToolCallingAgents(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-        this.workspaceMemberUnipileService,
-        this.calendarEmailService,
-        ).getVideoInterviewTools(candidateJob);
-    } else if (chatControl.chatControlType === 'startMeetingSchedulingChat') {
-      return new ToolCallingAgents(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-        this.workspaceMemberUnipileService,
-        this.calendarEmailService,
-        ).getStartMeetingSchedulingTools(candidateJob);
-    }
+    return new ToolCallingAgents(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+      this.workspaceMemberUnipileService,
+      this.calendarEmailService,
+    ).getToolsForStage(candidateJob, chatControl.chatControlType);
   }
 
   async runChatControlMessageSending(
@@ -115,13 +99,10 @@ export class ChatControls {
             ?.toLowerCase()
             .includes('questions at the link here')
         ) {
-          console.log('USING TEMPLATE FOR startVideoInterviewChat');
-          if (chatControl.chatControlType === 'startVideoInterviewChat') {
-            messageTemplate = 'share_video_interview_link_without_button';
-          } else {
-            messageTemplate =
-              whatappUpdateMessageObj?.whatsappMessageType || 'application03';
-          }
+          // The video interview is a tool inside startChat now, so the template
+          // is chosen by what the message says, not by the stage name
+          console.log('USING TEMPLATE FOR the video interview link');
+          messageTemplate = 'share_video_interview_link_without_button';
         } else if (
           whatappUpdateMessageObj?.messages[0]?.content
             ?.toLowerCase()
@@ -156,7 +137,8 @@ export class ChatControls {
           companyName:
             whatappUpdateMessageObj?.candidateProfile?.project?.company?.name,
           descriptionOneliner:
-            whatappUpdateMessageObj?.candidateProfile?.project?.companyDetails ||
+            whatappUpdateMessageObj?.candidateProfile?.project
+              ?.companyDetails ||
             whatappUpdateMessageObj?.candidateProfile?.project?.company
               ?.descriptionOneliner ||
             '',

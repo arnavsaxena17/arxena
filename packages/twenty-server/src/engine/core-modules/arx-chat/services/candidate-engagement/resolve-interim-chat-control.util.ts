@@ -8,6 +8,14 @@ import {
   isChatControlCompleted,
 } from 'twenty-shared';
 
+// The video interview stopped being a stage: it is a tool inside startChat. A
+// project whose chatFlowOrder has not been folded yet still names it, and the
+// lane no longer has a prompt for it, so it resolves to startChat.
+export const normalizeChatControlType = (value: string): chatControlType =>
+  value === 'startVideoInterviewChat'
+    ? 'startChat'
+    : (value as chatControlType);
+
 // An interim prompt names the stage it belongs to. Honouring it is what makes a
 // meeting-scheduling turn run the scheduling prompt instead of falling back to
 // the first open stage (startChat), which is what a candidate who has already
@@ -24,7 +32,7 @@ export const resolveInterimChatControl = (
     )
   ) {
     return {
-      chatControlType: requestedChatControlType as chatControlType,
+      chatControlType: normalizeChatControlType(requestedChatControlType),
     };
   }
 
@@ -42,7 +50,9 @@ export const determineActiveChatControl = (
       getCandidateChatControlValue(candidate, chatControlTypeValue) &&
       !isChatControlCompleted(candidate, chatControlTypeValue)
     ) {
-      return { chatControlType: chatControlTypeValue as chatControlType };
+      return {
+        chatControlType: normalizeChatControlType(chatControlTypeValue),
+      };
     }
   }
 
@@ -60,7 +70,7 @@ export const determineActiveChatControl = (
     );
 
     if (isCurrentStageCompleted && !hasNextStageStarted) {
-      return { chatControlType: nextStage as chatControlType };
+      return { chatControlType: normalizeChatControlType(nextStage) };
     }
   }
 

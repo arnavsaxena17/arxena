@@ -1,6 +1,7 @@
 import {
   type CandidateConversationStatus,
   type CandidateInterviewSlot,
+  type CandidateWakeUpKind,
   type ScreeningPlan,
   type ScreeningResult,
 } from 'twenty-shared/arx';
@@ -33,6 +34,16 @@ export type CandidateLaneBridge = {
     workspaceId: string;
     candidateId: string;
     question: string;
+  }): Promise<void>;
+  // A deferred instruction the lane owes the candidate. Used by the lane's own
+  // wait_then tool and by the master agent's schedule_candidate_action.
+  scheduleWakeUp(input: {
+    workspaceId: string;
+    candidateId: string;
+    kind: CandidateWakeUpKind;
+    at: Date;
+    stage?: string | null;
+    note?: string | null;
   }): Promise<void>;
   // The screening plan for this candidate, or null when the project has none
   getScreeningPlan(input: {

@@ -1,5 +1,6 @@
 import {
   determineActiveChatControl,
+  normalizeChatControlType,
   resolveInterimChatControl,
 } from './resolve-interim-chat-control.util';
 
@@ -89,5 +90,32 @@ describe('determineActiveChatControl', () => {
         CHAT_FLOW_ORDER,
       ),
     ).toBeNull();
+  });
+});
+
+describe('the retired video stage', () => {
+  it('should resolve a requested video stage to startChat', () => {
+    expect(
+      resolveInterimChatControl(
+        { candidateFlags: {} },
+        ['startChat', 'startVideoInterviewChat'],
+        'startVideoInterviewChat',
+      ),
+    ).toEqual({ chatControlType: 'startChat' });
+  });
+
+  it('should resolve a chatFlowOrder that still lists the video stage', () => {
+    expect(
+      determineActiveChatControl(
+        { candidateFlags: { startVideoInterviewChat: true } },
+        ['startChat', 'startVideoInterviewChat', 'startMeetingSchedulingChat'],
+      ),
+    ).toEqual({ chatControlType: 'startChat' });
+  });
+
+  it('should leave the other stages alone', () => {
+    expect(normalizeChatControlType('startMeetingSchedulingChat')).toBe(
+      'startMeetingSchedulingChat',
+    );
   });
 });

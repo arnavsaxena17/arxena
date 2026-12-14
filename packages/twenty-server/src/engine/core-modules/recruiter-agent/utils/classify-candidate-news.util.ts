@@ -3,10 +3,19 @@ import {
   type CandidateConversationStatus,
   type CandidateLaneEvent,
   type CandidateLaneTurn,
+  type CandidateWakeUp,
   getCandidateConversationStatusDefinition,
   normalizeFitmentScore,
   parseCandidateFlags,
 } from 'twenty-shared/arx';
+
+// The stages a candidate chat can run, in order. Kept here rather than imported
+// from the lane service so the classifier stays dependency-free.
+const CANDIDATE_CHAT_STAGES = [
+  'startChat',
+  'startVideoInterviewChat',
+  'startMeetingSchedulingChat',
+] as const;
 
 export type CandidateNewsSnapshot = {
   id?: string;
@@ -35,7 +44,8 @@ type FitmentSnapshot = {
 
 const readFitment = (
   otherFields: Record<string, unknown> | null | undefined,
-): FitmentSnapshot | null => {  const outcome = otherFields?.fitmentOutcome;
+): FitmentSnapshot | null => {
+  const outcome = otherFields?.fitmentOutcome;
   const score = normalizeFitmentScore(otherFields?.fitmentScore);
 
   if (
@@ -74,6 +84,65 @@ const findNewlyFailedLaneTurn = (
     afterTurns.find(
       (turn) =>
         turn.state === 'failed' && beforeStates.get(turn.turnId) !== 'failed',
+    ) ?? null
+  );
+};
+
+// A stage's completion flag flipping is the only signal that the candidate
+// finished it. candidateFlags was not watched before, so the master agent never
+// heard that an interview had actually been held.
+const findCompletedStage = (
+  beforeFlags: unknown,
+  afterFlags: unknown,
+): string | null => {
+  const before = parseCandidateFlags(beforeFlags) ?? {};
+  const after = parseCandidateFlags(afterFlags) ?? {};
+
+  for (const stage of CANDIDATE_CHAT_STAGES) {
+    const key = `${stage}Completed` as keyof typeof after;
+
+    if (after[key] === true && before[key] !== true) {
+      return stage;
+    }
+  }
+
+  return null;
+};
+
+// A wake-up that was pending before and is gone now, with no reply in between,
+// is an action that fired. The lane removes the entry when the job runs.
+const findFiredAction = (
+  beforeFlags: unknown,
+  afterFlags: unknown,
+): CandidateWakeUp | null => {
+  const before = parseCandidateFlags(beforeFlags)?.wakeUps ?? [];
+  const after = parseCandidateFlags(afterFlags)?.wakeUps ?? [];
+  const afterKeys = new Set(after.map((entry) => `${entry.kind}:${entry.at}`));
+
+  return (
+    before.find(
+      (entry) =>
+        entry.kind === 'scheduled_action' &&
+        !afterKeys.has(`${entry.kind}:${entry.at}`),
+    ) ?? null
+  );
+};
+
+const findScheduledAction = (
+  beforeFlags: unknown,
+  afterFlags: unknown,
+): CandidateWakeUp | null => {
+  const before = parseCandidateFlags(beforeFlags)?.wakeUps ?? [];
+  const after = parseCandidateFlags(afterFlags)?.wakeUps ?? [];
+  const beforeKeys = new Set(
+    before.map((entry) => `${entry.kind}:${entry.at}`),
+  );
+
+  return (
+    after.find(
+      (entry) =>
+        entry.kind === 'scheduled_action' &&
+        !beforeKeys.has(`${entry.kind}:${entry.at}`),
     ) ?? null
   );
 };
@@ -273,6 +342,82 @@ export const classifyCandidateNews = (
       attention: 'turn',
       stage: failedTurn.stage,
       reason: failedTurn.error ?? 'The candidate chat did not send a message.',
+    });
+  }
+
+  // A stage finishing is the outcome the master agent acts on: screening done,
+  // or the interview actually held. It used to be invisible because only the
+  // status was watched.
+  const completedStage = findCompletedStage(
+    before?.candidateFlags,
+    after.candidateFlags,
+  );
+
+  if (completedStage) {
+    const flags = parseCandidateFlags(after.candidateFlags);
+    const isInterviewHeld = completedStage === 'startMeetingSchedulingChat';
+
+    events.push({
+      ...base,
+      eventId: buildCandidateLaneEventId({
+        candidateId: after.id,
+        kind: isInterviewHeld ? 'interview_held' : 'stage_completed',
+        discriminator: completedStage,
+      }),
+      kind: isInterviewHeld ? 'interview_held' : 'stage_completed',
+      attention: 'turn',
+      stage: completedStage,
+      ...(isInterviewHeld && flags?.bookedSlot
+        ? {
+            slot: {
+              start: flags.bookedSlot.start,
+              end: flags.bookedSlot.end,
+              timeZone: flags.bookedSlot.timeZone,
+            },
+          }
+        : {}),
+    });
+  }
+
+  // Deferred intent: the agent should know a follow-up is pending, and when it
+  // ran, without polling the lane.
+  const scheduledAction = findScheduledAction(
+    before?.candidateFlags,
+    after.candidateFlags,
+  );
+
+  if (scheduledAction) {
+    events.push({
+      ...base,
+      eventId: buildCandidateLaneEventId({
+        candidateId: after.id,
+        kind: 'action_scheduled',
+        discriminator: scheduledAction.at,
+      }),
+      kind: 'action_scheduled',
+      attention: 'note',
+      at: scheduledAction.at,
+      reason: scheduledAction.note ?? undefined,
+    });
+  }
+
+  const firedAction = findFiredAction(
+    before?.candidateFlags,
+    after.candidateFlags,
+  );
+
+  if (firedAction) {
+    events.push({
+      ...base,
+      eventId: buildCandidateLaneEventId({
+        candidateId: after.id,
+        kind: 'action_fired',
+        discriminator: firedAction.at,
+      }),
+      kind: 'action_fired',
+      attention: 'note',
+      at: firedAction.at,
+      reason: firedAction.note ?? undefined,
     });
   }
 

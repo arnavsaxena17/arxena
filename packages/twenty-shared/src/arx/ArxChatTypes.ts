@@ -1833,6 +1833,8 @@ export interface Project {
   chatQuestions?: string[];
   /** Named LLM prompts for candidate chat, interviews, and classification. */
   prompts?: Record<string, string>;
+  /** The project's JSON settings: screening plan, fitment rubric, stage transitions. */
+  outreachConfig?: Record<string, unknown> | null;
   /** Delay in minutes after last message before processing from queue. Recruiter-configurable per job. */
   engagementProcessingDelayMinutes?: number;
   /** Target spacing when batching start-chats: total window uses n × this value (minutes), capped by startChatMaxSpreadMinutes. Default 1. */
@@ -1851,6 +1853,10 @@ export interface Project {
     name?: string | null;
   } | null;
   companyDetails?: string;
+  /** The recruiter's saved instructions for this role (salary limits, exclusions, client preferences). */
+  specificCriteria?: string | null;
+  /** What the recruiter wants weighed when judging a candidate. */
+  talentConsiderations?: string | null;
   jobLocation: string;
   jobCode: string;
   company: company;

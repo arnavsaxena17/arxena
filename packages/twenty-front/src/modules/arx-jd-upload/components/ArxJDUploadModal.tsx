@@ -11,9 +11,7 @@ import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomState
 import { gql } from '@apollo/client';
 import { useLazyQuery } from '@apollo/client/react';
 import { useEffect, useRef, useState } from 'react';
-import {
-  graphqlToFindManyProjects,
-} from 'twenty-shared/graphql';
+import { graphqlToFindManyProjects } from 'twenty-shared/graphql';
 import { getAttachmentDownloadUrl } from 'twenty-shared/utils';
 
 import { useSetParsedJDInternalState } from '../hooks/useParsedJDState';
@@ -136,9 +134,12 @@ export const ArxJDUploadModal = ({
 
         // Get chat flow order preferences
         const chatFlowOrder = jobData.chatFlowOrder || [];
-        const hasVideoInterview = chatFlowOrder.includes(
-          'startVideoInterviewChat',
-        );
+        // The video interview is a tool inside startChat now; a project uses it
+        // when it has a template attached. The old stage name still counts for
+        // projects not yet folded.
+        const hasVideoInterview =
+          chatFlowOrder.includes('startVideoInterviewChat') ||
+          (jobData.videoInterviewTemplate?.edges?.length ?? 0) > 0;
         const hasMeetingScheduling = chatFlowOrder.includes(
           'startMeetingSchedulingChat',
         );

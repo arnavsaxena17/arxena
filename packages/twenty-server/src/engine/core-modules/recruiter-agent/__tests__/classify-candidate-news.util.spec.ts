@@ -261,4 +261,95 @@ describe('classifyCandidateNews on a lane turn that never sent', () => {
       ),
     ).toEqual([]);
   });
+
+  it('should report an interview as held when the scheduling stage completes', () => {
+    const events = classifyCandidateNews(
+      { ...base, candidateFlags: { startMeetingSchedulingChat: true } },
+      {
+        ...base,
+        candidateFlags: {
+          startMeetingSchedulingChat: true,
+          startMeetingSchedulingChatCompleted: true,
+          bookedSlot: {
+            start: '2026-12-20T05:30:00.000Z',
+            end: '2026-12-20T06:00:00.000Z',
+            timeZone: 'Asia/Kolkata',
+            roundId: 'r1',
+            bookedAt: '2026-12-12T10:00:00.000Z',
+          },
+        },
+      },
+    );
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'interview_held',
+      attention: 'turn',
+      stage: 'startMeetingSchedulingChat',
+    });
+    expect(renderCandidateLaneEvent(events[0])).toContain('had the interview');
+  });
+
+  it('should report a completed screening stage as a stage completion', () => {
+    const events = classifyCandidateNews(
+      { ...base, candidateFlags: { startChat: true } },
+      {
+        ...base,
+        candidateFlags: { startChat: true, startChatCompleted: true },
+      },
+    );
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'stage_completed',
+      stage: 'startChat',
+    });
+  });
+
+  it('should note a scheduled action and then its firing', () => {
+    const scheduled = classifyCandidateNews(
+      { ...base, candidateFlags: {} },
+      {
+        ...base,
+        candidateFlags: {
+          wakeUps: [
+            {
+              kind: 'scheduled_action',
+              at: '2026-12-15T10:00:00.000Z',
+              scheduledAt: '2026-12-14T10:00:00.000Z',
+              note: 'Send the video interview link',
+            },
+          ],
+        },
+      },
+    );
+
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]).toMatchObject({
+      kind: 'action_scheduled',
+      attention: 'note',
+      at: '2026-12-15T10:00:00.000Z',
+      reason: 'Send the video interview link',
+    });
+
+    const fired = classifyCandidateNews(
+      {
+        ...base,
+        candidateFlags: {
+          wakeUps: [
+            {
+              kind: 'scheduled_action',
+              at: '2026-12-15T10:00:00.000Z',
+              scheduledAt: '2026-12-14T10:00:00.000Z',
+              note: 'Send the video interview link',
+            },
+          ],
+        },
+      },
+      { ...base, candidateFlags: { wakeUps: [] } },
+    );
+
+    expect(fired).toHaveLength(1);
+    expect(fired[0]).toMatchObject({ kind: 'action_fired', attention: 'note' });
+  });
 });

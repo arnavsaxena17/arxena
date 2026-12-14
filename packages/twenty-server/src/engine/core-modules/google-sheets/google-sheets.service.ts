@@ -2,32 +2,66 @@
 import { Injectable } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
 import { google, type Auth } from 'googleapis';
-import { columnDefinitions, Project, UpdateOneProject, PersonCandidateDraft } from 'twenty-shared';
+import {
+  columnDefinitions,
+  Project,
+  UpdateOneProject,
+  PersonCandidateDraft,
+} from 'twenty-shared';
 import { formatChat } from '../arx-chat/utils/arx-chat-agent-utils';
 import { GoogleConnectedAccountAuthService } from '../google-auth/google-connected-account-auth.service';
 import { StaticGraphQLService } from '../graphql/static-graphql.service';
 
 const rowDataValues = [
-  ...columnDefinitions?.map(col => ({
+  ...columnDefinitions?.map((col) => ({
     userEnteredValue: { stringValue: col.header },
-    userEnteredFormat: { textFormat: { bold: true }, },
+    userEnteredFormat: { textFormat: { bold: true } },
   })),
-  { userEnteredValue: { stringValue: 'engagementStatus' }, userEnteredFormat: { textFormat: { bold: true } } },
-  { userEnteredValue: { stringValue: 'startChat' }, userEnteredFormat: { textFormat: { bold: true } } },
-  { userEnteredValue: { stringValue: 'startVideoInterviewChat' }, userEnteredFormat: { textFormat: { bold: true } } },
-  { userEnteredValue: { stringValue: 'startMeetingSchedulingChat' }, userEnteredFormat: { textFormat: { bold: true } } },
-  { userEnteredValue: { stringValue: 'stopChat' }, userEnteredFormat: { textFormat: { bold: true } } },
-  { userEnteredValue: { stringValue: 'candConversationStatus' }, userEnteredFormat: { textFormat: { bold: true } } },
-  { userEnteredValue: { stringValue: 'chatCount' }, userEnteredFormat: { textFormat: { bold: true } } },
-  { userEnteredValue: { stringValue: 'chatMessages' }, userEnteredFormat: { textFormat: { bold: true } } },
-  { userEnteredValue: { stringValue: 'personId' }, userEnteredFormat: { textFormat: { bold: true } } },
-  { userEnteredValue: { stringValue: 'candidateId' }, userEnteredFormat: { textFormat: { bold: true } } },
-]
-
+  {
+    userEnteredValue: { stringValue: 'engagementStatus' },
+    userEnteredFormat: { textFormat: { bold: true } },
+  },
+  {
+    userEnteredValue: { stringValue: 'startChat' },
+    userEnteredFormat: { textFormat: { bold: true } },
+  },
+  {
+    userEnteredValue: { stringValue: 'startVideoInterviewChatCompleted' },
+    userEnteredFormat: { textFormat: { bold: true } },
+  },
+  {
+    userEnteredValue: { stringValue: 'startMeetingSchedulingChat' },
+    userEnteredFormat: { textFormat: { bold: true } },
+  },
+  {
+    userEnteredValue: { stringValue: 'stopChat' },
+    userEnteredFormat: { textFormat: { bold: true } },
+  },
+  {
+    userEnteredValue: { stringValue: 'candConversationStatus' },
+    userEnteredFormat: { textFormat: { bold: true } },
+  },
+  {
+    userEnteredValue: { stringValue: 'chatCount' },
+    userEnteredFormat: { textFormat: { bold: true } },
+  },
+  {
+    userEnteredValue: { stringValue: 'chatMessages' },
+    userEnteredFormat: { textFormat: { bold: true } },
+  },
+  {
+    userEnteredValue: { stringValue: 'personId' },
+    userEnteredFormat: { textFormat: { bold: true } },
+  },
+  {
+    userEnteredValue: { stringValue: 'candidateId' },
+    userEnteredFormat: { textFormat: { bold: true } },
+  },
+];
 
 @Injectable()
 export class GoogleSheetsService {
-    constructor(
+  constructor(
     private readonly staticGraphQLService: StaticGraphQLService,
     private readonly googleConnectedAccountAuthService: GoogleConnectedAccountAuthService,
   ) {}
@@ -49,7 +83,10 @@ export class GoogleSheetsService {
     },
   };
 
-  async updateGoogleSheetsWithChatData(results: any[], apiToken: string): Promise<void> {
+  async updateGoogleSheetsWithChatData(
+    results: any[],
+    apiToken: string,
+  ): Promise<void> {
     const sheetUpdates = new Map<
       string,
       Array<{
@@ -59,7 +96,7 @@ export class GoogleSheetsService {
         candConversationStatus: string;
       }>
     >();
-      console.log("This is the results:::", results);
+    console.log('This is the results:::', results);
     for (const result of results) {
       if (!result?.googleSheetId) continue;
 
@@ -77,8 +114,7 @@ export class GoogleSheetsService {
       sheetUpdates.get(result.googleSheetId)?.push(updateData);
     }
 
-
-    console.log("This is the sheet updates:::", sheetUpdates);
+    console.log('This is the sheet updates:::', sheetUpdates);
     // Update each Google Sheet with batched updates
     const auth = await this.loadSavedCredentialsIfExist(apiToken);
     if (auth) {
@@ -89,40 +125,50 @@ export class GoogleSheetsService {
           if (!existingData?.values) continue;
 
           const headers = existingData.values[0];
-          const candidateIdIndex = headers.findIndex(h => h === 'candidateId');
-          const chatMessagesIndex = headers.findIndex(h => h === 'chatMessages');
-          const chatCountIndex = headers.findIndex(h => h === 'chatCount');
-          const candConversationStatusIndex = headers.findIndex(h => h === 'candConversationStatus');
-          console.log("This is the headers:::", headers);
+          const candidateIdIndex = headers.findIndex(
+            (h) => h === 'candidateId',
+          );
+          const chatMessagesIndex = headers.findIndex(
+            (h) => h === 'chatMessages',
+          );
+          const chatCountIndex = headers.findIndex((h) => h === 'chatCount');
+          const candConversationStatusIndex = headers.findIndex(
+            (h) => h === 'candConversationStatus',
+          );
+          console.log('This is the headers:::', headers);
 
           // Prepare batch updates
-          const batchUpdates: Array<{ range: string; values: string[][] }> = updates.flatMap(update => {
-            const rowIndex = existingData?.values?.findIndex(row => row[candidateIdIndex] === update.candidateId);
-            if (rowIndex === -1) return [];
+          const batchUpdates: Array<{ range: string; values: string[][] }> =
+            updates.flatMap((update) => {
+              const rowIndex = existingData?.values?.findIndex(
+                (row) => row[candidateIdIndex] === update.candidateId,
+              );
+              if (rowIndex === -1) return [];
 
-            const rowUpdates: Array<{ range: string; values: string[][] }> = [];
-            if (rowIndex !== -1 && rowIndex !== undefined) {
-              if (chatMessagesIndex !== -1) {
-                rowUpdates.push({
-                  range: `Sheet1!${this.getColumnLetter(chatMessagesIndex)}${rowIndex + 1}`,
-                  values: [[update.chatMessages]],
-                });
+              const rowUpdates: Array<{ range: string; values: string[][] }> =
+                [];
+              if (rowIndex !== -1 && rowIndex !== undefined) {
+                if (chatMessagesIndex !== -1) {
+                  rowUpdates.push({
+                    range: `Sheet1!${this.getColumnLetter(chatMessagesIndex)}${rowIndex + 1}`,
+                    values: [[update.chatMessages]],
+                  });
+                }
+                if (chatCountIndex !== -1) {
+                  rowUpdates.push({
+                    range: `Sheet1!${this.getColumnLetter(chatCountIndex)}${rowIndex + 1}`,
+                    values: [[update.chatCount.toString()]],
+                  });
+                }
+                if (candConversationStatusIndex !== -1) {
+                  rowUpdates.push({
+                    range: `Sheet1!${this.getColumnLetter(candConversationStatusIndex)}${rowIndex + 1}`,
+                    values: [[update.candConversationStatus]],
+                  });
+                }
               }
-              if (chatCountIndex !== -1) {
-                rowUpdates.push({
-                  range: `Sheet1!${this.getColumnLetter(chatCountIndex)}${rowIndex + 1}`,
-                  values: [[update.chatCount.toString()]],
-                });
-              }
-              if (candConversationStatusIndex !== -1) {
-                rowUpdates.push({
-                  range: `Sheet1!${this.getColumnLetter(candConversationStatusIndex)}${rowIndex + 1}`,
-                  values: [[update.candConversationStatus]],
-                });
-              }
-            }
-            return rowUpdates;
-          });
+              return rowUpdates;
+            });
 
           // Execute batch update
           if (batchUpdates.length > 0) {
@@ -135,7 +181,10 @@ export class GoogleSheetsService {
     }
   }
 
-  async sortSheetByInferredSalary(auth: Auth.OAuth2Client, spreadsheetId: string): Promise<void> {
+  async sortSheetByInferredSalary(
+    auth: Auth.OAuth2Client,
+    spreadsheetId: string,
+  ): Promise<void> {
     const sheets = google.sheets({ version: 'v4', auth });
 
     try {
@@ -146,7 +195,12 @@ export class GoogleSheetsService {
       });
 
       const headers = response.data.values?.[0] || [];
-      const salaryColumnIndex = headers.findIndex(header => header === 'Inferred Salary (LPA)' || header === 'inferred_salary' || header === 'inferredSalary');
+      const salaryColumnIndex = headers.findIndex(
+        (header) =>
+          header === 'Inferred Salary (LPA)' ||
+          header === 'inferred_salary' ||
+          header === 'inferredSalary',
+      );
 
       if (salaryColumnIndex === -1) {
         console.log('Salary column not found');
@@ -199,8 +253,9 @@ export class GoogleSheetsService {
     }
 
     if (this.rateLimiter.writeRequests.tokens <= 0) {
-      const waitTime = this.rateLimiter.writeRequests.refillRate - timeSinceRefill;
-      await new Promise(resolve => setTimeout(resolve, waitTime));
+      const waitTime =
+        this.rateLimiter.writeRequests.refillRate - timeSinceRefill;
+      await new Promise((resolve) => setTimeout(resolve, waitTime));
       return this.acquireToken();
     }
 
@@ -208,7 +263,11 @@ export class GoogleSheetsService {
     return true;
   }
 
-  private async formatHeadersBold(auth: Auth.OAuth2Client, spreadsheetId: string, headerLength: number): Promise<void> {
+  private async formatHeadersBold(
+    auth: Auth.OAuth2Client,
+    spreadsheetId: string,
+    headerLength: number,
+  ): Promise<void> {
     return this.retryWithBackoff(async () => {
       // Wait for rate limiter token
       await this.acquireToken();
@@ -249,9 +308,17 @@ export class GoogleSheetsService {
     });
   }
 
-  private async addMissingHeaders(auth: Auth.OAuth2Client, spreadsheetId: string, existingHeaders: string[], newHeaders: string[], apiToken: string): Promise<void> {
+  private async addMissingHeaders(
+    auth: Auth.OAuth2Client,
+    spreadsheetId: string,
+    existingHeaders: string[],
+    newHeaders: string[],
+    apiToken: string,
+  ): Promise<void> {
     // Find headers that exist in newHeaders but not in existingHeaders
-    const missingHeaders = newHeaders.filter(header => !existingHeaders.includes(header));
+    const missingHeaders = newHeaders.filter(
+      (header) => !existingHeaders.includes(header),
+    );
 
     if (missingHeaders.length === 0) {
       return;
@@ -261,21 +328,42 @@ export class GoogleSheetsService {
     const updatedHeaders = [...existingHeaders, ...missingHeaders];
 
     // Update the sheet with new headers
-    await this.updateValues(auth, spreadsheetId, 'Sheet1!A1', [updatedHeaders], apiToken);
+    await this.updateValues(
+      auth,
+      spreadsheetId,
+      'Sheet1!A1',
+      [updatedHeaders],
+      apiToken,
+    );
 
     // Format the new headers bold
     // await this.formatHeadersBold(auth, spreadsheetId, updatedHeaders.length);
   }
 
-  private async initializeSheetIfNeeded(auth: Auth.OAuth2Client, googleSheetId: string, newHeaders: string[], existingData: any, apiToken: string): Promise<void> {
-    console.log("This is the new  headers that are being entered in initialise sheet if needed:::", newHeaders);
+  private async initializeSheetIfNeeded(
+    auth: Auth.OAuth2Client,
+    googleSheetId: string,
+    newHeaders: string[],
+    existingData: any,
+    apiToken: string,
+  ): Promise<void> {
+    console.log(
+      'This is the new  headers that are being entered in initialise sheet if needed:::',
+      newHeaders,
+    );
     const sheets = google.sheets({ version: 'v4', auth });
 
     console.log('Going to check for new headers:::', newHeaders);
     // Initialize sheet with headers if completely empty
     if (!existingData || !existingData.values) {
       console.log('Sheet is empty, initializing with headers');
-      await this.updateValues(auth, googleSheetId, 'Sheet1!A1', [newHeaders], apiToken);
+      await this.updateValues(
+        auth,
+        googleSheetId,
+        'Sheet1!A1',
+        [newHeaders],
+        apiToken,
+      );
       await this.formatHeadersBold(auth, googleSheetId, newHeaders.length);
       existingData.values = [newHeaders];
       return;
@@ -284,7 +372,13 @@ export class GoogleSheetsService {
     // If sheet has data but no headers
     if (existingData.values.length === 0) {
       console.log('Sheet has no headers, inserting headers');
-      await this.updateValues(auth, googleSheetId, 'Sheet1!A1', [newHeaders], apiToken);
+      await this.updateValues(
+        auth,
+        googleSheetId,
+        'Sheet1!A1',
+        [newHeaders],
+        apiToken,
+      );
       await this.formatHeadersBold(auth, googleSheetId, newHeaders.length);
       existingData.values = [newHeaders];
       return;
@@ -293,7 +387,10 @@ export class GoogleSheetsService {
     // Get existing headers
     const existingHeaders = existingData.values[0];
 
-    console.log('These are the existing headers that are already created:::', existingHeaders);
+    console.log(
+      'These are the existing headers that are already created:::',
+      existingHeaders,
+    );
     // Use addMissingHeaders instead of implementing the logic directly
     // await this.addMissingHeaders(auth, googleSheetId, existingHeaders, newHeaders, apiToken);
 
@@ -398,9 +495,21 @@ export class GoogleSheetsService {
       'Notes',
     ];
     // Find new headers that don't exist in the current sheet
-    const chatColumns = ['startChat', 'startVideoInterviewChat', 'startMeetingSchedulingChat', 'stopChat', 'engagementStatus', 'candidateId', 'personId'];
+    const chatColumns = [
+      'startChat',
+      'startVideoInterviewChatCompleted',
+      'startMeetingSchedulingChat',
+      'stopChat',
+      'engagementStatus',
+      'candidateId',
+      'personId',
+    ];
 
-    const newColumnsToAdd = newHeaders.filter(header => !existingHeaders.includes(header) && (!headers_to_not_add.includes(header) || chatColumns.includes(header)));
+    const newColumnsToAdd = newHeaders.filter(
+      (header) =>
+        !existingHeaders.includes(header) &&
+        (!headers_to_not_add.includes(header) || chatColumns.includes(header)),
+    );
 
     console.log('New columns to add:', newColumnsToAdd);
     if (newColumnsToAdd.length > 0) {
@@ -412,7 +521,13 @@ export class GoogleSheetsService {
       await this.expandSheetGrid(auth, googleSheetId, updatedHeaders.length);
 
       // Update the first row with new headers
-      await this.updateValues(auth, googleSheetId, 'Sheet1!A1', [updatedHeaders], apiToken);
+      await this.updateValues(
+        auth,
+        googleSheetId,
+        'Sheet1!A1',
+        [updatedHeaders],
+        apiToken,
+      );
       await this.formatHeadersBold(auth, googleSheetId, updatedHeaders.length);
 
       // Update existing data structure
@@ -420,29 +535,43 @@ export class GoogleSheetsService {
 
       // Add empty values for new columns in existing rows
       for (let i = 1; i < existingData.values.length; i++) {
-        existingData.values[i] = [...existingData.values[i], ...new Array(newColumnsToAdd.length).fill('')];
+        existingData.values[i] = [
+          ...existingData.values[i],
+          ...new Array(newColumnsToAdd.length).fill(''),
+        ];
       }
     }
   }
 
   private getHeadersFromData(data: PersonCandidateDraft[]): string[] {
     if (!data || data.length === 0) {
-      return columnDefinitions.slice(0, 4).map(col => col.header);
+      return columnDefinitions.slice(0, 4).map((col) => col.header);
     }
 
     const headers = new Set<string>();
 
     // Iterate through each candidate to collect all unique headers
-    data.forEach(candidate => {
-      columnDefinitions.forEach(def => {
-        if (def.key === 'status' || def.key === 'notes' || def.key === 'uniqueStringKey' || def.key === 'full_name' || def.key === 'email_address' || def.key === 'phone_numbers' || (candidate as unknown as Record<string, unknown>)[def.key] !== undefined) {
+    data.forEach((candidate) => {
+      columnDefinitions.forEach((def) => {
+        if (
+          def.key === 'status' ||
+          def.key === 'notes' ||
+          def.key === 'uniqueStringKey' ||
+          def.key === 'full_name' ||
+          def.key === 'email_address' ||
+          def.key === 'phone_numbers' ||
+          (candidate as unknown as Record<string, unknown>)[def.key] !==
+            undefined
+        ) {
           headers.add(def.header);
         }
       });
 
       // Add screening questions that start with 'Ans'
-      const ansKeys = Object.keys(candidate).filter(key => key.startsWith('Ans'));
-      ansKeys.forEach(key => {
+      const ansKeys = Object.keys(candidate).filter((key) =>
+        key.startsWith('Ans'),
+      );
+      ansKeys.forEach((key) => {
         headers.add(key);
       });
     });
@@ -450,8 +579,11 @@ export class GoogleSheetsService {
     return Array.from(headers);
   }
 
-  private formatCandidateRow(candidate: PersonCandidateDraft, headers: string[]): string[] {
-    return headers.map(header => {
+  private formatCandidateRow(
+    candidate: PersonCandidateDraft,
+    headers: string[],
+  ): string[] {
+    return headers.map((header) => {
       if (header === 'personId' || header === 'candidateId') {
         return '';
       }
@@ -459,19 +591,25 @@ export class GoogleSheetsService {
       // Handle Ans fields directly from candidate object
       if (header.startsWith('Ans(')) {
         // Access the Ans field directly since it's stored as a property
-        return (candidate as unknown as Record<string, unknown>)[header]?.toString() || '';
+        return (
+          (candidate as unknown as Record<string, unknown>)[
+            header
+          ]?.toString() || ''
+        );
       }
 
       // if (header === 'personId') return candidate.personId || '';
       // if (header === 'candidateId') return candidate.candidateId || '';
 
       // Handle standard columns using columnDefinitions
-      const definition = columnDefinitions.find(col => col.header === header);
+      const definition = columnDefinitions.find((col) => col.header === header);
       if (!definition) {
         return '';
       }
 
-      const value = (candidate as unknown as Record<string, unknown>)[definition.key];
+      const value = (candidate as unknown as Record<string, unknown>)[
+        definition.key
+      ];
       if (definition.format) {
         return definition.format(value);
       }
@@ -479,9 +617,20 @@ export class GoogleSheetsService {
     });
   }
 
-  private async appendNewCandidates(auth: Auth.OAuth2Client, googleSheetId: string, batch: PersonCandidateDraft[], headers: string[], existingData: any, apiToken: string): Promise<void> {
+  private async appendNewCandidates(
+    auth: Auth.OAuth2Client,
+    googleSheetId: string,
+    batch: PersonCandidateDraft[],
+    headers: string[],
+    existingData: any,
+    apiToken: string,
+  ): Promise<void> {
     // Find index of unique key column
-    const uniqueStringKeyIndex = headers.findIndex(header => header.toLowerCase().includes('unique') && header.toLowerCase().includes('key'));
+    const uniqueStringKeyIndex = headers.findIndex(
+      (header) =>
+        header.toLowerCase().includes('unique') &&
+        header.toLowerCase().includes('key'),
+    );
 
     if (uniqueStringKeyIndex === -1) {
       console.log('No unique key column found in headers');
@@ -495,7 +644,11 @@ export class GoogleSheetsService {
         .filter((key: unknown) => key),
     );
     // Filter and format new candidates
-    const newCandidates = batch.filter(candidate => candidate?.uniqueStringKey && !existingKeys.has(candidate.uniqueStringKey));
+    const newCandidates = batch.filter(
+      (candidate) =>
+        candidate?.uniqueStringKey &&
+        !existingKeys.has(candidate.uniqueStringKey),
+    );
     if (newCandidates.length === 0) {
       console.log('No new candidates to add');
       return;
@@ -503,36 +656,68 @@ export class GoogleSheetsService {
 
     // Use the updated headers from existingData.values[0]
     const currentHeaders = existingData.values[0];
-    const candidateRows = newCandidates.map(candidate => this.formatCandidateRow(candidate, currentHeaders));
+    const candidateRows = newCandidates.map((candidate) =>
+      this.formatCandidateRow(candidate, currentHeaders),
+    );
 
     // Append new candidates
     const nextRow = existingData.values.length + 1;
-    await this.updateValues(auth, googleSheetId, `Sheet1!A${nextRow}`, candidateRows, apiToken);
+    await this.updateValues(
+      auth,
+      googleSheetId,
+      `Sheet1!A${nextRow}`,
+      candidateRows,
+      apiToken,
+    );
 
-    console.log(`Successfully appended ${candidateRows.length} new candidates to Google Sheet`);
+    console.log(
+      `Successfully appended ${candidateRows.length} new candidates to Google Sheet`,
+    );
   }
 
-  private async updateProjectWithSheetDetails(jobObject: Project, googleSheetUrl: string, googleSheetId: string, apiToken: string): Promise<void> {
+  private async updateProjectWithSheetDetails(
+    jobObject: Project,
+    googleSheetUrl: string,
+    googleSheetId: string,
+    apiToken: string,
+  ): Promise<void> {
     console.log('This is the jobObject:', jobObject);
     console.log('This Updating sheet with usrl:', googleSheetUrl);
     console.log('This Updating sheet with googleSheetId:', googleSheetId);
 
-
     try {
-      const responseToUpdateJob = await this.staticGraphQLService.executeGraphQL(UpdateOneProject,  {
-        idToUpdate: jobObject?.id,
-        input: {
-          googleSheetUrl: { primaryLinkLabel: googleSheetUrl, primaryLinkUrl: googleSheetUrl },
-          ...(googleSheetId && { googleSheetId: googleSheetId }),
-        },
-      }, apiToken);
-      console.log('Response from update job in update job with job details:', responseToUpdateJob.data.data);
+      const responseToUpdateJob =
+        await this.staticGraphQLService.executeGraphQL(
+          UpdateOneProject,
+          {
+            idToUpdate: jobObject?.id,
+            input: {
+              googleSheetUrl: {
+                primaryLinkLabel: googleSheetUrl,
+                primaryLinkUrl: googleSheetUrl,
+              },
+              ...(googleSheetId && { googleSheetId: googleSheetId }),
+            },
+          },
+          apiToken,
+        );
+      console.log(
+        'Response from update job in update job with job details:',
+        responseToUpdateJob.data.data,
+      );
     } catch (error) {
       console.log('Error updating job with sheet details:', error);
     }
   }
 
-  async processGoogleSheetBatch(batch: PersonCandidateDraft[], results: any, tracking: any, apiToken: string, googleSheetId: string, jobObject: Project): Promise<void> {
+  async processGoogleSheetBatch(
+    batch: PersonCandidateDraft[],
+    results: any,
+    tracking: any,
+    apiToken: string,
+    googleSheetId: string,
+    jobObject: Project,
+  ): Promise<void> {
     return this.retryWithBackoff(async () => {
       try {
         const auth = await this.loadSavedCredentialsIfExist(apiToken);
@@ -544,7 +729,10 @@ export class GoogleSheetsService {
         let headers: string[] = [];
         try {
           headers = this.getHeadersFromData(batch);
-          console.log("This is the headers that we obtain from the data:::", headers);
+          console.log(
+            'This is the headers that we obtain from the data:::',
+            headers,
+          );
         } catch (error) {
           console.log('Error getting headers from data:', error);
         }
@@ -552,21 +740,31 @@ export class GoogleSheetsService {
         const lastColumn = this.getColumnLetter(rowDataValues.length);
         let existingSheet;
         try {
-          existingSheet = await this.findSpreadsheetByJobName(auth, jobObject.name);
+          existingSheet = await this.findSpreadsheetByJobName(
+            auth,
+            jobObject.name,
+          );
         } catch (error) {
           console.log('Error finding spreadsheet by job name:', error);
         }
 
         if (!existingSheet) {
           try {
-            console.log("Existing job sheet not found, so creating a new one and initializing");
-            googleSheetId = await this.createAndInitializeSheet(auth, headers, jobObject, apiToken);
+            console.log(
+              'Existing job sheet not found, so creating a new one and initializing',
+            );
+            googleSheetId = await this.createAndInitializeSheet(
+              auth,
+              headers,
+              jobObject,
+              apiToken,
+            );
           } catch (error) {
             console.log('Error creating and initializing sheet:', error);
           }
         }
 
-        console.log("This is the lastColumn:::", lastColumn);
+        console.log('This is the lastColumn:::', lastColumn);
 
         let existingData;
         try {
@@ -576,14 +774,27 @@ export class GoogleSheetsService {
         }
 
         try {
-          await this.initializeSheetIfNeeded(auth, googleSheetId, headers, existingData, apiToken);
+          await this.initializeSheetIfNeeded(
+            auth,
+            googleSheetId,
+            headers,
+            existingData,
+            apiToken,
+          );
         } catch (error) {
           console.log('Error initializing sheet if needed:', error);
           throw error;
         }
 
         try {
-          await this.appendNewCandidatesToSheet(auth, googleSheetId, batch, headers, existingData, apiToken);
+          await this.appendNewCandidatesToSheet(
+            auth,
+            googleSheetId,
+            batch,
+            headers,
+            existingData,
+            apiToken,
+          );
         } catch (error) {
           console.log('Error appending new candidates to sheet:', error);
         }
@@ -603,33 +814,53 @@ export class GoogleSheetsService {
     });
   }
 
-  private async createAndInitializeSheet(auth: Auth.OAuth2Client, headers:string[], jobObject: Project, apiToken: string): Promise<string> {
+  private async createAndInitializeSheet(
+    auth: Auth.OAuth2Client,
+    headers: string[],
+    jobObject: Project,
+    apiToken: string,
+  ): Promise<string> {
     console.log('Creating and initializing sheet');
-    const newSheet = await this.createSpreadsheetForJob(jobObject.name, apiToken);
+    const newSheet = await this.createSpreadsheetForJob(
+      jobObject.name,
+      apiToken,
+    );
     const googleSheetId = newSheet.googleSheetId;
     const googleSheetUrl = `https://docs.google.com/spreadsheets/d/${googleSheetId}`;
-    await this.updateProjectWithSheetDetails(jobObject, googleSheetUrl, googleSheetId, apiToken);
+    await this.updateProjectWithSheetDetails(
+      jobObject,
+      googleSheetUrl,
+      googleSheetId,
+      apiToken,
+    );
     return googleSheetId;
   }
 
-  private async appendNewCandidatesToSheet(auth: Auth.OAuth2Client, googleSheetId: string, batch: PersonCandidateDraft[], headers: string[], existingData: any, apiToken: string): Promise<void> {
+  private async appendNewCandidatesToSheet(
+    auth: Auth.OAuth2Client,
+    googleSheetId: string,
+    batch: PersonCandidateDraft[],
+    headers: string[],
+    existingData: any,
+    apiToken: string,
+  ): Promise<void> {
     const updates: Array<{ range: string; values: any[][] }> = [];
     // console.log("existingData.values::", existingData.values);
-    const uniqueStringKeyIndex = existingData?.values[0].indexOf('uniqueStringKey');
+    const uniqueStringKeyIndex =
+      existingData?.values[0].indexOf('uniqueStringKey');
     // console.log("uniqueStringKey is at index:", uniqueStringKeyIndex);
 
     const existingKeys = new Set(
       existingData?.values
-        ?.slice(1)  // Skip header row
+        ?.slice(1) // Skip header row
         ?.map((row: unknown[]) => {
-          console.log("Row uniqueStringKey:", row[uniqueStringKeyIndex]);
+          console.log('Row uniqueStringKey:', row[uniqueStringKeyIndex]);
           return row[uniqueStringKeyIndex];
         })
-        ?.filter((key: unknown) => key) || []
+        ?.filter((key: unknown) => key) || [],
     );
 
     // console.log("Sample candidate unique key:", batch[0]?.uniqueStringKey);
-
 
     // const existingKeys = new Set(
     //   existingData?.values
@@ -639,22 +870,33 @@ export class GoogleSheetsService {
     // );
     // console.log("existingKeys:::", existingKeys);
     // console.log("existingKeys leng:::", existingKeys.size);
-    const newCandidates = batch.filter(candidate => candidate?.uniqueStringKey && !existingKeys.has(candidate.uniqueStringKey));
-    console.log("New number of candidates ::", newCandidates.length);
+    const newCandidates = batch.filter(
+      (candidate) =>
+        candidate?.uniqueStringKey &&
+        !existingKeys.has(candidate.uniqueStringKey),
+    );
+    console.log('New number of candidates ::', newCandidates.length);
     if (newCandidates.length > 0) {
       const currentHeaders = existingData?.values ? existingData.values[0] : [];
       console.log('This is the current headers:::', currentHeaders);
-      const candidateRows = newCandidates.map(candidate => this.formatCandidateRow(candidate, currentHeaders));
+      const candidateRows = newCandidates.map((candidate) =>
+        this.formatCandidateRow(candidate, currentHeaders),
+      );
       console.log('This is the candidateRows:::', candidateRows);
       const nextRow = (existingData?.values?.length || 0) + 1;
       updates.push({ range: `Sheet1!A${nextRow}`, values: candidateRows });
       console.log('This is the number of updates:::', updates.length);
       await this.batchUpdateGoogleSheet(auth, googleSheetId, updates);
-      console.log(`Successfully appended ${candidateRows.length} new candidates to Google Sheet in appendNewCandidatesToSheet`);
+      console.log(
+        `Successfully appended ${candidateRows.length} new candidates to Google Sheet in appendNewCandidatesToSheet`,
+      );
     }
   }
 
-  async findSpreadsheetByJobName(auth: Auth.OAuth2Client, jobName: string): Promise<{ id: string; url: string } | null> {
+  async findSpreadsheetByJobName(
+    auth: Auth.OAuth2Client,
+    jobName: string,
+  ): Promise<{ id: string; url: string } | null> {
     console.log('looking for existing files');
     const drive = google.drive({ version: 'v3', auth });
     const searchQuery = `name = '${jobName} - Project Tracking' and mimeType = 'application/vnd.google-apps.spreadsheet'`;
@@ -681,25 +923,36 @@ export class GoogleSheetsService {
     }
   }
 
-  private async retryWithBackoff<T>(operation: () => Promise<T>, maxRetries = 5, initialDelay = 1000): Promise<T> {
+  private async retryWithBackoff<T>(
+    operation: () => Promise<T>,
+    maxRetries = 5,
+    initialDelay = 1000,
+  ): Promise<T> {
     let retries = 0;
     while (true) {
       try {
         return await operation();
       } catch (error) {
-        if (!error.message?.includes('Quota exceeded') || retries >= maxRetries) {
+        if (
+          !error.message?.includes('Quota exceeded') ||
+          retries >= maxRetries
+        ) {
           throw error;
         }
 
         const delay = initialDelay * Math.pow(2, retries);
         console.log(`Rate limit hit, retrying in ${delay}ms...`);
-        await new Promise(resolve => setTimeout(resolve, delay));
+        await new Promise((resolve) => setTimeout(resolve, delay));
         retries++;
       }
     }
   }
 
-  private async expandSheetGrid(auth: Auth.OAuth2Client, spreadsheetId: string, newColumnCount: number): Promise<void> {
+  private async expandSheetGrid(
+    auth: Auth.OAuth2Client,
+    spreadsheetId: string,
+    newColumnCount: number,
+  ): Promise<void> {
     const sheets = google.sheets({ version: 'v4', auth });
 
     try {
@@ -728,7 +981,15 @@ export class GoogleSheetsService {
     }
   }
 
-  async updateIdsInSheet(auth: Auth.OAuth2Client, googleSheetId: string, tracking: { personIdMap: Map<string, string>; candidateIdMap: Map<string, string> }, apiToken: string): Promise<void> {
+  async updateIdsInSheet(
+    auth: Auth.OAuth2Client,
+    googleSheetId: string,
+    tracking: {
+      personIdMap: Map<string, string>;
+      candidateIdMap: Map<string, string>;
+    },
+    apiToken: string,
+  ): Promise<void> {
     try {
       // const sheets = google.sheets({ version: 'v4', auth });
 
@@ -751,9 +1012,15 @@ export class GoogleSheetsService {
       await this.expandSheetGrid(auth, googleSheetId, requiredColumns);
 
       // Find or add required columns
-      let personIdIndex = headers.findIndex(header => header === 'personId');
-      let candidateIdIndex = headers.findIndex(header => header === 'candidateId');
-      const uniqueStringKeyIndex = headers.findIndex(header => header.toLowerCase().includes('unique') && header.toLowerCase().includes('key'));
+      let personIdIndex = headers.findIndex((header) => header === 'personId');
+      let candidateIdIndex = headers.findIndex(
+        (header) => header === 'candidateId',
+      );
+      const uniqueStringKeyIndex = headers.findIndex(
+        (header) =>
+          header.toLowerCase().includes('unique') &&
+          header.toLowerCase().includes('key'),
+      );
 
       // If columns don't exist, add them
       const updates: Array<{ range: string; values: string[][] }> = [];
@@ -783,10 +1050,16 @@ export class GoogleSheetsService {
         return;
       }
 
-      console.log('Original number of rows in the sheet:', existingData.values.length);
+      console.log(
+        'Original number of rows in the sheet:',
+        existingData.values.length,
+      );
       console.log('Total number of updates being pushed:', updates.length);
       console.log('Length of tracking.personIdMap:', tracking.personIdMap.size);
-      console.log('Length of tracking.candidateIdMap:', tracking.candidateIdMap.size);
+      console.log(
+        'Length of tracking.candidateIdMap:',
+        tracking.candidateIdMap.size,
+      );
       console.log('This is the headers:::', headers);
       // console.log('This is the existingData:::', existingData);
       console.log('This is the existingData:::', existingData.values.length);
@@ -827,14 +1100,20 @@ export class GoogleSheetsService {
     }
   }
 
-  private async getSheetId(auth: Auth.OAuth2Client, spreadsheetId: string): Promise<number> {
+  private async getSheetId(
+    auth: Auth.OAuth2Client,
+    spreadsheetId: string,
+  ): Promise<number> {
     const sheets = google.sheets({ version: 'v4', auth });
     const response = await sheets.spreadsheets.get({
       spreadsheetId,
-      fields: 'sheets.properties'
+      fields: 'sheets.properties',
     });
-    console.log("This is the response from getSheetId:::", response);
-    console.log("This is the response data from getSheetId:::", response?.data?.sheets?.[0]);
+    console.log('This is the response from getSheetId:::', response);
+    console.log(
+      'This is the response data from getSheetId:::',
+      response?.data?.sheets?.[0],
+    );
     if (typeof response.data.sheets?.[0]?.properties?.sheetId !== 'number') {
       throw new Error('Sheet ID not found in response');
     }
@@ -842,35 +1121,42 @@ export class GoogleSheetsService {
     return response.data.sheets[0].properties.sheetId;
   }
 
-
-
-  async createSpreadsheetForJob(jobName: string, twentyToken: string): Promise<any> {
+  async createSpreadsheetForJob(
+    jobName: string,
+    twentyToken: string,
+  ): Promise<any> {
     const auth = await this.loadSavedCredentialsIfExist(twentyToken);
     if (!auth) {
       throw new Error('Failed to load authentication credentials');
     }
 
     try {
-
-
       const sheets = google.sheets({ version: 'v4', auth: auth });
-      console.log("Got to sheets and This is the jobName:::", jobName);
+      console.log('Got to sheets and This is the jobName:::', jobName);
       const spreadsheetTitle = `${jobName} - Project Tracking`;
-      console.log("This is the spreadsheetTitle:::", spreadsheetTitle);
+      console.log('This is the spreadsheetTitle:::', spreadsheetTitle);
 
       // Create new spreadsheet
-
-
-
 
       // Create new spreadsheet with initial structure
       const newSpreadsheet = await sheets.spreadsheets.create({
         requestBody: {
-          properties: { title: spreadsheetTitle, },
-          sheets: [ { properties: { sheetId: 0, title: 'Sheet1', }, data: [ { startRow: 0, startColumn: 0, rowData: [ { values: rowDataValues, }, ], }, ], }, ],
+          properties: { title: spreadsheetTitle },
+          sheets: [
+            {
+              properties: { sheetId: 0, title: 'Sheet1' },
+              data: [
+                {
+                  startRow: 0,
+                  startColumn: 0,
+                  rowData: [{ values: rowDataValues }],
+                },
+              ],
+            },
+          ],
         },
       });
-      console.log("This is the new spreadsheet:::", newSpreadsheet);
+      console.log('This is the new spreadsheet:::', newSpreadsheet);
       if (!newSpreadsheet.data.spreadsheetId) {
         throw new Error('Failed to create new spreadsheet');
       }
@@ -890,7 +1176,18 @@ export class GoogleSheetsService {
       await sheets.spreadsheets.batchUpdate({
         spreadsheetId: newSpreadsheet.data.spreadsheetId,
         requestBody: {
-          requests: [ { autoResizeDimensions: { dimensions: { sheetId: 0, dimension: 'COLUMNS', startIndex: 0, endIndex: columnDefinitions.length, }, }, }, ],
+          requests: [
+            {
+              autoResizeDimensions: {
+                dimensions: {
+                  sheetId: 0,
+                  dimension: 'COLUMNS',
+                  startIndex: 0,
+                  endIndex: columnDefinitions.length,
+                },
+              },
+            },
+          ],
         },
       });
 
@@ -898,17 +1195,35 @@ export class GoogleSheetsService {
       await sheets.spreadsheets.batchUpdate({
         spreadsheetId: newSpreadsheet.data.spreadsheetId,
         requestBody: {
-          requests: [ { updateSheetProperties: { properties: { sheetId: 0, gridProperties: { frozenRowCount: 1, }, }, fields: 'gridProperties.frozenRowCount', }, }, ],
+          requests: [
+            {
+              updateSheetProperties: {
+                properties: {
+                  sheetId: 0,
+                  gridProperties: { frozenRowCount: 1 },
+                },
+                fields: 'gridProperties.frozenRowCount',
+              },
+            },
+          ],
         },
       });
-      return { googleSheetId: newSpreadsheet.data.spreadsheetId, googleSheetUrl: `https://docs.google.com/spreadsheets/d/${newSpreadsheet.data.spreadsheetId}`, };
+      return {
+        googleSheetId: newSpreadsheet.data.spreadsheetId,
+        googleSheetUrl: `https://docs.google.com/spreadsheets/d/${newSpreadsheet.data.spreadsheetId}`,
+      };
     } catch (error) {
       console.log('Error creating/finding spreadsheet:', error);
       throw error;
     }
   }
 
-  async updateCandidateInSheet(auth: Auth.OAuth2Client, spreadsheetId: string, candidate: PersonCandidateDraft, apiToken: string) {
+  async updateCandidateInSheet(
+    auth: Auth.OAuth2Client,
+    spreadsheetId: string,
+    candidate: PersonCandidateDraft,
+    apiToken: string,
+  ) {
     try {
       // Get existing headers and data
       const sheets = google.sheets({ version: 'v4', auth });
@@ -921,14 +1236,20 @@ export class GoogleSheetsService {
 
       const headers = existingData.values[0];
 
-      const uniqueStringKeyIndex = headers.findIndex(header => header.toLowerCase().includes('unique') && header.toLowerCase().includes('key'));
+      const uniqueStringKeyIndex = headers.findIndex(
+        (header) =>
+          header.toLowerCase().includes('unique') &&
+          header.toLowerCase().includes('key'),
+      );
 
       if (uniqueStringKeyIndex === -1) {
         console.log('No unique key column found in create spreadsheet');
         return;
       }
 
-      const rowIndex = existingData.values.findIndex(row => row[uniqueStringKeyIndex] === candidate.uniqueStringKey);
+      const rowIndex = existingData.values.findIndex(
+        (row) => row[uniqueStringKeyIndex] === candidate.uniqueStringKey,
+      );
 
       if (rowIndex === -1) {
         console.log('Candidate not found in sheet');
@@ -958,7 +1279,13 @@ export class GoogleSheetsService {
     );
   }
 
-  async updateValues(auth: Auth.OAuth2Client, spreadsheetId: string, range: string, values: any[][], twenty_token: string) {
+  async updateValues(
+    auth: Auth.OAuth2Client,
+    spreadsheetId: string,
+    range: string,
+    values: any[][],
+    twenty_token: string,
+  ) {
     const sheets = google.sheets({ version: 'v4', auth });
 
     try {
@@ -972,38 +1299,50 @@ export class GoogleSheetsService {
       });
       return response.data;
     } catch (error) {
-      console.log('Sheets API Error in updateValues:', error.response?.data || error);
+      console.log(
+        'Sheets API Error in updateValues:',
+        error.response?.data || error,
+      );
     }
   }
 
-  async batchUpdateGoogleSheet(auth: Auth.OAuth2Client, spreadsheetId: string, updates: Array<{ range: string; values: any[][] }>): Promise<void> {
-    console.log("Going to do batch update of google sheet with retry with backoff for sheet id:", spreadsheetId);
+  async batchUpdateGoogleSheet(
+    auth: Auth.OAuth2Client,
+    spreadsheetId: string,
+    updates: Array<{ range: string; values: any[][] }>,
+  ): Promise<void> {
+    console.log(
+      'Going to do batch update of google sheet with retry with backoff for sheet id:',
+      spreadsheetId,
+    );
     return this.retryWithBackoff(async () => {
       const sheets = google.sheets({ version: 'v4', auth });
       const sheetId = await this.getSheetId(auth, spreadsheetId);
       const valueRequests = {
         valueInputOption: 'RAW',
-        data: updates.map(update => ({
+        data: updates.map((update) => ({
           range: update.range,
           values: update.values,
         })),
       };
 
       const formatRequest = {
-        requests: [{
-          updateDimensionProperties: {
-            range: {
-              sheetId: sheetId,
-              dimension: 'ROWS',
-              startIndex: 0,
-              endIndex: 2000 // Adjust this number based on your sheet size
+        requests: [
+          {
+            updateDimensionProperties: {
+              range: {
+                sheetId: sheetId,
+                dimension: 'ROWS',
+                startIndex: 0,
+                endIndex: 2000, // Adjust this number based on your sheet size
+              },
+              properties: {
+                pixelSize: 21, // Standard row height in pixels
+              },
+              fields: 'pixelSize',
             },
-            properties: {
-              pixelSize: 21 // Standard row height in pixels
-            },
-            fields: 'pixelSize'
-          }
-        }]
+          },
+        ],
       };
 
       await Promise.all([
@@ -1014,11 +1353,15 @@ export class GoogleSheetsService {
         sheets.spreadsheets.batchUpdate({
           spreadsheetId,
           requestBody: formatRequest,
-        })
+        }),
       ]);
     });
-    }
-  async getValues(auth: Auth.OAuth2Client, spreadsheetId: string, range: string) {
+  }
+  async getValues(
+    auth: Auth.OAuth2Client,
+    spreadsheetId: string,
+    range: string,
+  ) {
     const sheets = google.sheets({ version: 'v4', auth });
     console.log('spreadsheetId::', spreadsheetId);
     if (!spreadsheetId) {
@@ -1033,7 +1376,10 @@ export class GoogleSheetsService {
       });
       return response.data;
     } catch (error) {
-      console.log('Sheets API Errorin get Values:', error.response?.data || error);
+      console.log(
+        'Sheets API Errorin get Values:',
+        error.response?.data || error,
+      );
     }
   }
   async deleteSheet(auth: Auth.OAuth2Client, spreadsheetId: string) {

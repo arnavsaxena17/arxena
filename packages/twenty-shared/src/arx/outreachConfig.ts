@@ -44,6 +44,9 @@ export type OutreachConfig = {
   // so a re-score at the CV or conversation stage uses the same rubric that
   // scored the snapshot. See fitmentRubric.ts.
   fitmentRubric?: FitmentRubric | null;
+  // Recruiting: which conversation status closes which chat stage. A project
+  // that does not set it uses the default table.
+  stageTransitions?: unknown[] | null;
   updatedAt?: string | null;
 };
 
@@ -190,6 +193,9 @@ export const parseOutreachConfig = (value: unknown): OutreachConfig | null => {
         ? null
         : resolveScreeningPlanMode(record.screeningPlanMode),
     fitmentRubric: parseFitmentRubric(record.fitmentRubric),
+    stageTransitions: Array.isArray(record.stageTransitions)
+      ? record.stageTransitions
+      : null,
     updatedAt: readString(record, 'updatedAt'),
   };
 };

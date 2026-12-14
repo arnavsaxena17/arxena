@@ -13,12 +13,15 @@ import {
   type CandidateConversationStatus,
   type CandidateFlags,
   type CandidateInterviewRound,
+  type CandidateLaneEventAttention,
+  type CandidateLaneEventKind,
   type CandidateLaneTurn,
   type CandidateStatusSource,
   isCandidateConversationStatus,
   type CandidateInterviewSlot,
   type CandidateWakeUp,
   type CandidateWakeUpKind,
+  buildCandidateLaneEventId,
   mergeCandidateFlags,
   parseCandidateFlags,
   type ScreeningPlan,
@@ -42,6 +45,7 @@ import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queu
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { CANDIDATE_WAKE_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
+import { CandidateNewsService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news.service';
 import { CandidateScreeningService } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { type CandidateWakeJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
@@ -60,24 +64,80 @@ import {
   findBookedSlotConflict,
   getStageStartRefusal,
   isSlotOffered,
+  validateInterviewSlots,
 } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
+// The stages a candidate chat can run. The video interview used to be a stage
+// of its own; it is now a tool inside startChat, so only two remain. The old
+// name is still accepted for projects whose chatFlowOrder has not been folded
+// yet, and is treated as startChat.
 export const CANDIDATE_CHAT_STAGES = [
   'startChat',
-  'startVideoInterviewChat',
   'startMeetingSchedulingChat',
 ] as const;
 
 export type CandidateChatStage = (typeof CANDIDATE_CHAT_STAGES)[number];
 
+// Every stage name the lane may be handed, including the retired one
+export const CANDIDATE_CHAT_STAGE_ALIASES = [
+  ...CANDIDATE_CHAT_STAGES,
+  'startVideoInterviewChat',
+] as const;
+
+export const normalizeCandidateChatStage = (
+  stage: string | null | undefined,
+): CandidateChatStage | null => {
+  if (!stage) {
+    return null;
+  }
+
+  if (stage === 'startVideoInterviewChat') {
+    return 'startChat';
+  }
+
+  return (CANDIDATE_CHAT_STAGES as readonly string[]).includes(stage)
+    ? (stage as CandidateChatStage)
+    : null;
+};
+
 const AWAITING_HUMAN_HOLDING_DELAY_MS = 24 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
+// A candidate who has not answered a message in a day gets one short nudge
+const NO_REPLY_NUDGE_DELAY_MS = 24 * 60 * 60 * 1000;
+// A screening question left unanswered for a day gets one chase
+const SCREENING_CHASE_DELAY_MS = 24 * 60 * 60 * 1000;
 // Longer than the lane's own processing window (silence window + model turn),
 // so a turn is only called failed once it genuinely never ran.
 const LANE_TURN_STALE_AFTER_MS = 30 * 60 * 1000;
+
+// The stage a candidate is actually running: the last one started and not
+// completed. lastEngagementChatControl only moves when a message is written, so
+// it is stale right after a stage start.
+export const resolveRunningStage = (flags: CandidateFlags): string | null => {
+  for (let index = CANDIDATE_CHAT_STAGES.length - 1; index >= 0; index--) {
+    const stage = CANDIDATE_CHAT_STAGES[index];
+
+    if (
+      flags[stage] === true &&
+      flags[`${stage}Completed` as keyof CandidateFlags] !== true
+    ) {
+      return stage;
+    }
+  }
+
+  // A project that still runs the retired video stage reports it as startChat
+  if (
+    flags.startVideoInterviewChat === true &&
+    flags.startVideoInterviewChatCompleted !== true
+  ) {
+    return 'startChat';
+  }
+
+  return flags.lastEngagementChatControl ?? null;
+};
 
 type CandidateRecord = ObjectLiteral & {
   id: string;
@@ -113,6 +173,7 @@ export class CandidateLaneService
     private readonly recruiterApiTokenService: RecruiterApiTokenService,
     private readonly candidateScreeningService: CandidateScreeningService,
     private readonly candidateFitmentService: CandidateFitmentService,
+    private readonly candidateNewsService: CandidateNewsService,
     private readonly updateChat: UpdateChat,
     @InjectDataSource()
     private readonly dataSource: DataSource,
@@ -141,9 +202,24 @@ export class CandidateLaneService
     userId?: string | null;
     projectId: string;
     candidateIds: string[];
-    stage: CandidateChatStage;
+    stage: CandidateChatStage | 'startVideoInterviewChat';
     interviewSlots?: CandidateInterviewSlot[];
   }): Promise<{ started: string[]; skipped: string[]; rejected: string[] }> {
+    // The retired video stage is startChat now: the link is a tool there
+    const normalizedStage = normalizeCandidateChatStage(stage) ?? 'startChat';
+
+    // Scheduling without slots used to write no round, and bookInterviewSlot
+    // then accepted any time the candidate named. A scheduling stage is only
+    // startable with a valid set of slots, and that is checked before anything
+    // is written.
+    if (normalizedStage === 'startMeetingSchedulingChat') {
+      const slotProblem = validateInterviewSlots(interviewSlots ?? []);
+
+      if (slotProblem) {
+        throw new Error(slotProblem);
+      }
+    }
+
     const apiToken = await this.recruiterApiTokenService.getToken({
       workspaceId,
       userId,
@@ -176,11 +252,7 @@ export class CandidateLaneService
       return true;
     });
 
-    if (
-      stage === 'startMeetingSchedulingChat' &&
-      interviewSlots &&
-      interviewSlots.length > 0
-    ) {
+    if (normalizedStage === 'startMeetingSchedulingChat') {
       const roundId = randomUUID();
 
       for (const candidate of startable) {
@@ -190,7 +262,7 @@ export class CandidateLaneService
           workspaceId,
           candidate,
           {
-            interviewRound: { roundId, slots: interviewSlots },
+            interviewRound: { roundId, slots: interviewSlots ?? [] },
             bookedSlot: null,
           },
           'INTERVIEW_SLOTS_SHARED',
@@ -201,7 +273,7 @@ export class CandidateLaneService
     // Same spread as start-chats-queue-by-candidate-ids, so WhatsApp numbers
     // are not burst
     const delays =
-      stage === 'startChat'
+      normalizedStage === 'startChat'
         ? computeStartChatSpreadDelaysMs({
             candidateCount: startable.length,
             minutesPerMessage:
@@ -218,12 +290,12 @@ export class CandidateLaneService
 
       try {
         await this.updateChat.createInterimChatQueue(
-          stage,
+          normalizedStage,
           candidate.id,
           apiToken,
           {
             delayMs: delays[index] ?? 0,
-            chatControlType: stage,
+            chatControlType: normalizedStage,
             laneTurnId: turnId,
           },
         );
@@ -232,7 +304,7 @@ export class CandidateLaneService
           candidate,
           turn: {
             turnId,
-            stage,
+            stage: normalizedStage,
             reason: 'stage_start',
             requestedAt: new Date().toISOString(),
             state: 'queued',
@@ -240,11 +312,26 @@ export class CandidateLaneService
           },
         });
         started.push(candidate.id);
+        await this.emitLaneEvent({
+          workspaceId,
+          candidate,
+          kind: 'stage_started',
+          attention: 'note',
+          stage: normalizedStage,
+        });
       } catch (error) {
         this.logger.error(
           `Failed to start ${stage} for candidate ${candidate.id}: ${error instanceof Error ? error.message : String(error)}`,
         );
         skipped.push(candidate.id);
+        await this.emitLaneEvent({
+          workspaceId,
+          candidate,
+          kind: 'stage_failed',
+          attention: 'turn',
+          stage: normalizedStage,
+          reason: error instanceof Error ? error.message : String(error),
+        });
       }
     }
 
@@ -577,7 +664,9 @@ export class CandidateLaneService
       statusSource: flags.statusSource ?? null,
       statusSetAt: flags.statusSetAt ?? null,
       stopChat: flags.stopChat === true,
-      stage: flags.lastEngagementChatControl ?? null,
+      // lastEngagementChatControl is written by the message path, so it lags a
+      // stage the agent just started. The flags are the truth.
+      stage: resolveRunningStage(flags),
       awaitingHuman: flags.awaitingHuman ?? null,
       bookedSlot: flags.bookedSlot ?? null,
       interviewRound: flags.interviewRound ?? null,
@@ -638,12 +727,86 @@ export class CandidateLaneService
     result: ScreeningResult | null;
     status: CandidateConversationStatus | null;
   }> {
-    return this.candidateScreeningService.recordAnswer({
+    const outcome = await this.candidateScreeningService.recordAnswer({
       workspaceId,
       candidateId,
       questionId,
       answer,
       score,
+    });
+
+    // An answer clears the chase for that question; the next unanswered one
+    // gets its own when the lane sends it
+    await this.clearScreeningChase({ workspaceId, candidateId });
+
+    return outcome;
+  }
+
+  // A screening question the candidate has not answered is worth one chase.
+  // The kind existed with a prompt and no caller before this.
+  async scheduleScreeningChase({
+    workspaceId,
+    candidateId,
+    question,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    question: string;
+  }): Promise<void> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      return;
+    }
+
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+
+    if (flags.stopChat === true) {
+      return;
+    }
+
+    try {
+      await this.scheduleWakeUp({
+        workspaceId,
+        candidateId,
+        kind: 'chase_screening_question',
+        at: new Date(Date.now() + SCREENING_CHASE_DELAY_MS),
+        note: question,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Could not schedule a screening chase for ${candidateId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async clearScreeningChase({
+    workspaceId,
+    candidateId,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+  }): Promise<void> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      return;
+    }
+
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+
+    if (
+      !(flags.wakeUps ?? []).some(
+        (entry) => entry.kind === 'chase_screening_question',
+      )
+    ) {
+      return;
+    }
+
+    await this.updateFlags(workspaceId, candidate, {
+      wakeUps: (flags.wakeUps ?? []).filter(
+        (entry) => entry.kind !== 'chase_screening_question',
+      ),
     });
   }
 
@@ -698,6 +861,269 @@ export class CandidateLaneService
         : undefined,
     );
 
+    const turnId = await this.queueLaneTurn({
+      workspaceId,
+      userId,
+      candidate,
+      stage: flags.lastEngagementChatControl ?? 'startChat',
+      reason: 'answer',
+      prompt: `[Arxena] The recruiter answered the candidate's question${question ? ` "${question}"` : ''}: ${answer}. Pass this on to the candidate in your own words and carry on the conversation.`,
+    });
+
+    await this.emitLaneEvent({
+      workspaceId,
+      candidate,
+      kind: 'question_answered',
+      attention: 'note',
+      question,
+      answer,
+    });
+
+    return { question, turnId };
+  }
+
+  // The general relay: anything the recruiter wants said that is not an answer
+  // to an open question ("tell him the client moved the interview to Monday").
+  // answerQuestion is this with the question bookkeeping on top.
+  async sendInstruction({
+    workspaceId,
+    userId,
+    candidateId,
+    instruction,
+  }: {
+    workspaceId: string;
+    userId?: string | null;
+    candidateId: string;
+    instruction: string;
+  }): Promise<{ turnId: string }> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      throw new Error(`Candidate ${candidateId} not found`);
+    }
+
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+
+    if (flags.stopChat === true) {
+      throw new Error(
+        'The chat is stopped. Resume it with resume_candidate_chat first.',
+      );
+    }
+
+    const turnId = await this.queueLaneTurn({
+      workspaceId,
+      userId,
+      candidate,
+      stage: flags.lastEngagementChatControl ?? 'startChat',
+      reason: 'request_info',
+      prompt: `[Arxena] The recruiter asked you to tell the candidate: ${instruction}. Say it in your own words, briefly, and carry on the conversation.`,
+    });
+
+    return { turnId };
+  }
+
+  // A stop is final until the recruiter lifts it; this is the lift.
+  async resumeChat({
+    workspaceId,
+    userId,
+    candidateId,
+    instruction,
+  }: {
+    workspaceId: string;
+    userId?: string | null;
+    candidateId: string;
+    instruction?: string | null;
+  }): Promise<{ turnId: string }> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      throw new Error(`Candidate ${candidateId} not found`);
+    }
+
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+
+    await this.updateFlags(workspaceId, candidate, {
+      stopChat: false,
+      wakeUps: [],
+    });
+
+    const turnId = await this.queueLaneTurn({
+      workspaceId,
+      userId,
+      candidate,
+      stage: flags.lastEngagementChatControl ?? 'startChat',
+      reason: 'request_info',
+      prompt: instruction?.trim()
+        ? `[Arxena] The recruiter has restarted this chat. Tell the candidate: ${instruction.trim()}`
+        : '[Arxena] The recruiter has restarted this chat. Pick the conversation up where it left off, briefly.',
+    });
+
+    return { turnId };
+  }
+
+  // Cancels the running stage without stopping the chat: the flags go back to
+  // "not started", so the lane stops treating this stage as active.
+  async cancelStage({
+    workspaceId,
+    candidateId,
+    reason,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    reason: string;
+  }): Promise<{ cancelledStage: string | null }> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      throw new Error(`Candidate ${candidateId} not found`);
+    }
+
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+    const stage = flags.lastEngagementChatControl ?? null;
+
+    if (!stage) {
+      return { cancelledStage: null };
+    }
+
+    await this.updateFlags(workspaceId, candidate, {
+      [stage]: false,
+      wakeUps: (flags.wakeUps ?? []).filter((entry) => entry.stage !== stage),
+    });
+
+    this.logger.log(
+      `Cancelled stage ${stage} for candidate ${candidateId}: ${reason}`,
+    );
+
+    return { cancelledStage: stage };
+  }
+
+  // "Wait a day, then send the video link": a durable wake-up with the
+  // instruction attached. The lane runs a normal turn when it fires.
+  async scheduleAction({
+    workspaceId,
+    candidateId,
+    at,
+    directive,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    at: string;
+    directive: string;
+  }): Promise<{ at: string }> {
+    const when = new Date(at);
+
+    if (Number.isNaN(when.getTime())) {
+      throw new Error(`"${at}" is not a valid ISO date`);
+    }
+
+    if (when.getTime() <= Date.now()) {
+      throw new Error('The action time is in the past');
+    }
+
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      throw new Error(`Candidate ${candidateId} not found`);
+    }
+
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+
+    if (flags.stopChat === true) {
+      throw new Error(
+        'The chat is stopped. Resume it with resume_candidate_chat first.',
+      );
+    }
+
+    await this.scheduleWakeUp({
+      workspaceId,
+      candidateId,
+      kind: 'scheduled_action',
+      at: when,
+      note: directive,
+    });
+
+    return { at: when.toISOString() };
+  }
+
+  // The lane knows some facts directly (a stage it queued, an answer it
+  // relayed) that the flag-diff classifier cannot see. They go through the same
+  // publisher, so the thread line and the dedupe are shared.
+  private async emitLaneEvent({
+    workspaceId,
+    candidate,
+    kind,
+    attention,
+    stage,
+    reason,
+    question,
+    answer,
+    at,
+  }: {
+    workspaceId: string;
+    candidate: CandidateRecord;
+    kind: CandidateLaneEventKind;
+    attention: CandidateLaneEventAttention;
+    stage?: string | null;
+    reason?: string | null;
+    question?: string | null;
+    answer?: string | null;
+    at?: string | null;
+  }): Promise<void> {
+    if (!candidate.projectId) {
+      return;
+    }
+
+    const eventAt = at ?? new Date().toISOString();
+
+    try {
+      await this.candidateNewsService.publishEvents({
+        workspaceId,
+        projectId: candidate.projectId,
+        events: [
+          {
+            v: 1,
+            eventId: buildCandidateLaneEventId({
+              candidateId: candidate.id,
+              kind,
+              discriminator: `${stage ?? ''}:${eventAt}`,
+            }),
+            candidateId: candidate.id,
+            projectId: candidate.projectId,
+            candidateName: candidate.name ?? null,
+            kind,
+            attention,
+            at: eventAt,
+            ...(stage ? { stage } : {}),
+            ...(reason ? { reason } : {}),
+            ...(question ? { question } : {}),
+            ...(answer ? { answer } : {}),
+          },
+        ],
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Could not publish ${kind} for candidate ${candidate.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  // One place that queues a lane turn and records it, so every relay reports
+  // back the same way
+  private async queueLaneTurn({
+    workspaceId,
+    userId,
+    candidate,
+    stage,
+    reason,
+    prompt,
+  }: {
+    workspaceId: string;
+    userId?: string | null;
+    candidate: CandidateRecord;
+    stage: string;
+    reason: CandidateLaneTurn['reason'];
+    prompt: string;
+  }): Promise<string> {
     const apiToken = await this.recruiterApiTokenService.getToken({
       workspaceId,
       userId,
@@ -710,11 +1136,11 @@ export class CandidateLaneService
     const turnId = randomUUID();
 
     await this.updateChat.createInterimChatQueue(
-      `[Arxena] The recruiter answered the candidate's question${question ? ` "${question}"` : ''}: ${answer}. Pass this on to the candidate in your own words and carry on the conversation.`,
+      prompt,
       candidate.id,
       apiToken,
       {
-        chatControlType: flags.lastEngagementChatControl ?? 'startChat',
+        chatControlType: stage,
         laneTurnId: turnId,
       },
     );
@@ -724,15 +1150,15 @@ export class CandidateLaneService
       candidate,
       turn: {
         turnId,
-        stage: flags.lastEngagementChatControl ?? 'startChat',
-        reason: 'answer',
+        stage,
+        reason,
         requestedAt: new Date().toISOString(),
         state: 'queued',
         updatedAt: new Date().toISOString(),
       },
     });
 
-    return { question, turnId };
+    return turnId;
   }
 
   // D6: books a slot only if it was offered and no other candidate in the
@@ -758,11 +1184,15 @@ export class CandidateLaneService
     const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
     const round = flags.interviewRound;
 
-    if (!round) {
-      // No round was set up for this candidate: nothing to check against
+    if (!round || round.slots.length === 0) {
+      // No round was set up for this candidate. Booking anyway wrote a slot
+      // with end === start and a UTC zone, which the calendar then showed as a
+      // zero-length meeting; refuse and let the lane ask for times instead.
       return {
-        booked: true,
-        slot: { start, end: start, timeZone: 'UTC' },
+        booked: false,
+        reason:
+          'No interview slots have been offered to this candidate yet, so no time can be confirmed.',
+        freeSlots: [],
       };
     }
 
@@ -940,6 +1370,97 @@ export class CandidateLaneService
       turnId,
       state: 'sent',
     });
+
+    // A message that went out and has not been answered is what a nudge is
+    // for. The wake-up re-checks for a reply when it fires, so a candidate who
+    // answers in the meantime cancels it.
+    await this.scheduleNoReplyNudge({ workspaceId, candidateId });
+    await this.scheduleNextScreeningChase({ workspaceId, candidateId });
+  }
+
+  // The lane just asked a screening question; if the candidate goes quiet, one
+  // chase is owed. Only the next unanswered question is chased.
+  private async scheduleNextScreeningChase({
+    workspaceId,
+    candidateId,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+  }): Promise<void> {
+    try {
+      const state = await this.candidateScreeningService.getState({
+        workspaceId,
+        candidateId,
+      });
+
+      if (!state.plan) {
+        return;
+      }
+
+      const answered = new Set(
+        state.answers.map((answer) => answer.questionId),
+      );
+      const nextQuestion = state.plan.questions.find(
+        (question) => !answered.has(question.id),
+      );
+
+      if (!nextQuestion) {
+        return;
+      }
+
+      await this.scheduleScreeningChase({
+        workspaceId,
+        candidateId,
+        question: nextQuestion.text,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Could not schedule a screening chase for ${candidateId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  // The lane sends a message and the candidate goes quiet: one short nudge
+  // after a day. Nothing scheduled this before, so the kind existed with a
+  // prompt and no caller.
+  private async scheduleNoReplyNudge({
+    workspaceId,
+    candidateId,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+  }): Promise<void> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      return;
+    }
+
+    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+
+    if (flags.stopChat === true || flags.awaitingHuman) {
+      return;
+    }
+
+    // One nudge per conversation, not one per message
+    if (
+      (flags.wakeUps ?? []).some((entry) => entry.kind === 'nudge_no_reply')
+    ) {
+      return;
+    }
+
+    try {
+      await this.scheduleWakeUp({
+        workspaceId,
+        candidateId,
+        kind: 'nudge_no_reply',
+        at: new Date(Date.now() + NO_REPLY_NUDGE_DELAY_MS),
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Could not schedule a no-reply nudge for ${candidateId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   async markLaneTurnFailed({

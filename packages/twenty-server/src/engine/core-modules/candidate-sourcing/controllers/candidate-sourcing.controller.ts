@@ -2273,8 +2273,7 @@ export class CandidateSourcingController {
         apiToken,
       );
 
-      const updated =
-        updateResponse?.data?.data?.updateWorkspaceMember?.id;
+      const updated = updateResponse?.data?.data?.updateWorkspaceMember?.id;
       const gqlErrors = updateResponse?.data?.errors;
 
       if (!updated || gqlErrors?.length) {
@@ -3367,6 +3366,7 @@ export class CandidateSourcingController {
           AND COALESCE(c."candidateFlags"->>'stopChat', 'false') = 'false'
           AND COALESCE(c."candidateFlags"->>'startChat', 'false') = 'true'
           AND COALESCE(c."candidateFlags"->>'startVideoInterviewChatCompleted', 'false') != 'true'
+          AND COALESCE(c."candidateFlags"->>'startMeetingSchedulingChatCompleted', 'false') != 'true'
           AND c."projectId" = ANY($1) ${body.lastCursor ? 'AND c."updatedAt" < $3' : ''}
         GROUP BY c.id, p."jobTitle", p."uniqueStringKey"
         ORDER BY c."updatedAt" DESC

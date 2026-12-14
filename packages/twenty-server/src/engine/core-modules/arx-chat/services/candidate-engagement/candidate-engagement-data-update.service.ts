@@ -16,6 +16,7 @@ import {
 import {
   getCandidateConversationStatusDefinition,
   parseCandidateFlags,
+  parseOutreachConfig,
   resolveNextCandidateConversationStatus,
 } from 'twenty-shared/arx';
 import { v4 as uuidv4 } from 'uuid';
@@ -23,6 +24,10 @@ import { StageWiseClassification } from 'src/engine/core-modules/arx-chat/servic
 import { Semaphore } from 'src/engine/core-modules/arx-chat/utils/semaphore';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { materializeCandidateTouchWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
+import {
+  buildStageTransitionPatch,
+  resolveStageTransitions,
+} from 'src/engine/core-modules/recruiter-agent/utils/stage-transitions.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { CandidateEngagementArx } from './candidate-engagement';
@@ -364,15 +369,15 @@ export class CandidateEngagementDataUpdateService {
         },
       };
 
-      // Screening done moves the candidate to the next chat stage; a
-      // do-not-contact or wrong-number answer stops the chat
-      const flagsPatch =
-        nextStatus === 'CONVERSATION_CLOSED_TO_BE_CONTACTED'
-          ? { startChatCompleted: true }
-          : nextStatus === 'CANDIDATE_OPTED_OUT' ||
-              nextStatus === 'WRONG_CONTACT'
-            ? { stopChat: true, wakeUps: [] }
-            : null;
+      // Which status closes which stage is a table, not a branch: a candidate
+      // who asks for a call can move to scheduling without full screening
+      const flagsPatch = buildStageTransitionPatch(
+        nextStatus,
+        resolveStageTransitions(
+          parseOutreachConfig(candidateRecord?.project?.outreachConfig)
+            ?.stageTransitions,
+        ),
+      );
 
       if (flagsPatch) {
         const updateCandidateVariables = {

@@ -10,6 +10,7 @@ import {
   findBookedSlotConflict,
   getStageStartRefusal,
   isSlotOffered,
+  validateInterviewSlots,
 } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
 
 const slot = {
@@ -155,5 +156,57 @@ describe('getStageStartRefusal', () => {
         candidateFlags: { stopChat: false },
       }),
     ).toBe('closed');
+  });
+});
+
+describe('validateInterviewSlots', () => {
+  const now = new Date('2026-12-14T00:00:00.000Z');
+
+  it('should accept a future, non-overlapping set', () => {
+    expect(validateInterviewSlots([slot], now)).toBeNull();
+  });
+
+  it('should refuse an empty set', () => {
+    expect(validateInterviewSlots([], now)).toContain('at least one');
+  });
+
+  it('should refuse a slot that ends before it starts', () => {
+    expect(
+      validateInterviewSlots(
+        [{ ...slot, end: '2026-12-15T10:00:00+05:30' }],
+        now,
+      ),
+    ).toContain('ends before it starts');
+  });
+
+  it('should refuse a slot in the past', () => {
+    expect(
+      validateInterviewSlots(
+        [
+          {
+            start: '2026-12-01T11:00:00+05:30',
+            end: '2026-12-01T11:30:00+05:30',
+            timeZone: 'Asia/Kolkata',
+          },
+        ],
+        now,
+      ),
+    ).toContain('in the past');
+  });
+
+  it('should refuse overlapping slots', () => {
+    expect(
+      validateInterviewSlots(
+        [
+          slot,
+          {
+            start: '2026-12-15T11:15:00+05:30',
+            end: '2026-12-15T11:45:00+05:30',
+            timeZone: 'Asia/Kolkata',
+          },
+        ],
+        now,
+      ),
+    ).toContain('overlap');
   });
 });

@@ -112,14 +112,12 @@ export class VoiceCallService {
       };
     }
 
+    // The video interview is a tool inside startChat now, so a follow-up call
+    // about it runs the startChat prompt
     const chatControlType =
-      callPurpose === 'screening'
-        ? 'startChat'
-        : callPurpose === 'interview_scheduling'
-          ? 'startMeetingSchedulingChat'
-          : callPurpose === 'video_interview_followup'
-            ? 'startVideoInterviewChat'
-            : 'startChat';
+      callPurpose === 'interview_scheduling'
+        ? 'startMeetingSchedulingChat'
+        : 'startChat';
     const candidateEngagement = CandidateEngagementArx.create(
       this.workspaceQueryService,
       this.staticGraphQLService,
@@ -208,14 +206,12 @@ export class VoiceCallService {
     const rawPhone = candidateNode.people?.phones?.primaryPhoneNumber ?? '';
     const phoneNumber = normalizePhoneNumber(rawPhone);
 
+    // The video interview is a tool inside startChat now, so a follow-up call
+    // about it runs the startChat prompt
     const chatControlType =
-      callPurpose === 'screening'
-        ? 'startChat'
-        : callPurpose === 'interview_scheduling'
-          ? 'startMeetingSchedulingChat'
-          : callPurpose === 'video_interview_followup'
-            ? 'startVideoInterviewChat'
-            : 'startChat';
+      callPurpose === 'interview_scheduling'
+        ? 'startMeetingSchedulingChat'
+        : 'startChat';
     const candidateEngagement = CandidateEngagementArx.create(
       this.workspaceQueryService,
       this.staticGraphQLService,

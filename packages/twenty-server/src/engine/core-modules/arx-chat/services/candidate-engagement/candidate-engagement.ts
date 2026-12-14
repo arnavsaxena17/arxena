@@ -30,6 +30,7 @@ import {
   ChatFlowConfig,
   ChatFlowConfigBuilder,
 } from 'src/engine/core-modules/arx-chat/services/chat-flow-config';
+import { normalizeChatControlType } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/resolve-interim-chat-control.util';
 import { OpenAIArxMultiStepClient } from 'src/engine/core-modules/arx-chat/services/llm-agents/arx-multi-step-client';
 import { PromptingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/prompting-agents';
 import { TimeManagement } from 'src/engine/core-modules/arx-chat/services/time-management';
@@ -94,26 +95,36 @@ export class CandidateEngagementArx {
     apiToken: string,
   ) {
     console.log('This is the chatControl:', chatControl);
-    if (chatControl.chatControlType == 'startVideoInterviewChat') {
-      return new PromptingAgents(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-      ).getVideoInterviewPrompt(candidate, candidateJob, apiToken);
-    } else if (chatControl.chatControlType === 'startChat') {
-      return new PromptingAgents(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-      ).getStartChatPrompt(candidate, candidateJob, apiToken);
-    } else if (chatControl.chatControlType === 'startMeetingSchedulingChat') {
-      return new PromptingAgents(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-      ).getStartMeetingSchedulingPrompt(candidate, candidateJob, apiToken);
-    } else {
-      return new PromptingAgents(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-      ).getStartChatPrompt(candidate, candidateJob, apiToken);
+    const promptingAgents = new PromptingAgents(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+    );
+
+    switch (chatControl.chatControlType) {
+      case 'startVideoInterviewChat':
+        return promptingAgents.getVideoInterviewPrompt(
+          candidate,
+          candidateJob,
+          apiToken,
+        );
+      case 'startChat':
+        return promptingAgents.getStartChatPrompt(
+          candidate,
+          candidateJob,
+          apiToken,
+        );
+      case 'startMeetingSchedulingChat':
+        return promptingAgents.getStartMeetingSchedulingPrompt(
+          candidate,
+          candidateJob,
+          apiToken,
+        );
+      default:
+        // Falling back to startChat silently ran the wrong prompt for a stage
+        // the lane did not know; the turn is better failed than mis-scripted
+        throw new Error(
+          `No system prompt for chat control "${chatControl.chatControlType}"`,
+        );
     }
   }
 
@@ -369,10 +380,11 @@ export class CandidateEngagementArx {
       const hasNextStageStarted = candidate[nextStage] === true;
 
       if (isCurrentStageCompleted && !hasNextStageStarted) {
-        // Create the next stage's chat control
+        // Create the next stage's chat control. A project not yet folded may
+        // still name the retired video stage; it runs as startChat now.
         await this.createChatControl(
           candidate.id,
-          { chatControlType: nextStage as chatControlType },
+          { chatControlType: normalizeChatControlType(nextStage) },
           apiToken,
         );
         return true;
@@ -797,9 +809,10 @@ export class CandidateEngagementArx {
 
     const filterCandidates = (candidate: CandidateNode) => {
       if (!candidate) return false;
-      const chatFlowOrder =
+      const chatFlowOrder = (
         candidateJob?.chatFlowOrder ||
-        this.chatFlowConfigBuilder.getDefaultChatFlowOrder();
+        this.chatFlowConfigBuilder.getDefaultChatFlowOrder()
+      ).map(normalizeChatControlType);
       const currentIndex = chatFlowOrder.indexOf(chatControl.chatControlType);
 
       if (currentIndex != 0) {
@@ -1146,7 +1159,7 @@ export class CandidateEngagementArx {
           if (isCurrentStageCompleted && !hasNextStageStarted) {
             await this.createChatControl(
               candidateId,
-              { chatControlType: nextStage as chatControlType },
+              { chatControlType: normalizeChatControlType(nextStage) },
               apiToken,
             );
             console.log(
@@ -1267,8 +1280,10 @@ export class CandidateEngagementArx {
         );
         for (const [projectId, job] of candidateJobs) {
           if (job?.chatFlowOrder) {
+            // A project not yet folded still lists the retired video stage;
+            // building a config for it would create a stage the lane cannot run
             chatFlowConfigObj = this.chatFlowConfigBuilder.buildChatFlowConfig(
-              job.chatFlowOrder,
+              job.chatFlowOrder.map(normalizeChatControlType),
             );
           }
           console.log('Number of candidates fetched::', candidates?.length);

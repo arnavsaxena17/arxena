@@ -79,6 +79,10 @@
       {
         "include": "engine/metadata-modules/ai/ai-chat/constants/contents/**/*.md",
         "outDir": "dist"
+      },
+      {
+        "include": "engine/core-modules/arx-chat/services/llm-agents/lane-playbooks/**/*.md",
+        "outDir": "dist"
       }
     ]
   },

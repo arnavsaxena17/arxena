@@ -53,9 +53,7 @@ export class OpenAIArxMultiStepClient {
       ).getSystemPrompt(this.candidate, candidateJob, chatControl, apiToken);
 
       if (!newSystemPrompt) {
-        console.log(
-          'New System Prompt is null, so returning as it is.FUCK FUCK',
-        );
+        console.log('No system prompt was available for this stage.');
 
         return {
           sent: false,
@@ -279,6 +277,20 @@ export class OpenAIArxMultiStepClient {
             this.calendarEmailService,
           ).getAvailableFunctions(candidateJob, apiToken);
           const functionToCall = availableFunctions[functionName];
+
+          // A model can name a tool that is not registered for this stage; a
+          // thrown TypeError would fail the whole turn, so answer the call with
+          // a message instead
+          if (typeof functionToCall !== 'function') {
+            mostRecentMessageArr.push({
+              tool_call_id: toolCall.id,
+              role: 'tool',
+              name: functionName,
+              content: `The tool "${functionName}" is not available here. Answer the candidate without it.`,
+            });
+            continue;
+          }
+
           const functionArgs = JSON.parse(toolCall.function.arguments);
           const responseFromFunction = await functionToCall(
             functionArgs,

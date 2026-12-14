@@ -11,7 +11,7 @@ import {
 import { z } from 'zod';
 
 import {
-  CANDIDATE_CHAT_STAGES,
+  CANDIDATE_CHAT_STAGE_ALIASES,
   CandidateLaneService,
 } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
@@ -40,9 +40,9 @@ const startCandidateStageSchema = z.object({
   projectId: z.string().uuid(),
   candidateIds: z.array(z.string().uuid()).min(1).max(500),
   stage: z
-    .enum(CANDIDATE_CHAT_STAGES)
+    .enum(CANDIDATE_CHAT_STAGE_ALIASES)
     .describe(
-      'startChat: first outreach and screening. startVideoInterviewChat: send the video interview. startMeetingSchedulingChat: book an interview.',
+      'startChat: first outreach, screening, and the video interview link. startMeetingSchedulingChat: book an interview. startVideoInterviewChat is retired and treated as startChat.',
     ),
   interviewSlots: z
     .array(interviewSlotSchema)
@@ -164,6 +164,46 @@ const getCandidateLaneStateSchema = z.object({
 const getLaneTurnStatusSchema = z.object({
   candidateId: z.string().uuid(),
   turnId: z.string().min(1),
+});
+
+const scheduleCandidateActionSchema = z.object({
+  candidateId: z.string().uuid(),
+  at: z
+    .string()
+    .describe(
+      'ISO 8601 time the action should run, with offset. Must be in the future.',
+    ),
+  directive: z
+    .string()
+    .min(1)
+    .describe(
+      'What the candidate chat should do then, in one or two sentences, as an instruction to it (e.g. "Send the video interview link and ask them to record it this week").',
+    ),
+});
+
+const sendCandidateInstructionSchema = z.object({
+  candidateId: z.string().uuid(),
+  instruction: z
+    .string()
+    .min(1)
+    .describe(
+      'What the candidate chat should say or do now, in your own words (e.g. "Tell him the client moved the interview to Monday 11am").',
+    ),
+});
+
+const resumeCandidateChatSchema = z.object({
+  candidateId: z.string().uuid(),
+  instruction: z
+    .string()
+    .optional()
+    .describe(
+      'What to say when the chat resumes. Omit to let the chat pick up where it left off.',
+    ),
+});
+
+const cancelCandidateStageSchema = z.object({
+  candidateId: z.string().uuid(),
+  reason: z.string().min(1).describe('Why the stage is being cancelled'),
 });
 
 const failure = (message: string, error?: unknown): ToolOutput => ({
@@ -537,7 +577,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       get_lane_turn_status: {
         description:
-          'Check what became of a lane turn you asked for: queued, sent, or failed with the reason. `start_candidate_stage` and `answer_candidate_question` return a turnId; use this when you need to know whether the candidate actually got the message before telling the recruiter it went out.',
+          'Check what became of a lane turn you asked for: queued, sent, or failed with the reason. `start_candidate_stage`, `answer_candidate_question`, `send_candidate_instruction` and `resume_candidate_chat` return a turnId; use this when you need to know whether the candidate actually got the message before telling the recruiter it went out.',
         inputSchema: getLaneTurnStatusSchema,
         execute: async (input: z.infer<typeof getLaneTurnStatusSchema>) => {
           try {
@@ -558,6 +598,104 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
             };
           } catch (error) {
             return failure('get_lane_turn_status failed', error);
+          }
+        },
+      },
+      send_candidate_instruction: {
+        description:
+          'Tell the candidate chat to say or do something now, in your own words. Use it for anything the recruiter wants passed on that is not an answer to an open question (e.g. "tell him the client moved the interview to Monday 11am"). The lane writes the message; never write to the candidate yourself.',
+        inputSchema: sendCandidateInstructionSchema,
+        execute: async (
+          input: z.infer<typeof sendCandidateInstructionSchema>,
+        ) => {
+          try {
+            const { turnId } = await this.candidateLaneService.sendInstruction({
+              workspaceId: context.workspaceId,
+              userId: context.userId,
+              candidateId: input.candidateId,
+              instruction: input.instruction,
+            });
+
+            return {
+              success: true,
+              message: `Instruction queued for the candidate chat. Turn ${turnId} is queued; check it with get_lane_turn_status before telling the recruiter it went out.`,
+              result: { turnId },
+            };
+          } catch (error) {
+            return failure('send_candidate_instruction failed', error);
+          }
+        },
+      },
+      resume_candidate_chat: {
+        description:
+          'Lift a stop on a candidate chat and let the lane message them again. A stop is final until the recruiter explicitly asks to restart; only call this when they do.',
+        inputSchema: resumeCandidateChatSchema,
+        execute: async (input: z.infer<typeof resumeCandidateChatSchema>) => {
+          try {
+            const { turnId } = await this.candidateLaneService.resumeChat({
+              workspaceId: context.workspaceId,
+              userId: context.userId,
+              candidateId: input.candidateId,
+              instruction: input.instruction,
+            });
+
+            return {
+              success: true,
+              message: `Chat resumed. Turn ${turnId} is queued; check it with get_lane_turn_status.`,
+              result: { turnId },
+            };
+          } catch (error) {
+            return failure('resume_candidate_chat failed', error);
+          }
+        },
+      },
+      cancel_candidate_stage: {
+        description:
+          'Cancel the stage a candidate chat is running, without stopping the chat. Use it when the recruiter changes their mind about an interview or a screening round.',
+        inputSchema: cancelCandidateStageSchema,
+        execute: async (input: z.infer<typeof cancelCandidateStageSchema>) => {
+          try {
+            const { cancelledStage } =
+              await this.candidateLaneService.cancelStage({
+                workspaceId: context.workspaceId,
+                candidateId: input.candidateId,
+                reason: input.reason,
+              });
+
+            return {
+              success: cancelledStage !== null,
+              message: cancelledStage
+                ? `Cancelled the ${cancelledStage} stage. The chat itself is still open.`
+                : 'No stage was running for this candidate.',
+              result: { cancelledStage },
+            };
+          } catch (error) {
+            return failure('cancel_candidate_stage failed', error);
+          }
+        },
+      },
+      schedule_candidate_action: {
+        description:
+          'Have the candidate chat do something later, at a time you choose: "wait a day, then send the video interview link", "chase the notice period tomorrow morning". The action is durable and survives restarts. Use it instead of wait_for_duration for anything longer than a few minutes.',
+        inputSchema: scheduleCandidateActionSchema,
+        execute: async (
+          input: z.infer<typeof scheduleCandidateActionSchema>,
+        ) => {
+          try {
+            const { at } = await this.candidateLaneService.scheduleAction({
+              workspaceId: context.workspaceId,
+              candidateId: input.candidateId,
+              at: input.at,
+              directive: input.directive,
+            });
+
+            return {
+              success: true,
+              message: `Scheduled for ${at}. The candidate chat will run the instruction then; you will get a line on the project thread when it fires.`,
+              result: { at },
+            };
+          } catch (error) {
+            return failure('schedule_candidate_action failed', error);
           }
         },
       },

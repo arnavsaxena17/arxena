@@ -3,33 +3,42 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import fuzzy from 'fuzzy';
 import { ChatCompletionTool } from 'openai/resources';
 import {
-    allStatusesArray,
-    CandidateNode,
-    ChatControlsObjType,
-    Project,
-    questionTextToKey,
-    workspaceMemberDisplayName,
-    workspaceMemberEmail,
+  allStatusesArray,
+  CandidateNode,
+  ChatControlsObjType,
+  Project,
+  questionTextToKey,
+  workspaceMemberDisplayName,
+  workspaceMemberEmail,
 } from 'twenty-shared';
 import { z } from 'zod';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
+import { VideoInterviewChatProcesses } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/start-video-interview-chat-processes';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { ScheduledJobService } from 'src/engine/core-modules/arx-chat/services/scheduled-job.service';
 import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import {
-    EmailTemplates,
-    SendEmailFunctionality,
+  EmailTemplates,
+  SendEmailFunctionality,
 } from 'src/engine/core-modules/arx-chat/utils/send-gmail';
 import { CalendarEventType } from 'src/engine/core-modules/calendar-events/services/calendar-data-objects-types';
 import { GmailMessageData } from 'src/engine/core-modules/gmail-sender/services/gmail-sender-objects-types';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import {
+  LANE_STAGE_TOOLS,
+  LANE_TOOL_DEFINITIONS,
+  type LaneToolName,
+} from 'src/engine/core-modules/arx-chat/services/llm-agents/lane-tool-definitions';
 import { ToolCallsProcessing } from './tool-calls-processing';
+
+// A lane wait is a durable wake-up, so it is capped rather than unbounded
+const MAX_WAIT_MINUTES = 30 * 24 * 60;
 
 export class ToolCallingAgents {
   constructor(
@@ -42,6 +51,10 @@ export class ToolCallingAgents {
     stageOfTheConversation: z.enum(allStatusesArray),
   });
 
+  // Candidates this instance has already deferred a follow-up for. A tool
+  // instance lives for one turn, so this is the "one wait per turn" guard.
+  private readonly waitedThisTurn = new Set<string>();
+
   getAvailableFunctions(candidateJob: Project, apiToken: string) {
     return {
       share_jd: (
@@ -50,8 +63,7 @@ export class ToolCallingAgents {
         candidateJob: Project,
         chatControl: ChatControlsObjType,
         apiToken: string,
-      ) =>
-        this.shareJD(inputs, candidate, candidateJob, chatControl, apiToken),
+      ) => this.shareJD(inputs, candidate, candidateJob, chatControl, apiToken),
 
       update_candidate_profile: (
         inputs: any,
@@ -109,7 +121,66 @@ export class ToolCallingAgents {
         chatControl: ChatControlsObjType,
         apiToken: string,
       ) => this.escalateToRecruiter(inputs, candidate, apiToken),
+
+      wait_then: (
+        inputs: { durationInMinutes?: number; directive?: string },
+        candidate: CandidateNode,
+        candidateJob: Project,
+        chatControl: ChatControlsObjType,
+        apiToken: string,
+      ) => this.waitThen(inputs, candidate, apiToken),
     };
+  }
+
+  // The lane's own "wait then act": a durable wake-up, not a paused turn. The
+  // candidate model can defer its follow-up (e.g. send the video link
+  // tomorrow) without the master agent having to schedule it.
+  async waitThen(
+    inputs: { durationInMinutes?: number; directive?: string },
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<string> {
+    const directive = inputs?.directive?.trim();
+    const durationInMinutes = inputs?.durationInMinutes;
+    const candidateLane = getCandidateLane();
+
+    if (!directive || !candidateLane || !candidate?.id) {
+      return 'Could not schedule the follow-up. Reply to the candidate now instead.';
+    }
+
+    if (
+      typeof durationInMinutes !== 'number' ||
+      !Number.isFinite(durationInMinutes) ||
+      durationInMinutes <= 0
+    ) {
+      return 'The wait needs a positive number of minutes. Reply to the candidate now instead.';
+    }
+
+    const cappedMinutes = Math.min(durationInMinutes, MAX_WAIT_MINUTES);
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+    if (!workspaceId) {
+      return 'Could not schedule the follow-up. Reply to the candidate now instead.';
+    }
+
+    // One wait per turn: a second call would replace the first, silently
+    // dropping the follow-up the model already committed to
+    if (this.waitedThisTurn.has(candidate.id)) {
+      return 'A follow-up is already scheduled for this turn. Reply to the candidate now instead.';
+    }
+
+    this.waitedThisTurn.add(candidate.id);
+
+    await candidateLane.scheduleWakeUp({
+      workspaceId,
+      candidateId: candidate.id,
+      kind: 'scheduled_action',
+      at: new Date(Date.now() + cappedMinutes * 60 * 1000),
+      note: directive,
+    });
+
+    return `Follow-up scheduled in ${cappedMinutes} minute(s). Reply with "#DONTRESPOND#" now; you will be woken to do it.`;
   }
 
   async shareInterviewLink(
@@ -118,11 +189,14 @@ export class ToolCallingAgents {
     candidateJob: Project,
     twenty_token: string,
   ) {
-    // const jobProfile = personNode?.candidates?.edges[0]?.node?.project;
-
+    // The link used to be created by the video stage's preProcessing hook, so
+    // the tool could only be called from that stage. It now creates the
+    // interview itself when the candidate has none, which is what makes the
+    // video interview a tool call rather than a stage.
     const videoInterviewUrl =
-      candidate?.videoInterview.edges[0].node?.interviewLink?.primaryLinkUrl;
-    // console.log("job Profile:", jobProfile);
+      candidate?.videoInterview?.edges?.[0]?.node?.interviewLink
+        ?.primaryLinkUrl ??
+      (await this.ensureVideoInterviewLink(candidate, twenty_token));
 
     const companyName = candidate?.project?.company?.name;
 
@@ -135,19 +209,22 @@ export class ToolCallingAgents {
         candidateJob,
         videoInterviewUrl,
       );
-    const workspaceMember = await new WorkspaceMemberArxService(this.staticGraphQLService).getByProject(candidateJob, twenty_token);
+    const workspaceMember = await new WorkspaceMemberArxService(
+      this.staticGraphQLService,
+    ).getByProject(candidateJob, twenty_token);
     if (!workspaceMember) {
       throw new Error('Workspace member not found for job');
     }
 
-    console.log('workspaceMemberEmail(workspaceMember):', workspaceMemberEmail(workspaceMember));
+    console.log(
+      'workspaceMemberEmail(workspaceMember):',
+      workspaceMemberEmail(workspaceMember),
+    );
     const emailData: GmailMessageData = {
-      sendEmailNameFrom:
-        workspaceMemberDisplayName(workspaceMember),
+      sendEmailNameFrom: workspaceMemberDisplayName(workspaceMember),
       sendEmailFrom: workspaceMemberEmail(workspaceMember)!,
       sendEmailTo: candidate?.people?.emails?.primaryEmail,
-      subject:
-        'Video Interview - ' + candidate?.name + '<>' + companyName,
+      subject: 'Video Interview - ' + candidate?.name + '<>' + companyName,
       message: videoInterviewInviteTemplate,
     };
 
@@ -182,20 +259,53 @@ export class ToolCallingAgents {
     return 'Interview link shared successfully.';
   }
 
+  // Creates the video interview record and its link when the candidate has
+  // none, so share_interview_link works from any stage
+  private async ensureVideoInterviewLink(
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<string | null> {
+    if (!candidate?.id) {
+      return null;
+    }
+
+    try {
+      await new VideoInterviewChatProcesses(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+      ).createVideoInterviewLinksForCandidate(candidate.id, apiToken);
+
+      const refreshed = await new FilterCandidates(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+      ).fetchCandidateByCandidateId(candidate.id, apiToken);
+
+      return (
+        refreshed?.videoInterview?.edges?.[0]?.node?.interviewLink
+          ?.primaryLinkUrl ?? null
+      );
+    } catch (error) {
+      console.log('Could not create the video interview link:', error);
+
+      return null;
+    }
+  }
+
   async sendEmail(
     inputs: any,
     candidate: CandidateNode,
     candidateJob: Project,
     apiToken: string,
   ) {
-    const workspaceMember = await new WorkspaceMemberArxService(this.staticGraphQLService).getByProject(candidateJob, apiToken);
+    const workspaceMember = await new WorkspaceMemberArxService(
+      this.staticGraphQLService,
+    ).getByProject(candidateJob, apiToken);
     if (!workspaceMember) {
       throw new Error('Workspace member not found for job');
     }
 
     const emailData: GmailMessageData = {
-      sendEmailNameFrom:
-        workspaceMemberDisplayName(workspaceMember),
+      sendEmailNameFrom: workspaceMemberDisplayName(workspaceMember),
       sendEmailFrom: workspaceMemberEmail(workspaceMember)!,
       sendEmailTo: candidate?.people?.emails?.primaryEmail,
       subject: inputs?.subject || 'Email from the recruiter',
@@ -216,7 +326,7 @@ export class ToolCallingAgents {
   ) {
     try {
       console.log('Function Called: inputs', inputs);
-        console.log('Function Called: candidate', candidate);
+      console.log('Function Called: candidate', candidate);
       console.log('Function Called: candidateJob', candidateJob);
       console.log('Function Called: chatControl', chatControl);
       console.log('Function Called: apiToken', apiToken);
@@ -268,8 +378,7 @@ export class ToolCallingAgents {
     apiToken: string,
   ) {
     // const newQuestionArray = this.questionArray
-    const projectId =
-      candidate?.project?.id;
+    const projectId = candidate?.project?.id;
 
     const { questionIdArray, questionArray } = await new FilterCandidates(
       this.workspaceQueryService,
@@ -301,7 +410,7 @@ export class ToolCallingAgents {
       AnswerMessageObj,
       candidateJob,
       apiToken,
-      );
+    );
     try {
       console.log(
         'Function Called:  candidateProfileDataNodeObj:any',
@@ -375,10 +484,7 @@ export class ToolCallingAgents {
     candidateJob: Project,
     apiToken: string,
   ) {
-    console.log(
-      'Function Called:  candidateProfileDataNodeObj:any',
-      candidate,
-    );
+    console.log('Function Called:  candidateProfileDataNodeObj:any', candidate);
     const gptInputs = inputs?.inputs;
 
     console.log('GPT Inputs:any', gptInputs);
@@ -640,9 +746,7 @@ export class ToolCallingAgents {
       );
     }
 
-    console.log(
-      `Scheduled reminders for meeting with ${candidate?.name}:`,
-    );
+    console.log(`Scheduled reminders for meeting with ${candidate?.name}:`);
     console.log(`- First reminder: ${nightBeforeMeeting.toISOString()}`);
     console.log(`- Second reminder: ${twoHoursBeforeMeeting.toISOString()}`);
     console.log(`- closeMeetingStatus: ${afterMeetingEndTime.toISOString()}`);
@@ -653,14 +757,12 @@ export class ToolCallingAgents {
     candidateJob: Project,
     apiToken: string,
   ) {
-    const candidateId =
-        candidate?.id;
+    const candidateId = candidate?.id;
 
-    await new UpdateChat(this.workspaceQueryService, this.staticGraphQLService).createInterimChatQueue(
-      'secondInterviewReminder',
-      candidateId,
-      apiToken,
-    );
+    await new UpdateChat(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+    ).createInterimChatQueue('secondInterviewReminder', candidateId, apiToken);
   }
 
   async setupFirstReminderForMeeting(
@@ -668,261 +770,45 @@ export class ToolCallingAgents {
     candidateJob: Project,
     apiToken: string,
   ) {
-    const candidateId =
-      candidate?.id;
+    const candidateId = candidate?.id;
 
     await new UpdateChat(
       this.workspaceQueryService,
       this.staticGraphQLService,
-    ).createInterimChatQueue(
-      'firstInterviewReminder',
-      candidateId,
-      apiToken,
+    ).createInterimChatQueue('firstInterviewReminder', candidateId, apiToken);
+  }
+
+  // The tools a stage may call, as data. Adding a tool to a stage used to mean
+  // editing one of three hardcoded arrays; it is now one line here.
+  async getToolsForStage(
+    candidateJob: Project,
+    stage: string,
+  ): Promise<ChatCompletionTool[]> {
+    const allowed: LaneToolName[] =
+      LANE_STAGE_TOOLS[stage] ?? LANE_STAGE_TOOLS.startChat;
+
+    return allowed.map(
+      (name) => LANE_TOOL_DEFINITIONS[name] as ChatCompletionTool,
     );
   }
 
   async getVideoInterviewTools(
     candidateJob: Project,
   ): Promise<ChatCompletionTool[]> {
-    return [
-      {
-        type: 'function',
-        function: {
-          name: 'share_interview_link',
-          description: 'Share the interview link with the candidate',
-        },
-      },
-    ];
+    // Kept for callers that still name the old stage; the video interview is
+    // now a tool inside startChat
+    return this.getToolsForStage(candidateJob, 'startChat');
   }
 
-  async getStartChatTools(candidateJob: Project): Promise<ChatCompletionTool[]> {
-    const tools = [
-      {
-        type: 'function' as const,
-        function: {
-          name: 'share_jd',
-          description: 'Share the candidate JD',
-        },
-      },
-      {
-        type: 'function' as const,
-        function: {
-          name: 'update_candidate_profile',
-          description: 'Update the candidate profile',
-          parameters: {
-            type: 'object',
-            properties: {
-              candidateStatus: {
-                type: 'string',
-                description: 'The status of the candidate',
-              },
-            },
-            required: ['candidateStatus'],
-          },
-        },
-      },
-      {
-        type: 'function' as const,
-        function: {
-          name: 'update_answer',
-          description:
-            "Update the candidate's answer based on the question asked",
-          parameters: {
-            type: 'object',
-            properties: {
-              question: {
-                type: 'string',
-                description: 'The question asked',
-              },
-              answer: {
-                type: 'string',
-                description: 'The answer provided by the candidate',
-              },
-            },
-            required: ['question', 'answer'],
-          },
-        },
-      },
-      {
-        type: 'function' as const,
-        function: {
-          name: 'record_screening_answer',
-          description:
-            'Record one screening answer from the plan, with its 0–2 score. Use this instead of update_answer when a screening plan is given. Call it once per question, right after the candidate answers.',
-          parameters: {
-            type: 'object',
-            properties: {
-              questionId: {
-                type: 'string',
-                description:
-                  'The id of the plan question this answers, exactly as given',
-              },
-              answer: {
-                type: 'string',
-                description:
-                  "The candidate's answer, in their own words, trimmed to the facts",
-              },
-              score: {
-                type: 'number',
-                description:
-                  '0 = no evidence or wrong, 1 = partial or vague, 2 = specific with numbers, scope and outcome',
-              },
-            },
-            required: ['questionId', 'answer', 'score'],
-          },
-        },
-      },
-      {
-        type: 'function' as const,
-        function: {
-          name: 'escalate_to_recruiter',
-          description:
-            'The candidate asked something only the recruiter or the client can answer (e.g. exact salary approval, client policy, notice-period buyout). Call this instead of guessing, then tell the candidate you are checking.',
-          parameters: {
-            type: 'object',
-            properties: {
-              question: {
-                type: 'string',
-                description: "The candidate's question, in one sentence",
-              },
-            },
-            required: ['question'],
-          },
-        },
-      },
-    ];
-
-    return tools;
+  async getStartChatTools(
+    candidateJob: Project,
+  ): Promise<ChatCompletionTool[]> {
+    return this.getToolsForStage(candidateJob, 'startChat');
   }
 
   async getStartMeetingSchedulingTools(
     candidateJob: Project,
   ): Promise<ChatCompletionTool[]> {
-    const tools = [
-      {
-        type: 'function' as const,
-        function: {
-          name: 'schedule_meeting',
-          description: 'Schedule a meeting with the candidate',
-          parameters: {
-            type: 'object',
-            properties: {
-              inputs: {
-                type: 'object',
-                description: 'Name of the candidate + Client Name',
-                properties: {
-                  summary: {
-                    type: 'string',
-                    description: 'Summary of the meeting',
-                  },
-                  typeOfMeeting: {
-                    type: 'string',
-                    description:
-                      'Type of the meeting, can be either Virtual or In-Person. Default is Virtual.',
-                  },
-                  location: {
-                    type: 'string',
-                    description: 'Location of the meeting',
-                  },
-                  description: {
-                    type: 'string',
-                    description: 'Description of the meeting',
-                  },
-                  startDateTime: {
-                    type: 'string',
-                    format: 'date-time',
-                    description:
-                      'Start date and time of the meeting in ISO 8601 format',
-                  },
-                  endDateTime: {
-                    type: 'string',
-                    format: 'date-time',
-                    description:
-                      'End date and time of the meeting in ISO 8601 format',
-                  },
-                  timeZone: {
-                    type: 'string',
-                    description: 'Time zone of the meeting',
-                  },
-                },
-                required: ['startDateTime', 'endDateTime', 'timeZone'],
-              },
-              candidateProfileDataNodeObj: {
-                type: 'object',
-                description: 'Profile data of the candidate',
-                properties: {
-                  email: {
-                    type: 'string',
-                    format: 'email',
-                    description: 'Email of the candidate',
-                  },
-                },
-                required: ['email'],
-              },
-            },
-            required: ['inputs', 'candidateProfileDataNodeObj'],
-          },
-        },
-      },
-      {
-        type: 'function' as const,
-        function: {
-          name: 'update_answer',
-          description:
-            "Update the candidate's answer based on the question asked",
-          parameters: {
-            type: 'object',
-            properties: {
-              question: {
-                type: 'string',
-                description: 'The question asked',
-              },
-              answer: {
-                type: 'string',
-                description: 'The answer provided by the candidate',
-              },
-            },
-            required: ['question', 'answer'],
-          },
-        },
-      },
-      {
-        type: 'function' as const,
-        function: {
-          name: 'escalate_to_recruiter',
-          description:
-            'The candidate asked something only the recruiter or the client can answer (e.g. exact salary approval, client policy, notice-period buyout). Call this instead of guessing, then tell the candidate you are checking.',
-          parameters: {
-            type: 'object',
-            properties: {
-              question: {
-                type: 'string',
-                description: "The candidate's question, in one sentence",
-              },
-            },
-            required: ['question'],
-          },
-        },
-      },
-      // {
-      //   type: 'function',
-      //   function: {
-      //     name: 'create_reminder',
-      //     description: 'Create a reminder for the candidate',
-      //     parameters: {
-      //       type: 'object',
-      //       properties: {
-      //         reminderDuration: {
-      //           type: 'string',
-      //           description: 'Number of hours for the reminder.',
-      //         },
-      //       },
-      //       required: ['reminderDuration', 'hours'],
-      //     },
-      //   },
-      // },
-    ];
-
-    return tools;
+    return this.getToolsForStage(candidateJob, 'startMeetingSchedulingChat');
   }
 }

@@ -4,6 +4,7 @@ import {
   allStatusesArray,
   CandidateNode,
   graphqlQueryToFetchProjectPrompts,
+  parseCandidateFlags,
   Project,
   type ScreeningPlan,
   statusesArray,
@@ -12,12 +13,17 @@ import {
 } from 'twenty-shared';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
+import { selectLanePlaybooks } from 'src/engine/core-modules/arx-chat/services/llm-agents/lane-playbooks.util';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { buildLaneBrief } from 'src/engine/core-modules/recruiter-agent/utils/build-lane-brief.util';
 import { buildScreeningPrompt } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
 import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
 import { NameProcessor } from 'src/engine/core-modules/workspace-modifications/object-apis/data/nameProcessor';
-import { resolveProjectPrompt } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
+import {
+  CANDIDATE_CHAT_GUARDRAILS,
+  resolveProjectPrompt,
+} from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 const commaSeparatedStatuses = statusesArray.join(', ');
@@ -86,19 +92,12 @@ export class PromptingAgents {
       'What is your notice period?',
     ];
 
-    if (questionArray.length == 0) {
-      questions = hardCodedQuestions;
-    } else {
-      questions = questionArray;
-    }
-    if (candidateJob.name == 'Transcom') {
-      questions = [
-        'What is your current and expected CTC?',
-        "This is an in-office role - Are you okay to work in a shift based out of Transcom's Kharadi office?",
-        'What is your notice period/ How soon can you join?',
-        'What is your Aadhaar Number?',
-      ];
-    }
+    // The project's own questions win; the generic three are only a fallback.
+    // A client-specific list used to be keyed on the project's name, which
+    // meant every other client got the wrong questions and Transcom got them
+    // even after the recruiter edited the project.
+    questions = questionArray.length > 0 ? questionArray : hardCodedQuestions;
+
     const formattedQuestions = questions.map(
       (question, index) =>
         `${index + 1}. ${question.replace('{location}', location)}`,
@@ -151,15 +150,16 @@ export class PromptingAgents {
   ) {
     const jobProfile = candidate?.project;
     const current_job_position = jobProfile.name;
-    const candidate_conversation_summary =
-      'The candidate has mentioned that he/ she is interested in the role. They are okay to relocate and their salary falls in the bracket that the client is hiring for';
-    // const VIDEO_INTERVIEW_PROMPT =
+    const videoInterviewLink =
+      candidate?.videoInterview?.edges?.[0]?.node?.interviewLink
+        ?.primaryLinkUrl ?? '';
 
     const variables = {
-      candidate_conversation_summary: candidate_conversation_summary,
+      candidate_conversation_summary: this.buildTranscriptSummary(candidate),
       current_job_position: current_job_position,
       jobProfile: jobProfile,
       candidate: candidate,
+      videoInterviewLink,
     };
 
     console.log('Generated system prompt for getVideoInterviewPrompt:');
@@ -174,7 +174,13 @@ export class PromptingAgents {
       variables,
     );
 
-    return VIDEO_INTERVIEW_PROMPT;
+    return this.withLaneBrief(
+      VIDEO_INTERVIEW_PROMPT,
+      candidate,
+      candidateJob,
+      apiToken,
+      'startVideoInterviewChat',
+    );
   }
 
   async getPromptByProjectIdAndName(
@@ -301,11 +307,6 @@ export class PromptingAgents {
       return SYSTEM_PROMPT;
     }
 
-    let receiveCV;
-
-    receiveCV = `If they have shared their interest after going through the JD, ask the candidate to share a copy of their updated CV prior to the meeting.
-    If they say that you can take the CV from naukri, tell them that you would require a copy for records directly from them for candidate confirmation purposes.`;
-    receiveCV = ``;
     const questionArray = await this.getQuestionsToAsk(
       candidate,
       candidateJob,
@@ -323,20 +324,6 @@ export class PromptingAgents {
         .join('\n\t');
 
     console.log('formattedQuestions::', formattedQuestions);
-    let workingConditions = ``;
-
-    if (candidateJob.name.includes('customer')) {
-      workingConditions = `
-          - 6-day working week with 1 rotational week off.
-          - Last logout time for females: 8 pm.
-          - Self-traveling required.
-          - Location: Kharadi, Pune.`;
-    } else if (candidateJob.name.includes('recruit')) {
-      workingConditions = `
-      - 6-day working week with 1 rotational week off.
-      - Self-traveling required.
-      - Location: Chennai.`;
-    }
 
     let mannerOfAskingQuestions;
 
@@ -357,7 +344,6 @@ export class PromptingAgents {
       jobProfile: candidate?.project,
       workspaceMember: workspaceMember,
       workspaceCompany,
-      receiveCV: receiveCV,
       formattedQuestions: formattedQuestions,
       mannerOfAskingQuestions: mannerOfAskingQuestions,
       screeningPlan: screeningPlan
@@ -366,7 +352,6 @@ export class PromptingAgents {
             answeredQuestionIds: screeningPlan.answeredQuestionIds,
           })
         : '',
-      workingConditions: workingConditions,
       dayText,
     };
 
@@ -392,7 +377,13 @@ ${firstChatMessage}`;
       SYSTEM_PROMPT_WITH_FORMATTING,
     );
 
-    return SYSTEM_PROMPT_WITH_FORMATTING;
+    return this.withLaneBrief(
+      SYSTEM_PROMPT_WITH_FORMATTING,
+      candidate,
+      candidateJob,
+      apiToken,
+      'startChat',
+    );
   }
 
   private buildOutreachConversationSummary(candidate: CandidateNode): string {
@@ -413,6 +404,77 @@ ${firstChatMessage}`;
       .filter(isNonEmptyString);
 
     return lines.slice(-12).join('\n');
+  }
+
+  // The last few transcript lines, for the prompts that used to be handed a
+  // hardcoded "the candidate is interested" summary
+  private buildTranscriptSummary(candidate: CandidateNode): string {
+    const summary = this.buildOutreachConversationSummary(candidate);
+
+    return summary.length > 0
+      ? summary
+      : 'No messages have been exchanged with the candidate yet.';
+  }
+
+  private buildTranscriptLines(candidate: CandidateNode): string[] {
+    const edges = candidate.chatMessages?.edges ?? [];
+
+    return edges
+      .map((edge) => {
+        const node = edge?.node;
+        const message = node?.message?.trim();
+
+        if (!isNonEmptyString(message)) {
+          return null;
+        }
+
+        return `${node?.name ?? 'Message'}: ${message}`;
+      })
+      .filter(isNonEmptyString)
+      .slice(-10);
+  }
+
+  // The recruiter's saved instructions, the offered slots, the open question
+  // and the screening progress, appended to every stage prompt
+  private async withLaneBrief(
+    prompt: string,
+    candidate: CandidateNode,
+    candidateJob: Project,
+    apiToken: string,
+    stage?: string,
+    directive?: string | null,
+  ): Promise<string> {
+    const screening = await this.getScreeningPlanForCandidate(
+      candidate,
+      apiToken,
+    );
+    const brief = buildLaneBrief({
+      project: candidateJob,
+      candidate,
+      stage: stage ?? null,
+      directive: directive ?? null,
+      screening: screening
+        ? {
+            answered: screening.answeredQuestionIds.length,
+            total: screening.plan.questions.length,
+          }
+        : null,
+      transcript: this.buildTranscriptLines(candidate),
+    });
+
+    // Appended in code, not in the stored prompt, so a project that saved its
+    // own copy of a stage prompt still gets the current guardrails
+    const playbooks = selectLanePlaybooks(
+      [
+        stage ?? '',
+        directive ?? '',
+        ...this.buildTranscriptLines(candidate),
+      ].join('\n'),
+    );
+
+    return [prompt.trim(), CANDIDATE_CHAT_GUARDRAILS, ...playbooks, brief]
+      .filter((part) => part.trim().length > 0)
+      .join('\n\n');
   }
 
   private getCallAvailabilityDayText(): 'today' | 'tomorrow' {
@@ -456,189 +518,59 @@ ${firstChatMessage}`;
     ].join('\n');
   }
 
+  // One scheduling prompt for every meeting type. The offered slots come from
+  // the round the master agent wrote, so the times the candidate is told are
+  // the times bookInterviewSlot will accept.
   async getStartMeetingSchedulingPrompt(
     candidate: CandidateNode,
     candidateJob: Project,
     apiToken: string,
   ) {
-    try {
-      return this.getOnlineStartMeetingSchedulingPrompt(
-        candidate,
-        candidateJob,
+    const flags = parseCandidateFlags(candidate?.candidateFlags) ?? {};
+    const round = flags.interviewRound ?? null;
+    const booked = flags.bookedSlot ?? null;
+    const meetingType = candidateJob?.jobLocation
+      ? 'In-Person meeting'
+      : 'Online meeting';
+    const offeredSlots = (round?.slots ?? [])
+      .map((slot) => `${slot.start} → ${slot.end} (${slot.timeZone})`)
+      .join('\n        ');
+
+    const variables = {
+      candidate_conversation_summary: this.buildTranscriptSummary(candidate),
+      meeting_type: meetingType,
+      interviewLocation: candidateJob?.jobLocation ?? '',
+      primary_available_slots: offeredSlots,
+      secondary_available_slots: '',
+      booked_slot: booked
+        ? `${booked.start} → ${booked.end} (${booked.timeZone})`
+        : '',
+      candidate: candidate,
+    };
+
+    const ONLINE_MEETING_PROMPT_STRINGIFIED =
+      await this.getPromptByProjectIdAndName(
+        candidateJob.id,
+        'ONLINE_MEETING_PROMPT',
         apiToken,
       );
-    } catch (error) {
-      console.log('Error in getStartMeetingSchedulingPrompt:', error);
-    }
-  }
+    const ONLINE_MEETING_PROMPT = this.replaceTemplateVariables(
+      ONLINE_MEETING_PROMPT_STRINGIFIED,
+      variables,
+    );
 
-  async getInPersonMeetingSchedulingPrompt(
-    candidate: CandidateNode,
-    candidateJob,
-    apiToken: string,
-  ) {
-    // async getStartMeetingScheduling(personNode, candidateJob, apiToken:string){
-    try {
-      const candidate_conversation_summary = ``;
-      const meeting_type = 'In-Person meeting';
-      const secondary_available_slots =
-        '12PM-3PM, 4PM -6PM on the 24th and 25th August 2024';
-      const primary_available_slots = `12PM-3PM, 4PM -6PM on the 24th and 25th August 2024`;
-      const interviewLocation = 'Kharadi, Pune';
-      const interviewTiming = '11AM';
-      const variables = {
-        candidate_conversation_summary: candidate_conversation_summary,
-        meeting_type: meeting_type,
-        secondary_available_slots: secondary_available_slots,
-        primary_available_slots: primary_available_slots,
-        interviewLocation: interviewLocation,
-        interviewTiming: interviewTiming,
-        candidate: candidate,
-      };
+    console.log(
+      'Generated getStartMeetingSchedulingPrompt prompt:',
+      ONLINE_MEETING_PROMPT,
+    );
 
-      const IN_PERSON_MEETING_SCHEDULING_PROMPT_STRINGIFIED =
-        await this.getPromptByProjectIdAndName(
-          candidateJob.id,
-          'IN_PERSON_MEETING_SCHEDULING_PROMPT',
-          apiToken,
-        );
-      const IN_PERSON_MEETING_SCHEDULING_PROMPT = this.replaceTemplateVariables(
-        IN_PERSON_MEETING_SCHEDULING_PROMPT_STRINGIFIED,
-        variables,
-      );
-
-      console.log(
-        'Generated IN_PERSON_MEETING_SCHEDULING_PROMPT prompt:',
-        IN_PERSON_MEETING_SCHEDULING_PROMPT,
-      );
-
-      return IN_PERSON_MEETING_SCHEDULING_PROMPT;
-    } catch (error) {
-      console.error('Error in getInPersonMeetingSchedulingPrompt:', error);
-      throw error;
-    }
-  }
-
-  async getOnlineStartMeetingSchedulingPrompt(
-    candidate: CandidateNode,
-    candidateJob,
-    apiToken: string,
-  ) {
-    try {
-      const candidate_conversation_summary = ``;
-      const meeting_type = 'Online meeting';
-      const secondarySlotsDate = new Date();
-
-      secondarySlotsDate.setDate(secondarySlotsDate.getDate() + 3);
-      const secondary_available_slots = `Any 30 mins between 12PM-3PM, 4PM -6PM on the ${secondarySlotsDate.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}`;
-      const primarySlotsDate = new Date();
-
-      primarySlotsDate.setDate(primarySlotsDate.getDate() + 2);
-      const primary_available_slots = `Any 30 mins between 12PM-3PM, 4PM -6PM on the ${primarySlotsDate.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}`;
-      const variables = {
-        candidate_conversation_summary: candidate_conversation_summary,
-        meeting_type: meeting_type,
-        secondary_available_slots: secondary_available_slots,
-        primary_available_slots: primary_available_slots,
-        candidate: candidate,
-      };
-      const ONLINE_MEETING_PROMPT_STRINGIFIED =
-        await this.getPromptByProjectIdAndName(
-          candidateJob.id,
-          'ONLINE_MEETING_PROMPT',
-          apiToken,
-        );
-      const ONLINE_MEETING_PROMPT = this.replaceTemplateVariables(
-        ONLINE_MEETING_PROMPT_STRINGIFIED,
-        variables,
-      );
-
-      console.log(
-        'Generated IN_PERSON_MEETING_SCHEDULING_PROMPT prompt:',
-        ONLINE_MEETING_PROMPT,
-      );
-
-      return ONLINE_MEETING_PROMPT;
-    } catch (error) {
-      console.error('Error in getOnlineStartMeetingSchedulingPrompt:', error);
-      throw error;
-    }
-  }
-
-  async getWalkinMeetingSchedulingPrompt(
-    candidate: CandidateNode,
-    candidateJob,
-    apiToken: string,
-  ) {
-    try {
-      const candidate_conversation_summary = ``;
-      const meeting_type = 'In-Person meeting';
-      const interviewLocation = 'Kharadi, Pune';
-      const interviewAddress =
-        'Transcom India, Office No 1501, 1508, Nayati Enthral, Sr No 12/1A, Mundhwa - Kharadi Bypass, Kharadi South Main Road, Kharadi, Pune, Maharashtra - 411014';
-      const googleMapsLocation = 'https://maps.app.goo.gl/nAtTbrQDqcjaCcmm8';
-      const clientCompanyNameShort = 'Transcom';
-      const contactPerson = 'Gayatri Soni';
-      const whatHappensAtTheMeeting =
-        'the meeting would be to discuss their experience, motivations and interests. There will also be a versant test at the office.';
-      const meetingTime = '11AM';
-      const meetingDate = new Date();
-
-      meetingDate.setDate(meetingDate.getDate() + 2);
-      // Ensure the meeting date is not a Sunday
-      while (meetingDate.getDay() === 0) {
-        meetingDate.setDate(meetingDate.getDate() + 1);
-      }
-      const formattedMeetingWeekdayDate = meetingDate.toLocaleDateString(
-        'en-US',
-        { weekday: 'short', month: 'short', day: 'numeric' },
-      );
-      const formattedMeetingWeekday = meetingDate.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-      });
-      const today = new Date().toLocaleDateString('en-US', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      });
-      const variables = {
-        candidate_conversation_summary: candidate_conversation_summary,
-        meeting_type: meeting_type,
-        interviewLocation: interviewLocation,
-        interviewAddress: interviewAddress,
-        googleMapsLocation: googleMapsLocation,
-        contactPerson: contactPerson,
-        whatHappensAtTheMeeting: whatHappensAtTheMeeting,
-        clientCompanyNameShort: clientCompanyNameShort,
-        meetingTime: meetingTime,
-        formattedMeetingWeekdayDate: formattedMeetingWeekdayDate,
-        formattedMeetingWeekday: formattedMeetingWeekday,
-        today: today,
-        candidate: candidate,
-      };
-      const WALKIN_MEETING_SCHEDULING_PROMPT_STRINGIFIED =
-        await this.getPromptByProjectIdAndName(
-          candidateJob.id,
-          'WALKIN_MEETING_SCHEDULING_PROMPT',
-          apiToken,
-        );
-      const WALKIN_MEETING_SCHEDULING_PROMPT = this.replaceTemplateVariables(
-        WALKIN_MEETING_SCHEDULING_PROMPT_STRINGIFIED,
-        variables,
-      );
-
-      console.log(
-        'Generated WALKIN_MEETING_SCHEDULING_PROMPT prompt:',
-        WALKIN_MEETING_SCHEDULING_PROMPT,
-      );
-
-      return WALKIN_MEETING_SCHEDULING_PROMPT;
-    } catch (error) {
-      console.error('Error in getWalkinMeetingSchedulingPrompt:', error);
-      throw error;
-    }
+    return this.withLaneBrief(
+      ONLINE_MEETING_PROMPT,
+      candidate,
+      candidateJob,
+      apiToken,
+      'startMeetingSchedulingChat',
+    );
   }
 
   async getTimeManagementPrompt(candidate: CandidateNode) {

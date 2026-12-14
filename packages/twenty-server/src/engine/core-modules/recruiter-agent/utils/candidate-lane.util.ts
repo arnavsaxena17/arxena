@@ -52,6 +52,52 @@ export const findBookedSlotConflict = (
 ): CandidateInterviewSlot | null =>
   bookedSlots.find((slot) => sameInstant(slot.start, start)) ?? null;
 
+// A scheduling round is only worth writing if every slot is a real, future,
+// non-overlapping interval. Returns the reason it is not, or null when it is.
+export const validateInterviewSlots = (
+  slots: CandidateInterviewSlot[],
+  now: Date = new Date(),
+): string | null => {
+  if (slots.length === 0) {
+    return 'startMeetingSchedulingChat needs at least one interview slot.';
+  }
+
+  const intervals: Array<{ start: number; end: number }> = [];
+
+  for (const slot of slots) {
+    const start = new Date(slot.start).getTime();
+    const end = new Date(slot.end).getTime();
+
+    if (Number.isNaN(start) || Number.isNaN(end)) {
+      return `Slot "${slot.start}" is not a valid ISO date.`;
+    }
+
+    if (end <= start) {
+      return `Slot "${slot.start}" ends before it starts.`;
+    }
+
+    if (start <= now.getTime()) {
+      return `Slot "${slot.start}" is in the past.`;
+    }
+
+    if (!slot.timeZone?.trim()) {
+      return `Slot "${slot.start}" has no time zone.`;
+    }
+
+    intervals.push({ start, end });
+  }
+
+  const sorted = [...intervals].sort((left, right) => left.start - right.start);
+
+  for (let index = 1; index < sorted.length; index++) {
+    if (sorted[index].start < sorted[index - 1].end) {
+      return 'Two of the offered slots overlap.';
+    }
+  }
+
+  return null;
+};
+
 // The interim prompt a wake-up hands the candidate chat model. The built-in
 // reminder keywords keep the behaviour the project prompts already describe.
 export const buildWakeUpPrompt = (
@@ -69,6 +115,8 @@ export const buildWakeUpPrompt = (
       return `[Arxena] ${wakeUp.at.slice(0, 10)}: The candidate has not answered the screening question${wakeUp.note ? ` "${wakeUp.note}"` : ''}. Ask it again briefly.`;
     case 'awaiting_human_holding':
       return `[Arxena] ${wakeUp.at.slice(0, 10)}: You told the candidate you would check${awaitingHuman ? ` "${awaitingHuman.question}"` : ''} with the recruiter. There is no answer yet. Tell them it is still being checked and you will come back. Do not guess an answer.`;
+    case 'scheduled_action':
+      return `[Arxena] ${wakeUp.at.slice(0, 10)}: ${wakeUp.note ?? 'Carry out the follow-up you scheduled for this candidate.'}`;
   }
 };
 

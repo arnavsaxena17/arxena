@@ -1,4 +1,7 @@
-import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
+import {
+  CandidateLaneService,
+  resolveRunningStage,
+} from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 
 const WORKSPACE_ID = '20202020-1c25-4d02-bf25-6aeccf7ea419';
 
@@ -20,12 +23,13 @@ const build = ({ candidateFlags = {} as Record<string, unknown> } = {}) => {
   };
 
   const service = new CandidateLaneService(
-    {} as never,
+    { add: jest.fn().mockResolvedValue(undefined) } as never,
     {
       executeInWorkspaceContext: async (callback: () => Promise<unknown>) =>
         callback(),
       getRepository: async () => repository,
     } as never,
+    {} as never,
     {} as never,
     {} as never,
     {} as never,
@@ -136,5 +140,66 @@ describe('CandidateLaneService lane turns', () => {
     const flags = candidate.candidateFlags as { laneTurns: unknown[] };
 
     expect(flags.laneTurns).toHaveLength(5);
+  });
+});
+
+describe('resolveRunningStage', () => {
+  it('should report the stage that was started and not completed', () => {
+    expect(
+      resolveRunningStage({
+        startChat: true,
+        startChatCompleted: true,
+        startMeetingSchedulingChat: true,
+        lastEngagementChatControl: 'startChat',
+      }),
+    ).toBe('startMeetingSchedulingChat');
+  });
+
+  it('should not trust a stale lastEngagementChatControl', () => {
+    expect(
+      resolveRunningStage({
+        startChat: true,
+        lastEngagementChatControl: 'startChat',
+      }),
+    ).toBe('startChat');
+  });
+
+  it('should report the retired video stage as startChat', () => {
+    expect(
+      resolveRunningStage({
+        startVideoInterviewChat: true,
+        startVideoInterviewChatCompleted: false,
+      }),
+    ).toBe('startChat');
+  });
+});
+
+describe('bookInterviewSlot without a round', () => {
+  it('should refuse rather than book a zero-length slot', async () => {
+    const { service } = build({ candidateFlags: {} });
+
+    const result = await service.bookInterviewSlot({
+      workspaceId: WORKSPACE_ID,
+      candidateId: 'c1',
+      start: '2026-12-15T11:00:00+05:30',
+    });
+
+    expect(result.booked).toBe(false);
+    expect(result).toMatchObject({ freeSlots: [] });
+  });
+});
+
+describe('startStage slot guard', () => {
+  it('should refuse a scheduling stage with no slots', async () => {
+    const { service } = build({ candidateFlags: {} });
+
+    await expect(
+      service.startStage({
+        workspaceId: WORKSPACE_ID,
+        projectId: 'p1',
+        candidateIds: ['c1'],
+        stage: 'startMeetingSchedulingChat',
+      }),
+    ).rejects.toThrow('at least one interview slot');
   });
 });

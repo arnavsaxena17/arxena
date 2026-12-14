@@ -18,7 +18,6 @@ import { TimeManagement } from 'src/engine/core-modules/arx-chat/services/time-m
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { VideoInterviewChatProcesses } from './candidate-engagement/start-video-interview-chat-processes';
 
 export interface ChatFlowConfig {
   order: number;
@@ -681,15 +680,11 @@ export class ChatFlowConfigBuilder {
       (baseConfig: ChatFlowConfig) => ChatFlowConfig
     > = {
       startChat: (config) => ({ ...config }),
-      startVideoInterviewChat: (config) => ({
-        ...config,
-        preProcessing: async (candidates, chatControl, apiToken) => {
-          await new VideoInterviewChatProcesses(
-            this.workspaceQueryService,
-            this.staticGraphQLService,
-          ).setupVideoInterviewLinks(candidates, chatControl, apiToken);
-        },
-      }),
+      // The video interview is a tool inside startChat now, so this stage has
+      // no preProcessing of its own. It is kept only so a project whose
+      // chatFlowOrder still names it keeps working until the fold command
+      // rewrites the order.
+      startVideoInterviewChat: (config) => ({ ...config }),
       startMeetingSchedulingChat: (config) => ({ ...config }),
       allStartedAndStoppedChats: (config) => config,
     };

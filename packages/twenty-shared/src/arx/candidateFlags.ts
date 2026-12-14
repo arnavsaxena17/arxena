@@ -35,6 +35,10 @@ export const CANDIDATE_WAKE_UP_KINDS = [
   'interview_reminder_night_before',
   'interview_reminder_1h',
   'awaiting_human_holding',
+  // A deferred instruction: the lane owes the candidate an action at `at`,
+  // with the instruction in `note`. This is what makes "wait a day, then send
+  // the video link" possible from either lane.
+  'scheduled_action',
 ] as const;
 
 export type CandidateWakeUpKind = (typeof CANDIDATE_WAKE_UP_KINDS)[number];

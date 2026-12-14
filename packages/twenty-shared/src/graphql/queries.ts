@@ -2649,6 +2649,9 @@ export const graphqlToFetchAllCandidateData = `
               name
             }
             companyDetails
+            specificCriteria
+            talentConsiderations
+            outreachConfig
             chatFlowOrder
             chatQuestions
             engagementProcessingDelayMinutes

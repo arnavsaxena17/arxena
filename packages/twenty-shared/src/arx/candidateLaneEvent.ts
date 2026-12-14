@@ -34,6 +34,14 @@ export type CandidateLaneEventKind =
   | 'stage_started'
   // A stage could not be queued, with the reason
   | 'stage_failed'
+  // A stage's completion flag flipped: the candidate finished it
+  | 'stage_completed'
+  // The interview actually happened (the scheduling stage completed)
+  | 'interview_held'
+  // A deferred action was scheduled for the candidate
+  | 'action_scheduled'
+  // A deferred action fired
+  | 'action_fired'
   // The lane ran a turn but no message reached the candidate, with the reason
   | 'turn_failed'
   // The candidate asked us to stop, or the number is wrong
@@ -71,7 +79,7 @@ export type CandidateLaneEvent = {
   };
   // stage_started / stage_failed / turn_failed
   stage?: string;
-  // stage_failed / turn_failed
+  // stage_failed / turn_failed / action_scheduled / action_fired
   reason?: string;
 };
 
@@ -113,6 +121,14 @@ export const renderCandidateLaneEvent = (event: CandidateLaneEvent): string => {
       return `${who} started the ${event.stage ?? 'next'} stage.`;
     case 'stage_failed':
       return `${who} could not start the ${event.stage ?? 'next'} stage${event.reason ? `: ${event.reason}` : ''}.`;
+    case 'stage_completed':
+      return `${who} finished the ${event.stage ?? 'current'} stage.`;
+    case 'interview_held':
+      return `${who} had the interview${event.slot ? ` at ${event.slot.start}` : ''}.`;
+    case 'action_scheduled':
+      return `${who} has a follow-up scheduled${event.at ? ` for ${event.at}` : ''}${event.reason ? `: ${event.reason}` : ''}.`;
+    case 'action_fired':
+      return `${who} follow-up ran${event.reason ? `: ${event.reason}` : ''}.`;
     case 'turn_failed':
       return `${who} did not get a message${event.stage ? ` on the ${event.stage} stage` : ''}${event.reason ? `: ${event.reason}` : ''}.`;
     case 'opted_out':

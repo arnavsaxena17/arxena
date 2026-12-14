@@ -63,6 +63,25 @@ export class CandidateNewsService {
       return;
     }
 
+    await this.publishEvents({
+      workspaceId,
+      projectId: after.projectId,
+      events,
+    });
+  }
+
+  // The lane reports facts it knows directly (a stage it queued, an answer it
+  // relayed) through the same path as the classifier, so the thread line and
+  // the dedupe are shared.
+  async publishEvents({
+    workspaceId,
+    projectId,
+    events,
+  }: {
+    workspaceId: string;
+    projectId: string;
+    events: CandidateLaneEvent[];
+  }): Promise<void> {
     const fresh = await this.dropSeenEvents(workspaceId, events);
 
     if (fresh.length === 0) {
@@ -71,7 +90,7 @@ export class CandidateNewsService {
 
     const userWorkspace = await this.findProjectRecruiter(
       workspaceId,
-      after.projectId,
+      projectId,
     );
 
     if (!userWorkspace) {
@@ -81,7 +100,7 @@ export class CandidateNewsService {
     const route = await this.whatsappAgentRouterService.routeToProject({
       workspaceId,
       userWorkspace,
-      projectId: after.projectId,
+      projectId,
       routedBy: 'agent',
     });
 

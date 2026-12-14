@@ -150,9 +150,12 @@ export const useCheckDataIntegrityOfProject = ({
         const recruiterWhatsappUnipileAccountId =
           recruiterWorkspaceMember?.whatsappUnipileAccountId?.trim() ?? '';
         const chatFlowOrder = jobNode?.chatFlowOrder;
-        const hasVideoInterview = chatFlowOrder?.includes(
-          'startVideoInterviewChat',
-        );
+        // The video interview is a tool inside startChat now, so a project uses
+        // it when it has a template attached, not when a stage is listed. The
+        // old stage name is still honoured for projects not yet folded.
+        const hasVideoInterview =
+          chatFlowOrder?.includes('startVideoInterviewChat') === true ||
+          (jobNode?.videoInterviewTemplate?.edges?.length ?? 0) > 0;
         const candidateEdges = jobNode?.candidates?.edges ?? [];
         const channelsForWhatsappKeyRules = isDefined(
           options?.messagingChannelsForKeys,
