@@ -388,9 +388,11 @@ export class WhatsappAgentService {
 
     const threadId = route.threadId;
     const startedAt = new Date();
-    const modelId = workspace.smartModel;
+    const modelId = this.aiModelRegistryService.resolveAvailableModelId(
+      workspace.smartModel,
+      workspace,
+    );
 
-    this.aiModelRegistryService.validateModelAvailability(modelId, workspace);
     await this.aiBillingService.assertHasAvailableCreditsOrThrow(
       workspace.id,
       modelId,

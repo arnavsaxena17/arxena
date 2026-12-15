@@ -6,12 +6,10 @@ import path from 'path';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import { LinkedinUnipileMessagingService } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile/linkedin-unipile-messaging.service';
-import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
-import { SendEmailFunctionality } from 'src/engine/core-modules/arx-chat/utils/send-gmail';
-import { BaileysWhatsappAPI } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/baileys/callBaileys';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
 import { WhatsappOutboundRateLimiterService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-outbound-rate-limiter.service';
 import { WhatsappUnipileMessagingService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-unipile-messaging.service';
+import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import {
   type CandidateChatSendOutcome,
@@ -25,6 +23,7 @@ import {
   messagingChannelEquals,
   toMessagingChannelTransportKey,
 } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
+import { SendEmailFunctionality } from 'src/engine/core-modules/arx-chat/utils/send-gmail';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import {
@@ -274,7 +273,10 @@ export class MessagingControls {
           whatappUpdateMessageObj.messages[0].content,
         );
 
-        return { sent: false, reason: 'The candidate chat produced no message.' };
+        return {
+          sent: false,
+          reason: 'The candidate chat produced no message.',
+        };
       }
 
       if (whatappUpdateMessageObj.messages[0].content || messageText) {
@@ -380,7 +382,7 @@ export class MessagingControls {
   }> {
     try {
       // Single outbound kill switch: covers every channel below (official,
-      // Baileys, Unipile, LinkedIn, email).
+      // Unipile, LinkedIn, email).
       if (isChatKilled('outbound')) {
         console.log(
           'CHAT_KILL_SWITCH=outbound: skipping outbound chat message send',
@@ -438,29 +440,6 @@ export class MessagingControls {
           chatControl,
           apiToken,
         );
-        return { status: 'success' };
-      } else if (whatsapp_key === 'baileys') {
-        const response = await new BaileysWhatsappAPI(
-          this.workspaceQueryService,
-          this.staticGraphQLService,
-        ).sendWhatsappMessageVIABaileysAPI(
-          whatappUpdateMessageObj,
-          candidate,
-          candidateJob,
-          mostRecentMessageArr,
-          chatControl,
-          apiToken,
-        );
-
-        if (response?.status === 'failed') {
-          return this.failSendAndPersist(
-            candidate,
-            whatappUpdateMessageObj,
-            apiToken,
-            response.message,
-            'Failed to send message via Baileys',
-          );
-        }
         return { status: 'success' };
       } else if (
         messagingChannelEquals(whatsapp_key, MessagingChannel.LINKEDIN_CONNECT)
@@ -664,7 +643,7 @@ export class MessagingControls {
       id: uuidv4(),
       candidateProfile: candidateNode,
       candidateFirstName: candidateNode?.name || '',
-      phoneNumberFrom: workspaceMember.phoneNumber,
+      phoneNumberFrom: workspaceMember.phoneNumber || '',
       whatsappMessageType: candidateNode?.whatsappProvider || 'application03',
       phoneNumberTo: messageTo,
       messages: [{ content: messageToSend }],
@@ -673,7 +652,7 @@ export class MessagingControls {
       lastEngagementChatControl: chatControl.chatControlType,
       whatsappDeliveryStatus: 'created',
       externalMessageId: 'startChat',
-      typeOfMessage: effectiveChannel || 'baileys',
+      typeOfMessage: effectiveChannel || MessagingChannel.WHATSAPP_OFFICIAL,
     };
 
     return this.sendWhatsappMessage(
@@ -778,16 +757,6 @@ export class MessagingControls {
         candidate,
         candidateJob,
         chatControl,
-        apiToken,
-      );
-    } else if (whatsapp_key === 'baileys') {
-      await new BaileysWhatsappAPI(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-      ).sendAttachmentMessageViaBaileys(
-        attachmentMessage,
-        candidate,
-        candidateJob,
         apiToken,
       );
     } else if (
@@ -921,7 +890,7 @@ export class MessagingControls {
         candidate.people.phones.primaryPhoneNumber.length == 10
           ? '91' + candidate.people.phones.primaryPhoneNumber
           : candidate.people.phones.primaryPhoneNumber;
-      phoneNumberFrom = workspaceMember.phoneNumber;
+      phoneNumberFrom = workspaceMember.phoneNumber || '';
     } else {
       console.warn('No phone number found for candidate, using empty string');
       phoneNumberTo = '';

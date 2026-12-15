@@ -1,9 +1,7 @@
 export enum MessagingChannel {
-  BAILEYS = 'BAILEYS',
   WHATSAPP_UNIPILE = 'WHATSAPP_UNIPILE',
   WHATSAPP_OFFICIAL = 'WHATSAPP_OFFICIAL',
   LINKEDIN_INMAIL = 'LINKEDIN_INMAIL',
-  LINKEDIN_SOCK = 'LINKEDIN_SOCK',
   LINKEDIN_CONNECT = 'LINKEDIN_CONNECT',
   COMMENT = 'COMMENT',
   EMAIL = 'EMAIL',
@@ -12,29 +10,24 @@ export enum MessagingChannel {
 export type MessagingChannelValue = `${MessagingChannel}`;
 
 export const MESSAGING_CHANNEL_SELECT_VALUES = [
-  MessagingChannel.BAILEYS,
   MessagingChannel.WHATSAPP_UNIPILE,
   MessagingChannel.WHATSAPP_OFFICIAL,
   MessagingChannel.LINKEDIN_INMAIL,
-  MessagingChannel.LINKEDIN_SOCK,
   MessagingChannel.LINKEDIN_CONNECT,
   MessagingChannel.COMMENT,
   MessagingChannel.EMAIL,
 ] as const;
 
 export const MESSAGING_CHANNEL_LABELS: Record<MessagingChannel, string> = {
-  [MessagingChannel.BAILEYS]: 'Baileys',
   [MessagingChannel.WHATSAPP_UNIPILE]: 'WhatsApp Unipile',
   [MessagingChannel.WHATSAPP_OFFICIAL]: 'WhatsApp Official',
   [MessagingChannel.LINKEDIN_INMAIL]: 'LinkedIn InMail',
-  [MessagingChannel.LINKEDIN_SOCK]: 'LinkedIn Sock',
   [MessagingChannel.LINKEDIN_CONNECT]: 'LinkedIn Connect',
   [MessagingChannel.COMMENT]: 'Comment',
   [MessagingChannel.EMAIL]: 'Email',
 };
 
 export const WHATSAPP_MESSAGING_CHANNELS = [
-  MessagingChannel.BAILEYS,
   MessagingChannel.WHATSAPP_UNIPILE,
   MessagingChannel.WHATSAPP_OFFICIAL,
 ] as const;
@@ -42,21 +35,23 @@ export const WHATSAPP_MESSAGING_CHANNELS = [
 export const LINKEDIN_DIRECT_MESSAGING_CHANNELS = [
   MessagingChannel.LINKEDIN_CONNECT,
   MessagingChannel.LINKEDIN_INMAIL,
-  MessagingChannel.LINKEDIN_SOCK,
 ] as const;
 
 const MESSAGING_CHANNEL_ALIASES: Record<string, MessagingChannel> = {
   // Legacy CRM / transport values for the same LinkedIn connect+DM channel
   LINKEDIN: MessagingChannel.LINKEDIN_CONNECT,
   LINKEDIN_PREMIUM: MessagingChannel.LINKEDIN_CONNECT,
+  // Retired transports: keep old rows readable and route them to the
+  // transport that replaced them.
+  BAILEYS: MessagingChannel.WHATSAPP_UNIPILE,
+  WHATSAPP_WEB: MessagingChannel.WHATSAPP_UNIPILE,
+  LINKEDIN_SOCK: MessagingChannel.LINKEDIN_CONNECT,
 };
 
 const MESSAGING_CHANNEL_TRANSPORT_KEYS: Record<MessagingChannel, string> = {
-  [MessagingChannel.BAILEYS]: 'baileys',
   [MessagingChannel.WHATSAPP_UNIPILE]: 'whatsapp-unipile',
   [MessagingChannel.WHATSAPP_OFFICIAL]: 'whatsapp-official',
   [MessagingChannel.LINKEDIN_INMAIL]: 'linkedin-inmail',
-  [MessagingChannel.LINKEDIN_SOCK]: 'linkedin-sock',
   [MessagingChannel.LINKEDIN_CONNECT]: 'linkedin',
   [MessagingChannel.COMMENT]: 'comment',
   [MessagingChannel.EMAIL]: 'email',

@@ -157,24 +157,27 @@ export class AgentAsyncExecutorService {
     try {
       const usesDecisionStructuredOutput = isDecisionModelId(agent?.modelId);
 
+      let requestedModelId = usesDecisionStructuredOutput
+        ? AUTO_SELECT_SMART_MODEL_ID
+        : (agent?.modelId ?? AUTO_SELECT_SMART_MODEL_ID);
+
       if (agent && !usesDecisionStructuredOutput) {
         const workspace = await this.workspaceRepository.findOneBy({
           id: agent.workspaceId,
         });
 
         if (workspace) {
-          this.aiModelRegistryService.validateModelAvailability(
-            agent.modelId,
-            workspace,
-          );
+          requestedModelId =
+            this.aiModelRegistryService.resolveAvailableModelId(
+              agent.modelId,
+              workspace,
+            );
         }
       }
 
       const registeredModel =
         await this.aiModelRegistryService.resolveModelForAgentInWorkspace(
-          usesDecisionStructuredOutput
-            ? { modelId: AUTO_SELECT_SMART_MODEL_ID }
-            : agent,
+          { modelId: requestedModelId },
           workspaceId,
         );
 

@@ -69,23 +69,25 @@ export const ArxSyncChatsWithWhatsappCommand = () => {
         const messagingChannel =
           (record.messagingChannel as string | undefined) ||
           apiKeys.whatsapp_key ||
-          MessagingChannel.BAILEYS;
+          MessagingChannel.WHATSAPP_UNIPILE;
         const usesUnipile =
           normalizeMessagingChannel(messagingChannel) ===
             MessagingChannel.WHATSAPP_UNIPILE ||
           toMessagingChannelTransportKey(apiKeys.whatsapp_key) ===
             toMessagingChannelTransportKey(MessagingChannel.WHATSAPP_UNIPILE);
-        const syncEndpoint = usesUnipile
-          ? `${REACT_APP_SERVER_BASE_URL}/whatsapp-unipile/sync-messages`
-          : `${REACT_APP_SERVER_BASE_URL}/baileys-whatsapp/sync-messages`;
+
+        if (!usesUnipile) {
+          errorCount++;
+          continue;
+        }
 
         try {
           const response = await axios.post(
-            syncEndpoint,
+            `${REACT_APP_SERVER_BASE_URL}/whatsapp-unipile/sync-messages`,
             {
               phoneNumber,
               candidateId: record.id,
-              limit: usesUnipile ? 250 : 50,
+              limit: 250,
             },
             {
               headers: {

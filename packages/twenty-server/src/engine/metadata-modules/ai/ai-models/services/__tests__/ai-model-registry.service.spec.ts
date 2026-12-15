@@ -204,6 +204,139 @@ describe('AiModelRegistryService', () => {
     expect(result.modelId).toBe('fallback-model');
   });
 
+  describe('resolveAvailableModelId', () => {
+    const buildServiceWithModels = async ({
+      recommendedModelIds,
+      defaultSmartModels = [],
+      defaultFastModels = [],
+    }: {
+      recommendedModelIds: string[];
+      defaultSmartModels?: string[];
+      defaultFastModels?: string[];
+    }) => {
+      const providers = {
+        openai: {
+          npm: '@ai-sdk/openai',
+          name: 'openai',
+          apiKey: 'env-openai-key',
+          models: [{ name: 'gpt-5.2' }, { name: 'gpt-4.1' }],
+        },
+        openrouter: {
+          npm: '@ai-sdk/openai-compatible',
+          name: 'openrouter',
+          baseUrl: 'https://openrouter.ai/api/v1',
+          apiKey: 'env-openrouter-key',
+          models: [{ name: 'deepseek/deepseek-v4.1-flash-1214' }],
+        },
+      };
+
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [
+          AiModelRegistryService,
+          {
+            provide: TwentyConfigService,
+            useValue: { get: jest.fn().mockReturnValue({}) },
+          },
+          {
+            provide: ProviderConfigService,
+            useValue: {
+              getResolvedProviders: jest.fn().mockReturnValue(providers),
+            },
+          },
+          {
+            provide: SdkProviderFactoryService,
+            useValue: {
+              clearCache: jest.fn(),
+              createProvider: jest.fn().mockReturnValue({
+                createModel: jest.fn(),
+                rawProvider: {},
+              }),
+            },
+          },
+          {
+            provide: AiModelPreferencesService,
+            useValue: {
+              getPreferences: jest.fn().mockReturnValue({
+                recommendedModels: recommendedModelIds,
+                defaultSmartModels,
+                defaultFastModels,
+                disabledModels: [],
+              }),
+              getRecommendedModelIds: jest
+                .fn()
+                .mockReturnValue(new Set(recommendedModelIds)),
+            },
+          },
+          {
+            provide: ConfigGroupHashService,
+            useValue: { computeHash: jest.fn().mockReturnValue('') },
+          },
+          {
+            provide: AiProviderCredentialsService,
+            useValue: {},
+          },
+        ],
+      }).compile();
+
+      return module.get<AiModelRegistryService>(AiModelRegistryService);
+    };
+
+    it('keeps the requested model when it is available in the workspace', async () => {
+      const registryService = await buildServiceWithModels({
+        recommendedModelIds: ['openai/gpt-5.2', 'openai/gpt-4.1'],
+      });
+
+      expect(
+        registryService.resolveAvailableModelId('openai/gpt-5.2', {
+          useRecommendedModels: true,
+          enabledAiModelIds: [],
+        }),
+      ).toBe('openai/gpt-5.2');
+    });
+
+    it('falls back to another recommended model when the requested one is no longer recommended', async () => {
+      const registryService = await buildServiceWithModels({
+        recommendedModelIds: ['openai/gpt-5.2', 'openai/gpt-4.1'],
+      });
+
+      expect(
+        registryService.resolveAvailableModelId(
+          'openrouter/deepseek/deepseek-v4.1-flash-1017',
+          {
+            useRecommendedModels: true,
+            enabledAiModelIds: [],
+          },
+        ),
+      ).toBe('openai/gpt-5.2');
+    });
+
+    it('falls back to an enabled model when the workspace does not use recommended models', async () => {
+      const registryService = await buildServiceWithModels({
+        recommendedModelIds: ['openai/gpt-5.2'],
+      });
+
+      expect(
+        registryService.resolveAvailableModelId('openai/gpt-5.2', {
+          useRecommendedModels: false,
+          enabledAiModelIds: ['openai/gpt-4.1'],
+        }),
+      ).toBe('openai/gpt-4.1');
+    });
+
+    it('throws when no fallback model is available', async () => {
+      const registryService = await buildServiceWithModels({
+        recommendedModelIds: [],
+      });
+
+      expect(() =>
+        registryService.resolveAvailableModelId('openai/gpt-5.2', {
+          useRecommendedModels: true,
+          enabledAiModelIds: [],
+        }),
+      ).toThrow('The selected model is not available in this workspace.');
+    });
+  });
+
   describe('resolveOpenAiCompatibleProviderConfig', () => {
     const buildServiceWithProviders = async (
       providers: Record<string, unknown>,
@@ -265,7 +398,7 @@ describe('AiModelRegistryService', () => {
         baseUrl: 'https://openrouter.ai/api/v1',
         apiKey: 'env-openrouter-key',
         supportsStructuredOutputs: true,
-        models: [{ name: 'deepseek/deepseek-v4.1-flash-1017' }],
+        models: [{ name: 'deepseek/deepseek-v4.1-flash-1214' }],
       },
     };
 
@@ -277,14 +410,14 @@ describe('AiModelRegistryService', () => {
 
       const result =
         await registryService.resolveOpenAiCompatibleProviderConfig({
-          modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1017',
+          modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
           workspaceId: 'workspace-1',
         });
 
       expect(result).toEqual({
         apiKey: 'env-openrouter-key',
         baseUrl: 'https://openrouter.ai/api/v1',
-        model: 'deepseek/deepseek-v4.1-flash-1017',
+        model: 'deepseek/deepseek-v4.1-flash-1214',
         supportsStructuredOutputs: true,
         providerName: 'openrouter',
       });
@@ -298,7 +431,7 @@ describe('AiModelRegistryService', () => {
 
       const result =
         await registryService.resolveOpenAiCompatibleProviderConfig({
-          modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1017',
+          modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
           workspaceId: 'workspace-1',
         });
 
@@ -339,7 +472,7 @@ describe('AiModelRegistryService', () => {
 
       const result =
         await registryService.resolveOpenAiCompatibleProviderConfig({
-          modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1017',
+          modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
           workspaceId: 'workspace-1',
         });
 

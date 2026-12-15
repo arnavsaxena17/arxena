@@ -15,7 +15,7 @@ describe('ProviderConfigService', () => {
       apiKey: '{{OPENROUTER_API_KEY}}',
       models: [
         {
-          name: 'deepseek/deepseek-v4-flash-0731',
+          name: 'deepseek/deepseek-v4.1-flash-1214',
           label: 'DeepSeek V4 Flash',
           inputCostPerMillionTokens: 0,
           outputCostPerMillionTokens: 0,
@@ -116,7 +116,7 @@ describe('ProviderConfigService', () => {
           baseUrl: 'https://custom-openrouter.example/v1',
           models: [
             {
-              name: 'deepseek/deepseek-v4-flash-0731',
+              name: 'deepseek/deepseek-v4.1-flash-1214',
               label: 'DeepSeek Override',
               inputCostPerMillionTokens: 0,
               outputCostPerMillionTokens: 0,

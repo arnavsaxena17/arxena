@@ -731,7 +731,7 @@ export class ArxChatEndpoint {
           )[0]?.node.messagingChannel,
         ) ||
         process.env.DEFAULT_WHATSAPP_CLIENT ||
-        'baileys',
+        'whatsapp-unipile',
     };
 
     // Use MessagingControls to send the message (handles all messaging channels)
@@ -762,7 +762,7 @@ export class ArxChatEndpoint {
       typeOfMessage:
         toMessagingChannelTransportKey(candidateNode?.messagingChannel) ||
         process.env.DEFAULT_WHATSAPP_CLIENT ||
-        'baileys',
+        'whatsapp-unipile',
     };
 
     // Use MessagingControls to send the message
@@ -1098,82 +1098,6 @@ export class ArxChatEndpoint {
       console.error('Error sharing JD:', error);
       throw new HttpException(
         error.message || 'Failed to share JD',
-        error.status || HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-  }
-
-  @Post('send-baileys-message-to-self')
-  @UseGuards(JwtAuthGuard)
-  async sendBaileysMessageToSelf(@Req() request: any): Promise<object> {
-    try {
-      const apiToken = request.headers.authorization
-        .split(' ')[1]
-        .replace(/[\r\n]+/g, '');
-      const origin = request.headers.origin;
-
-      // Import the BaileysWhatsappAPI class
-      const { BaileysWhatsappAPI } =
-        await import('../services/whatsapp-api/baileys/callBaileys');
-
-      // Create instance of BaileysWhatsappAPI
-      const baileysAPI = new BaileysWhatsappAPI(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-      );
-
-      // Get recruiter profile to get the actual phone number
-      const workspaceMember = await new WorkspaceMemberArxService(
-        this.staticGraphQLService,
-      ).getFromCurrentUser(apiToken, origin);
-      const currentUser: any = await new WorkspaceMemberArxService(
-        this.staticGraphQLService,
-      ).getCurrentUser(apiToken, origin);
-      console.log('workspaceMember', workspaceMember);
-
-      if (!workspaceMember?.phoneNumber) {
-        throw new HttpException(
-          'Recruiter phone number not found',
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-
-      // Create a simple message object for sending text message
-      const sendTextMessageObj = {
-        phoneNumberFrom: workspaceMember.phoneNumber,
-        phoneNumberTo: workspaceMember.phoneNumber,
-        messages: 'This is a sample test message from Arxena API',
-      };
-
-      // Create a minimal mock candidate for the API call
-      const mockCandidate = {
-        id: 'test-candidate-id',
-        name: 'Test Candidate',
-        project: {
-          id: 'test-job-id',
-          title: 'Test Project',
-          company: { name: 'Test Company' },
-          recruiterId: currentUser?.workspaceMember?.id,
-        },
-      } as any;
-
-      // Call the simpler sendWhatsappTextMessageViaBaileys function
-      const response = await baileysAPI.sendWhatsappTextMessageViaBaileys(
-        sendTextMessageObj,
-        mockCandidate,
-        apiToken,
-      );
-
-      console.log('Baileys API response:', response);
-
-      return {
-        status: 'success',
-        message: 'Sample Baileys message sent successfully',
-      };
-    } catch (error: any) {
-      console.error('Error sending sample Baileys message:', error);
-      throw new HttpException(
-        error.message || 'Failed to send sample Baileys message',
         error.status || HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }

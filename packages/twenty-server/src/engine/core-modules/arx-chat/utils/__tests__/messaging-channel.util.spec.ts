@@ -20,12 +20,19 @@ describe('messaging-channel.util', () => {
     expect(toMessagingChannelTransportKey('LINKEDIN_INMAIL')).toBe(
       'linkedin-inmail',
     );
-    expect(toMessagingChannelTransportKey('baileys')).toBe('baileys');
+    expect(toMessagingChannelTransportKey('baileys')).toBe('whatsapp-unipile');
+    expect(toMessagingChannelTransportKey('WHATSAPP_WEB')).toBe(
+      'whatsapp-unipile',
+    );
+    expect(toMessagingChannelTransportKey('linkedin-sock')).toBe('linkedin');
   });
 
   it('compares legacy and canonical channels', () => {
     expect(
-      messagingChannelEquals('linkedin-sock', MessagingChannel.LINKEDIN_SOCK),
+      messagingChannelEquals('linkedin-sock', MessagingChannel.LINKEDIN_CONNECT),
+    ).toBe(true);
+    expect(
+      messagingChannelEquals('baileys', MessagingChannel.WHATSAPP_UNIPILE),
     ).toBe(true);
     expect(messagingChannelEquals('LINKEDIN', MessagingChannel.LINKEDIN_CONNECT)).toBe(true);
     expect(messagingChannelEquals('email', MessagingChannel.WHATSAPP_UNIPILE)).toBe(

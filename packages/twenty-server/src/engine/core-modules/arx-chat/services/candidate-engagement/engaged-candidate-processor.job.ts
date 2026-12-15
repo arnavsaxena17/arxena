@@ -236,7 +236,6 @@ export class EngagedCandidateProcessor {
         messagingChannelEquals(
           candidate?.messagingChannel,
           MessagingChannel.LINKEDIN_CONNECT,
-          MessagingChannel.LINKEDIN_SOCK,
         )
       ) {
         messageFrom = candidate?.people?.linkedinLink?.primaryLinkUrl ?? '';

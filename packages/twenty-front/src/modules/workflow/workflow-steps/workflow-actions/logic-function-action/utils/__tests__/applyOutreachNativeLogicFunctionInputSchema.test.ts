@@ -256,12 +256,12 @@ describe('applyOutreachNativeLogicFunctionInputSchema', () => {
         profiles: '{{people}}',
         profile: null,
         snapshot: null,
-        modelId: 'openrouter/deepseek/deepseek-v4-flash-0731',
+        modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
       },
     });
 
     expect(formFields.showAiModelSelect).toBe(true);
-    expect(formFields.modelId).toBe('openrouter/deepseek/deepseek-v4-flash-0731');
+    expect(formFields.modelId).toBe('openrouter/deepseek/deepseek-v4.1-flash-1214');
     expect(Object.keys(formFields.functionInput)).toEqual([
       'profiles',
       'profile',
@@ -350,12 +350,12 @@ describe('applyOutreachNativeLogicFunctionInputSchema', () => {
       functionInput: {
         profiles: '{{people}}',
         prompt: 'senior engineers in fintech',
-        modelId: 'openrouter/deepseek/deepseek-v4-flash-0731',
+        modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
       },
     });
 
     expect(formFields.showAiModelSelect).toBe(true);
-    expect(formFields.modelId).toBe('openrouter/deepseek/deepseek-v4-flash-0731');
+    expect(formFields.modelId).toBe('openrouter/deepseek/deepseek-v4.1-flash-1214');
     expect(Object.keys(formFields.functionInput)).toEqual([
       'profiles',
       'prompt',

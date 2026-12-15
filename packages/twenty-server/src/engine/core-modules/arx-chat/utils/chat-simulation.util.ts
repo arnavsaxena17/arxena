@@ -1,5 +1,5 @@
 // Chat simulation: run a candidate conversation without touching a real
-// transport (Meta Cloud API, Unipile, Baileys, LinkedIn, email).
+// transport (Meta Cloud API, Unipile, LinkedIn, email).
 //
 //   CHAT_SIMULATION accepts:
 //     unset / '' / 'false' / '0' / 'off'  -> real sends (default)

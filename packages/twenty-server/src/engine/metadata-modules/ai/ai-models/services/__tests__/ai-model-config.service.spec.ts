@@ -208,7 +208,7 @@ describe('AiModelConfigService.getReasoningProviderOptions', () => {
 
   it('disables OpenRouter reasoning when the model does not support it', () => {
     const openRouterModel: RegisteredAiModel = {
-      modelId: 'openrouter/deepseek/deepseek-v4-flash-0731',
+      modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
       sdkPackage: AI_SDK_OPENAI_COMPATIBLE,
       model: {} as RegisteredAiModel['model'],
       supportsReasoning: false,
@@ -227,7 +227,7 @@ describe('AiModelConfigService.getReasoningProviderOptions', () => {
 
   it('enables medium OpenRouter reasoning for reasoning-capable models', () => {
     const openRouterModel: RegisteredAiModel = {
-      modelId: 'openrouter/deepseek/deepseek-v4-flash-0731',
+      modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
       sdkPackage: AI_SDK_OPENAI_COMPATIBLE,
       model: {} as RegisteredAiModel['model'],
       supportsReasoning: true,

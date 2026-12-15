@@ -1,5 +1,6 @@
 import {
   isAllowedMessagingChannel,
+  MESSAGING_CHANNEL_SELECT_VALUES,
   isLinkedinDirectMessagingChannel,
   isWhatsappMessagingChannel,
   MessagingChannel,
@@ -53,12 +54,22 @@ describe('messagingChannel', () => {
     );
     expect(toMessagingChannelTransportKey('LINKEDIN_CONNECT')).toBe('linkedin');
     expect(toMessagingChannelTransportKey('LINKEDIN')).toBe('linkedin');
-    expect(toMessagingChannelTransportKey('baileys')).toBe('baileys');
+    expect(toMessagingChannelTransportKey('baileys')).toBe('whatsapp-unipile');
+    expect(toMessagingChannelTransportKey('WHATSAPP_WEB')).toBe(
+      'whatsapp-unipile',
+    );
+    expect(toMessagingChannelTransportKey('linkedin-sock')).toBe('linkedin');
   });
 
   it('compares legacy and canonical channels', () => {
     expect(
-      messagingChannelEquals('linkedin-sock', MessagingChannel.LINKEDIN_SOCK),
+      messagingChannelEquals('linkedin-sock', MessagingChannel.LINKEDIN_CONNECT),
+    ).toBe(true);
+    expect(
+      messagingChannelEquals('baileys', MessagingChannel.WHATSAPP_UNIPILE),
+    ).toBe(true);
+    expect(
+      messagingChannelEquals('WHATSAPP_WEB', MessagingChannel.WHATSAPP_UNIPILE),
     ).toBe(true);
     expect(
       messagingChannelEquals('LINKEDIN', MessagingChannel.LINKEDIN_CONNECT),
@@ -73,6 +84,12 @@ describe('messagingChannel', () => {
     expect(isAllowedMessagingChannel('LINKEDIN_PREMIUM')).toBe(true);
     expect(isAllowedMessagingChannel('LINKEDIN')).toBe(true);
     expect(isAllowedMessagingChannel('sms')).toBe(false);
+  });
+
+  it('does not expose retired transports as selectable channels', () => {
+    expect(MESSAGING_CHANNEL_SELECT_VALUES).not.toContain('BAILEYS');
+    expect(MESSAGING_CHANNEL_SELECT_VALUES).not.toContain('WHATSAPP_WEB');
+    expect(MESSAGING_CHANNEL_SELECT_VALUES).not.toContain('LINKEDIN_SOCK');
   });
 
   it('groups whatsapp and linkedin direct channels', () => {

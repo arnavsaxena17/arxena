@@ -27,7 +27,6 @@ type SendFileRequest = {
 
 const extensionForMimeType = (mimeType: string): string => {
   const subtype = mimeType.split('/')[1]?.split(';')[0]?.trim();
-
   return isNonEmptyString(subtype) ? subtype.replace(/[^a-z0-9]/gi, '') : 'bin';
 };
 

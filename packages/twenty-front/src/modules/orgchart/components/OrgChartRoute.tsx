@@ -15,7 +15,6 @@ import {
 } from 'twenty-shared/utils';
 
 import { useHasAccessTokenPair } from '@/auth/hooks/useHasAccessTokenPair';
-import { useBaileysConnection } from '@/baileys/contexts/BaileysContext';
 import { CandidateTablePageHeader } from '@/candidate-table/components/CandidateTablePageHeader';
 import { useChromeExtensionDetection } from '@/candidate-table/hooks/useChromeExtensionDetection';
 import { OrgChartWorkspaceReadyEmptyState } from '@/orgchart/components/OrgChartWorkspaceReadyEmptyState';
@@ -65,9 +64,8 @@ export const OrgChartRoute = () => {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const hasToken = useHasAccessTokenPair();
-  const { isBaileysLoggedIn } = useBaileysConnection();
   const { isLinkedinConnected, isWhatsappUnipileConnected } = useUnipile();
-  const isWhatsappLoggedIn = isBaileysLoggedIn || isWhatsappUnipileConnected;
+  const isWhatsappLoggedIn = isWhatsappUnipileConnected;
   const { isExtensionInstalled, isChecking: isExtensionChecking } =
     useChromeExtensionDetection();
   const { data: creditsData } = useQuery<WorkspaceCreditsQuery>(WORKSPACE_CREDITS);

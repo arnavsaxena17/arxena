@@ -4,6 +4,9 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { WorkspaceActivationStatus } from 'twenty-shared/workspace';
 import { DataSource, type ObjectLiteral, Repository } from 'typeorm';
 
+import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
+import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
+import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
@@ -37,6 +40,21 @@ type TaskTargetRecord = ObjectLiteral & {
   targetCandidateId?: string | null;
 };
 
+// The queue driver only dedupes waiting jobs, and a delayed job is not
+// waiting, so the claim is what stops repeated events and recovery runs from
+// queueing the same wake twice. It outlives the delay so it still holds when
+// the job fires.
+const SCHEDULE_CLAIM_BUFFER_MS = 60 * 60 * 1000;
+
+// One wake turn per task and due date, even if duplicate jobs already exist.
+const WAKE_CLAIM_TTL_MS = 15 * 60 * 1000;
+
+const scheduledWakeKey = (taskId: string, dueAt: string) =>
+  `agent-task-wake-scheduled:${taskId}:${new Date(dueAt).getTime()}`;
+
+const ranWakeKey = (taskId: string, dueAt: string) =>
+  `agent-task-wake-ran:${taskId}:${new Date(dueAt).getTime()}`;
+
 // The Task record is the follow-up schedule. A delayed job wakes the agent
 // and re-checks the task when it fires, so a cancelled or moved task needs no
 // job cleanup.
@@ -56,6 +74,8 @@ export class AgentTaskWakeService {
     private readonly workspaceRepository: Repository<WorkspaceEntity>,
     @InjectDataSource()
     private readonly dataSource: DataSource,
+    @InjectCacheStorage(CacheStorageNamespace.EngineRecruiterAgent)
+    private readonly cache: CacheStorageService,
   ) {}
 
   async scheduleWake({
@@ -66,18 +86,37 @@ export class AgentTaskWakeService {
     workspaceId: string;
     taskId: string;
     dueAt: string | Date;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const dueAtIso = new Date(dueAt).toISOString();
-
-    // Same task and due date → same job ID, so a repeated event is a no-op
-    await this.messageQueueService.add<AgentTaskWakeJobData>(
-      AGENT_TASK_WAKE_JOB_NAME,
-      { workspaceId, taskId, dueAt: dueAtIso },
-      {
-        id: buildTaskWakeJobId(taskId, dueAtIso),
-        delay: computeDelayMs(dueAtIso),
-      },
+    const delay = computeDelayMs(dueAtIso);
+    const key = scheduledWakeKey(taskId, dueAtIso);
+    const claimed = await this.cache.setIfAbsent(
+      key,
+      true,
+      delay + SCHEDULE_CLAIM_BUFFER_MS,
     );
+
+    if (!claimed) {
+      return false;
+    }
+
+    try {
+      await this.messageQueueService.add<AgentTaskWakeJobData>(
+        AGENT_TASK_WAKE_JOB_NAME,
+        { workspaceId, taskId, dueAt: dueAtIso },
+        {
+          id: buildTaskWakeJobId(taskId, dueAtIso),
+          delay,
+        },
+      );
+    } catch (error) {
+      // The claim would otherwise block every retry for the whole delay.
+      await this.cache.del(key).catch(() => undefined);
+
+      throw error;
+    }
+
+    return true;
   }
 
   // C3
@@ -100,6 +139,17 @@ export class AgentTaskWakeService {
       new Date(task.dueAt).toISOString() !== data.dueAt
     ) {
       // Done, deleted or moved since the job was queued
+      return;
+    }
+
+    const claimed = await this.cache.setIfAbsent(
+      ranWakeKey(data.taskId, data.dueAt),
+      true,
+      WAKE_CLAIM_TTL_MS,
+    );
+
+    if (!claimed) {
+      // A duplicate job for the same task and due date already ran
       return;
     }
 
@@ -151,7 +201,7 @@ export class AgentTaskWakeService {
   }
 
   // C4: delayed jobs live in Redis; this re-queues them if Redis was flushed.
-  // The job IDs stop duplicates.
+  // The schedule claim stops duplicates across processes.
   async recoverPendingWakes(): Promise<number> {
     const workspaces = await this.workspaceRepository.find({
       select: ['id'],
@@ -169,12 +219,15 @@ export class AgentTaskWakeService {
           );
 
         for (const row of rows) {
-          await this.scheduleWake({
+          const scheduled = await this.scheduleWake({
             workspaceId: workspace.id,
             taskId: row.id,
             dueAt: row.dueAt,
           });
-          queued++;
+
+          if (scheduled) {
+            queued++;
+          }
         }
       } catch (error) {
         // A workspace without the task table must not stop the others

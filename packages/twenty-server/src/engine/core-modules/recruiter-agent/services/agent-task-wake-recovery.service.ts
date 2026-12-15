@@ -7,8 +7,8 @@ import {
 import { AgentTaskWakeService } from 'src/engine/core-modules/recruiter-agent/services/agent-task-wake.service';
 
 // C4: re-queue wake jobs for open agent tasks on startup. Runs in the
-// background so a slow scan never delays boot; job IDs stop duplicates when
-// server and worker both run it.
+// background so a slow scan never delays boot; the schedule claim stops
+// duplicates when server and worker both run it.
 @Injectable()
 export class AgentTaskWakeRecoveryService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AgentTaskWakeRecoveryService.name);

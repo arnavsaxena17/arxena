@@ -179,10 +179,8 @@ export class AgentChatResolver {
     @AuthUserWorkspaceId() userWorkspaceId: string,
     @AuthWorkspace() workspace: WorkspaceEntity,
   ): Promise<SendChatMessageResultDTO> {
-    const resolvedModelId = modelId ?? workspace.smartModel;
-
-    this.aiModelRegistryService.validateModelAvailability(
-      resolvedModelId,
+    const resolvedModelId = this.aiModelRegistryService.resolveAvailableModelId(
+      modelId ?? workspace.smartModel,
       workspace,
     );
 
@@ -248,7 +246,7 @@ export class AgentChatResolver {
     const result = await this.agentChatStreamingService.streamAgentChat({
       threadId,
       browsingContext: browsingContext ?? null,
-      modelId,
+      modelId: resolvedModelId,
       userWorkspaceId,
       workspace,
       text,
@@ -288,10 +286,8 @@ export class AgentChatResolver {
     @AuthUserWorkspaceId() userWorkspaceId: string,
     @AuthWorkspace() workspace: WorkspaceEntity,
   ): Promise<SendChatMessageResultDTO> {
-    const resolvedModelId = modelId ?? workspace.smartModel;
-
-    this.aiModelRegistryService.validateModelAvailability(
-      resolvedModelId,
+    const resolvedModelId = this.aiModelRegistryService.resolveAvailableModelId(
+      modelId ?? workspace.smartModel,
       workspace,
     );
 
@@ -304,7 +300,7 @@ export class AgentChatResolver {
       threadId,
       userWorkspaceId,
       workspace,
-      modelId,
+      modelId: resolvedModelId,
     });
 
     tagAiChatStreamScope({
@@ -332,10 +328,8 @@ export class AgentChatResolver {
     @AuthUserWorkspaceId() userWorkspaceId: string,
     @AuthWorkspace() workspace: WorkspaceEntity,
   ): Promise<SendChatMessageResultDTO> {
-    const resolvedModelId = modelId ?? workspace.smartModel;
-
-    this.aiModelRegistryService.validateModelAvailability(
-      resolvedModelId,
+    const resolvedModelId = this.aiModelRegistryService.resolveAvailableModelId(
+      modelId ?? workspace.smartModel,
       workspace,
     );
 
@@ -362,7 +356,7 @@ export class AgentChatResolver {
         response,
         userWorkspaceId,
         workspace,
-        modelId,
+        modelId: resolvedModelId,
       });
 
     tagAiChatStreamScope({

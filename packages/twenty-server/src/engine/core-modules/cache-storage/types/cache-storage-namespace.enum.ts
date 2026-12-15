@@ -18,6 +18,7 @@ export enum CacheStorageNamespace {
   EngineLinkedinSearch = 'engine:linkedin-search',
   EngineProviderQuery = 'engine:provider-query',
   EngineOutreachCommand = 'engine:outreach-command',
+  EngineRecruiterAgent = 'engine:recruiter-agent',
   EngineContactEnrichment = 'engine:contact-enrichment',
   EngineTheOrg = 'engine:theorg',
   EngineRawFetchArchive = 'engine:raw-fetch-archive',

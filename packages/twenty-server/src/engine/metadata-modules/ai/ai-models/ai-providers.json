@@ -1457,6 +1457,17 @@
         "supportsReasoning": true
       },
       {
+        "name": "deepseek/deepseek-v4.1-flash-1214",
+        "label": "DeepSeek V4.1 Flash 1214",
+        "inputCostPerMillionTokens": 0.08,
+        "outputCostPerMillionTokens": 0.1,
+        "cachedInputCostPerMillionTokens": 0.006,
+        "contextWindowTokens": 1048576,
+        "maxOutputTokens": 943718,
+        "modalities": ["image"],
+        "supportsReasoning": true
+      },
+      {
         "name": "deepseek/deepseek-v4-flash-vision-exp",
         "label": "DeepSeek V4 Flash Vision Exp",
         "inputCostPerMillionTokens": 0.216,

@@ -40,7 +40,6 @@ import { TopBar } from '@/ui/layout/top-bar/components/TopBar';
 import { ViewComponentInstanceContext } from '@/views/states/contexts/ViewComponentInstanceContext';
 import { AnimatedPlaceholder, AnimatedPlaceholderEmptyContainer, AnimatedPlaceholderEmptySubTitle, AnimatedPlaceholderEmptyTextContainer, AnimatedPlaceholderEmptyTitle } from 'twenty-ui/feedback';
 import { WORKSPACE_CREDITS } from '~/modules/billing/graphql/workspaceCredits';
-import { useBaileysConnection } from '../baileys/contexts/BaileysContext';
 import { useUnipile } from '../unipile/contexts/UnipileContext';
 import { useWebSocket } from '../websocket-context/hooks/useWebSocket';
 import { useWebSocketEvent } from '../websocket-context/useWebSocketEvent';
@@ -264,9 +263,8 @@ export const Projects = () => {
   const navigate = useNavigate();
 
   const currentWorkspaceMember = useAtomStateValue(currentWorkspaceMemberState);
-  const { isBaileysLoggedIn } = useBaileysConnection();
   const { isLinkedinConnected, isWhatsappUnipileConnected } = useUnipile();
-  const isWhatsappLoggedIn = isBaileysLoggedIn || isWhatsappUnipileConnected;
+  const isWhatsappLoggedIn = isWhatsappUnipileConnected;
   const { isExtensionInstalled, isChecking: isExtensionChecking } =
     useChromeExtensionDetection();
   const { resetJobStates } = useProjectStateReset();

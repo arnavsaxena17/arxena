@@ -334,7 +334,7 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
             candidateProfileDataNodeObj?.messagingChannel,
           ) ||
           process.env.DEFAULT_WHATSAPP_CLIENT ||
-          'baileys',
+          'whatsapp-unipile',
       };
 
       // Step 7: Update candidate engagement data in table

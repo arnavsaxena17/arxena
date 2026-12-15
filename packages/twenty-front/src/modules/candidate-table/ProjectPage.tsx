@@ -72,7 +72,6 @@ import { useUploadProgressSseSession } from '@/websocket-context/hooks/useUpload
 import { REACT_APP_SERVER_BASE_URL } from '~/config';
 import { Mixpanel } from '~/mixpanel';
 import { WORKSPACE_CREDITS } from '~/modules/billing/graphql/workspaceCredits';
-import { useBaileysConnection } from '../baileys/contexts/BaileysContext';
 import { useUnipile } from '../unipile/contexts/UnipileContext';
 
 // import { ChatKitWidget } from './components/ChatKitWidget';
@@ -208,9 +207,8 @@ export const ProjectPage: React.FC = () => {
     beginUploadProgressSseSession,
     endUploadProgressSseSessionAfterDelay,
   } = useUploadProgressSseSession();
-  const { isBaileysLoggedIn } = useBaileysConnection();
   const { isLinkedinConnected, isWhatsappUnipileConnected } = useUnipile();
-  const isWhatsappLoggedIn = isBaileysLoggedIn || isWhatsappUnipileConnected;
+  const isWhatsappLoggedIn = isWhatsappUnipileConnected;
   const { isExtensionInstalled, isChecking: isExtensionChecking } =
     useChromeExtensionDetection();
   const { fetchOtherFieldKeys } = useFetchOtherFieldKeys();

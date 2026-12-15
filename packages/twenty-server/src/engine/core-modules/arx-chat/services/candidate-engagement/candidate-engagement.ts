@@ -39,11 +39,9 @@ import { OpenAIArxMultiStepClient } from 'src/engine/core-modules/arx-chat/servi
 import { PromptingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/prompting-agents';
 import { TimeManagement } from 'src/engine/core-modules/arx-chat/services/time-management';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
-import { GoogleSheetsService } from 'src/engine/core-modules/google-sheets/google-sheets.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 import { Injectable, Optional } from '@nestjs/common';
-import axios from 'axios';
 import { sortCandidatesByLatestChatMessage } from 'src/engine/core-modules/arx-chat/utils/arx-chat-agent-utils';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import { type CandidateChatSendOutcome } from 'src/engine/core-modules/arx-chat/utils/candidate-chat-send-outcome.util';
@@ -161,7 +159,6 @@ export class CandidateEngagementArx {
       messagingChannelEquals(
         candidate?.messagingChannel,
         MessagingChannel.LINKEDIN_CONNECT,
-        MessagingChannel.LINKEDIN_SOCK,
       )
     ) {
       messageFrom = candidate?.people?.linkedinLink?.primaryLinkUrl ?? '';
@@ -182,7 +179,6 @@ export class CandidateEngagementArx {
       messagingChannelEquals(
         candidate?.messagingChannel,
         MessagingChannel.LINKEDIN_CONNECT,
-        MessagingChannel.LINKEDIN_SOCK,
       )
     ) {
       messageTo = workspaceMember.linkedinUrl || '';
@@ -215,7 +211,7 @@ export class CandidateEngagementArx {
       typeOfMessage:
         toMessagingChannelTransportKey(candidate?.messagingChannel) ||
         process.env.DEFAULT_WHATSAPP_CLIENT ||
-        'baileys',
+        'whatsapp-unipile',
     };
 
     return whatappUpdateMessageObj;
@@ -227,7 +223,7 @@ export class CandidateEngagementArx {
     candidateJob: Project,
     chatControl: ChatControlsObjType,
     apiToken: string,
-    chatFlowConfigObj,
+    chatFlowConfigObj: Record<chatControlType, ChatFlowConfig>,
   ) {
     console.log('Creating and updating candidate start chat messages');
 
@@ -539,7 +535,6 @@ export class CandidateEngagementArx {
         );
 
         // Update chat counts first
-        let results;
         const dataUpdateService =
           this.dataUpdateService ??
           new CandidateEngagementDataUpdateService(
@@ -552,16 +547,12 @@ export class CandidateEngagementArx {
           apiToken,
         );
         // Process chat statuses
-        results = await dataUpdateService.processCandidatesChatsGetStatuses(
+        await dataUpdateService.processCandidatesChatsGetStatuses(
           apiToken,
           projectIds,
           candidateIds,
           'makeUpdatesonChats',
         );
-
-        await new GoogleSheetsService(
-          this.staticGraphQLService,
-        ).updateGoogleSheetsWithChatData(results, apiToken);
 
         // Check stage transitions for each unique candidate only once
         for (const message of jobMessages) {
@@ -719,7 +710,7 @@ export class CandidateEngagementArx {
     candidates: CandidateNode[],
     candidateJob: Project,
     chatControl: ChatControlsObjType,
-    chatFlowConfigObj,
+    chatFlowConfigObj: Record<chatControlType, ChatFlowConfig>,
     apiToken: string,
   ) {
     console.log(
@@ -801,7 +792,6 @@ export class CandidateEngagementArx {
 
     await config.preProcessing?.(
       candidates as CandidateNode[],
-      candidateJob,
       chatControl,
       apiToken,
       this.workspaceQueryService,
@@ -1116,7 +1106,10 @@ export class CandidateEngagementArx {
       );
     } catch (error) {
       console.error('Error fetching candidates:', error);
-      console.error('Stack trace:', error.stack);
+      console.error(
+        'Stack trace:',
+        error instanceof Error ? error.stack : error,
+      );
     }
     console.log(
       'Number of candidates fetched in fetchAllCandidatesWithSpecificChatControl::',
@@ -1321,31 +1314,4 @@ export class CandidateEngagementArx {
     }
   }
 
-  async fetchLinkedinSockMessages(token: string) {
-    console.log('These are the fetch linkedin sock messages');
-    let data = JSON.stringify({});
-    const arxenaSiteBaseUrl =
-      process.env.ARXENA_SITE_BASE_URL || 'http://localhost:5050';
-
-    console.log('arxenaSiteBaseUrl::', arxenaSiteBaseUrl);
-
-    let config = {
-      method: 'post',
-      maxBodyLength: Infinity,
-      url: arxenaSiteBaseUrl + '/get_linkedin_unread_messages',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      data: data,
-    };
-
-    try {
-      const response = await axios.request(config);
-      return response.data;
-    } catch (error) {
-      console.error('Error fetching LinkedIn messages:', error);
-      throw error;
-    }
-  }
 }

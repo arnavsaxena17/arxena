@@ -277,7 +277,7 @@ describe('OutreachFilterProfilesService', () => {
     );
     expect(
       concurrencyForFilterProfilesModel(
-        'openrouter/deepseek/deepseek-v4-flash-0731',
+        'openrouter/deepseek/deepseek-v4.1-flash-1214',
       ),
     ).toBe(2);
     expect(

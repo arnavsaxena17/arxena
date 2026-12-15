@@ -162,7 +162,7 @@ export class OutreachFilterProfilesService {
 
     if (!registeredModel) {
       return this.emptyResult(
-        'No AI model is configured. Need DeepSeek (openrouter/deepseek/deepseek-v4-flash-0731) or another registered model.',
+        'No AI model is configured. Need DeepSeek (openrouter/deepseek/deepseek-v4.1-flash-1214) or another registered model.',
       );
     }
 

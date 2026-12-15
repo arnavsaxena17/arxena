@@ -52,7 +52,9 @@ describe('WhatsappAgentService inbound attachments', () => {
     const service = new WhatsappAgentService(
       { streamAgentChat } as never,
       {} as never,
-      { validateModelAvailability: jest.fn() } as never,
+      {
+        resolveAvailableModelId: jest.fn((modelId: string) => modelId),
+      } as never,
       { assertHasAvailableCreditsOrThrow: jest.fn() } as never,
       {} as never,
       whatsappCloudSenderService as never,

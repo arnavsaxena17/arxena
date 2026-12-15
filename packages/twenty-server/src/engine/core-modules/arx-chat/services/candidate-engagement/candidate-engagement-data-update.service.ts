@@ -1,6 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { render } from '@react-email/render';
-import { InsufficientCreditsEmail } from 'twenty-emails';
+import { StageWiseClassification } from 'src/engine/core-modules/arx-chat/services/llm-agents/stage-classification';
+import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
+import { Semaphore } from 'src/engine/core-modules/arx-chat/utils/semaphore';
+import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { materializeCandidateTouchWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
+import {
+  buildStageTransitionPatch,
+  resolveStageTransitions,
+} from 'src/engine/core-modules/recruiter-agent/utils/stage-transitions.util';
+import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
+import { InsufficientCreditsEmail, renderEmail } from 'twenty-emails';
 import {
   buildCandidateFlagsPatchUpdate,
   CandidateNode,
@@ -20,16 +29,6 @@ import {
   resolveNextCandidateConversationStatus,
 } from 'twenty-shared/arx';
 import { v4 as uuidv4 } from 'uuid';
-import { StageWiseClassification } from 'src/engine/core-modules/arx-chat/services/llm-agents/stage-classification';
-import { Semaphore } from 'src/engine/core-modules/arx-chat/utils/semaphore';
-import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { materializeCandidateTouchWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
-import {
-  buildStageTransitionPatch,
-  resolveStageTransitions,
-} from 'src/engine/core-modules/recruiter-agent/utils/stage-transitions.util';
-import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
-import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { CandidateEngagementArx } from './candidate-engagement';
 import { FilterCandidates } from './filter-candidates';
 
@@ -74,6 +73,19 @@ const hasCandidateMessageSince = (
 
     return !Number.isNaN(createdAt) && createdAt > sinceTime;
   });
+};
+
+// OpenAI reports an exhausted balance either on the error or in its body
+const isInsufficientQuotaError = (error: unknown): boolean => {
+  const openAiError = error as
+    | { code?: string; error?: { type?: string } }
+    | null
+    | undefined;
+
+  return (
+    openAiError?.error?.type === 'insufficient_quota' ||
+    openAiError?.code === 'insufficient_quota'
+  );
 };
 
 @Injectable()
@@ -183,8 +195,8 @@ export class CandidateEngagementDataUpdateService {
         locale: 'en',
       });
 
-      const html = render(emailTemplate);
-      const text = render(emailTemplate, {
+      const html = await renderEmail(emailTemplate);
+      const text = await renderEmail(emailTemplate, {
         plainText: true,
       });
 
@@ -306,10 +318,7 @@ export class CandidateEngagementDataUpdateService {
           };
         } catch (error) {
           console.log('Error in processing candidate:', error);
-          if (
-            error?.error?.type === 'insufficient_quota' ||
-            error?.code === 'insufficient_quota'
-          ) {
+          if (isInsufficientQuotaError(error)) {
             console.log('OpenAI credits depleted, sending notification email');
             await this.sendInsufficientCreditsEmail(apiToken, recruiterId);
           }
@@ -554,8 +563,6 @@ export class CandidateEngagementDataUpdateService {
           candidateId: candidate?.id,
           touch,
           apiToken,
-          existingFirstOutboundAt: (candidate as { firstOutboundAt?: string })
-            ?.firstOutboundAt,
           companyId:
             (
               candidate as {

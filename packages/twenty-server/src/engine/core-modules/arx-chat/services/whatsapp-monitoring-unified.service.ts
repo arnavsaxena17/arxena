@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ModuleRef } from '@nestjs/core';
 
 import { WhatsappUnipileRequestService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile-request.service';
 import {
@@ -21,32 +20,11 @@ type UnipileAccountRow = {
   created_at?: string;
 };
 
-// Optional Baileys gateway — module may be absent on this branch
-type BaileysEventsGateway = {
-  getRegisteredSessionCount: () => number;
-  getActiveSessionCount: () => number;
-  getSessionCount: () => number;
-  getSessionMetrics: () => Promise<
-    Array<{
-      recruiterId: string;
-      lastActivity: number;
-      connectionCount: number;
-      isActive: boolean;
-      memoryUsage: number;
-      isRegistered: boolean;
-      hasAuthFiles: boolean;
-      hasWebSocketConnection: boolean;
-      whatsappConnectionStatus: string;
-    }>
-  >;
-};
-
 @Injectable()
 export class WhatsAppMonitoringUnifiedService {
   private readonly logger = new Logger(WhatsAppMonitoringUnifiedService.name);
 
   constructor(
-    private readonly moduleRef: ModuleRef,
     private readonly whatsappUnipileRequestService: WhatsappUnipileRequestService,
     private readonly workspaceQueryService: WorkspaceQueryService,
   ) {}
@@ -54,129 +32,19 @@ export class WhatsAppMonitoringUnifiedService {
   async getWhatsAppHealthStatus(
     workspace: WorkspaceEntity,
   ): Promise<WhatsAppHealthStatus> {
-    const fromBaileys = await this.tryBaileysHealth();
-    if (fromBaileys) {
-      return fromBaileys;
-    }
     return this.buildVendorHealth(workspace);
   }
 
   async getWhatsAppSessionStats(
     workspace: WorkspaceEntity,
   ): Promise<WhatsAppSessionStats> {
-    const fromBaileys = await this.tryBaileysStats();
-    if (fromBaileys) {
-      return fromBaileys;
-    }
     return this.buildVendorSessionStats(workspace);
   }
 
   async getWhatsAppSessions(
     workspace: WorkspaceEntity,
   ): Promise<WhatsAppSessions> {
-    const fromBaileys = await this.tryBaileysSessions();
-    if (fromBaileys) {
-      return fromBaileys;
-    }
     return this.buildVendorSessions(workspace);
-  }
-
-  private getEventsGateway(): BaileysEventsGateway | undefined {
-    try {
-      return this.moduleRef.get<BaileysEventsGateway | undefined>(
-        'EventsGateway',
-        { strict: false },
-      );
-    } catch {
-      return undefined;
-    }
-  }
-
-  private async tryBaileysHealth(): Promise<WhatsAppHealthStatus | null> {
-    const eventsGateway = this.getEventsGateway();
-    if (!eventsGateway) {
-      return null;
-    }
-    const registeredSessionCount = eventsGateway.getRegisteredSessionCount();
-    const activeSessionCount = eventsGateway.getActiveSessionCount();
-    const sessionMetrics = await eventsGateway.getSessionMetrics();
-
-    return {
-      status: 'healthy',
-      timestamp: new Date().toISOString(),
-      sessions: {
-        total: registeredSessionCount,
-        active: activeSessionCount,
-        inactive: registeredSessionCount - activeSessionCount,
-      },
-      metrics: sessionMetrics.map((metric) => ({
-        recruiterId: metric.recruiterId,
-        lastActivity: new Date(metric.lastActivity).toISOString(),
-        connectionCount: metric.connectionCount,
-        isActive: metric.isActive,
-        memoryUsageMB: Math.round(metric.memoryUsage / (1024 * 1024)),
-        isRegistered: metric.isRegistered,
-        hasAuthFiles: metric.hasAuthFiles,
-        hasWebSocketConnection: metric.hasWebSocketConnection,
-        whatsappConnectionStatus: metric.whatsappConnectionStatus,
-      })),
-    };
-  }
-
-  private async tryBaileysStats(): Promise<WhatsAppSessionStats | null> {
-    const eventsGateway = this.getEventsGateway();
-    if (!eventsGateway) {
-      return null;
-    }
-    const sessionCount = eventsGateway.getSessionCount();
-    const activeSessionCount = eventsGateway.getActiveSessionCount();
-    const registeredSessionCount = eventsGateway.getRegisteredSessionCount();
-    const sessionMetrics = await eventsGateway.getSessionMetrics();
-
-    const totalMemoryUsage = sessionMetrics.reduce(
-      (sum, metric) => sum + metric.memoryUsage,
-      0,
-    );
-    const averageMemoryPerSession =
-      sessionCount > 0 ? totalMemoryUsage / sessionCount : 0;
-
-    return {
-      totalSessions: registeredSessionCount,
-      activeSessions: activeSessionCount,
-      inactiveSessions: registeredSessionCount - activeSessionCount,
-      registeredSessions: registeredSessionCount,
-      totalMemoryUsageMB: Math.round(totalMemoryUsage / (1024 * 1024)),
-      averageMemoryPerSessionMB: Math.round(
-        averageMemoryPerSession / (1024 * 1024),
-      ),
-      memoryEfficiency:
-        registeredSessionCount > 0
-          ? (activeSessionCount / registeredSessionCount) * 100
-          : 0,
-    };
-  }
-
-  private async tryBaileysSessions(): Promise<WhatsAppSessions | null> {
-    const eventsGateway = this.getEventsGateway();
-    if (!eventsGateway) {
-      return null;
-    }
-    const sessionMetrics = await eventsGateway.getSessionMetrics();
-
-    return {
-      sessions: sessionMetrics.map((metric) => ({
-        recruiterId: metric.recruiterId,
-        lastActivity: new Date(metric.lastActivity).toISOString(),
-        connectionCount: metric.connectionCount,
-        isActive: metric.isActive,
-        uptime: Date.now() - metric.lastActivity,
-        memoryUsageMB: Math.round(metric.memoryUsage / (1024 * 1024)),
-        isRegistered: metric.isRegistered,
-        hasAuthFiles: metric.hasAuthFiles,
-        hasWebSocketConnection: metric.hasWebSocketConnection,
-        whatsappConnectionStatus: metric.whatsappConnectionStatus,
-      })),
-    };
   }
 
   private async buildVendorHealth(
@@ -375,11 +243,11 @@ export class WhatsAppMonitoringUnifiedService {
       isRegistered: true,
       hasAuthFiles: true,
       hasWebSocketConnection: isActive,
-      whatsappConnectionStatus: this.mapUnipileStatusToBaileysShape(status),
+      whatsappConnectionStatus: this.mapUnipileStatusToConnectionStatus(status),
     };
   }
 
-  private mapUnipileStatusToBaileysShape(
+  private mapUnipileStatusToConnectionStatus(
     status: UnipileAccountRow['status'],
   ): string {
     if (status === 'connected') {

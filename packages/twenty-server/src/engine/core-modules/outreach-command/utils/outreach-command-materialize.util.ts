@@ -176,7 +176,6 @@ export const mapMessagingChannelToOutreachChannel = (
       return 'COMMENT';
     case MessagingChannel.EMAIL:
       return 'EMAIL';
-    case MessagingChannel.BAILEYS:
     case MessagingChannel.WHATSAPP_UNIPILE:
     case MessagingChannel.WHATSAPP_OFFICIAL:
       return 'WHATSAPP';

@@ -52,7 +52,7 @@ const OUTREACH_WORKFLOW_PREFILL_ID_NAMESPACE =
 // Structured extraction is copy-from-transcript + validated downstream; DeepSeek
 // is cheaper/faster than the smart models and more reliable than Gemini Flash.
 export const OUTREACH_EXTRACT_SIGNALS_MODEL_ID =
-  'openrouter/deepseek/deepseek-v4-flash-0731';
+  'openrouter/deepseek/deepseek-v4.1-flash-1214';
 
 export const OUTREACH_EXTRACT_SIGNALS_AGENT_NAME =
   'gtm-outreach-extract-signals';

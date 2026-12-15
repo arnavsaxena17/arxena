@@ -316,10 +316,8 @@ export class ChatExecutionService {
       { compactOutput: true, spillLargeOutput: true },
     );
 
-    const resolvedModelId = modelId ?? workspace.smartModel;
-
-    this.aiModelRegistryService.validateModelAvailability(
-      resolvedModelId,
+    const resolvedModelId = this.aiModelRegistryService.resolveAvailableModelId(
+      modelId ?? workspace.smartModel,
       workspace,
     );
 

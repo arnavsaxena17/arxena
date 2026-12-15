@@ -4,7 +4,7 @@ describe('mergeExtraEnabledAiModels', () => {
   const catalog = [
     { modelId: 'openai/gpt-4.1' },
     { modelId: 'openai/gpt-6-luna' },
-    { modelId: 'openrouter/deepseek/deepseek-v4-flash-0731' },
+    { modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214' },
   ];
 
   it('returns enabled models when no extras are requested', () => {
@@ -19,12 +19,12 @@ describe('mergeExtraEnabledAiModels', () => {
     expect(
       mergeExtraEnabledAiModels(enabled, catalog, [
         'openai/gpt-6-luna',
-        'openrouter/deepseek/deepseek-v4-flash-0731',
+        'openrouter/deepseek/deepseek-v4.1-flash-1214',
       ]),
     ).toEqual([
       { modelId: 'openai/gpt-4.1' },
       { modelId: 'openai/gpt-6-luna' },
-      { modelId: 'openrouter/deepseek/deepseek-v4-flash-0731' },
+      { modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214' },
     ]);
   });
 

@@ -28,7 +28,7 @@ import {
   AUTO_SELECT_FAST_MODEL_ID,
   AUTO_SELECT_SMART_MODEL_ID,
 } from 'twenty-shared/constants';
-import { isAutoSelectModelId } from 'twenty-shared/utils';
+import { isAutoSelectModelId, isDefined } from 'twenty-shared/utils';
 
 import { DEFAULT_MAX_OUTPUT_TOKENS } from 'src/engine/metadata-modules/ai/ai-models/types/default-max-output-tokens.const';
 import { buildCompositeModelId } from 'src/engine/metadata-modules/ai/ai-models/utils/composite-model-id.util';
@@ -301,6 +301,95 @@ export class AiModelRegistryService {
     const disabledModels = prefs.disabledModels ?? [];
 
     return !disabledModels.includes(modelId);
+  }
+
+  // Execution paths use this instead of validateModelAvailability so a
+  // workspace pinned to a model that was later removed from the recommended
+  // list (or disabled) keeps working with another available model.
+  resolveAvailableModelId(
+    modelId: string,
+    availabilitySettings: WorkspaceModelAvailabilitySettings,
+  ): string {
+    this.ensureFresh();
+
+    const recommendedModelIds = this.getRecommendedModelIds();
+
+    if (
+      this.isModelUsableInWorkspace(
+        modelId,
+        availabilitySettings,
+        recommendedModelIds,
+      )
+    ) {
+      return modelId;
+    }
+
+    const fallbackModelId = this.findFallbackModelId(
+      availabilitySettings,
+      recommendedModelIds,
+    );
+
+    if (isDefined(fallbackModelId)) {
+      this.logger.warn(
+        `Model "${modelId}" is not available in this workspace; falling back to "${fallbackModelId}".`,
+      );
+
+      return fallbackModelId;
+    }
+
+    this.validateModelAvailability(modelId, availabilitySettings);
+
+    return modelId;
+  }
+
+  private isModelUsableInWorkspace(
+    modelId: string,
+    availabilitySettings: WorkspaceModelAvailabilitySettings,
+    recommendedModelIds: Set<string>,
+  ): boolean {
+    if (!this.isModelAdminAllowed(modelId)) {
+      return false;
+    }
+
+    if (isAutoSelectModelId(modelId)) {
+      return workspaceHasEnabledModels(
+        availabilitySettings,
+        recommendedModelIds,
+      );
+    }
+
+    if (!this.providerModelDefCache.has(modelId)) {
+      return false;
+    }
+
+    return isModelAllowedByWorkspace(
+      modelId,
+      availabilitySettings,
+      recommendedModelIds,
+    );
+  }
+
+  private findFallbackModelId(
+    availabilitySettings: WorkspaceModelAvailabilitySettings,
+    recommendedModelIds: Set<string>,
+  ): string | undefined {
+    const workspaceCandidates = availabilitySettings.useRecommendedModels
+      ? [...recommendedModelIds]
+      : availabilitySettings.enabledAiModelIds;
+
+    const catalogCandidates = [...new Set(workspaceCandidates)].filter(
+      (candidateModelId) =>
+        this.isModelAdminAllowed(candidateModelId) &&
+        this.providerModelDefCache.has(candidateModelId),
+    );
+
+    // Prefer a model whose provider is already configured globally; a
+    // workspace BYO key can still serve the remaining catalog candidates.
+    return (
+      catalogCandidates.find((candidateModelId) =>
+        this.modelRegistry.has(candidateModelId),
+      ) ?? catalogCandidates[0]
+    );
   }
 
   validateModelAvailability(

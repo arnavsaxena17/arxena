@@ -409,7 +409,7 @@ describe('AiBillingService', () => {
     it('should emit AI_WORKFLOW_TOKEN usage for workflow SDK calls', async () => {
       await service.billWorkflowAiSdkUsage({
         workspaceId: 'workspace-1',
-        modelId: 'openrouter/deepseek/deepseek-v4-flash-0731',
+        modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
         usage: mockTokenUsage,
       });
 
@@ -420,7 +420,7 @@ describe('AiBillingService', () => {
         [
           expect.objectContaining({
             operationType: UsageOperationType.AI_WORKFLOW_TOKEN,
-            resourceContext: 'openrouter/deepseek/deepseek-v4-flash-0731',
+            resourceContext: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
             unit: UsageUnit.TOKEN,
           }),
         ],

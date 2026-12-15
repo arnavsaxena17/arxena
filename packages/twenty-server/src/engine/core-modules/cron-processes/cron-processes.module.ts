@@ -28,7 +28,6 @@ import { EngagedCandidateProcessor } from '../arx-chat/services/candidate-engage
 import { UnipilePoolModule } from '../arx-chat/unipile-pool.module';
 import { CandidateEngagementCronService } from './services/candidate-engagement-cron.service';
 import { CandidateStatusClassificationCronService } from './services/candidate-status-classification-cron.service';
-import { LinkedinSockIncomingMessageFetchingCronService } from './services/linkedin-sock-message-cron.service';
 
 @Module({
   imports: [
@@ -61,12 +60,10 @@ import { LinkedinSockIncomingMessageFetchingCronService } from './services/linke
     CandidateEngagementCronService,
     CandidateStatusClassificationCronService,
     EngagedCandidateProcessor,
-    LinkedinSockIncomingMessageFetchingCronService,
   ],
   exports: [
     CandidateEngagementCronService,
     CandidateStatusClassificationCronService,
-    LinkedinSockIncomingMessageFetchingCronService,
   ],
 })
 export class CronProcessesModule {}

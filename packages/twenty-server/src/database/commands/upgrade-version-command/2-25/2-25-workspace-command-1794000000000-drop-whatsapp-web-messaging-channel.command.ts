@@ -6,20 +6,32 @@ import { ProvisionedWorkspaceCommandRunner } from 'src/database/commands/command
 import { WorkspaceIteratorService } from 'src/database/commands/command-runners/workspace-iterator.service';
 import { type RunOnWorkspaceArgs } from 'src/database/commands/command-runners/workspace.command-runner';
 import { RegisteredWorkspaceCommand } from 'src/engine/core-modules/upgrade/decorators/registered-workspace-command.decorator';
+import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
-// The WhatsApp Web (ext-sock) transport is gone, so the channel value must not
-// stay selectable. Candidates still pointing at it are moved to WhatsApp
-// Unipile, which is the transport that actually exists.
+// The Baileys, WhatsApp Web (ext-sock) and LinkedIn sock transports are gone,
+// so their channel values must not stay selectable. Candidates still pointing
+// at them are moved to the transport that replaced them.
+const RETIRED_CHANNEL_REPLACEMENTS: Record<string, string> = {
+  BAILEYS: 'WHATSAPP_UNIPILE',
+  WHATSAPP_WEB: 'WHATSAPP_UNIPILE',
+  LINKEDIN_SOCK: 'LINKEDIN_CONNECT',
+  LINKEDIN: 'LINKEDIN_CONNECT',
+  LINKEDIN_PREMIUM: 'LINKEDIN_CONNECT',
+};
+
+const RETIRED_CHANNEL_VALUES = Object.keys(RETIRED_CHANNEL_REPLACEMENTS);
+
 @RegisteredWorkspaceCommand('2.25.0', 1794000000000)
 @Command({
   name: 'upgrade:2-25:drop-whatsapp-web-messaging-channel',
   description:
-    'Remove the WHATSAPP_WEB option from candidate.messagingChannel and move affected candidates to WHATSAPP_UNIPILE',
+    'Remove retired messaging channel options (BAILEYS, WHATSAPP_WEB, LINKEDIN_SOCK, LINKEDIN, LINKEDIN_PREMIUM) from candidate.messagingChannel and move affected candidates to the replacement channel',
 })
 export class DropWhatsappWebMessagingChannelCommand extends ProvisionedWorkspaceCommandRunner {
   constructor(
     protected readonly workspaceIteratorService: WorkspaceIteratorService,
+    private readonly workspaceCacheService: WorkspaceCacheService,
     @InjectDataSource()
     private readonly coreDataSource: DataSource,
   ) {
@@ -42,7 +54,7 @@ export class DropWhatsappWebMessagingChannelCommand extends ProvisionedWorkspace
              WHERE "workspaceId" = $1 AND "nameSingular" = 'candidate'
            )
            AND name = 'messagingChannel'
-           AND "deletedAt" IS NULL`,
+           AND "isActive" = true`,
         [workspaceId],
       );
 
@@ -57,7 +69,7 @@ export class DropWhatsappWebMessagingChannelCommand extends ProvisionedWorkspace
     }
 
     const remainingOptions = (field.options as Array<{ value: string }>).filter(
-      (option) => option.value !== 'WHATSAPP_WEB',
+      (option) => !RETIRED_CHANNEL_VALUES.includes(option.value),
     );
 
     const removedCount =
@@ -72,12 +84,13 @@ export class DropWhatsappWebMessagingChannelCommand extends ProvisionedWorkspace
     const affectedCandidates: Array<{ count: string }> = candidateTableExists
       ? await this.coreDataSource.query(
           `SELECT count(*)::text AS count FROM "${schema}"."_candidate"
-           WHERE "messagingChannel" = 'WHATSAPP_WEB' AND "deletedAt" IS NULL`,
+           WHERE "messagingChannel"::text = ANY($1) AND "deletedAt" IS NULL`,
+          [RETIRED_CHANNEL_VALUES],
         )
       : [];
 
     this.logger.log(
-      `${isDryRun ? '[DRY RUN] ' : ''}Removing ${removedCount} WHATSAPP_WEB option(s) and moving ${affectedCandidates[0]?.count ?? 0} candidate(s) to WHATSAPP_UNIPILE in workspace ${workspaceId}`,
+      `${isDryRun ? '[DRY RUN] ' : ''}Removing ${removedCount} retired option(s) and moving ${affectedCandidates[0]?.count ?? 0} candidate(s) to their replacement channel in workspace ${workspaceId}`,
     );
 
     if (isDryRun) {
@@ -94,11 +107,23 @@ export class DropWhatsappWebMessagingChannelCommand extends ProvisionedWorkspace
     }
 
     if (candidateTableExists) {
-      await this.coreDataSource.query(
-        `UPDATE "${schema}"."_candidate"
-         SET "messagingChannel" = 'WHATSAPP_UNIPILE', "updatedAt" = now()
-         WHERE "messagingChannel" = 'WHATSAPP_WEB' AND "deletedAt" IS NULL`,
-      );
+      for (const [retiredValue, replacementValue] of Object.entries(
+        RETIRED_CHANNEL_REPLACEMENTS,
+      )) {
+        await this.coreDataSource.query(
+          `UPDATE "${schema}"."_candidate"
+           SET "messagingChannel" = $2::"${schema}"."_candidate_messagingChannel_enum",
+               "updatedAt" = now()
+           WHERE "messagingChannel"::text = $1 AND "deletedAt" IS NULL`,
+          [retiredValue, replacementValue],
+        );
+      }
+    }
+
+    if (removedCount > 0) {
+      await this.workspaceCacheService.invalidateAndRecompute(workspaceId, [
+        'flatFieldMetadataMaps',
+      ]);
     }
   }
 }

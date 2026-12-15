@@ -14,11 +14,10 @@ import {
 import { z } from 'zod';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
-import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import { VideoInterviewChatProcesses } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/start-video-interview-chat-processes';
-import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
+import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import { ScheduledJobService } from 'src/engine/core-modules/arx-chat/services/scheduled-job.service';
-import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
+import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import {
@@ -27,14 +26,15 @@ import {
 } from 'src/engine/core-modules/arx-chat/utils/send-gmail';
 import { CalendarEventType } from 'src/engine/core-modules/calendar-events/services/calendar-data-objects-types';
 import { GmailMessageData } from 'src/engine/core-modules/gmail-sender/services/gmail-sender-objects-types';
+import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
-import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import {
   LANE_STAGE_TOOLS,
   LANE_TOOL_DEFINITIONS,
   type LaneToolName,
 } from 'src/engine/core-modules/arx-chat/services/llm-agents/lane-tool-definitions';
+import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { ToolCallsProcessing } from './tool-calls-processing';
 
 // A lane wait is a durable wake-up, so it is capped rather than unbounded
@@ -368,6 +368,8 @@ export class ToolCallingAgents {
       return 'Updated the candidate profile.';
     } catch (error) {
       console.log('Error in updateCandidateProfile:', error);
+
+      return 'Could not update the candidate profile. Do not tell the candidate it was updated.';
     }
   }
 
@@ -490,13 +492,37 @@ export class ToolCallingAgents {
     console.log('GPT Inputs:any', gptInputs);
 
     console.log('Function Called: scheduleMeeting');
+
+    // An event with no attendees is silently created and nobody is invited,
+    // so refuse to book until the candidate has an email on file
+    const candidateEmail = candidate?.people?.emails?.primaryEmail?.trim();
+
+    if (!candidateEmail) {
+      return 'Could not schedule the meeting: the candidate has no email address on file. Ask the recruiter to add one.';
+    }
+
+    // A template literal is always truthy, so the old summary chain never fell
+    // back to the model's summary; build it from the parts that exist instead
+    const summary =
+      [candidate?.name, candidate?.project?.company?.name]
+        .filter(Boolean)
+        .join(' & ') ||
+      gptInputs?.summary?.trim() ||
+      'Meeting with the candidate';
+
+    const typeOfMeeting = gptInputs?.typeOfMeeting?.trim() || 'Virtual';
+
+    // An in-person meeting with no location leaves the candidate nowhere to go
+    const location = gptInputs?.location?.trim();
+
+    if (typeOfMeeting.toLowerCase() === 'in-person' && !location) {
+      return 'Could not schedule the meeting: an in-person meeting needs a location. Ask the recruiter for the address.';
+    }
+
     const calendarEventObj: CalendarEventType = {
-      summary:
-        `${candidate?.name} & ${candidate?.project?.company?.name}` ||
-        gptInputs?.summary ||
-        'Meeting with the candidate',
-      typeOfMeeting: gptInputs?.typeOfMeeting || 'Virtual',
-      location: gptInputs?.location || 'Google Meet',
+      summary,
+      typeOfMeeting,
+      location: location || 'Virtual',
       description:
         gptInputs?.description ||
         'This meeting is scheduled to discuss the candidate and the job.',
@@ -507,10 +533,10 @@ export class ToolCallingAgents {
       end: { dateTime: gptInputs?.endDateTime, timeZone: gptInputs?.timeZone },
       attendees: [
         {
-          email: candidate?.people?.emails?.primaryEmail ?? '',
-          responseStatus: 'needsAction',
+          email: candidateEmail,
+          responseStatus: 'needsAction' as const,
         },
-      ].filter((attendee) => Boolean(attendee.email?.trim())),
+      ],
       reminders: {
         useDefault: false,
         overrides: [
@@ -624,11 +650,16 @@ export class ToolCallingAgents {
   private async scheduleReminderNotifications(
     candidate: CandidateNode,
     candidateJob: Project,
-    meetingStartDateTime: string,
-    meetingEndDateTime: string,
+    meetingStartDateTime: string | undefined,
+    meetingEndDateTime: string | undefined,
     apiToken: string,
     timeZone?: string,
   ) {
+    // Without a start (and end) time there is nothing to remind about
+    if (!meetingStartDateTime || !meetingEndDateTime) {
+      return;
+    }
+
     // E2/D7: reminders are delayed jobs that survive restarts; only the
     // meeting closure below still runs on an in-memory timer
     const candidateLane = getCandidateLane();

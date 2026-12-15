@@ -38,7 +38,7 @@ const MAX_BATCH_SIZE = 25;
 const OPENAI_ATTEMPTS = 4;
 // Default non-web chat model (OpenRouter). Web-search columns still use
 // gpt-6-luna on OpenAI for the Responses API web_search tool.
-const OPENAI_FALLBACK_MODEL = 'deepseek/deepseek-v4-flash-0731';
+const OPENAI_FALLBACK_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 // Rows in flight for a web lookup. Each provider has its own, lower limit, so
 // this only has to be wide enough to keep every provider of the chain busy.
@@ -49,7 +49,7 @@ const WEB_SEARCH_CALL_USD = 0.025;
 const PRICE_PER_MILLION_TOKENS: Record<string, [number, number]> = {
   'gpt-6-luna': [0.15, 0.6],
   'gpt-4o': [2.5, 10],
-  'deepseek/deepseek-v4-flash-0731': [0.044, 0.133],
+  'deepseek/deepseek-v4.1-flash-1214': [0.08, 0.1],
 };
 
 // The workspace's fast model, from the environment, for aliases that used to

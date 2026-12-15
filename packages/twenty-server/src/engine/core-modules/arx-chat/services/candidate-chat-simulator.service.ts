@@ -80,7 +80,6 @@ export class CandidateChatSimulatorService {
     const isLinkedin = messagingChannelEquals(
       candidate.messagingChannel,
       MessagingChannel.LINKEDIN_CONNECT,
-      MessagingChannel.LINKEDIN_SOCK,
     );
 
     const phoneNumberFrom = isLinkedin

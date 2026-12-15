@@ -368,6 +368,12 @@ export class PromptingAgents {
       .map((slot) => `${slot.start} → ${slot.end} (${slot.timeZone})`)
       .join('\n        ');
 
+    const videoInterviewTemplate = await new FilterCandidates(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+    ).getInterviewByProjectId(candidateJob.id, apiToken);
+    const isVideoInterviewAvailable = !!videoInterviewTemplate;
+
     return {
       candidate: candidateWithProcessedName,
       jobProfile: candidate?.project,
@@ -391,6 +397,9 @@ export class PromptingAgents {
       secondary_available_slots: '',
       booked_slot: booked
         ? `${booked.start} → ${booked.end} (${booked.timeZone})`
+        : '',
+      videoInterviewNextDayInstruction: isVideoInterviewAvailable
+        ? `If the candidate has indicated interest in the role and answered the screening questions, schedule the video interview link to be sent the next day: call wait_then with durationInMinutes 1440 and a directive to send the candidate their video interview link (for example "Send the candidate their video interview link and ask them to record it this week"). Do not send the link in this turn. When you are woken with that directive the next day, call share_interview_link (it creates the link if the candidate has none) and tell the candidate the link is also in their email.`
         : '',
     };
   }

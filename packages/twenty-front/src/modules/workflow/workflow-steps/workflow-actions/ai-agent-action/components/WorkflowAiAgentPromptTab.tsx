@@ -71,7 +71,7 @@ export const WorkflowAiAgentPromptTab = ({
   // the workspace has not enabled it in Settings → AI models.
   const { options: aiModelOptions, pinnedOption } = useAiModelOptions({
     variant: 'pinned-default',
-    extraModelIds: ['openrouter/deepseek/deepseek-v4-flash-0731'],
+    extraModelIds: ['openrouter/deepseek/deepseek-v4.1-flash-1214'],
   });
   const [updateAgent] = useMutation(UpdateOneAgentDocument);
   const { data: rolesData } = useQuery(GetRolesDocument);

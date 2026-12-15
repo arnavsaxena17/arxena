@@ -89,6 +89,7 @@ describe('AgentAsyncExecutorService — workflow agent role-scoped tool resoluti
           provide: AiModelRegistryService,
           useValue: {
             validateModelAvailability: jest.fn(),
+            resolveAvailableModelId: jest.fn((modelId: string) => modelId),
             resolveModelForAgentInWorkspace: jest.fn().mockResolvedValue({
               modelId: 'openai/gpt-4.1',
               sdkPackage: '@ai-sdk/openai',

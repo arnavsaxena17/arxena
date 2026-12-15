@@ -43,7 +43,7 @@ import { EngagedCandidateJobData } from './engaged-candidate-processor.job';
 import { FilterCandidates } from './filter-candidates';
 import type { UnipileSyncMessageItem } from '../whatsapp-unipile/whatsapp-unipile-sync.service';
 
-export const CANDIDATE_CHAT_START_CONTROL_FIELDS = new Set(
+export const CANDIDATE_CHAT_START_CONTROL_FIELDS = new Set<string>(
   CANDIDATE_CHAT_START_CONTROL_FIELD_NAMES,
 );
 
@@ -150,7 +150,10 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
     }
   }
 
-  async checkScheduledClientMeetingsCount(_projectId, _apiToken: string) {
+  async checkScheduledClientMeetingsCount(
+    _projectId: string,
+    _apiToken: string,
+  ) {
     return { edges: [] };
   }
 
@@ -378,7 +381,6 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
       messagingChannelEquals(
         candidate?.messagingChannel,
         MessagingChannel.LINKEDIN_CONNECT,
-        MessagingChannel.LINKEDIN_SOCK,
       )
     ) {
       messageFrom = candidate?.people?.linkedinLink?.primaryLinkUrl ?? '';
@@ -673,206 +675,6 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
   }
 
   /**
-   * Sync Baileys messages with database - saves messages that exist in Baileys but not in database
-   */
-  async syncBaileysMessagesWithDatabase(
-    baileysMessages: any[],
-    candidateId: string,
-    apiToken: string,
-  ): Promise<{ synced: number; skipped: number; errors: number }> {
-    console.log(
-      `🔄 Syncing ${baileysMessages.length} Baileys messages with database for candidate: ${candidateId}`,
-    );
-
-    let synced = 0;
-    let skipped = 0;
-    let errors = 0;
-
-    try {
-      // Get existing messages from database for this candidate
-      const existingMessages = await new FilterCandidates(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-      ).fetchAllChatMessages(candidateId, apiToken);
-      console.log(
-        'existingMessages in syncBaileysMessagesWithDatabase:',
-        existingMessages,
-      );
-      // Create a set of existing message IDs for quick lookup
-      const existingMessageIds = new Set(
-        existingMessages
-          .map((msg) => (msg as any).externalMessageId)
-          .filter(Boolean),
-      );
-
-      console.log(
-        `📊 Found ${existingMessages.length} existing messages in database`,
-      );
-
-      // Get candidate details
-      const candidate = await new FilterCandidates(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-      ).getCandidateDetailsById(candidateId, apiToken);
-
-      if (!candidate) {
-        console.error(`❌ Candidate not found: ${candidateId}`);
-        return { synced: 0, skipped: 0, errors: baileysMessages.length };
-      }
-
-      // Process each Baileys message
-      for (const baileysMessage of baileysMessages) {
-        try {
-          // Skip if message already exists in database
-          if (existingMessageIds.has(baileysMessage.id)) {
-            skipped++;
-            continue;
-          }
-
-          // Determine message direction and content
-          const isFromMe = baileysMessage.fromMe;
-          const messageContent = this.extractMessageContent(baileysMessage);
-          const messageType = this.determineMessageType(baileysMessage);
-
-          // Create WhatsApp message object
-          const chatMessageObj: whatappUpdateMessageObjType = {
-            id: baileysMessage.id,
-            phoneNumberFrom: isFromMe
-              ? (candidate.people?.phones?.primaryPhoneNumber ?? '')
-              : baileysMessage.phoneFrom || '',
-            phoneNumberTo: isFromMe
-              ? baileysMessage.phoneTo || ''
-              : (candidate.people?.phones?.primaryPhoneNumber ?? ''),
-            messageType: isFromMe ? 'botMessage' : 'userMessage',
-            messages: [
-              {
-                role: isFromMe ? 'assistant' : 'user',
-                content: messageContent,
-              },
-            ],
-            messageObj: [
-              {
-                role: isFromMe ? 'assistant' : 'user',
-                content: messageContent,
-              },
-            ],
-            whatsappDeliveryStatus: 'receivedFromCandidate',
-            externalMessageId: baileysMessage.id,
-            typeOfMessage: messageType,
-            lastEngagementChatControl: 'startChat',
-            candidateProfile: candidate,
-            candidateFirstName: candidate.name?.split(' ')[0] || '',
-            whatsappMessageType: messageType,
-          };
-
-          // Save message to database
-          await this.createAndUpdateChatMessage(
-            candidate,
-            chatMessageObj,
-            apiToken,
-          );
-
-          synced++;
-          console.log(`✅ Synced message: ${baileysMessage.id}`);
-        } catch (error) {
-          console.error(
-            `❌ Error syncing message ${baileysMessage.id}:`,
-            error,
-          );
-          errors++;
-        }
-      }
-
-      console.log(
-        `📈 Sync completed - Synced: ${synced}, Skipped: ${skipped}, Errors: ${errors}`,
-      );
-      return { synced, skipped, errors };
-    } catch (error) {
-      console.error('❌ Error in syncBaileysMessagesWithDatabase:', error);
-      return { synced, skipped, errors: baileysMessages.length };
-    }
-  }
-
-  /**
-   * Extract message content from Baileys message object
-   */
-  private extractMessageContent(baileysMessage: any): string {
-    if (baileysMessage.message?.conversation) {
-      return baileysMessage.message.conversation;
-    }
-    if (baileysMessage.message?.extendedTextMessage?.text) {
-      return baileysMessage.message.extendedTextMessage.text;
-    }
-    if (baileysMessage.message?.imageMessage?.caption) {
-      return baileysMessage.message.imageMessage.caption;
-    }
-    if (baileysMessage.message?.videoMessage?.caption) {
-      return baileysMessage.message.videoMessage.caption;
-    }
-    if (baileysMessage.message?.documentMessage?.caption) {
-      return baileysMessage.message.documentMessage.caption;
-    }
-    if (baileysMessage.message?.audioMessage) {
-      return '[Audio Message]';
-    }
-    if (baileysMessage.message?.imageMessage) {
-      return '[Image]';
-    }
-    if (baileysMessage.message?.videoMessage) {
-      return '[Video]';
-    }
-    if (baileysMessage.message?.documentMessage) {
-      return '[Document]';
-    }
-    if (baileysMessage.message?.stickerMessage) {
-      return '[Sticker]';
-    }
-    if (baileysMessage.message?.locationMessage) {
-      return '[Location]';
-    }
-    if (baileysMessage.message?.contactMessage) {
-      return '[Contact]';
-    }
-
-    return '[Unsupported Message Type]';
-  }
-
-  /**
-   * Determine message type from Baileys message object
-   */
-  private determineMessageType(baileysMessage: any): string {
-    const message = baileysMessage.message;
-    if (!message) return 'conversation';
-
-    if (message.conversation || message.extendedTextMessage) {
-      return 'conversation';
-    }
-    if (message.imageMessage) {
-      return 'imageMessage';
-    }
-    if (message.videoMessage) {
-      return 'videoMessage';
-    }
-    if (message.audioMessage) {
-      return 'audioMessage';
-    }
-    if (message.documentMessage) {
-      return 'documentMessage';
-    }
-    if (message.stickerMessage) {
-      return 'stickerMessage';
-    }
-    if (message.locationMessage) {
-      return 'locationMessage';
-    }
-    if (message.contactMessage) {
-      return 'contactMessage';
-    }
-
-    return 'conversation';
-  }
-
-  /**
    * Sync Unipile WhatsApp messages with database for a candidate conversation.
    */
   async syncUnipileMessagesWithDatabase(
@@ -1095,57 +897,5 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
       return 'documentMessage';
     }
     return 'conversation';
-  }
-
-  /**
-   * Sync messages for a specific phone number and candidate
-   */
-  async syncMessagesForPhoneNumber(
-    phoneNumber: string,
-    candidateId: string,
-    apiToken: string,
-    baileysMessages: any[],
-  ): Promise<{ synced: number; skipped: number; errors: number }> {
-    console.log(
-      `🔄 Syncing messages for phone number: ${phoneNumber}, candidate: ${candidateId}`,
-    );
-
-    try {
-      console.log(
-        'baileysMessages in syncMessagesForPhoneNumber:',
-        baileysMessages,
-      );
-      // Filter messages for this specific phone number
-      const phoneNumberClean = phoneNumber.replace(/[^0-9]/g, '');
-      const relevantMessages = baileysMessages.filter((msg) => {
-        const fromPhone = msg.phoneFrom?.replace(/[^0-9]/g, '') || '';
-        const toPhone = msg.phoneTo?.replace(/[^0-9]/g, '') || '';
-        return fromPhone === phoneNumberClean || toPhone === phoneNumberClean;
-      });
-
-      console.log(
-        `📱 Found ${relevantMessages.length} relevant messages for phone number: ${phoneNumber}`,
-      );
-
-      if (relevantMessages.length === 0) {
-        console.log('No relevant messages found in syncMessagesForPhoneNumber');
-        return { synced: 0, skipped: 0, errors: 0 };
-      }
-
-      console.log(
-        'relevantMessages in syncMessagesForPhoneNumber:',
-        relevantMessages,
-      );
-
-      // Sync the messages
-      return await this.syncBaileysMessagesWithDatabase(
-        relevantMessages,
-        candidateId,
-        apiToken,
-      );
-    } catch (error) {
-      console.error('❌ Error syncing messages for phone number:', error);
-      return { synced: 0, skipped: 0, errors: baileysMessages.length };
-    }
   }
 }

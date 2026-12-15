@@ -19,6 +19,7 @@ export type AgentMessageRoute =
   | 'pending_question'
   | 'focus'
   | 'name_match'
+  | 'decision'
   | 'desk'
   | 'agent';
 

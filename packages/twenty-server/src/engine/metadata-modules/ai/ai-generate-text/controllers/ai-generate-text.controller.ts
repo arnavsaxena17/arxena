@@ -38,10 +38,8 @@ export class AiGenerateTextController {
     @AuthWorkspace() workspace: WorkspaceEntity,
     @AuthUserWorkspaceId() userWorkspaceId: string,
   ) {
-    const resolvedModelId = body.modelId ?? workspace.fastModel;
-
-    this.aiModelRegistryService.validateModelAvailability(
-      resolvedModelId,
+    const resolvedModelId = this.aiModelRegistryService.resolveAvailableModelId(
+      body.modelId ?? workspace.fastModel,
       workspace,
     );
 

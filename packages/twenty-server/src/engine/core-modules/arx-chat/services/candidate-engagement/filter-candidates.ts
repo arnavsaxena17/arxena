@@ -89,7 +89,7 @@ export class FilterCandidates {
       console.warn('No phone number found for candidate, using empty string');
     }
 
-    let phoneNumberFrom: string = workspaceMember.phoneNumber;
+    let phoneNumberFrom: string;
     if (
       messagingChannelEquals(
         candidate?.messagingChannel,
@@ -98,7 +98,7 @@ export class FilterCandidates {
     ) {
       phoneNumberFrom = workspaceMember.linkedinUrl || '';
     } else {
-      phoneNumberFrom = workspaceMember.phoneNumber;
+      phoneNumberFrom = workspaceMember.phoneNumber || '';
     }
 
     console.log(
@@ -126,7 +126,7 @@ export class FilterCandidates {
       typeOfMessage:
         toMessagingChannelTransportKey(candidate?.messagingChannel) ||
         process.env.DEFAULT_WHATSAPP_CLIENT ||
-        'baileys',
+        'whatsapp-unipile',
     };
 
     return updatedChatHistoryObj;

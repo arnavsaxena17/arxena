@@ -24,7 +24,7 @@ const TOOL_CALL_BUDGET = Number(process.env.SOURCING_TOOL_CALL_BUDGET ?? 16);
 
 const DEFAULT_SOURCING_MODEL_ID =
   process.env.SOURCING_MODEL_ID ??
-  'openrouter/deepseek/deepseek-v4.1-flash-1017';
+  'openrouter/deepseek/deepseek-v4.1-flash-1214';
 
 const systemPrompt = (targetResults: number) =>
   `You are a sourcing engineer at Arxena. A recruiter needs ${targetResults} qualified results for

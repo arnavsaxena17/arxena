@@ -54,12 +54,12 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
       workspace: {
         id: 'workspace-1',
         fastModel: 'default-fast-model',
-        smartModel: 'openrouter/deepseek/deepseek-v4.1-flash-1017',
+        smartModel: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
       },
       providerConfig: {
         apiKey: 'openrouter-key',
         baseUrl: 'https://openrouter.ai/api/v1',
-        model: 'deepseek/deepseek-v4.1-flash-1017',
+        model: 'deepseek/deepseek-v4.1-flash-1214',
         supportsStructuredOutputs: true,
         providerName: 'openrouter',
       },
@@ -72,11 +72,11 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
     expect(
       aiModelRegistryService.resolveOpenAiCompatibleProviderConfig,
     ).toHaveBeenCalledWith({
-      modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1017',
+      modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
       workspaceId: 'workspace-1',
     });
     expect(result).not.toBeNull();
-    expect(result?.model).toBe('deepseek/deepseek-v4.1-flash-1017');
+    expect(result?.model).toBe('deepseek/deepseek-v4.1-flash-1214');
     expect(result?.supportsStructuredOutputs).toBe(true);
     expect(result?.client.baseURL).toBe('https://openrouter.ai/api/v1');
     expect(result?.reasoningParams).toEqual({

@@ -4,7 +4,7 @@
     "jsx": "react-jsx",
     "moduleResolution": "bundler",
     "allowJs": false,
-    "esModuleInterop": false,
+    "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
     "strict": true,
     "types": ["vite/client", "node"],

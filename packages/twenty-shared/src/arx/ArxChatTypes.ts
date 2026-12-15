@@ -922,16 +922,6 @@ export interface SendAttachment {
   phoneNumberTo: string;
   attachmentMessage: string;
 }
-export interface BaileysAttachmentObject {
-  phoneNumberTo: string;
-  fileData: {
-    fileName: string;
-    filePath: string;
-    fileBuffer: string;
-    mimetype: string;
-  };
-}
-
 export interface FacebookWhatsappAttachmentChatRequestBody {
   phoneNumberFrom: string;
   phoneNumberTo: string;
@@ -939,15 +929,6 @@ export interface FacebookWhatsappAttachmentChatRequestBody {
   mediaFileName: string;
   mediaID: string;
 }
-export interface BaileysIncomingMessage {
-  message: string;
-  messageTimeStamp: string;
-  phoneNumberFrom: string;
-  baileysMessageId: string;
-  fromName: string;
-  phoneNumberTo: string;
-}
-
 export interface whatappUpdateMessageObjType {
   id: string;
   messageObj: ChatHistoryItem[];
@@ -959,7 +940,7 @@ export interface whatappUpdateMessageObjType {
   messageType: string;
   whatsappDeliveryStatus: string;
   whatsappMessageType: string;
-  lastEngagementChatControl: string;
+  lastEngagementChatControl: chatControlType | null;
 
   externalMessageId: string;
   type?: string;

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
 import { DataSource, Repository } from 'typeorm';
@@ -9,11 +9,24 @@ import {
   type AgentMessageRoute,
 } from 'src/engine/core-modules/whatsapp-agent/agent-message-log.service';
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
+import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { findProjectsMentionedInText } from 'src/engine/core-modules/whatsapp-agent/utils/find-projects-mentioned-in-text.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 // How long the last project the recruiter talked about stays the default
 const FOCUS_WINDOW_MS = 30 * 60 * 1000;
+
+// The decision model only picks a project when it is reasonably sure; below
+// this the deterministic cascade decides instead.
+const DECISION_ROUTE_CONFIDENCE_THRESHOLD = 0.6;
+
+// Routing sits on the inbound message path, so a slow decision call must not
+// hold the turn open.
+const DECISION_ROUTE_TIMEOUT_MS = 5_000;
+
+const ACTIVE_PROJECTS_CACHE_TTL_MS = 60_000;
+
+const DESK_CHOICE = 'desk';
 
 export type ProjectSummary = {
   id: string;
@@ -38,9 +51,16 @@ type ProjectRow = {
 // without a project, kept at userWorkspace.whatsappActiveThreadId.
 @Injectable()
 export class WhatsappAgentRouterService {
+  private readonly logger = new Logger(WhatsappAgentRouterService.name);
+  private readonly activeProjectsCache = new Map<
+    string,
+    { projects: ProjectSummary[]; expiresAt: number }
+  >();
+
   constructor(
     private readonly agentChatService: AgentChatService,
     private readonly agentMessageLogService: AgentMessageLogService,
+    private readonly decisionsService: DecisionsService,
     @InjectRepository(UserWorkspaceEntity)
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
     @InjectDataSource()
@@ -99,28 +119,7 @@ export class WhatsappAgentRouterService {
       };
     }
 
-    // 3. Focus: the last project this recruiter and the agent talked about
-    if (isNonEmpty(recruiterId)) {
-      const latest = await this.agentMessageLogService.findLatestForRecruiter(
-        workspaceId,
-        recruiterId,
-      );
-
-      if (
-        latest &&
-        isNonEmpty(latest.projectId) &&
-        Date.now() - new Date(latest.createdAt).getTime() < FOCUS_WINDOW_MS
-      ) {
-        return this.routeToProject({
-          workspaceId,
-          userWorkspace,
-          projectId: latest.projectId,
-          routedBy: 'focus',
-        });
-      }
-    }
-
-    // 4. The text names exactly one active project
+    // 3. The text names exactly one active project
     const mentioned = await this.findMentionedActiveProjects(workspaceId, text);
 
     if (mentioned.length === 1) {
@@ -132,7 +131,196 @@ export class WhatsappAgentRouterService {
       });
     }
 
+    // 4. Focus: the last project this recruiter and the agent talked about
+    const focusedProjectId = await this.findFocusedProjectId({
+      workspaceId,
+      recruiterId,
+    });
+
+    // 5. The decision model picks a project from the message, the focus and
+    // the active projects. It only wins when it is confident; otherwise the
+    // deterministic focus/desk fallback below decides.
+    const decided = await this.decideProject({
+      workspaceId,
+      text,
+      focusedProjectId,
+    });
+
+    if (decided) {
+      if (decided.projectId === null) {
+        return { threadId: deskThreadId, project: null, routedBy: 'decision' };
+      }
+
+      return this.routeToProject({
+        workspaceId,
+        userWorkspace,
+        projectId: decided.projectId,
+        routedBy: 'decision',
+      });
+    }
+
+    if (isNonEmpty(focusedProjectId)) {
+      return this.routeToProject({
+        workspaceId,
+        userWorkspace,
+        projectId: focusedProjectId,
+        routedBy: 'focus',
+      });
+    }
+
     return { threadId: deskThreadId, project: null, routedBy: 'desk' };
+  }
+
+  private async findFocusedProjectId({
+    workspaceId,
+    recruiterId,
+  }: {
+    workspaceId: string;
+    recruiterId: string | null;
+  }): Promise<string | null> {
+    if (!isNonEmpty(recruiterId)) {
+      return null;
+    }
+
+    const latest = await this.agentMessageLogService.findLatestForRecruiter(
+      workspaceId,
+      recruiterId,
+    );
+
+    if (
+      !latest ||
+      !isNonEmpty(latest.projectId) ||
+      Date.now() - new Date(latest.createdAt).getTime() >= FOCUS_WINDOW_MS
+    ) {
+      return null;
+    }
+
+    return latest.projectId;
+  }
+
+  // Returns null when the decision model is unavailable, fails, or is not
+  // confident enough — the caller then falls back to the deterministic route.
+  private async decideProject({
+    workspaceId,
+    text,
+    focusedProjectId,
+  }: {
+    workspaceId: string;
+    text: string;
+    focusedProjectId: string | null;
+  }): Promise<{ projectId: string | null } | null> {
+    if (!this.decisionsService.isConfigured()) {
+      return null;
+    }
+
+    const projects = await this.findActiveProjects(workspaceId);
+
+    if (projects.length === 0) {
+      return null;
+    }
+
+    const criteria: Record<string, string> = {
+      [DESK_CHOICE]:
+        'A general question or new requirement that is not about any specific project',
+    };
+
+    for (const project of projects) {
+      criteria[project.id] = project.label;
+    }
+
+    const focusedProject = isNonEmpty(focusedProjectId)
+      ? projects.find((project) => project.id === focusedProjectId)
+      : undefined;
+
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+      const result = await Promise.race([
+        this.decisionsService.evaluate({
+          state: {
+            message: text,
+            focusedProject: focusedProject
+              ? { id: focusedProject.id, label: focusedProject.label }
+              : null,
+            projects: projects.map((project) => ({
+              id: project.id,
+              label: project.label,
+            })),
+          },
+          questions: {
+            project: {
+              type: 'choice',
+              instructions:
+                'Which project is the recruiter\'s message about? Pick the project the message refers to, even if it is phrased indirectly or differs from the focused project. Pick "desk" only when the message is general or starts a new requirement.',
+              criteria,
+            },
+          },
+        }),
+        new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(
+            () => reject(new Error('Decision routing timed out')),
+            DECISION_ROUTE_TIMEOUT_MS,
+          );
+        }),
+      ]);
+
+      const answer = result.answers.project;
+
+      if (!answer || answer.type !== 'choice') {
+        return null;
+      }
+
+      const confidence =
+        answer.probabilities[answer.choice] ??
+        (answer.choice === DESK_CHOICE ? 1 : 0);
+
+      if (confidence < DECISION_ROUTE_CONFIDENCE_THRESHOLD) {
+        return null;
+      }
+
+      if (answer.choice === DESK_CHOICE) {
+        return { projectId: null };
+      }
+
+      return projects.some((project) => project.id === answer.choice)
+        ? { projectId: answer.choice }
+        : null;
+    } catch (error) {
+      this.logger.warn(
+        `Decision routing failed, falling back to deterministic route: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+
+      return null;
+    } finally {
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+      }
+    }
+  }
+
+  private async findActiveProjects(
+    workspaceId: string,
+  ): Promise<ProjectSummary[]> {
+    const cached = this.activeProjectsCache.get(workspaceId);
+
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.projects;
+    }
+
+    const rows: ProjectRow[] = await this.dataSource.query(
+      `SELECT id, name, "searchName", "jobCode" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
+       WHERE "deletedAt" IS NULL AND "isActive" IS TRUE LIMIT 500`,
+    );
+    const projects = rows.map(toProjectSummary);
+
+    this.activeProjectsCache.set(workspaceId, {
+      projects,
+      expiresAt: Date.now() + ACTIVE_PROJECTS_CACHE_TTL_MS,
+    });
+
+    return projects;
   }
 
   // A command has no text to route on, so it applies to the thread the
@@ -166,24 +354,18 @@ export class WhatsappAgentRouterService {
       };
     }
 
-    if (isNonEmpty(recruiterId)) {
-      const latest = await this.agentMessageLogService.findLatestForRecruiter(
-        workspaceId,
-        recruiterId,
-      );
+    const focusedProjectId = await this.findFocusedProjectId({
+      workspaceId,
+      recruiterId,
+    });
 
-      if (
-        latest &&
-        isNonEmpty(latest.projectId) &&
-        Date.now() - new Date(latest.createdAt).getTime() < FOCUS_WINDOW_MS
-      ) {
-        return this.routeToProject({
-          workspaceId,
-          userWorkspace,
-          projectId: latest.projectId,
-          routedBy: 'focus',
-        });
-      }
+    if (isNonEmpty(focusedProjectId)) {
+      return this.routeToProject({
+        workspaceId,
+        userWorkspace,
+        projectId: focusedProjectId,
+        routedBy: 'focus',
+      });
     }
 
     return { threadId: deskThreadId, project: null, routedBy: 'desk' };

@@ -71,7 +71,7 @@ describe('OutreachCompanyProfileSummarizerService', () => {
     } as Awaited<ReturnType<typeof generateObject>>);
 
     const defaultFastModel = {
-      modelId: 'openrouter/deepseek/deepseek-v4-flash-0731',
+      modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
       model: { provider: 'mock' },
     };
 
@@ -92,7 +92,7 @@ describe('OutreachCompanyProfileSummarizerService', () => {
     });
 
     expect(aiModelRegistryService.getModel).toHaveBeenCalledWith(
-      'openrouter/deepseek/deepseek-v4-flash-0731',
+      'openrouter/deepseek/deepseek-v4.1-flash-1214',
     );
     expect(result).toEqual({
       companyName: 'Acme Inc',
@@ -132,7 +132,7 @@ describe('OutreachCompanyProfileSummarizerService', () => {
 
     const aiModelRegistryService = {
       getDefaultSpeedModel: jest.fn().mockReturnValue({
-        modelId: 'openrouter/deepseek/deepseek-v4-flash-0731',
+        modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
         model: { provider: 'default-mock' },
       }),
       getModel: jest.fn().mockReturnValue({

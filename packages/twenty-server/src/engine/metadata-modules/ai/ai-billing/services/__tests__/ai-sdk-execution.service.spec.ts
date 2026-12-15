@@ -40,7 +40,7 @@ describe('AiSdkExecutionService', () => {
 
     await service.generateObject({
       workspaceId: 'workspace-1',
-      modelId: 'openrouter/deepseek/deepseek-v4-flash-0731',
+      modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
       options: {
         model: { provider: 'mock' },
         schema: {},
@@ -50,7 +50,7 @@ describe('AiSdkExecutionService', () => {
 
     expect(aiBillingService.billWorkflowAiSdkUsage).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
-      modelId: 'openrouter/deepseek/deepseek-v4-flash-0731',
+      modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
       usage: { inputTokens: 100, outputTokens: 50, totalTokens: 150 },
       userWorkspaceId: undefined,
       steps: undefined,

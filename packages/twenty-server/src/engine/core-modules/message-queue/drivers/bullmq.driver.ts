@@ -366,15 +366,20 @@ export class BullMQDriver
       );
     }
 
-    // This ensures only one waiting job can be queued for a specific option.id
+    // This ensures only one pending job can be queued for a specific option.id.
+    // Delayed jobs are not waiting, so they must be checked too or every
+    // re-schedule of a delayed job adds another copy.
     if (options?.id && !options?.allowDuplicatedPrefixes) {
-      const waitingJobs = await this.queueMap[queueName].getJobs(['waiting']);
+      const pendingJobs = await this.queueMap[queueName].getJobs([
+        'waiting',
+        'delayed',
+      ]);
 
-      const isJobAlreadyWaiting = waitingJobs.some(
+      const isJobAlreadyPending = pendingJobs.some(
         (job) => job.id?.slice(0, -(V4_LENGTH + 1)) === options.id,
       );
 
-      if (isJobAlreadyWaiting) {
+      if (isJobAlreadyPending) {
         return;
       }
     }

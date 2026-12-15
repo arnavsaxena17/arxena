@@ -1,5 +1,4 @@
 import {
-  BaileysIncomingMessage,
   CandidateNode,
   chatMessageType,
   emptyCandidateProfileObj,
@@ -112,149 +111,6 @@ export class IncomingWhatsappMessages {
       isIncomingMessage,
       slidingWindowDelayMinutes,
     );
-  }
-
-  async receiveIncomingMessages(
-    requestBody: BaileysIncomingMessage,
-    apiToken: string,
-  ) {
-    console.log(
-      'This is requestBody in receiveIncomingMessages::',
-      requestBody,
-    );
-    let savedMessage;
-
-    if (requestBody.message == '') {
-      savedMessage = 'Attachment Received';
-    } else {
-      savedMessage = requestBody.message;
-    }
-    console.log('Saved message is ::', savedMessage);
-
-    const whatsappIncomingMessage: chatMessageType = {
-      phoneNumberFrom: requestBody.phoneNumberFrom,
-      phoneNumberTo: requestBody.phoneNumberTo,
-      messages: [{ role: 'user', content: savedMessage }],
-      messageType: 'string',
-    };
-    const chatReply = savedMessage;
-    const status = '';
-
-    console.log(
-      'We will first go and get the candiate who sent us the message',
-    );
-
-    // Use the new queue service to get candidate information and check for duplicates
-    const { EngagedCandidateQueueService } =
-      await import('../candidate-engagement/engaged-candidate-queue.service');
-    const queueService = new EngagedCandidateQueueService(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-      this.engagedCandidateMessageQueueService,
-    );
-
-    const { candidateProfileData, candidateJob, isDuplicate } =
-      await queueService.getCandidateInformationWithDuplicateCheck(
-        whatsappIncomingMessage,
-        apiToken,
-      );
-
-    if (isDuplicate) {
-      console.log('Message already exists in database, skipping processing');
-      return;
-    }
-
-    console.log(
-      'This is the candiate who has sent us the message fromBaileys., we have to update the database that this message has been recemivged::',
-      chatReply,
-    );
-    if (candidateProfileData != emptyCandidateProfileObj) {
-      await this.createAndUpdateIncomingCandidateChatMessage(
-        {
-          chatReply: savedMessage,
-          whatsappDeliveryStatus: 'delivered',
-          phoneNumberFrom: requestBody.phoneNumberFrom,
-          externalMessageId: requestBody.baileysMessageId,
-        },
-        candidateProfileData,
-        candidateJob,
-        apiToken,
-      );
-    } else {
-      console.log(
-        'Message has been received from a candidate however the candidate is not in the database',
-      );
-    }
-  }
-
-  async receiveIncomingMessagesFromSelfFromBaileys(
-    requestBody: BaileysIncomingMessage,
-    apiToken: string,
-  ) {
-    // console.log('This is requestBody::', requestBody);
-    console.log('-------This is the self message-------------');
-    const whatsappIncomingMessage: chatMessageType = {
-      phoneNumberFrom: requestBody.phoneNumberFrom,
-      phoneNumberTo: requestBody.phoneNumberTo,
-      messages: [{ role: 'assistant', content: requestBody.message }],
-      messageType: 'messageFromSelf',
-    };
-    console.log(
-      'whatsappIncomingMessage with message from self :::',
-      requestBody.message,
-    );
-    const chatReply = requestBody.message;
-
-    console.log(
-      'We will first go and get the candiate who sent us the message',
-    );
-
-    // Use the new queue service to get candidate information and check for duplicates
-    const { EngagedCandidateQueueService } =
-      await import('../candidate-engagement/engaged-candidate-queue.service');
-    const queueService = new EngagedCandidateQueueService(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-      this.engagedCandidateMessageQueueService,
-    );
-
-    const { candidateProfileData, candidateJob, isDuplicate } =
-      await queueService.getCandidateInformationWithDuplicateCheck(
-        whatsappIncomingMessage,
-        apiToken,
-      );
-
-    console.log(
-      'This is the SELF message., we have to update the database that this message has been received::',
-      chatReply,
-    );
-
-    if (candidateProfileData != emptyCandidateProfileObj) {
-      if (isDuplicate) {
-        console.log(
-          'Message already exists in database (including inverted sender/recipient), skipping processing',
-        );
-        return;
-      }
-
-      await this.createAndUpdateIncomingCandidateChatMessage(
-        {
-          chatReply: chatReply,
-          whatsappDeliveryStatus: 'delivered',
-          phoneNumberFrom: requestBody.phoneNumberFrom,
-          externalMessageId: requestBody.baileysMessageId,
-          messageType: 'messageFromSelf',
-          isFromMe: true,
-        },
-        candidateProfileData,
-        candidateJob,
-        apiToken,
-      );
-    } else {
-      console.log(
-        'Message has been received from a candidate however the candidate is not in the database',
-      );
-    }
   }
 
   async receiveIncomingMessageFromLinkedinUnipile(
@@ -1332,7 +1188,7 @@ export class IncomingWhatsappMessages {
       .replace(/\+/g, '');
 
     // Match stored 10-digit phones (e.g. 9136465636) when Unipile sends
-    // country-code form (e.g. 919136465636). Same as Facebook/Baileys paths.
+    // country-code form (e.g. 919136465636). Same as the Facebook path.
     const phoneNumberForLookup =
       normalizedPhoneNumber.length > 10
         ? normalizedPhoneNumber.slice(-10)
@@ -1593,9 +1449,7 @@ export class IncomingWhatsappMessages {
         idToUpdate: response?.data?.data?.chatMessages?.edges[0]?.node?.id,
         input: {
           whatsappDeliveryStatus: messageStatus,
-          ...(sendFailure
-            ? { deliveryFailureReason: sendFailure.reason }
-            : {}),
+          ...(sendFailure ? { deliveryFailureReason: sendFailure.reason } : {}),
         },
       };
 

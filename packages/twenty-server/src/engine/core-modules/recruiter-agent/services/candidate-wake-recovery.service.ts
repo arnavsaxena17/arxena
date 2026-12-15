@@ -14,6 +14,7 @@ import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.ent
 // Candidate wake-ups are delayed jobs in Redis, and nothing re-queued them
 // after a flush, so a nudge or an interview reminder could disappear without a
 // trace. This mirrors AgentTaskWakeRecoveryService for the candidate lane.
+
 @Injectable()
 export class CandidateWakeRecoveryService implements OnApplicationBootstrap {
   private readonly logger = new Logger(CandidateWakeRecoveryService.name);

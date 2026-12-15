@@ -277,7 +277,11 @@ export class OpenAIArxMultiStepClient {
             this.workspaceMemberUnipileService,
             this.calendarEmailService,
           ).getAvailableFunctions(candidateJob, apiToken);
-          const functionToCall = availableFunctions[functionName];
+          const functionToCall = Object.hasOwn(availableFunctions, functionName)
+            ? availableFunctions[
+                functionName as keyof typeof availableFunctions
+              ]
+            : undefined;
 
           // A model can name a tool that is not registered for this stage; a
           // thrown TypeError would fail the whole turn, so answer the call with

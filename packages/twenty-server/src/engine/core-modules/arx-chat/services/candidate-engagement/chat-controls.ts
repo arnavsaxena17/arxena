@@ -167,7 +167,7 @@ export class ChatControls {
           whatappUpdateMessageObj.phoneNumberTo,
         );
         const sendTextMessageObj: ChatRequestBody = {
-          phoneNumberFrom: workspaceMember.phoneNumber,
+          phoneNumberFrom: workspaceMember.phoneNumber || '',
           phoneNumberTo: whatappUpdateMessageObj.phoneNumberTo,
           messages: whatappUpdateMessageObj.messages[0].content,
         };

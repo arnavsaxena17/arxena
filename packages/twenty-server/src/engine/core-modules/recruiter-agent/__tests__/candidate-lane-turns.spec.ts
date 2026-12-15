@@ -22,8 +22,14 @@ const build = ({ candidateFlags = {} as Record<string, unknown> } = {}) => {
     }),
   };
 
+  const cache = {
+    setIfAbsent: jest.fn().mockResolvedValue(true),
+    del: jest.fn().mockResolvedValue(undefined),
+  };
+  const messageQueueService = { add: jest.fn().mockResolvedValue(undefined) };
+
   const service = new CandidateLaneService(
-    { add: jest.fn().mockResolvedValue(undefined) } as never,
+    messageQueueService as never,
     {
       executeInWorkspaceContext: async (callback: () => Promise<unknown>) =>
         callback(),
@@ -35,9 +41,10 @@ const build = ({ candidateFlags = {} as Record<string, unknown> } = {}) => {
     {} as never,
     {} as never,
     {} as never,
+    cache as never,
   );
 
-  return { service, candidate };
+  return { service, candidate, cache, messageQueueService };
 };
 
 const turn = (overrides: Record<string, unknown> = {}) => ({
@@ -201,5 +208,78 @@ describe('startStage slot guard', () => {
         stage: 'startMeetingSchedulingChat',
       }),
     ).rejects.toThrow('at least one interview slot');
+  });
+});
+
+describe('CandidateLaneService wake dedupe', () => {
+  const at = new Date(Date.now() + 60 * 60 * 1000);
+
+  it('should queue one delayed job when the same wake-up is scheduled twice', async () => {
+    const { service, cache, messageQueueService } = build();
+
+    cache.setIfAbsent.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await service.scheduleWakeUp({
+      workspaceId: WORKSPACE_ID,
+      candidateId: 'c1',
+      kind: 'nudge_no_reply',
+      at,
+    });
+    await service.scheduleWakeUp({
+      workspaceId: WORKSPACE_ID,
+      candidateId: 'c1',
+      kind: 'nudge_no_reply',
+      at,
+    });
+
+    expect(messageQueueService.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('should release the claim when queueing fails so a retry can schedule', async () => {
+    const { service, cache, messageQueueService } = build();
+
+    messageQueueService.add.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(
+      service.scheduleWakeUp({
+        workspaceId: WORKSPACE_ID,
+        candidateId: 'c1',
+        kind: 'nudge_no_reply',
+        at,
+      }),
+    ).rejects.toThrow('redis down');
+
+    expect(cache.del).toHaveBeenCalledTimes(1);
+  });
+
+  it('should skip a duplicate wake job that already ran', async () => {
+    const { service, cache } = build({
+      candidateFlags: {
+        wakeUps: [
+          {
+            kind: 'nudge_no_reply',
+            at: at.toISOString(),
+            scheduledAt: new Date().toISOString(),
+            stage: 'startChat',
+            note: null,
+          },
+        ],
+      },
+    });
+
+    cache.setIfAbsent.mockResolvedValue(false);
+
+    await service.handleWake({
+      workspaceId: WORKSPACE_ID,
+      candidateId: 'c1',
+      kind: 'nudge_no_reply',
+      at: at.toISOString(),
+    });
+
+    expect(cache.setIfAbsent).toHaveBeenCalledWith(
+      `candidate-wake-ran:c1:nudge_no_reply:${at.getTime()}`,
+      true,
+      expect.any(Number),
+    );
   });
 });

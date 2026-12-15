@@ -142,7 +142,7 @@ export class ToolCallsProcessing {
     typeOfMessage:
       toMessagingChannelTransportKey(candidate?.messagingChannel) ||
       process.env.DEFAULT_WHATSAPP_CLIENT ||
-      'baileys',
+      'whatsapp-unipile',
     externalMessageId: 'updateCandidateStatus',
   };
 

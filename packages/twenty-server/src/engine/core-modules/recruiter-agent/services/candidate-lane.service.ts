@@ -40,6 +40,9 @@ import {
   DEFAULT_START_CHAT_SPREAD_MINUTES_PER_MESSAGE,
 } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/start-chat-spread.util';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
+import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
+import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
+import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
@@ -113,6 +116,21 @@ const SCREENING_CHASE_DELAY_MS = 24 * 60 * 60 * 1000;
 // so a turn is only called failed once it genuinely never ran.
 const LANE_TURN_STALE_AFTER_MS = 30 * 60 * 1000;
 
+// The queue driver only dedupes waiting jobs, and a delayed job is not
+// waiting, so the claim is what stops repeated events and recovery runs from
+// queueing the same wake twice. It outlives the delay so it still holds when
+// the job fires.
+const SCHEDULE_CLAIM_BUFFER_MS = 60 * 60 * 1000;
+
+// One wake turn per candidate, kind and time, even if duplicate jobs exist.
+const WAKE_CLAIM_TTL_MS = 15 * 60 * 1000;
+
+const scheduledWakeKey = (candidateId: string, kind: string, at: string) =>
+  `candidate-wake-scheduled:${candidateId}:${kind}:${new Date(at).getTime()}`;
+
+const ranWakeKey = (candidateId: string, kind: string, at: string) =>
+  `candidate-wake-ran:${candidateId}:${kind}:${new Date(at).getTime()}`;
+
 // The stage a candidate is actually running: the last one started and not
 // completed. lastEngagementChatControl only moves when a message is written, so
 // it is stale right after a stage start.
@@ -177,6 +195,8 @@ export class CandidateLaneService
     private readonly updateChat: UpdateChat,
     @InjectDataSource()
     private readonly dataSource: DataSource,
+    @InjectCacheStorage(CacheStorageNamespace.EngineRecruiterAgent)
+    private readonly cache: CacheStorageService,
   ) {}
 
   onModuleInit(): void {
@@ -411,19 +431,38 @@ export class CandidateLaneService
       ],
     });
 
-    await this.messageQueueService.add<CandidateWakeJobData>(
-      CANDIDATE_WAKE_JOB_NAME,
-      { workspaceId, candidateId, kind, at: wakeUp.at },
-      {
-        id: buildCandidateWakeJobId(candidateId, kind, wakeUp.at),
-        delay: computeDelayMs(wakeUp.at),
-      },
+    const delay = computeDelayMs(wakeUp.at);
+    const key = scheduledWakeKey(candidateId, kind, wakeUp.at);
+    const claimed = await this.cache.setIfAbsent(
+      key,
+      true,
+      delay + SCHEDULE_CLAIM_BUFFER_MS,
     );
+
+    if (!claimed) {
+      return;
+    }
+
+    try {
+      await this.messageQueueService.add<CandidateWakeJobData>(
+        CANDIDATE_WAKE_JOB_NAME,
+        { workspaceId, candidateId, kind, at: wakeUp.at },
+        {
+          id: buildCandidateWakeJobId(candidateId, kind, wakeUp.at),
+          delay,
+        },
+      );
+    } catch (error) {
+      // The claim would otherwise block every retry for the whole delay.
+      await this.cache.del(key).catch(() => undefined);
+
+      throw error;
+    }
   }
 
   // Delayed jobs live in Redis. A flush loses every candidate follow-up, and
   // unlike agent tasks nothing re-queued them, so a nudge or an interview
-  // reminder could vanish silently. The job IDs stop duplicates.
+  // reminder could vanish silently. The schedule claim stops duplicates.
   async recoverPendingWakes(workspaceId: string): Promise<number> {
     const schema = getWorkspaceSchemaName(workspaceId);
     const rows: Array<{ id: string; candidateFlags: unknown }> =
@@ -445,19 +484,38 @@ export class CandidateLaneService
           continue;
         }
 
-        await this.messageQueueService.add<CandidateWakeJobData>(
-          CANDIDATE_WAKE_JOB_NAME,
-          {
-            workspaceId,
-            candidateId: row.id,
-            kind: wakeUp.kind,
-            at: wakeUp.at,
-          },
-          {
-            id: buildCandidateWakeJobId(row.id, wakeUp.kind, wakeUp.at),
-            delay: computeDelayMs(wakeUp.at),
-          },
+        const delay = computeDelayMs(wakeUp.at);
+        const key = scheduledWakeKey(row.id, wakeUp.kind, wakeUp.at);
+        const claimed = await this.cache.setIfAbsent(
+          key,
+          true,
+          delay + SCHEDULE_CLAIM_BUFFER_MS,
         );
+
+        if (!claimed) {
+          continue;
+        }
+
+        try {
+          await this.messageQueueService.add<CandidateWakeJobData>(
+            CANDIDATE_WAKE_JOB_NAME,
+            {
+              workspaceId,
+              candidateId: row.id,
+              kind: wakeUp.kind,
+              at: wakeUp.at,
+            },
+            {
+              id: buildCandidateWakeJobId(row.id, wakeUp.kind, wakeUp.at),
+              delay,
+            },
+          );
+        } catch (error) {
+          await this.cache.del(key).catch(() => undefined);
+
+          throw error;
+        }
+
         queued++;
       }
     }
@@ -526,6 +584,17 @@ export class CandidateLaneService
 
     if (!wakeUp) {
       // Cancelled or replaced since the job was queued
+      return;
+    }
+
+    const claimed = await this.cache.setIfAbsent(
+      ranWakeKey(data.candidateId, data.kind, data.at),
+      true,
+      WAKE_CLAIM_TTL_MS,
+    );
+
+    if (!claimed) {
+      // A duplicate job for the same wake-up already ran
       return;
     }
 

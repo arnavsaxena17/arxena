@@ -137,6 +137,7 @@ describe('rendering the merged prompt', () => {
     dayText: 'today',
     meeting_type: 'Online meeting',
     primary_available_slots: '2026-12-15T11:00:00+05:30',
+    videoInterviewNextDayInstruction: '',
   };
 
   it('should render the startChat stage with its own objective and first message', () => {

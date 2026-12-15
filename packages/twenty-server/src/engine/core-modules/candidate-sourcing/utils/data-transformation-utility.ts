@@ -333,7 +333,7 @@ export const generateCompleteMappings = async (
 export const processArxCandidate = async (
   draft: any,
   jobNode: any,
-  whatsapp_key: string = process.env.DEFAULT_WHATSAPP_CLIENT || 'baileys',
+  whatsapp_key: string = process.env.DEFAULT_WHATSAPP_CLIENT || 'whatsapp-unipile',
 ) => {
   const personNode = mapArxCandidateToPersonNode(draft);
   const candidateNode = mapArxCandidateToCandidateNode(

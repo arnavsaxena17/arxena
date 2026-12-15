@@ -94,10 +94,23 @@ describe('ai-providers.json integrity', () => {
     expect(deepSeekFlash?.modalities ?? []).not.toContain('image');
   });
 
+  it('should include OpenRouter DeepSeek V4.1 Flash 1214 as the latest vision model', () => {
+    const deepSeekFlash = PROVIDERS.openrouter?.models?.find(
+      (model) => model.name === 'deepseek/deepseek-v4.1-flash-1214',
+    );
+
+    expect(deepSeekFlash).toBeDefined();
+    expect(deepSeekFlash?.label).toBe('DeepSeek V4.1 Flash 1214');
+    expect(deepSeekFlash?.supportsReasoning).toBe(true);
+    expect(deepSeekFlash?.contextWindowTokens).toBe(1048576);
+    expect(deepSeekFlash?.modalities).toContain('image');
+  });
+
   it('should include OpenRouter DeepSeek vision models with image modality', () => {
     const visionModelNames = [
       'deepseek/deepseek-v4.1-flash',
       'deepseek/deepseek-v4.1-flash-1017',
+      'deepseek/deepseek-v4.1-flash-1214',
       'deepseek/deepseek-v4-flash-vision-exp',
     ];
 

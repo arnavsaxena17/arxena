@@ -474,14 +474,6 @@ const SettingsAccountsFacebookSignUp = lazy(() =>
   ),
 );
 
-const SettingsAccountsBaileys = lazy(() =>
-  import('~/pages/settings/accounts/SettingsAccountsBaileys').then(
-    (module) => ({
-      default: module.SettingsAccountsBaileys,
-    }),
-  ),
-);
-
 const SettingsAccountsLinkedinSignUp = lazy(() =>
   import('~/pages/settings/accounts/SettingsAccountsLinkedinSignUp').then(
     (module) => ({
@@ -774,10 +766,6 @@ export const SettingsRoutes = ({ isAdminPageEnabled }: SettingsRoutesProps) => (
         <Route
           path={SettingsPath.FacebookSignUp}
           element={<SettingsAccountsFacebookSignUp />}
-        />
-        <Route
-          path={SettingsPath.Baileys}
-          element={<SettingsAccountsBaileys />}
         />
         <Route
           path={SettingsPath.LinkedinSignUp}

@@ -5,6 +5,7 @@ import {
   BillingTrialConvertingEmail,
   BillingTrialEndingEmail,
   CleanSuspendedWorkspaceEmail,
+  InsufficientCreditsEmail,
   PasswordResetLinkEmail,
   PasswordUpdateNotifyEmail,
   SendApprovedAccessDomainValidation,
@@ -63,6 +64,15 @@ const TEMPLATES = [
     name: 'CleanSuspendedWorkspaceEmail',
     element: CleanSuspendedWorkspaceEmail({
       daysSinceInactive: 30,
+      userName: 'Tim',
+      workspaceDisplayName: 'Acme Inc',
+      locale: 'en',
+    }),
+    expectedContent: 'Acme Inc',
+  },
+  {
+    name: 'InsufficientCreditsEmail',
+    element: InsufficientCreditsEmail({
       userName: 'Tim',
       workspaceDisplayName: 'Acme Inc',
       locale: 'en',

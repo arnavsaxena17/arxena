@@ -11,7 +11,6 @@ import { GlobalArxJDUploadModal } from '@/arx-jd-upload/components/GlobalArxJDUp
 import { ApiKeysProvider } from '@/arx-jd-upload/providers/ApiKeysProvider';
 import { AuthProvider } from '@/auth/components/AuthProvider';
 import { SignOutOnOtherTabSignOutEffect } from '@/auth/effect-components/SignOutOnOtherTabSignOutEffect';
-import { BaileysProvider } from '@/baileys/contexts/BaileysContext';
 import { CaptchaProvider } from '@/captcha/components/CaptchaProvider';
 import { RequestFreshCaptchaTokenEffect } from '@/captcha/components/RequestFreshCaptchaTokenEffect';
 import { ChromeExtensionAuthBridgeEffect } from '@/chrome-extension/components/ChromeExtensionAuthBridgeEffect';
@@ -67,7 +66,6 @@ export const WorkspaceAppProviders = () => {
                       <WebSocketProvider>
                         <NotificationProvider>
                           <UnipileProvider>
-                            <BaileysProvider>
                               <ChromeExtensionAuthBridgeEffect />
                               <WorkspaceMemberUnipileSyncEffect />
                               <AgentChatProvider>
@@ -90,7 +88,6 @@ export const WorkspaceAppProviders = () => {
                                   </DialogManager>
                                 </DialogComponentInstanceContext.Provider>
                               </AgentChatProvider>
-                            </BaileysProvider>
                           </UnipileProvider>
                         </NotificationProvider>
                       </WebSocketProvider>

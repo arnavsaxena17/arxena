@@ -71,7 +71,7 @@ export const SettingsAgentSettingsTab = ({
   const aiModels = useAtomStateValue(aiModelsState);
   const { options: activeModelOptions, pinnedOption } = useAiModelOptions({
     variant: 'pinned-default',
-    extraModelIds: ['openrouter/deepseek/deepseek-v4-flash-0731'],
+    extraModelIds: ['openrouter/deepseek/deepseek-v4.1-flash-1214'],
   });
   const currentModelLabel = useAiModelLabel(formValues.modelId);
 

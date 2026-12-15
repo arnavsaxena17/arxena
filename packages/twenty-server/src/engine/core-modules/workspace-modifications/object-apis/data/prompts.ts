@@ -55,6 +55,9 @@ export const START_CHAT_STAGE: CandidateChatStagePrompt = {
         If the candidate asks for any specific working condition, answer only from the recruiter instructions in the current context. If they are not there, say you will check and come back.
         After all the screening questions are answered, you will tell the candidate that you would get back to them.
         After this, you will not respond to the candidate until you have the time slots to get back to them. You will not respond to any queries until you have the timeslots.
+
+        \${videoInterviewNextDayInstruction}
+
         If the candidate asks any questions that don't know the answer of, you will tell them that you will get back to them with the answer.
         If the candidate says they are a fresher, no need to probe. We can assume its 0. No need to tell them that.
         If the candidate says that the phone number is not reachable or they would like to speak but cannot connect, let them know that you will get back to them shortly.
