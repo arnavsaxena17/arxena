@@ -73,6 +73,7 @@ export class ComputerTool implements Tool {
           durationMs: input.durationMs,
           command: input.command,
           expression: input.expression,
+          app: input.app,
         },
         {
           sessionId: context.threadId

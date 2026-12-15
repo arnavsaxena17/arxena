@@ -10,7 +10,8 @@ export type ComputerToolInput = {
     | 'screenshot'
     | 'wait'
     | 'exec'
-    | 'eval';
+    | 'eval'
+    | 'launch';
   url?: string;
   x?: number;
   y?: number;
@@ -20,6 +21,7 @@ export type ComputerToolInput = {
   durationMs?: number;
   command?: string;
   expression?: string;
+  app?: string;
   loadingMessage: string;
   completedMessage?: string;
 };

@@ -60,6 +60,7 @@ describe('WhatsappAgentService proactive template fallback', () => {
       userWorkspaceRepository as never,
       workspaceRepository as never,
       {} as never,
+      {} as never,
     ) as never as {
       sendProjectFocus: (args: {
         workspaceId: string;

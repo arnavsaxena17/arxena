@@ -989,8 +989,6 @@ export const findManyAttachmentsQuery = `query FindManyAttachments($filter: Atta
           targetCompanyId
           targetOpportunityId
           targetChatMessageId
-          targetCandidateFieldValueId
-          targetCandidateFieldId
           updatedAt
           createdAt
         }

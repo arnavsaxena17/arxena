@@ -70,6 +70,52 @@ export const buildProjectReply = ({
 export const isNonEmpty = (value?: string | null): value is string =>
   typeof value === 'string' && value.trim().length > 0;
 
+// A screenshot the computer tool took during the turn. The bytes live in the
+// AgentChat folder, so the fileId is enough to send it back on WhatsApp.
+export type WhatsappReplyFile = {
+  fileId: string;
+  filename: string;
+  mimeType: string;
+};
+
+// Tool results carry their media as `result.files` (the computer tool's
+// screenshots). Only images are forwarded; documents stay in the app.
+export const extractImageFilesFromToolOutput = (
+  toolOutput: unknown,
+): WhatsappReplyFile[] => {
+  const result = (toolOutput as { result?: { files?: unknown } } | null)
+    ?.result;
+  const files = Array.isArray(result?.files) ? result.files : [];
+  const images: WhatsappReplyFile[] = [];
+
+  for (const file of files) {
+    if (typeof file !== 'object' || file === null) {
+      continue;
+    }
+
+    const { fileId, filename, mimeType } = file as Record<string, unknown>;
+
+    if (typeof fileId !== 'string' || typeof mimeType !== 'string') {
+      continue;
+    }
+
+    if (!mimeType.startsWith('image/')) {
+      continue;
+    }
+
+    images.push({
+      fileId,
+      filename:
+        typeof filename === 'string' && filename.length > 0
+          ? filename
+          : `screenshot-${fileId}.png`,
+      mimeType,
+    });
+  }
+
+  return images;
+};
+
 export const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 

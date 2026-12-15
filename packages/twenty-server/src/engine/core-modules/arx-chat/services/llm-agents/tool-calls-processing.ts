@@ -63,7 +63,7 @@ export class ToolCallsProcessing {
 
     if (!attachment) {
       console.log('No attachments found for this job');
-      return;
+      return 'Could not share the JD: this project has no JD attachment. Tell the recruiter the project needs a JD attached.';
     }
 
     await new MessagingControls(
@@ -77,6 +77,8 @@ export class ToolCallsProcessing {
       chatControl,
       apiToken,
     );
+
+    return 'Shared the JD with the candidate.';
   }
   async updateCandidateStatus(
     candidate: CandidateNode,
@@ -112,7 +114,7 @@ export class ToolCallsProcessing {
       console.warn('No phone number found for candidate, using empty string');
     }
 
-    let phoneNumberTo:string = workspaceMember.phoneNumber;
+    let phoneNumberTo: string = workspaceMember.phoneNumber ?? '';
 
     if (
       messagingChannelEquals(
@@ -121,9 +123,8 @@ export class ToolCallsProcessing {
       )
     ) {
       phoneNumberTo = workspaceMember.linkedinUrl || '';
-    }
-    else{
-      phoneNumberTo = workspaceMember.phoneNumber
+    } else {
+      phoneNumberTo = workspaceMember.phoneNumber ?? '';
     }
     const whatappUpdateMessageObj: whatappUpdateMessageObjType = {
     // executorResultObj: {},
@@ -202,7 +203,7 @@ export class ToolCallsProcessing {
       console.warn('No phone number found for candidate, using empty string');
     }
 
-    let phoneNumberTo:string = workspaceMember.phoneNumber;
+    let phoneNumberTo: string = workspaceMember.phoneNumber ?? '';
 
     if (
       messagingChannelEquals(
@@ -211,9 +212,8 @@ export class ToolCallsProcessing {
       )
     ) {
       phoneNumberTo = workspaceMember.linkedinUrl || '';
-    }
-    else{
-    phoneNumberTo = workspaceMember.phoneNumber
+    } else {
+      phoneNumberTo = workspaceMember.phoneNumber ?? '';
     }
 
 

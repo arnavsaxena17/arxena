@@ -833,6 +833,26 @@ export class ConfigVariables {
   COMPUTER_SESSION_MAX_AGE_MS = 3_600_000;
 
   @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.COMPUTER_CONFIG,
+    description:
+      'Comma-separated Chrome Web Store extension IDs force-installed into the desktop browser before it launches (default: the Arxena extension)',
+    type: ConfigVariableType.ARRAY,
+  })
+  @IsOptional()
+  COMPUTER_CHROME_EXTENSION_IDS: string[] = [
+    'dhoknlmmllpjeginebedikkanghoonoo',
+  ];
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.COMPUTER_CONFIG,
+    description:
+      'E2B template used for the desktop sandbox. The arxena-desktop template includes the Arxena Chrome extension and the Naukri Launcher (default: arxena-desktop)',
+    type: ConfigVariableType.STRING,
+  })
+  @IsOptional()
+  COMPUTER_E2B_TEMPLATE = 'arxena-desktop';
+
+  @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.ANALYTICS_CONFIG,
     description: 'Enable or disable analytics for telemetry',
     type: ConfigVariableType.BOOLEAN,

@@ -31,6 +31,7 @@ describe('WhatsappAgentService.handOffToDeliveryJob', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     ) as never as {
       handOffToDeliveryJob: HandOff;
       deliverReply: jest.Mock;

@@ -14,8 +14,14 @@ import {
   type ComputerExecutionContext,
   type ComputerExecutionResult,
 } from 'src/engine/core-modules/computer/drivers/interfaces/computer-driver.interface';
-import { getOrCreateComputerSandbox } from 'src/engine/core-modules/computer/drivers/utils/get-or-create-computer-sandbox.util';
 import {
+  ensureChromeExtensionPolicy,
+  waitForChromeExtensions,
+} from 'src/engine/core-modules/computer/drivers/utils/ensure-chrome-extension-policy.util';
+import { getOrCreateComputerSandbox } from 'src/engine/core-modules/computer/drivers/utils/get-or-create-computer-sandbox.util';
+import { prepareComputerDesktop } from 'src/engine/core-modules/computer/drivers/utils/prepare-computer-desktop.util';
+import {
+  isLauncherWindowActive,
   readActiveWindowTitle,
   readScreenText,
 } from 'src/engine/core-modules/computer/drivers/utils/read-screen-text.util';
@@ -26,10 +32,14 @@ export type E2BComputerDriverOptions = {
   apiKey: string;
   timeoutMs: number;
   idleTimeoutMs: number;
+  chromeExtensionIds?: string[];
+  template?: string;
 };
 
 const CHROME_BINARY = 'google-chrome';
 const CHROME_CDP_PORT = 9222;
+const LAUNCHER_CDP_PORT = 9223;
+const LAUNCHER_APP = 'naukri-launcher';
 
 // Chrome must run detached: awaiting the launch command would block until the
 // browser exits, which is longer than any command timeout.
@@ -63,27 +73,44 @@ export class E2BComputerDriver implements ComputerDriver {
           sessionId,
           timeoutMs,
           idleTimeoutMs,
-          createSandbox: (
+          createSandbox: async (
             sandboxApi,
             apiKey,
             sandboxSessionId,
             aliveTimeoutMs,
-          ) =>
-            sandboxApi.create({
-              apiKey,
-              timeoutMs: aliveTimeoutMs,
-              resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
-              metadata: {
-                [COMPUTER_SESSION_METADATA_KEY]: sandboxSessionId,
+          ) => {
+            const sandbox = await sandboxApi.create(
+              this.options.template || 'desktop',
+              {
+                apiKey,
+                timeoutMs: aliveTimeoutMs,
+                resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
+                metadata: {
+                  [COMPUTER_SESSION_METADATA_KEY]: sandboxSessionId,
+                },
               },
-            }),
+            );
+
+            await prepareComputerDesktop(sandbox);
+
+            return sandbox;
+          },
         })
       : {
-          sandbox: await Sandbox.create({
-            apiKey: this.options.apiKey,
-            timeoutMs,
-            resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
-          }),
+          sandbox: await (async () => {
+            const sandbox = await Sandbox.create(
+              this.options.template || 'desktop',
+              {
+                apiKey: this.options.apiKey,
+                timeoutMs,
+                resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
+              },
+            );
+
+            await prepareComputerDesktop(sandbox);
+
+            return sandbox;
+          })(),
         };
 
     // Without a session the desktop must not outlive this call
@@ -123,15 +150,58 @@ export class E2BComputerDriver implements ComputerDriver {
           )
           .catch(() => undefined);
 
-        const cdpUp = await this.isCdpReachable(sandbox);
+        const extensionIds = this.options.chromeExtensionIds ?? [];
 
-        if (!cdpUp) {
+        // The policy is only read when Chrome starts, so write it before the
+        // first launch. A desktop reused from an older build may already have
+        // Chrome running without it, so restart Chrome in that case.
+        await ensureChromeExtensionPolicy(sandbox, extensionIds).catch(
+          () => undefined,
+        );
+
+        let cdpUp = await this.isCdpReachable(sandbox);
+
+        if (cdpUp && extensionIds.length > 0) {
+          const extensionsReady = await waitForChromeExtensions(
+            sandbox,
+            extensionIds,
+            CHROME_CDP_PORT,
+            5_000,
+          );
+
+          if (!extensionsReady) {
+            await sandbox.commands
+              .run('pkill -x chrome || true', { timeoutMs: 10_000 })
+              .catch(() => undefined);
+            await sandbox.wait(1_000);
+            cdpUp = false;
+          }
+        }
+
+        const launchedChrome = !cdpUp;
+
+        if (launchedChrome) {
           await sandbox.commands.run(launchChromeCommand(), {
             timeoutMs: 10_000,
           });
         }
 
         await this.waitForCdp(sandbox);
+
+        if (extensionIds.length > 0) {
+          await waitForChromeExtensions(
+            sandbox,
+            extensionIds,
+            CHROME_CDP_PORT,
+          );
+
+          // On first install the extension opens its own bootstrap tabs a few
+          // seconds after its service worker appears. Let them settle so they
+          // do not steal focus from the page the agent is about to open.
+          if (launchedChrome) {
+            await sandbox.wait(4_000);
+          }
+        }
 
         // A new tab, so an already-running browser keeps its cookies and logins
         await sandbox.commands
@@ -319,6 +389,33 @@ export class E2BComputerDriver implements ComputerDriver {
         };
       }
 
+      case 'launch': {
+        if (!request.app) {
+          return {
+            summary: 'launch requires an app',
+            files: [],
+            error: 'missing app',
+          };
+        }
+
+        const app = request.app;
+
+        if (app === LAUNCHER_APP) {
+          await this.ensureLauncherRunning(sandbox);
+        } else {
+          await sandbox.commands
+            .run(
+              `(setsid gtk-launch ${app} >/tmp/computer-launch.log 2>&1 &); echo launched`,
+              { timeoutMs: 10_000 },
+            )
+            .catch(() => undefined);
+        }
+
+        await sandbox.wait(COMPUTER_NAVIGATE_SETTLE_MS);
+
+        return this.describeScreen(sandbox, `Launched ${app}`);
+      }
+
       case 'read_text': {
         return this.describeScreen(sandbox, 'Read the screen');
       }
@@ -336,6 +433,49 @@ export class E2BComputerDriver implements ComputerDriver {
           error: `unknown action`,
         };
       }
+    }
+  }
+
+  private async ensureLauncherRunning(sandbox: Sandbox): Promise<void> {
+    const launcherCdpUp = await this.isPortReachable(
+      sandbox,
+      LAUNCHER_CDP_PORT,
+    );
+
+    if (launcherCdpUp) {
+      return;
+    }
+
+    await sandbox.commands
+      .run(
+        `(setsid gtk-launch ${LAUNCHER_APP} >/tmp/computer-launch.log 2>&1 &); echo launched`,
+        { timeoutMs: 10_000 },
+      )
+      .catch(() => undefined);
+
+    await sandbox.commands
+      .run(
+        `for attempt in $(seq 1 40); do ` +
+          `curl -s --max-time 2 http://127.0.0.1:${LAUNCHER_CDP_PORT}/json/version ` +
+          '>/dev/null 2>&1 && exit 0; sleep 1; done; exit 1',
+        { timeoutMs: 60_000 },
+      )
+      .catch(() => undefined);
+  }
+
+  private async isPortReachable(
+    sandbox: Sandbox,
+    port: number,
+  ): Promise<boolean> {
+    try {
+      const execution = await sandbox.commands.run(
+        `curl -s --max-time 3 http://127.0.0.1:${port}/json/version`,
+        { timeoutMs: 8_000 },
+      );
+
+      return (execution.stdout ?? '').includes('Browser');
+    } catch {
+      return false;
     }
   }
 
@@ -358,13 +498,16 @@ export class E2BComputerDriver implements ComputerDriver {
     sandbox: Sandbox,
     expression: string,
   ): Promise<{ value?: string; error?: string }> {
+    const port = (await isLauncherWindowActive(sandbox))
+      ? LAUNCHER_CDP_PORT
+      : CHROME_CDP_PORT;
     const script = `
 import json
 import sys
 import urllib.request
 
 try:
-    targets = json.load(urllib.request.urlopen("http://127.0.0.1:${CHROME_CDP_PORT}/json", timeout=5))
+    targets = json.load(urllib.request.urlopen("http://127.0.0.1:${port}/json", timeout=5))
 except Exception as error:
     print("CDP_UNAVAILABLE:" + str(error)[:200])
     sys.exit(0)
@@ -374,7 +517,26 @@ if not pages:
     print("CDP_NO_PAGE")
     sys.exit(0)
 
+# Extensions can open their own tabs, so the first page in the target list is
+# not necessarily the one in front. Match the active window title instead.
+active_title = ""
+try:
+    import subprocess
+    active_title = subprocess.check_output(
+        ["xdotool", "getactivewindow", "getwindowname"],
+        stderr=subprocess.DEVNULL,
+        timeout=5,
+    ).decode("utf-8", "ignore").strip()
+except Exception:
+    pass
+
 page = pages[0]
+if active_title:
+    for candidate in pages:
+        title = candidate.get("title") or ""
+        if title and active_title.startswith(title):
+            page = candidate
+            break
 
 try:
     import websocket
@@ -502,10 +664,13 @@ except Exception as error:
       ? [await this.takeScreenshot(sandbox)]
       : [];
 
+    const launcherActive = await isLauncherWindowActive(sandbox);
     const textNote = screen.text
       ? undefined
       : screen.reason === 'cdp_unavailable'
-        ? 'Screen text unavailable: the browser was not started with remote debugging. Use screenshot to see the page.'
+        ? launcherActive
+          ? 'Screen text unavailable: the launcher was not started with remote debugging. Use screenshot to see the page.'
+          : 'Screen text unavailable: the browser was not started with remote debugging. Use screenshot to see the page.'
         : 'Screen text unavailable. Use screenshot to see the page.';
 
     return {

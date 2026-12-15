@@ -330,7 +330,7 @@ export class ToolCallingAgents {
       console.log('Function Called: candidateJob', candidateJob);
       console.log('Function Called: chatControl', chatControl);
       console.log('Function Called: apiToken', apiToken);
-      await new ToolCallsProcessing(
+      const result = await new ToolCallsProcessing(
         this.workspaceQueryService,
         this.staticGraphQLService,
         this.workspaceMemberUnipileService,
@@ -339,11 +339,13 @@ export class ToolCallingAgents {
         'Function Called:  candidateProfileDataNodeObj:any',
         candidate,
       );
+
+      return result;
     } catch (error) {
       console.log('Error in shareJD:', error);
-    }
 
-    return 'Shared the JD with the candidate and updated the database.';
+      return 'Could not share the JD. Tell the recruiter it failed.';
+    }
   }
 
   async updateCandidateProfile(

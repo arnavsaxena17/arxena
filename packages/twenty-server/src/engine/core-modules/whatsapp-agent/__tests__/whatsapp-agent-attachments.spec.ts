@@ -65,6 +65,7 @@ describe('WhatsappAgentService inbound attachments', () => {
       userWorkspaceRepository as never,
       workspaceRepository as never,
       {} as never,
+      {} as never,
     ) as never as {
       handleInbound: (value: { messages: unknown[] }) => Promise<void>;
       waitForReply: jest.Mock;

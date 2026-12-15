@@ -14,6 +14,7 @@ export const ComputerToolInputZodSchema = z.object({
       'wait',
       'exec',
       'eval',
+      'launch',
     ])
     .describe(
       'What to do on the desktop. read_text returns the visible text of the frontmost window and costs far fewer tokens than screenshot, so read before you screenshot. eval runs JavaScript in the page and is far more reliable than guessing click coordinates; prefer it for finding and clicking elements. exec runs a shell command in the sandbox, for installing software or inspecting files.',
@@ -63,6 +64,12 @@ export const ComputerToolInputZodSchema = z.object({
     .optional()
     .describe(
       "Required for action=eval. A JavaScript expression evaluated in the frontmost page, with the result returned as JSON. Use it to inspect the DOM and to click or fill elements by selector, e.g. \"(() => { const b = [...document.querySelectorAll('button')].find(x => /Log in/i.test(x.innerText)); b.click(); return 'clicked'; })()\".",
+    ),
+  app: z
+    .string()
+    .optional()
+    .describe(
+      'Required for action=launch. The application to start on the desktop, e.g. "naukri-launcher" or "google-chrome".',
     ),
   loadingMessage: z
     .string()

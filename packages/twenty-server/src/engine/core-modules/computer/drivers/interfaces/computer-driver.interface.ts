@@ -9,7 +9,8 @@ export type ComputerAction =
   | 'screenshot'
   | 'wait'
   | 'exec'
-  | 'eval';
+  | 'eval'
+  | 'launch';
 
 export type ComputerActionRequest = {
   action: ComputerAction;
@@ -24,6 +25,8 @@ export type ComputerActionRequest = {
   command?: string;
   // JavaScript expression for action=eval, run in the frontmost page
   expression?: string;
+  // Application name for action=launch, e.g. "naukri-launcher"
+  app?: string;
 };
 
 export type ComputerOutputFile = {

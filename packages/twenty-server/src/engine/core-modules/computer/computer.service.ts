@@ -43,6 +43,10 @@ export class ComputerService {
       apiKey,
       timeoutMs: this.twentyConfigService.get('COMPUTER_TIMEOUT_MS'),
       idleTimeoutMs: this.twentyConfigService.get('COMPUTER_IDLE_TIMEOUT_MS'),
+      chromeExtensionIds: this.twentyConfigService.get(
+        'COMPUTER_CHROME_EXTENSION_IDS',
+      ),
+      template: this.twentyConfigService.get('COMPUTER_E2B_TEMPLATE'),
     });
 
     return this.driver;

@@ -37,6 +37,7 @@ describe('WhatsappAgentService.waitForReply', () => {
       {} as never,
       {} as never,
       { query } as never,
+      {} as never,
     ) as never as { waitForReply: WaitForReply };
 
   const queryFor = ({
@@ -47,7 +48,11 @@ describe('WhatsappAgentService.waitForReply', () => {
   }: {
     activeStreamId: string | null;
     pendingToolCallId: string | null;
-    parts: Array<{ type: string; textContent: string | null }>;
+    parts: Array<{
+      type: string;
+      textContent: string | null;
+      toolOutput?: unknown;
+    }>;
     pendingPartType?: 'ask_question' | 'propose_tool_call';
   }) =>
     jest.fn(async (sql: string, params?: unknown[]) => {
@@ -55,9 +60,9 @@ describe('WhatsappAgentService.waitForReply', () => {
         return [{ activeStreamId }];
       }
 
-      // Checked before agentMessagePart: the pending-question lookup also
-      // selects from that table.
-      if (sql.includes('"toolOutput"')) {
+      // The pending-question lookup selects from agentMessagePart too, so it
+      // is identified by its toolCallId filter rather than the table name.
+      if (sql.includes('"toolCallId"')) {
         const typePattern = (params?.[1] as string | undefined) ?? '';
 
         if (typePattern.includes('propose_tool_call')) {
@@ -139,7 +144,60 @@ describe('WhatsappAgentService.waitForReply', () => {
 
     const outcome = await runPoller(service);
 
-    expect(outcome).toEqual({ kind: 'reply', text: 'Here is the profile.' });
+    expect(outcome).toEqual({
+      kind: 'reply',
+      text: 'Here is the profile.',
+      files: [],
+    });
+  });
+
+  // A screenshot the computer tool took is an image file in the tool result.
+  // The model saw it; the recruiter on WhatsApp should get it too.
+  it('returns screenshots from computer tool results with the reply', async () => {
+    const service = buildService(
+      queryFor({
+        activeStreamId: null,
+        pendingToolCallId: null,
+        parts: [
+          {
+            type: 'tool-execute_tool',
+            textContent: null,
+            toolOutput: {
+              success: true,
+              result: {
+                files: [
+                  {
+                    fileId: 'file-1',
+                    filename: 'screen-1.png',
+                    mimeType: 'image/png',
+                  },
+                  {
+                    fileId: 'file-2',
+                    filename: 'report.pdf',
+                    mimeType: 'application/pdf',
+                  },
+                ],
+              },
+            },
+          },
+          { type: 'text', textContent: 'Here is the page.' },
+        ],
+      }),
+    );
+
+    const outcome = await runPoller(service);
+
+    expect(outcome).toEqual({
+      kind: 'reply',
+      text: 'Here is the page.',
+      files: [
+        {
+          fileId: 'file-1',
+          filename: 'screen-1.png',
+          mimeType: 'image/png',
+        },
+      ],
+    });
   });
 
   // A proposed call parks the thread the same way a question does. Without a

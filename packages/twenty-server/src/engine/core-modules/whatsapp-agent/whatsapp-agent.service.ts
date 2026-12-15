@@ -5,6 +5,9 @@ import { randomUUID } from 'crypto';
 import { appendFileSync } from 'fs';
 import { DataSource, Repository } from 'typeorm';
 
+import { FileFolder } from 'twenty-shared/types';
+
+import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
@@ -37,6 +40,7 @@ import {
   buildProposalDecision,
   buildProjectReply,
   errorMessage,
+  extractImageFilesFromToolOutput,
   extractMedia,
   extractText,
   formatForWhatsapp,
@@ -46,6 +50,7 @@ import {
   stripRecordReferences,
   type WhatsappInboundMedia,
   type WhatsappInboundMessage,
+  type WhatsappReplyFile,
 } from './utils/whatsapp-agent-reply.util';
 import {
   buildWhatsappSignupUrl,
@@ -87,13 +92,18 @@ type StoredToolOutput = { result?: { question?: AskQuestionItem } } | null;
 // What the poller found: a finished reply, a question the turn parked on, a
 // deliberate pause, or a timeout
 type ReplyOutcome =
-  | { kind: 'reply'; text: string }
+  | { kind: 'reply'; text: string; files: WhatsappReplyFile[] }
   // text is the rendered question, ready to send as plain text
-  | { kind: 'question'; text: string }
+  | { kind: 'question'; text: string; files: WhatsappReplyFile[] }
   // text is the rendered proposal, ready to send as plain text
-  | { kind: 'proposal'; text: string }
+  | { kind: 'proposal'; text: string; files: WhatsappReplyFile[] }
   // text is whatever the model wrote alongside the wait call, if anything
-  | { kind: 'waiting'; resumeAt: Date; text: string | null }
+  | {
+      kind: 'waiting';
+      resumeAt: Date;
+      text: string | null;
+      files: WhatsappReplyFile[];
+    }
   | { kind: 'timeout' };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -129,6 +139,7 @@ export class WhatsappAgentService {
     private readonly workspaceRepository: Repository<WorkspaceEntity>,
     @InjectDataSource()
     private readonly dataSource: DataSource,
+    private readonly fileService: FileService,
   ) {}
 
   isAgentNumber(phoneNumberId?: string): boolean {
@@ -448,6 +459,7 @@ export class WhatsappAgentService {
         await this.deliverReply({
           ...deliveryTarget,
           text: answeredReply.text,
+          files: answeredReply.files,
         });
       }
 
@@ -455,6 +467,7 @@ export class WhatsappAgentService {
         await this.deliverReply({
           ...deliveryTarget,
           text: answeredReply.text,
+          files: answeredReply.files,
           isPlainText: true,
         });
       }
@@ -511,6 +524,7 @@ export class WhatsappAgentService {
         await this.deliverReply({
           ...deliveryTarget,
           text: proposalReply.text,
+          files: proposalReply.files,
         });
 
         return;
@@ -520,6 +534,7 @@ export class WhatsappAgentService {
         await this.deliverReply({
           ...deliveryTarget,
           text: proposalReply.text,
+          files: proposalReply.files,
           isPlainText: true,
         });
 
@@ -575,6 +590,7 @@ export class WhatsappAgentService {
       await this.deliverReply({
         ...deliveryTarget,
         text: reply.text,
+        files: reply.files,
         isPlainText: true,
       });
 
@@ -584,8 +600,12 @@ export class WhatsappAgentService {
     if (reply.kind === 'waiting') {
       // The agent is deliberately paused. Send whatever it wrote alongside the
       // wait call; the resume job sends the real reply when the wait ends.
-      if (isNonEmpty(reply.text)) {
-        await this.deliverReply({ ...deliveryTarget, text: reply.text });
+      if (isNonEmpty(reply.text) || reply.files.length > 0) {
+        await this.deliverReply({
+          ...deliveryTarget,
+          text: reply.text ?? '',
+          files: reply.files,
+        });
       }
 
       return;
@@ -604,7 +624,11 @@ export class WhatsappAgentService {
       return;
     }
 
-    await this.deliverReply({ ...deliveryTarget, text: reply.text });
+    await this.deliverReply({
+      ...deliveryTarget,
+      text: reply.text,
+      files: reply.files,
+    });
   }
 
   private async handleCommand({
@@ -787,7 +811,7 @@ export class WhatsappAgentService {
 
     if (reply.kind === 'waiting') {
       // The turn paused on a wait; the resume job delivers the real reply.
-      if (isNonEmpty(reply.text)) {
+      if (isNonEmpty(reply.text) || reply.files.length > 0) {
         await this.deliverProactive({
           userWorkspace,
           to: boundPhone,
@@ -804,11 +828,12 @@ export class WhatsappAgentService {
           threadId,
           replyToMessageId,
           routedBy,
-          text: reply.text,
+          text: reply.text ?? '',
+          files: reply.files,
         });
       }
 
-      return { delivered: isNonEmpty(reply.text) };
+      return { delivered: isNonEmpty(reply.text) || reply.files.length > 0 };
     }
 
     await this.deliverProactive({
@@ -828,6 +853,7 @@ export class WhatsappAgentService {
       replyToMessageId,
       routedBy,
       text: reply.text,
+      files: reply.files,
       isPlainText: reply.kind === 'question' || reply.kind === 'proposal',
     });
 
@@ -874,7 +900,7 @@ export class WhatsappAgentService {
     if (reply.kind === 'waiting') {
       // The resumed turn paused again: send its own line if it wrote one, and
       // let the next resume deliver the real reply.
-      if (isNonEmpty(reply.text)) {
+      if (isNonEmpty(reply.text) || reply.files.length > 0) {
         await this.deliverProactive({
           userWorkspace,
           to: boundPhone,
@@ -891,11 +917,12 @@ export class WhatsappAgentService {
           threadId,
           replyToMessageId: null,
           routedBy: 'agent',
-          text: reply.text,
+          text: reply.text ?? '',
+          files: reply.files,
         });
       }
 
-      return { delivered: isNonEmpty(reply.text) };
+      return { delivered: isNonEmpty(reply.text) || reply.files.length > 0 };
     }
 
     // A question is a reply too: the agent asking the recruiter to approve a
@@ -926,6 +953,7 @@ export class WhatsappAgentService {
       replyToMessageId: null,
       routedBy: 'agent',
       text: reply.text,
+      files: reply.files,
       isPlainText: reply.kind !== 'reply',
     });
 
@@ -1013,6 +1041,7 @@ export class WhatsappAgentService {
       replyToMessageId: null,
       routedBy: 'agent',
       text: reply.text,
+      files: reply.files,
     });
 
     return { delivered: true };
@@ -1196,11 +1225,13 @@ export class WhatsappAgentService {
     replyToMessageId,
     routedBy,
     text,
+    files = [],
     isPlainText = false,
     useProjectReply = true,
   }: DeliveryTarget & {
     userWorkspace: UserWorkspaceEntity;
     text: string;
+    files?: WhatsappReplyFile[];
     isPlainText?: boolean;
     useProjectReply?: boolean;
   }): Promise<boolean> {
@@ -1215,6 +1246,7 @@ export class WhatsappAgentService {
           replyToMessageId,
           routedBy,
           text,
+          files,
           isPlainText,
         });
       } else {
@@ -1449,24 +1481,38 @@ export class WhatsappAgentService {
         const pendingResumeAt = await this.getPendingWaitResumeAt(threadId);
 
         if (pendingResumeAt) {
-          return { kind: 'waiting', resumeAt: pendingResumeAt, text: null };
+          return {
+            kind: 'waiting',
+            resumeAt: pendingResumeAt,
+            text: null,
+            files: [],
+          };
         }
 
         continue;
       }
 
-      const parts: Array<{ type: string; textContent: string | null }> =
-        await this.dataSource.query(
-          `SELECT type, "textContent" FROM core."agentMessagePart"
-           WHERE "messageId" = $1 ORDER BY "orderIndex" ASC`,
-          [assistantRows[0].id],
-        );
+      const parts: Array<{
+        type: string;
+        textContent: string | null;
+        toolOutput: unknown;
+      }> = await this.dataSource.query(
+        `SELECT type, "textContent", "toolOutput" FROM core."agentMessagePart"
+         WHERE "messageId" = $1 ORDER BY "orderIndex" ASC`,
+        [assistantRows[0].id],
+      );
 
       const text = parts
         .filter((part) => part.type === 'text' && isNonEmpty(part.textContent))
         .map((part) => part.textContent as string)
         .join('\n\n')
         .trim();
+
+      // Screenshots the computer tool took during the turn. The model saw
+      // them as image parts; the recruiter on WhatsApp should see them too.
+      const files = parts
+        .filter((part) => part.type.startsWith('tool-'))
+        .flatMap((part) => extractImageFilesFromToolOutput(part.toolOutput));
 
       const streamDone = !isNonEmpty(threadRows[0]?.activeStreamId);
 
@@ -1482,6 +1528,7 @@ export class WhatsappAgentService {
           text: [text, renderPendingQuestionPrompt(pendingQuestion.questions)]
             .filter(isNonEmpty)
             .join('\n\n'),
+          files,
         };
       }
 
@@ -1496,11 +1543,12 @@ export class WhatsappAgentService {
           text: [text, renderPendingProposalPrompt(pendingProposal.proposal)]
             .filter(isNonEmpty)
             .join('\n\n'),
+          files,
         };
       }
 
-      if (isNonEmpty(text) && streamDone) {
-        return { kind: 'reply', text };
+      if ((isNonEmpty(text) || files.length > 0) && streamDone) {
+        return { kind: 'reply', text: text ?? '', files };
       }
 
       // The turn paused on a wait. If the model wrote a line alongside the
@@ -1513,6 +1561,7 @@ export class WhatsappAgentService {
           kind: 'waiting',
           resumeAt: pendingResumeAt,
           text: isNonEmpty(text) ? text : null,
+          files,
         };
       }
     }
@@ -1531,8 +1580,13 @@ export class WhatsappAgentService {
     replyToMessageId,
     routedBy,
     text,
+    files = [],
     isPlainText = false,
-  }: DeliveryTarget & { text: string; isPlainText?: boolean }): Promise<void> {
+  }: DeliveryTarget & {
+    text: string;
+    files?: WhatsappReplyFile[];
+    isPlainText?: boolean;
+  }): Promise<void> {
     // Record references are stripped on both paths: the plain-text path still
     // carries model prose (a question reply), not just our own strings.
     const formatted = isPlainText
@@ -1547,9 +1601,22 @@ export class WhatsappAgentService {
           .toString()
       : null;
 
-    await this.sendAndLog({
+    if (isNonEmpty(formatted)) {
+      await this.sendAndLog({
+        to,
+        body: buildProjectReply({ formatted, project, projectUrl }),
+        workspaceId: workspace.id,
+        recruiterId,
+        project,
+        threadId,
+        replyToMessageId,
+        routedBy,
+      });
+    }
+
+    await this.sendReplyFiles({
       to,
-      body: buildProjectReply({ formatted, project, projectUrl }),
+      files,
       workspaceId: workspace.id,
       recruiterId,
       project,
@@ -1557,6 +1624,73 @@ export class WhatsappAgentService {
       replyToMessageId,
       routedBy,
     });
+  }
+
+  // Screenshots the computer tool took are AgentChat files. They go out as
+  // WhatsApp images after the text, so the recruiter sees what the agent saw.
+  private async sendReplyFiles({
+    to,
+    files,
+    workspaceId,
+    recruiterId,
+    project,
+    threadId,
+    replyToMessageId,
+    routedBy,
+  }: {
+    to: string;
+    files: WhatsappReplyFile[];
+    workspaceId: string;
+    recruiterId: string | null;
+    project: ProjectSummary | null;
+    threadId: string | null;
+    replyToMessageId: string | null;
+    routedBy: AgentMessageRoute;
+  }): Promise<void> {
+    for (const file of files) {
+      try {
+        const content = await this.fileService.getFileContentById({
+          fileId: file.fileId,
+          workspaceId,
+          fileFolder: FileFolder.AgentChat,
+        });
+
+        if (!content) {
+          this.logger.warn(
+            `WhatsApp reply file ${file.fileId} could not be loaded`,
+          );
+          continue;
+        }
+
+        const sent = await this.whatsappCloudSenderService.sendMedia({
+          to,
+          kind: 'image',
+          buffer: content.buffer,
+          filename: file.filename,
+          mimeType: content.mimeType || file.mimeType,
+        });
+
+        if (!sent) {
+          continue;
+        }
+
+        await this.agentMessageLogService.log({
+          workspaceId,
+          direction: 'out',
+          recruiterId,
+          projectId: project?.id ?? null,
+          phoneFrom: this.agentDisplayPhone,
+          phoneTo: `+${to.replace(/\D/g, '')}`,
+          text: `[image: ${file.filename}]`,
+          externalMessageId: sent.messageId,
+          messageObj: { threadId, replyToMessageId, routedBy },
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Failed to send WhatsApp reply file ${file.filename}: ${errorMessage(error)}`,
+        );
+      }
+    }
   }
 
   private async sendAndLog({
