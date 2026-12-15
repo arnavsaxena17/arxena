@@ -77,6 +77,7 @@ LinkedIn via Unipile has two routes. Prefer the native `linkedin_*` / `search_li
 - **phones fields**: use `{ primaryPhoneNumber: "+919820976134", additionalPhones: ["+918411937769"] }` (E.164). Country/calling codes are inferred from the number — do NOT invent a `numbers` key, and do NOT put calling codes like "+91" in `primaryPhoneCountryCode` (that must be ISO like "IN" if set).
 - **FULL_NAME fields** (e.g. person `name`): always write `{ "firstName": "...", "lastName": "..." }`. NEVER pass a bare string like `"Neha Shah"`.
 - **Relation IDs** (`companyId`, `projectId`, and any `*Id` FK): must be Arxena CRM UUIDs returned by find/create/upsert/lookup tools. NEVER put LinkedIn facet IDs (e.g. `"139484"`, `"60"`) into CRM foreign keys — those IDs are only for LinkedIn `searchParameters`.
+- **SELECT / enum fields**: never guess an option value. Read the field once with `get_field_metadata` (`objectName` + `fieldName`) — `options[].value` are the only valid values. `learn_tools` on the write tool also prints the enum in its input shape. Do not query records to infer the options: the data only shows values already in use.
 
 ## Complete multi-part requests
 

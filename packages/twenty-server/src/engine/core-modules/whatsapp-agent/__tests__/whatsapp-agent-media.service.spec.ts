@@ -62,7 +62,7 @@ describe('WhatsappAgentMediaService', () => {
       });
       expect(axiosMock.get).toHaveBeenNthCalledWith(
         1,
-        'https://graph.facebook.com/v21.0/1135690179465351',
+        'https://graph.facebook.com/v27.0/1135690179465351',
         expect.objectContaining({
           headers: { Authorization: 'Bearer fb-token' },
         }),

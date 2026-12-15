@@ -7,6 +7,11 @@
 // expects. The sender fills those parameters from a context object, so the
 // registry never holds candidate data.
 
+import {
+  resolveCandidateSourceLabel,
+  type CandidateSource,
+} from 'twenty-shared/arx';
+
 // Every value a template body can reference. The sender builds this once per
 // send; a registry entry names the keys it needs, in order.
 export type WhatsappTemplateContext = {
@@ -21,11 +26,14 @@ export type WhatsappTemplateContext = {
   jobCode: string;
   companyName: string;
   descriptionOneliner: string;
-  candidateSource: string;
+  candidateSource: CandidateSource | '';
   videoInterviewLink: string;
   discussionDate: string;
   nextStep: string;
   availableDate: string;
+  dayText: string;
+  meetingWeekdayDate: string;
+  meetingShortDate: string;
 };
 
 export type WhatsappTemplateParamKey = keyof WhatsappTemplateContext;
@@ -34,7 +42,9 @@ export type WhatsappTemplateParamKey = keyof WhatsappTemplateContext;
 // because a few legacy templates expect a decorated value ("a Senior Engineer",
 // "Naukri") rather than the raw field.
 export type WhatsappTemplateParam = {
-  key: WhatsappTemplateParamKey;
+  key?: WhatsappTemplateParamKey;
+  // Fixed approved copy that is not candidate data
+  literal?: string;
   // Applied to the resolved value before it is sent
   transform?: (value: string, context: WhatsappTemplateContext) => string;
   // Sent when the resolved value is empty; Meta rejects an empty parameter
@@ -66,43 +76,40 @@ export type WhatsappTemplateRegistryEntry = {
   params: WhatsappTemplateParam[];
 };
 
-const HIRING_SOURCE_LABELS: Record<string, string> = {
-  hiring_naukri: 'Naukri',
-  resdex_naukri: 'Naukri',
-  hiring_resdex: 'Naukri',
-  linkedin_premium: 'LinkedIn',
-  apna: 'Apna',
-};
-
 // The legacy templates send "a <job title>"; keep that so existing approved
 // copy still reads correctly.
 const withArticle = (value: string): string =>
   value.trim().length === 0 ? ' ' : `a ${value.trim()}`;
 
-const asHiringSource = (value: string): string =>
-  HIRING_SOURCE_LABELS[value.trim()] ?? value.trim();
-
 const SPACE = ' ';
 
+const candidateSourceParam: WhatsappTemplateParam = {
+  key: 'candidateSource',
+  transform: (value) => resolveCandidateSourceLabel(value),
+  fallback: SPACE,
+};
+
+const dayTextParam: WhatsappTemplateParam = {
+  key: 'dayText',
+  fallback: SPACE,
+};
+
+const recruiterIntroParams: WhatsappTemplateParam[] = [
+  { key: 'candidateFirstName', fallback: SPACE },
+  { key: 'recruiterName', fallback: SPACE },
+  { key: 'recruiterJobTitle', fallback: SPACE },
+  { key: 'recruiterCompanyName', fallback: SPACE },
+  { key: 'recruiterCompanyDescription', fallback: SPACE },
+];
+
+const application03EightParams: WhatsappTemplateParam[] = [
+  ...recruiterIntroParams,
+  { key: 'jobPositionName', fallback: SPACE },
+  { key: 'companyName', fallback: SPACE },
+  { key: 'jobLocation', fallback: SPACE },
+];
+
 export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
-  {
-    name: 'application03',
-    purpose: 'first_contact',
-    description:
-      'Introduces the recruiter and the role to a candidate who has not replied yet.',
-    whenToUse:
-      'The candidate has never replied, or the conversation needs to restart with a full introduction of the recruiter and the role.',
-    params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'recruiterName', fallback: SPACE },
-      { key: 'recruiterJobTitle', fallback: SPACE },
-      { key: 'recruiterCompanyName', fallback: SPACE },
-      { key: 'recruiterCompanyDescription', fallback: SPACE },
-      { key: 'jobPositionName', fallback: SPACE },
-      { key: 'descriptionOneliner', fallback: SPACE },
-      { key: 'jobLocation', fallback: SPACE },
-    ],
-  },
   {
     name: 'application03_any_source_passive_chat_any',
     purpose: 'reengagement',
@@ -111,15 +118,12 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     whenToUse:
       'The 24h window closed and the candidate came from a job board or LinkedIn. This is the default re-engagement template.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'recruiterName', fallback: SPACE },
-      { key: 'recruiterJobTitle', fallback: SPACE },
-      { key: 'recruiterCompanyName', fallback: SPACE },
-      { key: 'recruiterCompanyDescription', fallback: SPACE },
+      ...recruiterIntroParams,
       { key: 'jobPositionName', transform: withArticle, fallback: SPACE },
-      { key: 'descriptionOneliner', fallback: SPACE },
+      { key: 'companyName', fallback: SPACE },
       { key: 'jobLocation', fallback: SPACE },
-      { key: 'candidateSource', transform: asHiringSource, fallback: SPACE },
+      candidateSourceParam,
+      dayTextParam,
     ],
   },
   {
@@ -130,30 +134,71 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     whenToUse:
       'The 24h window closed and the role is with a named client company the candidate would recognise.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'recruiterName', fallback: SPACE },
-      { key: 'recruiterJobTitle', fallback: SPACE },
-      { key: 'recruiterCompanyName', fallback: SPACE },
-      { key: 'recruiterCompanyDescription', fallback: SPACE },
-      { key: 'jobPositionName', transform: withArticle, fallback: SPACE },
+      ...recruiterIntroParams,
+      { key: 'jobPositionName', fallback: SPACE },
       { key: 'companyName', fallback: SPACE },
       { key: 'jobLocation', fallback: SPACE },
-      { key: 'candidateSource', transform: asHiringSource, fallback: SPACE },
+      candidateSourceParam,
+      dayTextParam,
     ],
   },
   {
-    name: 'follow_up',
-    purpose: 'follow_up',
+    name: 'application03_chat_tomorrow',
+    purpose: 'first_contact',
     description:
-      'Nudges a candidate who went quiet, referencing the last discussion and the next step.',
+      'Introduces the recruiter and the role to a candidate sourced from Naukri, asking for a call tomorrow.',
     whenToUse:
-      'The candidate replied earlier and then stopped, and there is a concrete next step to remind them about.',
+      'The candidate has never replied and was sourced from Naukri.',
+    params: application03EightParams,
+  },
+  {
+    name: 'application03_linkedin_chat_tomorrow',
+    purpose: 'first_contact',
+    description:
+      'Introduces the recruiter and the role to a candidate sourced from LinkedIn, asking for a call tomorrow.',
+    whenToUse:
+      'The candidate has never replied and was sourced from LinkedIn.',
+    params: application03EightParams,
+  },
+  {
+    name: 'application03_naukri_passive_chat_tomorrow',
+    purpose: 'reengagement',
+    description:
+      'Re-opens a conversation with a Naukri candidate, asking for a call tomorrow.',
+    whenToUse:
+      'The 24h window closed and the candidate was sourced from Naukri.',
+    params: application03EightParams,
+  },
+  {
+    name: 'startchat',
+    purpose: 'first_contact',
+    description:
+      'Introduces the recruiter, the role and the hiring company to a candidate who has not replied yet.',
+    whenToUse:
+      'The candidate has never replied and the role is with a named client company.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'discussionDate', fallback: 'earlier' },
-      { key: 'nextStep', fallback: 'next steps' },
-      { key: 'availableDate', fallback: 'tomorrow for a quick chat?' },
-      { key: 'recruiterName', fallback: SPACE },
+      ...recruiterIntroParams,
+      candidateSourceParam,
+      { key: 'jobPositionName', fallback: SPACE },
+      { key: 'companyName', fallback: SPACE },
+      { key: 'jobLocation', fallback: SPACE },
+    ],
+  },
+  {
+    name: 'generic_all_fields',
+    purpose: 'reengagement',
+    description:
+      'Re-opens a conversation with the recruiter, role, company, hiring source and day.',
+    whenToUse:
+      'The 24h window closed and the message needs the full set of role and source details.',
+    params: [
+      ...recruiterIntroParams,
+      { key: 'jobPositionName', transform: withArticle, fallback: SPACE },
+      { key: 'companyName', fallback: SPACE },
+      { key: 'jobLocation', fallback: SPACE },
+      candidateSourceParam,
+      dayTextParam,
+      { literal: 'got your resume previously', fallback: SPACE },
     ],
   },
   {
@@ -163,45 +208,151 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
       'Shares the video interview link and the time it takes, without a button.',
     whenToUse:
       'The candidate needs the video interview link again after the window closed.',
-    // The approved copy fixes the duration and question count; only the name
-    // and link are dynamic.
     params: [
       { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'discussionDate', fallback: '15 minute' },
+      { literal: '15 minute', fallback: SPACE },
       { key: 'videoInterviewLink', fallback: SPACE },
-      { key: 'nextStep', fallback: 'out time' },
-      { key: 'availableDate', fallback: '3-4' },
-      { key: 'jobCode', fallback: '48 hours' },
-      { key: 'jobPositionName', fallback: 'record' },
+      { literal: 'out time', fallback: SPACE },
+      { literal: 'our 3-4', fallback: SPACE },
+      { literal: '48 hours', fallback: SPACE },
+      { literal: 'record', fallback: SPACE },
+    ],
+  },
+  {
+    name: 'share_video_interview_link_direct',
+    purpose: 'video_interview',
+    description:
+      'Shares the video interview link directly, without the application preamble.',
+    whenToUse:
+      'The candidate needs the video interview link and the window has closed.',
+    params: [
+      { key: 'candidateFirstName', fallback: SPACE },
+      { literal: '15 minute', fallback: SPACE },
+      { key: 'videoInterviewLink', fallback: SPACE },
+      { literal: '15-20 minutes', fallback: SPACE },
+      { literal: '3-4', fallback: SPACE },
     ],
   },
   {
     name: 'walkin_meeting_scheduling',
     purpose: 'meeting_scheduling',
     description:
-      'Offers interview slots and asks the candidate to pick one.',
+      'Offers an in-person interview slot and asks the candidate to confirm the visit.',
     whenToUse:
-      'The candidate needs to be re-engaged to book an interview slot.',
-    // The approved copy hardcodes the time and venue; only the name is dynamic.
+      'The candidate needs to be re-engaged to book an in-person interview slot.',
     params: [
       { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'discussionDate', fallback: '11AM' },
-      { key: 'availableDate', fallback: 'tomorrow' },
-      { key: 'jobLocation', fallback: SPACE },
+      { literal: '11AM', fallback: SPACE },
+      { key: 'meetingWeekdayDate', fallback: SPACE },
+      { key: 'jobLocation', fallback: 'Kharadi, Pune' },
+      { key: 'meetingShortDate', fallback: SPACE },
     ],
   },
   {
-    name: 'rejection_template',
-    purpose: 'rejection',
-    description: 'Closes the conversation politely when the candidate is not a fit.',
+    name: 'in_person_meeting_scheduling',
+    purpose: 'meeting_scheduling',
+    description:
+      'Schedules an in-person meeting with the client at a time and location.',
     whenToUse:
-      'The candidate is being rejected and the window has closed, so the news must go out as a template.',
-    // The approved copy fixes the middle two parameters; only the name is dynamic.
+      'The candidate has agreed to an in-person meeting and needs the slot confirmed.',
     params: [
       { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'descriptionOneliner', fallback: 'your profile discussed last week' },
-      { key: 'nextStep', fallback: 'internally' },
-      { key: 'jobPositionName', fallback: "believe that your profile won't be a good fit" },
+      { literal: '3PM', fallback: SPACE },
+      { key: 'jobLocation', fallback: 'Worli, Mumbai' },
+      { key: 'meetingShortDate', fallback: SPACE },
+    ],
+  },
+  {
+    name: 'client_interview_scheduling',
+    purpose: 'meeting_scheduling',
+    description:
+      'Schedules a client interview and names the interviewer.',
+    whenToUse:
+      'The candidate needs a client interview slot confirmed.',
+    params: [
+      { key: 'candidateFirstName', fallback: SPACE },
+      { key: 'availableDate', fallback: SPACE },
+      { key: 'nextStep', fallback: SPACE },
+    ],
+  },
+  {
+    name: 'follow_up_interview_scheduling',
+    purpose: 'follow_up',
+    description:
+      'Nudges a candidate to confirm attendance for an interview scheduled for tomorrow.',
+    whenToUse:
+      'The candidate has an interview tomorrow and has not confirmed attendance.',
+    params: [],
+  },
+  {
+    name: 'check_interest',
+    purpose: 'follow_up',
+    description: 'Asks the candidate whether they are still interested in the role.',
+    whenToUse:
+      'The candidate went quiet and a short interest check is enough.',
+    params: [{ key: 'candidateFirstName', fallback: SPACE }],
+  },
+  {
+    name: 'check_interest_in_role',
+    purpose: 'follow_up',
+    description:
+      'Asks the candidate whether they want to join the hiring company.',
+    whenToUse:
+      'The candidate went quiet after learning which company the role is with.',
+    params: [
+      { key: 'candidateFirstName', fallback: SPACE },
+      { key: 'companyName', fallback: SPACE },
+    ],
+  },
+  {
+    name: 'check_timeframe',
+    purpose: 'follow_up',
+    description: 'Asks the candidate when they can complete the next step.',
+    whenToUse:
+      'The candidate went quiet and there is a concrete next step with a deadline.',
+    params: [
+      { key: 'candidateFirstName', fallback: SPACE },
+      { key: 'nextStep', fallback: SPACE },
+      { key: 'availableDate', fallback: SPACE },
+    ],
+  },
+  {
+    name: 'ask_references',
+    purpose: 'follow_up',
+    description:
+      'Asks a candidate who is not a fit for the role for referrals.',
+    whenToUse:
+      'The candidate is not a fit for the role but may know someone who is.',
+    params: [
+      { key: 'candidateFirstName', fallback: SPACE },
+      { key: 'jobPositionName', fallback: SPACE },
+      { key: 'companyName', fallback: SPACE },
+    ],
+  },
+  {
+    name: 'ask_references_interested_candidate',
+    purpose: 'follow_up',
+    description:
+      'Asks an interested candidate for referrals for the same role.',
+    whenToUse:
+      'The candidate is interested but may also know other good candidates.',
+    params: [
+      { key: 'candidateFirstName', fallback: SPACE },
+      { key: 'jobPositionName', fallback: SPACE },
+      { key: 'companyName', fallback: SPACE },
+    ],
+  },
+  {
+    name: 'thank_candidate_application',
+    purpose: 'first_contact',
+    description:
+      'Acknowledges a candidate application and says it is under review.',
+    whenToUse:
+      'The candidate has just applied and needs an acknowledgement.',
+    params: [
+      { key: 'candidateFirstName', fallback: SPACE },
+      { key: 'jobPositionName', fallback: SPACE },
+      { key: 'companyName', fallback: SPACE },
     ],
   },
 ];
@@ -229,7 +380,13 @@ export const resolveTemplateParams = (
   context: WhatsappTemplateContext,
 ): string[] =>
   entry.params.map((param) => {
-    const raw = context[param.key] ?? '';
+    if (param.literal !== undefined) {
+      return param.literal.trim().length > 0
+        ? param.literal
+        : (param.fallback ?? SPACE);
+    }
+
+    const raw = param.key ? (context[param.key] ?? '') : '';
     const value = param.transform ? param.transform(raw, context) : raw;
     const trimmed = value.trim();
 

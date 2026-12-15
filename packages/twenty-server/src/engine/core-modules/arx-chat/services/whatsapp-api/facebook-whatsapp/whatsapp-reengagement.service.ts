@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-import { isCandidateFlagTrue } from 'twenty-shared/arx';
+import { isCandidateFlagTrue, toCandidateSource } from 'twenty-shared/arx';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
@@ -8,6 +8,7 @@ import { WhatsappRecruiterNotifierService } from 'src/engine/core-modules/arx-ch
 import { WhatsappTemplateSelectorService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-selector.service';
 import { WhatsappTemplateSenderService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-sender.service';
 import type { WhatsappTemplateContext } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
+import { buildWhatsappTemplateTimeContext } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-context.util';
 import {
   describeWhatsappSendFailure,
   type WhatsappSendFailure,
@@ -155,6 +156,8 @@ export class WhatsappReengagementService {
   ): WhatsappTemplateContext {
     const firstName = workspaceMember?.name?.firstName ?? '';
     const lastName = workspaceMember?.name?.lastName ?? '';
+    const { dayText, meetingWeekdayDate, meetingShortDate } =
+      buildWhatsappTemplateTimeContext();
 
     return {
       candidateFirstName: candidate?.name?.split(' ')[0] ?? '',
@@ -171,13 +174,16 @@ export class WhatsappReengagementService {
         candidateJob?.companyDetails ??
         candidateJob?.company?.descriptionOneliner ??
         '',
-      candidateSource: candidate?.source ?? '',
+      candidateSource: toCandidateSource(candidate?.source),
       videoInterviewLink:
         candidate?.videoInterview?.edges?.[0]?.node?.interviewLink
           ?.primaryLinkUrl ?? '',
       discussionDate: '',
       nextStep: '',
       availableDate: '',
+      dayText,
+      meetingWeekdayDate,
+      meetingShortDate,
     };
   }
 

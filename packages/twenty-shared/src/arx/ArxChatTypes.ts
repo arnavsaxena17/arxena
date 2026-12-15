@@ -2,6 +2,7 @@ import { CANDIDATE_CONVERSATION_STATUS_VALUES } from './candidateConversationSta
 import type { OtherFieldsRecord } from '../utils/otherFields';
 import type { WorkspaceMemberArxGraphqlNode } from '../utils/workspaceMemberArxGraphql';
 import type { CandidateFlags } from './candidateFlags';
+import type { CandidateSource } from './candidateSource';
 // Lightweight stubs so twenty-shared does not depend on openai/anthropic SDKs
 type OpenAI = unknown;
 type Anthropic = unknown;
@@ -1623,7 +1624,7 @@ export interface SendWhatsappUtilityMessageObjectType {
   template_name: string | '';
   recipient: string | '';
 
-  candidateSource: string;
+  candidateSource: CandidateSource | '';
   recruiterName: string | '';
   recruiterFirstName: string | '';
   candidateFirstName: string | '';
@@ -1687,7 +1688,7 @@ export interface InterviewLink {
 export interface CandidateNode {
   updatedAt: string | number | Date;
   videoInterview: videoInterview;
-  whatsappProvider: string | 'application03';
+  whatsappProvider: string | 'application03_any_source_passive_chat_any';
   // Display label (membership snapshot); identity name lives on people.name
   name: string;
   source?: string;
@@ -1717,7 +1718,7 @@ export interface CandidateNode {
 // export interface Candidate {
 //   updatedAt: string | number | Date;
 //   videoInterview: videoInterview;
-//   whatsappProvider: string | 'application03';
+//   whatsappProvider: string | 'application03_any_source_passive_chat_any';
 //   name: string;
 //   source?: string;
 //   campaign?: string;

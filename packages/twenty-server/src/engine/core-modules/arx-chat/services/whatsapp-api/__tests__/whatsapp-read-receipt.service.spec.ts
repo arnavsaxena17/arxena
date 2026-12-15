@@ -4,7 +4,7 @@ import { WhatsappReadReceiptService } from 'src/engine/core-modules/arx-chat/ser
 jest.mock(
   'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util',
   () => ({
-    DEFAULT_WHATSAPP_GRAPH_VERSION: 'v21.0',
+    DEFAULT_WHATSAPP_GRAPH_VERSION: 'v27.0',
     markWhatsappMessageAsRead: jest.fn(),
   }),
 );

@@ -73,7 +73,7 @@ const Button = styled.button`
 export const WhatsAppEmbeddedSignup: React.FC<WhatsAppEmbeddedSignupProps> = ({
   appId,
   configId,
-  graphApiVersion = 'v21.0',
+  graphApiVersion = 'v27.0',
   onSignupComplete,
   onSignupError,
   onSignupCancel

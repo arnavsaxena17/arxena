@@ -240,6 +240,20 @@ export {
   renderCandidateLaneEvent,
   buildCandidateLaneEventId,
 } from './candidateLaneEvent';
+export type {
+  CanonicalCandidateSource,
+  CandidateSource,
+} from './candidateSource';
+export {
+  CANDIDATE_SOURCE_CANONICAL_VALUES,
+  CANDIDATE_SOURCE_LEGACY_VALUES,
+  CANDIDATE_SOURCE_VALUES,
+  CANDIDATE_SOURCE_LABELS,
+  isCandidateSource,
+  isCanonicalCandidateSource,
+  toCandidateSource,
+  resolveCandidateSourceLabel,
+} from './candidateSource';
 export {
   cleanCompanyNameForDisplay,
   cleanPersonNameForDisplay,

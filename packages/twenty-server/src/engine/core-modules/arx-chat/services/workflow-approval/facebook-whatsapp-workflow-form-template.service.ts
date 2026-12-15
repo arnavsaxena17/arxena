@@ -1,7 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import axios, { type AxiosRequestConfig } from 'axios';
 
-import { postWhatsappMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+import {
+  DEFAULT_WHATSAPP_GRAPH_VERSION,
+  postWhatsappMessage,
+} from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 
 import { FacebookWhatsappWorkflowFormFlowService } from './facebook-whatsapp-workflow-form-flow.service';
 import {
@@ -24,8 +27,7 @@ import {
   type WorkflowFormTemplateKind,
 } from './workflow-form-template.registry';
 
-const GRAPH_API_VERSION = 'v21.0';
-const GRAPH_API_BASE = `https://graph.facebook.com/${GRAPH_API_VERSION}`;
+const GRAPH_API_BASE = `https://graph.facebook.com/${DEFAULT_WHATSAPP_GRAPH_VERSION}`;
 
 export type FacebookWhatsappCredentials = {
   apiToken: string;

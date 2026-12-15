@@ -5,6 +5,7 @@ export const RECRUITER_AGENT_TOOL_NAMES = [
   'start_candidate_stage',
   'stop_candidate_chats',
   'set_candidate_conversation_status',
+  'set_candidate_messaging_channel',
   'plan_hiring_funnel',
   'get_hiring_plan_progress',
   'answer_candidate_question',

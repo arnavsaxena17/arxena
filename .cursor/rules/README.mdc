@@ -11,6 +11,7 @@ This directory contains Twenty's development guidelines and best practices in th
 
 ### Core Guidelines
 - **architecture.mdc** - Project overview, technology stack, and infrastructure setup (Always Applied)
+- **arxena-recruiting-agent.mdc** - Arxena recruiting agent architecture: arx-chat, whatsapp-agent, recruiter-agent, sourcing stack (sources, query generation, title taxonomy, arxena-site), judge, skills, prompts, verified gotchas (Auto-attached to Arxena modules)
 - **ponytail.mdc** - Lazy senior dev mode: simplest solution that works, YAGNI, reuse before rewrite (Always Applied)
 - **port-workflows-catalog.mdc** - When porting workflows → `port/arxena-modules`, sweep for the same pattern in other files, then catalog in `docs/port-workflows-inventory.md` and `docs/port-front-migration-track.md` (Always Applied)
 - **nx-rules.mdc** - Nx workspace guidelines and best practices (Auto-attached to Nx files)

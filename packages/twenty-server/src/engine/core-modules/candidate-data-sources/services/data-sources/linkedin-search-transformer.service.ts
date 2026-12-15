@@ -742,7 +742,7 @@ export class LinkedInSearchTransformerService extends BaseDataSourceTransformerS
         videoInterview: { edges: [] },
         project: { id: projectId, name: jobName },
         people: { id: peopleId },
-        whatsappProvider: 'application03',
+        whatsappProvider: 'application03_any_source_passive_chat_any',
         input: '',
         remarks: '',
 

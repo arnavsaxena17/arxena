@@ -4,7 +4,7 @@ import { WhatsappCloudSenderService } from 'src/engine/core-modules/whatsapp-age
 jest.mock(
   'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util',
   () => ({
-    DEFAULT_WHATSAPP_GRAPH_VERSION: 'v20.0',
+    DEFAULT_WHATSAPP_GRAPH_VERSION: 'v27.0',
     postWhatsappMessage: jest.fn(),
   }),
 );

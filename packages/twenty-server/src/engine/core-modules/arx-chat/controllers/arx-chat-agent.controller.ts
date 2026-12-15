@@ -716,7 +716,7 @@ export class ArxChatEndpoint {
       whatsappMessageType:
         personObj?.candidates?.edges.filter(
           (candidate) => candidate.node.project.id == candidateJob?.id,
-        )[0]?.node.whatsappProvider || 'application03',
+        )[0]?.node.whatsappProvider || 'application03_any_source_passive_chat_any',
       phoneNumberTo: messageTo,
       messages: [{ content: request?.body?.messageToSend }],
       messageType: 'recruiterMessage',
@@ -751,7 +751,7 @@ export class ArxChatEndpoint {
       candidateProfile: candidateNode,
       candidateFirstName: personObj?.name?.firstName || '',
       phoneNumberFrom: workspaceMember.phoneNumber || '',
-      whatsappMessageType: candidateNode?.whatsappProvider || 'application03',
+      whatsappMessageType: candidateNode?.whatsappProvider || 'application03_any_source_passive_chat_any',
       phoneNumberTo: messageTo,
       messages: [{ content: messageToSend }],
       messageType: 'botMessage',

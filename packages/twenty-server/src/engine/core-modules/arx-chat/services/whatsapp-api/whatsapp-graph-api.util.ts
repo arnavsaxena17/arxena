@@ -9,7 +9,7 @@ export type WhatsappGraphCredentials = {
   graphVersion?: string;
 };
 
-export const DEFAULT_WHATSAPP_GRAPH_VERSION = 'v21.0';
+export const DEFAULT_WHATSAPP_GRAPH_VERSION = 'v27.0';
 
 export const buildWhatsappMessagesUrl = ({
   phoneNumberId,

@@ -36,6 +36,12 @@ const GetFieldMetadataInputSchema = z.object({
     .describe(
       'Filter by object name, singular or plural (e.g. "opportunity" or "opportunities"). Convenient alternative to objectMetadataId so you do not need to resolve the object id first.',
     ),
+  fieldName: z
+    .string()
+    .optional()
+    .describe(
+      'Filter by field name (e.g. "messagingChannel"). Use this to read one field\'s SELECT options instead of listing every field on the object.',
+    ),
   includeFullSystemFields: z
     .boolean()
     .default(false)
@@ -169,12 +175,13 @@ export class FieldMetadataToolsFactory {
     return {
       get_field_metadata: {
         description:
-          "Returns an array of fields. System fields are returned as compact {id, name, type} — enough to know which fields exist and their types. Keep includeFullSystemFields at its default (false); only set it true when you specifically need a system field's full configuration (settings, defaultValue, relation targets). Internal fields (searchVector, position, updatedBy) are excluded.",
+          "Returns an array of fields. System fields are returned as compact {id, name, type} — enough to know which fields exist and their types. Pass fieldName to read one field (e.g. a SELECT field's options) instead of listing every field on the object. Keep includeFullSystemFields at its default (false); only set it true when you specifically need a system field's full configuration (settings, defaultValue, relation targets). Internal fields (searchVector, position, updatedBy) are excluded.",
         inputSchema: GetFieldMetadataInputSchema,
         execute: async (parameters: {
           id?: string;
           objectMetadataId?: string;
           objectName?: string;
+          fieldName?: string;
           includeFullSystemFields?: boolean;
           limit?: number;
         }) => {
@@ -195,6 +202,9 @@ export class FieldMetadataToolsFactory {
                 ? {
                     objectMetadataId: { eq: objectMetadataId },
                   }
+                : {}),
+              ...(parameters.fieldName
+                ? { name: { eq: parameters.fieldName } }
                 : {}),
             },
             paging: { limit: parameters.limit ?? 100 },

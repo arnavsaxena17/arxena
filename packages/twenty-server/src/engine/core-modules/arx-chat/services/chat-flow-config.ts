@@ -55,9 +55,9 @@ export class ChatFlowConfigBuilder {
   ) {}
 
   baseTemplateConfig = {
-    defaultTemplate: 'application03',
+    defaultTemplate: 'application03_any_source_passive_chat_any',
     messageSetup: (isFirstMessage: boolean, chatType: string) => ({
-      whatsappTemplate: 'application03',
+      whatsappTemplate: 'application03_any_source_passive_chat_any',
       requiresSystemPrompt: isFirstMessage,
       userContent: chatType,
     }),

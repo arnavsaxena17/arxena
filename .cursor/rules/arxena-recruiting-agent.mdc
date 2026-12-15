@@ -1,0 +1,420 @@
+---
+description: Arxena recruiting agent architecture — arx-chat, whatsapp-agent, recruiter-agent, sourcing stack (sources, query generation, title taxonomy, arxena-site), judge, skills, prompts, and verified gotchas
+globs:
+  - "packages/twenty-server/src/engine/core-modules/arx-chat/**"
+  - "packages/twenty-server/src/engine/core-modules/whatsapp-agent/**"
+  - "packages/twenty-server/src/engine/core-modules/recruiter-agent/**"
+  - "packages/twenty-server/src/engine/core-modules/sourcing/**"
+  - "packages/twenty-server/src/engine/core-modules/judge/**"
+  - "packages/twenty-server/src/engine/core-modules/candidate-search/**"
+  - "packages/twenty-server/src/engine/core-modules/title-taxonomy/**"
+  - "packages/twenty-server/src/engine/core-modules/linkedin-search/**"
+  - "packages/twenty-server/src/engine/core-modules/linkedin-query-generation/**"
+  - "packages/twenty-server/src/engine/core-modules/bright-data/**"
+  - "packages/twenty-server/src/engine/core-modules/candidate-data-sources/**"
+  - "packages/twenty-server/src/engine/core-modules/outreach-command/**"
+  - "packages/twenty-server/src/engine/metadata-modules/ai/**"
+  - "packages/twenty-server/src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/**"
+  - "packages/twenty-shared/src/arx/**"
+alwaysApply: false
+---
+
+# Arxena recruiting agent
+
+Verified map of the Arxena recruiting stack (Dec 2026). Read this before touching
+`arx-chat`, `whatsapp-agent`, `recruiter-agent`, `sourcing`, `judge`, skills or
+prompts. Paths are relative to `packages/twenty-server/src/engine/` unless noted.
+The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/arx/arxena-site/`.
+
+## Module map
+
+### `core-modules/arx-chat/` — candidate chat lane + transports
+
+| Area | Files |
+| --- | --- |
+| Webhooks / controllers | `controllers/whatsapp-webhook.controller.ts` (Meta webhook; agent-number → `WhatsappAgentService.handleInbound`, candidate → `IncomingWhatsappMessages`), `controllers/meta-whatsapp.controller.ts` (`/template`, `/utility`, `/message`), `controllers/whatsapp-unipile.controller.ts`, `controllers/unipile-webhook.controller.ts`, `controllers/linkedin-unipile.controller.ts`, `controllers/arx-delivery.controller.ts` (shortlist delivery, no agent tool), `controllers/candidate-chat-simulator.controller.ts` (`POST /arx-chat/simulate/candidate-reply`, `GET /arx-chat/simulate/status`) |
+| Channel dispatch | `services/messaging-controls.ts` (`sendWhatsappMessage`, branches on `whatsapp_key`: `whatsapp-official`, `whatsapp-unipile`, `linkedin-connect`, …) |
+| Meta Graph API | `services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api.ts` (`sendWhatsappMessageVIAFacebookAPI`, `sendWhatsappUtilityMessage`, `sendWhatsappTemplateMessage`), `whatsapp-graph-api.util.ts` (`DEFAULT_WHATSAPP_GRAPH_VERSION = 'v27.0'`, `buildWhatsappMessagesUrl`, `postWhatsappMessage`) |
+| Templates | `whatsapp-template.registry.ts` (data-driven: context keys → ordered body params), `whatsapp-template-selector.service.ts` (LLM selector), `whatsapp-template-sender.service.ts`, `whatsapp-template-messages.ts` (legacy switch), `whatsapp-reengagement.service.ts` (24h window), `whatsapp-recruiter-notifier.service.ts` |
+| Inbound | `services/whatsapp-api/incoming-messages.ts` (candidate messages + status webhooks) |
+| Candidate engagement | `services/candidate-engagement/update-chat.ts` (`createInterimChatQueue`), `engaged-candidate-processor.job.ts`, `chat-controls.ts`, `candidate-engagement.ts`, `candidate-data-processor.service.ts`, `filter-candidates.ts` |
+| Lane LLM | `services/llm-agents/prompting-agents.ts` (stage prompts), `tool-calling-agents.ts` (lane tools), `lane-tool-definitions.ts`, `arx-multi-step-client.ts`, `stage-classification.ts`, `human-or-bot-classification.ts` |
+| Lane playbooks | `services/llm-agents/lane-playbooks/{lane-video-interview,lane-screening-chase,lane-reschedule}.md` |
+| Misc | `services/candidate-chat-simulator.service.ts`, `services/workspace-member-arx.service.ts` (`getByProject` falls back to `createdBy.workspaceMemberId`), `services/whatsapp-monitoring-unified.service.ts`, `utils/meta-whatsapp-account.util.ts`, `utils/attachment-processes.ts` (`AttachmentProcessingService`) |
+
+### `core-modules/whatsapp-agent/` — recruiter-facing WhatsApp lane (Ask AI over WhatsApp)
+
+- `whatsapp-agent.service.ts` (~1521 lines): `handleInbound`, `handleRecruiterMessage`, `runAgentTurn`, `deliverReply`, `waitForReply`, `sendAndLog`. `REPLY_TIMEOUT_MS = 240_000` (4 min), `JOB_WAIT_TIMEOUT_MS = 540_000` (9 min).
+- `whatsapp-agent-router.service.ts`: routing cascade `swipe_reply` → `pending_question` → `name_match` → `decision` (`DecisionsService`) → `focus` (30 min) → `desk`. `FOCUS_WINDOW_MS = 30 * 60 * 1000`.
+- `whatsapp-cloud-sender.service.ts`: `sendText` (chunks at 4000 chars) and `sendMedia` (uploads to `/media` first, then sends `document`/`image`/`audio` with the returned id).
+- `whatsapp-agent-media.service.ts`: `downloadMedia` (Meta media id → bytes, max 100 MB), `storeAsAgentChatFile` (`FileAiChatService.uploadFile` → `AiChatFileAttachment`), `transcribeAudio` (voice notes → transcript).
+- `agent-message-log.service.ts`: `chatMessage` rows (`agent_in`/`agent_out`), wamid dedupe.
+- `whatsapp-phone-binding.service.ts` + `.resolver.ts`: bind phone → workspace.
+- `utils/whatsapp-agent-reply.util.ts` (`extractText`, `formatForWhatsapp`, `stripRecordReferences`), `utils/whatsapp-command.util.ts` (`/reset`), `utils/whatsapp-signup-ref.util.ts` (HMAC signup link).
+- `jobs/deliver-whatsapp-turn.job.ts`: handoff delivery after the 4-min timeout.
+
+### `core-modules/recruiter-agent/` — main agent's control plane over the candidate lane
+
+- `recruiter-agent.module.ts`: `@Global()`; imports `OutreachCommandModule`, `CandidateSourcingModule`, `JudgeModule`, `MeteredLlmModule`, `WhatsappAgentModule`, `AiChatModule`.
+- `services/recruiter-agent-tool.service.ts`: the recruiter tools (see `RECRUITER_AGENT_TOOL_NAMES`).
+- `services/candidate-lane.service.ts` (~1841 lines): `startStage`, `stopChats`, `scheduleWakeUp`, `scheduleInterviewReminders`, `handleWake`, `markAwaitingHuman`, `answerQuestion`, `bookInterviewSlot`, `setConversationStatus`, `getLaneState`, `getLaneTurnStatus`, `scheduleAction`, `resumeChat`, `sendInstruction`, `cancelStage`. `CANDIDATE_CHAT_STAGES = ['startChat', 'startMeetingSchedulingChat']`; `startVideoInterviewChat` is a retired alias → `startChat`.
+- `services/candidate-fitment.service.ts` (`rescoreCandidate`, `failForTerminalStatus`), `project-fitment-rubric.service.ts`, `candidate-screening.service.ts` (`recordAnswer`), `screening-plan.service.ts`, `hiring-plan.service.ts`.
+- `services/candidate-news.service.ts` (`handleCandidateChange`, `dropSeenEvents`, `findProjectRecruiter`), `candidate-news-debounce.service.ts` (Redis list + 90s delayed job per thread).
+- `services/candidate-wake-recovery.service.ts`, `agent-task-wake-recovery.service.ts`, `agent-task-wake.service.ts`, `recruiter-api-token.service.ts`.
+- `listeners/candidate-news.listener.ts` (`@OnDatabaseBatchEvent('candidate', UPDATED)`, watches `status`, `candConversationStatus`, `otherFields`), `listeners/candidate-cv-fitment.listener.ts` (`@OnDatabaseBatchEvent('attachment', CREATED)`), `listeners/agent-task.listener.ts`.
+- `jobs/candidate-news-turn.job.ts`, `candidate-wake.job.ts`, `agent-task-wake.job.ts`, `deliver-resumed-whatsapp-turn.job.ts`.
+- `utils/classify-candidate-news.util.ts` (`classifyCandidateNews` → `CandidateLaneEvent[]`), `candidate-lane-registry.util.ts` (dependency-free registry; lane tools are built with `new`), `build-lane-brief.util.ts` (`## Current context`), `stage-transitions.util.ts`, `candidate-lane.util.ts` (`buildWakeUpPrompt`), `build-delayed-job-id.util.ts`.
+
+### `core-modules/sourcing/` — sourcing engine
+
+- `sourcing.service.ts`: `recordRows`, `judgeRows`, `stampRow`, `progressOf`.
+- `run-sourcing-query.tool.ts`: single search tool (`source: linkedin|harvest|bright-data|serp|web-llm`, `entity: people|company`).
+- `sources/`: adapters. `sourcing.module.ts`.
+- `sourcing.controller.ts` (`POST runs`, `GET runs/:runId/trace`), `sourcing-eval.service.ts`, `sourcing-run.store.ts` (Redis 24h).
+- `constants/sourcing-paid-source-keys.const.ts`: `SOURCING_PAID_SOURCE_KEYS`, `SOURCING_COST_PER_RECORD_USD`, `SOURCING_MAX_ROWS_PER_QUERY`.
+- See **Sourcing stack** below for the full flow, adapters, query generation, taxonomy and arxena-site.
+
+### `core-modules/judge/` — scoring engine
+
+- `judge.service.ts` (`judgeStage`), `sourcing-judge.service.ts`, `fitment-score.util.ts` (`scoreFitment`), `fitment-threshold.util.ts`, `judge-prompt.ts` (`buildFitmentPrompt`, `computeFitmentColumns`).
+
+### `core-modules/tool/` + `core-modules/tool-provider/` — tool registry
+
+- `tool-provider/constants/recruiter-agent-tool-names.const.ts`: `RECRUITER_AGENT_TOOL_NAMES` = `focus_project`, `start_candidate_stage`, `stop_candidate_chats`, `set_candidate_conversation_status`, `set_candidate_messaging_channel`, `plan_hiring_funnel`, `get_hiring_plan_progress`, `answer_candidate_question`, `generate_screening_plan`, `rescore_candidates_from_screening`, `get_candidate_lane_state`, `get_lane_turn_status`, `send_candidate_instruction`, `resume_candidate_chat`, `cancel_candidate_stage`, `schedule_candidate_action`.
+- `tool-provider/providers/{action,recruiter-agent,database}-tool.provider.ts`.
+- `tool/tools/outreach-ai-column-tool/outreach-ai-column-tools.ts`: `read_project_people`, `read_project_companies`, `preview_ai_column`, `run_ai_column`, `get_ai_column_run_status`, `cancel_ai_column_run`, `remove_ai_column`.
+- `tool/tools/outreach-save-companies-to-crm-tool/save-companies-to-crm-tool.ts`: `save_companies_to_crm`.
+- `tool/tools/find-people-by-company-tool/`: `find_people_by_company`, `find-people-run.service.ts`, `process-find-people-chunk.job.ts`.
+- `tool/tools/fetch-profiles-tool/`: `fetch_profiles`.
+- `tool/tools/sourcing-ledger-tool/`: `get_sourcing_ledger`.
+- `tool/tools/outreach-tab-tool/`: `export_or_dedupe_project_tab`.
+- `arxena-tools/library/tools/candidate-tools.ts`: `upload_profiles_to_crm`, `update_candidate_phone`.
+- `arxena-tools/library/tools/arx-chat-tools.ts`: `upload_jd`, `attach_file_to_project` (attach an AgentChat `fileId` to a project + parse JD), `send_whatsapp_file` (send a file back to the recruiter), `share_jd_to_candidate` (unlisted).
+- `arxena-tools/constants/arxena-tool-listing.const.ts`: `UNLISTED_LIBRARY_TOOLS`.
+
+### `metadata-modules/ai/ai-chat/` — Ask AI chat execution
+
+- `services/chat-execution.service.ts` (~1386 lines): `streamChat`, `toolContext`, `buildToolIndex`, `activeTools`, `buildFullPrompt`.
+- `services/agent-chat-streaming.service.ts`: `streamAgentChat`, `buildFilePartsFromAttachments`, `flushNextQueuedMessage`; `MODEL_HISTORY_MESSAGE_LIMIT = 200`.
+- `services/agent-chat.service.ts`: `getMessagesForThread`, `resetThread`, `addMessage`.
+- `services/system-prompt-builder.service.ts`: `buildFullPrompt`.
+- `services/project-thread-context.service.ts`: `getThreadProjectId`, `getOrCreateDeskProjectId`, `buildProjectBrief`.
+- `constants/chat-system-prompts.const.ts`: `CHAT_SYSTEM_PROMPTS`.
+- `constants/contents/{core,chat-ui,whatsapp,search-core}.md`.
+- `utils/{compact-history-for-model,inline-file-parts-for-model,extract-code-interpreter-files}.util.ts`.
+
+### `metadata-modules/ai/ai-agent-execution/`
+
+- `subagent-tools/run-subagent.tool.ts`: `run_subagent` (nested `generateText`, 100 steps / 10 min, 20k char clip, no recursion). `AGENT_CONFIG.SUBAGENT_MAX_STEPS=100`, `SUBAGENT_TOOL_LOOP_TIMEOUT_MS=600_000` (was 40 steps / 5 min — raised because a real sourcing funnel aborted mid-way).
+- `pausing-tools/`: `ask_question`, `request_form`, `propose_tool_call`, `wait_for_duration`; `constants/pausing-tools.constant.ts`.
+
+### `metadata-modules/ai/ai-models/` + `ai-decisions/`
+
+- `ai-models/services/ai-model-registry.service.ts`: `resolveOpenAiCompatibleProviderConfig`, `validateModelAvailability`.
+- `ai-models/utils/load-default-model-preferences.util.ts`: `DEFAULT_RECOMMENDED_MODELS`.
+- `ai-models/utils/is-model-allowed.util.ts`.
+- `ai-decisions/services/decisions.service.ts`: `isConfigured`, `evaluate`.
+
+### `workspace-manager/twenty-standard-application/utils/skill-metadata/`
+
+- `contents/*.md`: skill markdown (`sourcing.md` + parts, `hiring-funnel.md`, `outreach.md`, `validate-profiles.md`, …).
+- `contents/fragments/`: shared fragments.
+- `create-standard-flat-skill-metadata.util.ts`, `sourcing-sources.constant.ts`, `render-sourcing-sources.util.ts`.
+- `__tests__/skill-content-integrity.spec.ts`, `skill-library.spec.ts`.
+
+### `core-modules/workspace-modifications/`
+
+- `workspace-modifications.service.ts`: `getWorkspaceChatCompletionClient`, `getMetaWhatsappCredentials`, `getWorkspaceKeys`, `updateWorkspaceKeys`.
+- `object-apis/data/prompts.ts`: `CANDIDATE_CHAT_PROMPT`, `START_CHAT_STAGE`, `MEETING_SCHEDULING_STAGE`, `CANDIDATE_CHAT_GUARDRAILS`, `PROJECT_PROMPTS_VERSION = 2`, `DEFAULT_PROJECT_PROMPTS`, `resolveCandidateChatPrompt`, `resolveProjectPrompt`.
+
+### `core-modules/record-crud/`
+
+- `utils/apply-project-recruiter-default.util.ts`: stamps `recruiterId` on project create.
+
+### `packages/twenty-shared/src/arx/`
+
+- `candidateConversationStatus.ts`: statuses with `isTerminal`, `attention: 'none' | 'note' | 'turn'`.
+- `candidateLaneEvent.ts`: `CandidateLaneEvent`, `CandidateLaneEventKind` (15 kinds), `renderCandidateLaneEvent`, `buildCandidateLaneEventId`.
+- `candidateFlags.ts`: `stopChat`, `wakeUps`, `awaitingHuman`, `interviewRound`, `bookedSlot`, `screeningAnswers`, `screeningPlan`, `laneTurns`, `statusSource`.
+- `screeningPlan.ts`: `ScreeningPlan`, `parseScreeningPlan`, `scoreScreeningAnswers`, `buildScreeningPlanPrompt`, `buildScreeningPlanGenerationPrompt`, `screeningPlanToChatQuestions`.
+- `fitmentRubric.ts`: `FITMENT_STAGES = ['snapshot','profile','cv','conversation','client_feedback']`, `FitmentVerdict`, `normalizeFitmentScore`, `toFitmentPercent`, `parseFitmentRubric`.
+- `outreachConfig.ts`: `OutreachConfig` (`hiringPlan`, `screeningPlan`, `screeningPlanMode`, `fitmentRubric`, `stageTransitions`, `icpSpec`, `experimentConfig`, `personaGuidance`, `sendTimeZone`, `sendWindowDays`).
+- `hiringPlan.ts`, `ArxChatTypes.ts`.
+
+## Key flows
+
+### WhatsApp inbound — recruiter → Ask AI agent
+
+`POST /webhook` → `whatsapp-webhook.controller.ts` → `isAgentNumber(phone_number_id)` → `WhatsappAgentService.handleInbound` → `handleRecruiterMessage` → wamid dedupe → `extractText` (or media via `WhatsappAgentMediaService`) → `WhatsappAgentRouterService.route` → `streamAgentChat({ threadId, browsingContext: { type: 'whatsapp' }, fileAttachments })` → `waitForReply` (4 min) → `deliverReply` → `WhatsappCloudSenderService.sendText` → `chatMessage` log.
+
+### WhatsApp inbound — candidate → candidate lane
+
+`POST /webhook` → `IncomingWhatsappMessages.createAndUpdateIncomingCandidateChatMessage` → `EngagedCandidateProcessor` → `arx-multi-step-client` → `messaging-controls.sendWhatsappMessage` → channel transport.
+
+### Candidate lane control — main agent → lane
+
+`recruiter-agent-tool.service.ts` → `CandidateLaneService.startStage` → `UpdateChat.createInterimChatQueue` → BullMQ `candidateEngagementQueue` → `EngagedCandidateProcessor` → candidate chat model → lane tools (`record_screening_answer`, `escalate_to_recruiter`, `book_interview_slot`, `set_conversation_status`, `wait_then`, `share_interview_link`, `schedule_meeting`, `share_jd`, `update_candidate_profile`, `update_answer`) → `CandidateLaneService` via `candidate-lane-registry.util.ts` → `candidateFlags` / `candConversationStatus` → `CandidateNewsListener` → `classifyCandidateNews` → `CandidateNewsService` → debounce (90s) → `CandidateNewsTurnJob` → `WhatsappAgentService.runAgentTurn`.
+
+### Fitment
+
+- `snapshot`: `SourcingJudgeService` → `JudgeService.judgeStage` → `stampRow` writes `otherFields.fitmentOutcome/fitmentScore/fitmentReason/fitmentStage/fitmentScoredAt`.
+- `profile`: `fetch_profiles` / `run_ai_column` with `fitment.stage: 'profile'`.
+- `cv`: `CandidateCvFitmentListener` on attachment created → `CandidateFitmentService.rescoreCandidate({ stage: 'cv' })`.
+- `conversation`: `CandidateScreeningService.recordAnswer` → `rescoreCandidate({ stage: 'conversation' })` → deterministic `scoreScreeningAnswers`.
+- terminal: `CandidateNewsListener` → `failForTerminalStatus`.
+- `rescore_candidate_fitment` tool.
+
+### Sourcing
+
+`run_sourcing_query` → `SourcingService.recordRows` → `judgeRows` → `stampRow` → tab rows (Redis ephemeral) → `read_project_people` / `read_project_companies` → `upload_profiles_to_crm` (Person + Candidate) / `save_companies_to_crm` (Companies only).
+`find_people_by_company`: one person per company × role pair, cascade cheapest-first, chunked background run (`FindPeopleRunService`), `pilotSize` 10.
+`fetch_profiles`: profile fetch + resolve.
+`get_sourcing_ledger`: brief + funnel + budget + advice.
+`run_subagent`: delegate long sourcing runs.
+
+## Sourcing stack
+
+### `run_sourcing_query` — the single search tool
+
+`core-modules/sourcing/run-sourcing-query.tool.ts`. One query against one database; rows never come back (counts + summary only).
+
+- Input: `projectId?`, `source` enum `linkedin|harvest|bright-data|serp|web-llm`, `entity` enum `people|company`, `variant?` (linkedin: `classic|sales_navigator|recruiter`; bright-data: `instant`), `query?` `{keywords?, filters?, url?, text?}`, `cursor?`, `want?` (1–200, default 25), `maxUsd?`, `rationale` (required).
+- Output: `fetched, duplicates, newRows, alreadyOnTab, alreadyInCrm, judged, qualifiedNew, precision, topFailReasons, sample, providerTotal, fetchableRemaining, capped, cursor, progress, spend, advice (continue|refine|broaden|switch_source|stop)`.
+- `SourcingService.runQuery` (`sourcing.service.ts`, 919 lines): decode cursor → resolve source from `this.sources` map → validate entity → require `projectId` → read ledger + `latestBriefForThread` → `resolveSourcingSpec(brief)` → `sourceRefusalForKey(sourceKey, brief?.sources)` → fingerprint repeat check (`repeatResult` spends nothing) → cost/want calc (`maxUsd` lowers `want`) → `SourcingBudgetService.check` for paid sources → `fetchPages` (up to `MAX_PAGES_PER_CALL=10`) → `recordRows` (dedupe, `findCrmKeys`, `judgeRows`, `stampRow`, `writeSearchRowsToProjectTabService.write`, ledger append, `recordSpend`) → `progressOf` → `buildSourcingAdvice`.
+- Constants: `DEFAULT_WANT=25`, `MAX_WANT=200`, `MAX_PAGES_PER_CALL=10`, `SAMPLE_SIZE=5`, `TOP_FAIL_REASONS=3`.
+- `stampRow` writes `otherFields`: `inCrm`, `fitmentOutcome`, `fitmentScore` (0..100 via `toFitmentPercent`), `fitmentReason`, `fitmentStage:'snapshot'`, `fitmentScoredAt`, `judgeOutcome` (`qualified|unknown|to_confirm|fail`), and on fail `sourcingStage:'rejected'` + `sourcingRejectedBy`.
+- `progressOf` counts `qualifiedNew` from search events filtered by `threadId`; target from `spec.target.count ?? briefTarget`.
+- `recordSearchResults` is the per-tool path (legacy tools still write tab via `normalizeToolOutputToTabRows`).
+- `sourcing.controller.ts` (`@Controller('sourcing')`): `POST runs` (eval run: `peopleQuery`, `workspaceId`, `projectId`, `targetResults`, `source` default `linkedin`), `GET runs/:runId/trace`. `SourcingRunStore` keeps run state + trace in Redis (24h TTL). `SourcingEvalService.startRun` drives a `generateText` loop with `prepareStep`/`onStepFinish` and wait/resume rounds.
+
+### Source adapters (`sourcing/sources/`)
+
+`SourcingSource` interface: `{ key, fetchPage(request) }` → `{ normalized, providerTotal, nextPageToken?, costUsd, variant?, ignoredParameters? }`. Sources only fetch + normalise; dedupe/judge/tab/ledger belong to `SourcingService`. `SourcingQueryRefusedError` = query refused as written (message says how to fix).
+
+| Key | Adapter | Variants | Cost | Max rows | Normalizer |
+| --- | --- | --- | --- | --- | --- |
+| `linkedin` | `LinkedInSearchService` + `UnipileSearchAccountResolver.resolveForMember` | `classic`, `sales_navigator`, `recruiter` | free | 1,000 | `search_linkedin_people\|companies\|from_url` |
+| `harvest` | `HarvestLinkedinService.searchSalesNavigator({kind:'leads'\|'accounts', searchParameters, page, limit})` | — | $0.004/record | 2,500 | `search_harvest_leads\|accounts` |
+| `bright-data` | `BrightDataBusinessSearchService` | `instant` (literal URL/text/keywords, max 25 rows, filters by domain/LinkedIn URL) or `filters` (ludicrous, offset-paged, max 1,100) | $0.002/record | 1,100 | `fromBrightDataDocument` |
+| `serp` | `BrightDataSerpService.searchGoogle` | — | $0.0015/request | 100 (10/page) | `fromSerpPeopleResult` / `fromSerpCompanyResult` |
+| `web-llm` | `ArxWebSearchService.completeStructured` (Perplexity Sonar) | — | — | 20 | `buildOutreachRow(entity,'web_llm',...)`; each row needs `sourceUrl` |
+
+- `SOURCING_PAID_SOURCE_KEYS = {bright-data, harvest, apollo, serp}`; `SOURCING_COST_PER_RECORD_USD = {bright-data:0.002, harvest:0.004, serp:0.0015/10}`; `SOURCING_MAX_ROWS_PER_QUERY = {linkedin:1000, harvest:2500, bright-data:1100, serp:100}`.
+- `SOURCING_SOURCES` (skill constant, 12 entries): ranked bright-data (1), serp (2), linkedin (3), harvest (4), apollo (5); unranked web-llm, exa, wikidata, internal-index, google-maps, raw-name-resolver, naukri.
+- `CHOOSABLE_SOURCE_KEYS` (guard) = internal-index, bright-data, serp, web-llm, harvest, linkedin, apollo, exa, wikidata.
+- `sourceRefusalForKey` refuses a source not in `brief.sources`; `sourceKeysOfCall` maps tool names to source keys (incl. `EXTRA_TOOLS_BY_SOURCE` for legacy tools); `SOURCE_GUARD_EXEMPT_TOOLS` for contact reveal / Google Maps.
+- `workspace-manager/twenty-standard-application/utils/skill-metadata/sourcing-source-capabilities.constant.ts` (`SOURCE_CAPABILITIES`, 469 lines): per source × entity `searchable` / `notSearchable` / `returns`, canonical field names (`currentTitle`, `currentCompany`, `companyHeadcount`, `location`, `seniority`, `function`, `industry`, `yearsExperience`, `pastOwner`, `pastTitle`, `certifications`, `skills`; company: `employees`, `annualRevenue`, `industry`, `hqLocation`, `officesLocation`, `keywords`, `departmentHeadcount`, `hiring`, `organizationType`, `foundedYear`, `fundingStage`, `fundingRaised`, `followers`, `sizeExact`). `LINKEDIN_HEADCOUNT_BANDS = 1-10, 11-50, 51-200, 201-500, 501-1000, 1001-5000, 5001-10000, 10001+`.
+- `render-sourcing-sources.util.ts` renders `{{sources: key entity}}`, `{{fact: key.name}}`, `{{source: key entity}}` into skill markdown; `SOURCING_ALWAYS_LEARNED_TOOLS = {people:['read_project_people'], companies:['read_project_companies']}`.
+
+### Bright Data ludicrous
+
+- Pricing: `BRIGHT_DATA_COST_PER_RECORD_USD=0.002`, `BRIGHT_DATA_SERP_COST_PER_REQUEST_USD=0.0015`, `BRIGHT_DATA_LUDICROUS_PAGE_SIZE=100`, `MAX_OFFSET=1000`, `MAX_ROWS_PER_QUERY=1100`, `MAX_SHARDS=24`, `MAX_RETRIES=3`, `BRIGHT_DATA_MAPS_COST_PER_RECORD_USD=0.0015`.
+- `brightDataLudicrousShardFilterSchema` fields: `titles`, `excludeTitleWords`, `booleanTitleExpression`, `companyNames`, `skills`, `countryCodes`, `cities`, `industries`, `organizationTypes`, `fundingStages`, `sizeBuckets`, `foundedFrom`, `foundedTo`, `specialtiesAny`. `BRIGHT_DATA_FILTER_SCHEMA = schema.partial().strict()`; invalid filters throw `BrightDataFilterError` listing valid keys.
+- Field registry: `BRIGHT_DATA_ORGANIZATION_TYPES`, `BRIGHT_DATA_FUNDING_STAGES`, `BRIGHT_DATA_COMPANY_SIZE_BUCKETS` (from 1,2,11,51,201,501,1001,5001,10001), `BRIGHT_DATA_COMPANY_CITY_VARIANTS` (Bengaluru/Bangalore etc.), `BRIGHT_DATA_PEOPLE_CITY_CANONICAL`.
+- `bright-data-ludicrous-query.util.ts`: `ludicrousAnd/Or/Text/Equals/In/Range`, `stripBooleanSyntax` (engine treats AND/OR/parens as plain words), `compileTitleGroups` (one phrase per OR branch, mode "all").
+- `BrightDataLudicrousPlannerService.planShardFilters` (LLM planner, `brightDataLudicrousPlanLlmSchema` with `intentSummary`, `relevanceCriteria`, `needsSemanticCheck`, `rubric`, `shards[{key,rationale,priority,filter}]`).
+- `BrightDataBusinessSearchService`: `searchFilters`, `searchNaturalLanguage`, `search`, `searchPage`; billing via `BrightDataBillingService`; cache via `ProviderQueryCacheService`; `fromCache` costs 0.
+
+### LinkedIn search (`linkedin-search/`)
+
+- `LinkedInSearchService` (~1789 lines): `resolveSearchMode`, `searchPeopleAuto`, `searchCompaniesAuto`, `search`, `searchPeopleClassic`, `searchPeopleSalesNavigator`, `searchPeopleRecruiter`, `searchCompanies`, `searchFromUrl`, `searchWithCursor`, `getRelations`, `getSearchParameters`, `getLocationParameters`.
+- `linkedin-search-mode.util.ts`: `LINKEDIN_SEARCH_MODES=['classic','sales_navigator','recruiter']`; `MODES_BY_CATEGORY` (people: all 3; companies: classic + sales_navigator — Recruiter has no company search); `resolveLinkedinSearchMode`; `LinkedinSearchModeUnavailableError`.
+- `UnipileSearchAccountResolver.resolveForMember` / `resolve` (explicit → workspace → pool); `UnipileV2AccountResolver`.
+- `mapLinkedinQuerySetToSearchParameters` (people reuse `mapLinkedinSearchQueriesToGeneratedParameters`; companies keywords + location only); `splitLinkedinFacetDisplay` (strips `_display` keys).
+- `linkedin-query-generation-mapper.util.ts`: `LINKEDIN_MAX_STRATEGIES_PER_QUERY=4`; carrier variants `all|titles|keywords` (LinkedIn ANDs facets, so vary carriers and union).
+- `linkedin-search-parameter.type.ts`: `LinkedInSearchParameterType` (LOCATION, PEOPLE, CONNECTIONS, COMPANY, SCHOOL, INDUSTRY, SERVICE, JOB_FUNCTION, JOB_TITLE, EMPLOYMENT_TYPE, SKILL, GROUPS, SALES_INDUSTRY, REGION, DEPARTMENT, PERSONA, ACCOUNT_LISTS, LEAD_LISTS, TECHNOLOGIES, SAVED_ACCOUNTS, SAVED_SEARCHES, RECENT_SEARCHES, POSTAL_CODE, HIRING_PROJECTS, SAVED_FILTERS); `LinkedInSeniorityType` (owner/partner, cxo, vice_president, director, experienced_manager, entry_level_manager, strategic, senior, entry_level, in_training).
+
+### Query generation — two paths
+
+1. **LLM 4-agent pipeline** (`linkedin-query-generation/`): `LinkedinQueryGenerationService` (`runAgent1..4`, `generateSearchQuerySet`, `generateSearchQuerySetBatch`, `enforceLinkedInLimits`, `splitQueryIfNeeded`). Agent1 parses requirement + classifies QueryType A/B/C/D (A: specific position at target companies; B: department extraction; C: leadership tier across segment; D: broad professional category). Agent2 builds master lists (keywords/job_titles/companies, expand per type). Agent3 builds primary query + splitting strategy (A no split, B split keywords, C split job titles, D split seniority/companies). Agent4 factors common terms into boolean expressions. LinkedIn limits: keywords max 6 terms, job_title max 6, combined max 10, company max 20. Controller `@Controller('linkedin-query-generation')`: `agent1/parse`, `agent2/master-lists`, `agent3/primary-query`, `agent4/factoring`, `generate`, `generate/batch`, `validate`. `SourcingSpecParserService.parse` runs **only Agent 1** to produce a `SourcingSpecDraft` (agents 2–4 are not run there — compiling queries belongs to the source adapters and the Python compiler).
+2. **Python truth-table path** (`candidate-search/services/python-query-generation.service.ts` → arxena-site): `generateLinkedInQuery` → `POST {ARXENA_SITE_URL}/api/query-generator/linkedin`; `generateLinkedInQuerySet` → `POST .../linkedin/query-set`; `generateSearchParameters(input, searchType, requirement)`; `generateApolloPersonTitleTermsForFunctionRoot`. `PythonQueryInput = {functions?, grades?, function_root?, company_names?, raw_job_titles?, locations?, top_n_terms?, scope?: 'role'|'family'}`. Base URL: `ARXENA_SITE_ORGCHART_URL ?? ARXENA_SITE_URL ?? 'http://localhost:5050'` (strips `/api/orgchart/build`). Config vars: `ARXENA_SITE_URL='http://localhost:5050'`, `ARXENA_SITE_ORGCHART_URL?`, `ARXENA_SITE_BASE_URL='http://localhost:5050'`.
+
+### Title taxonomy (`title-taxonomy/` + `candidate-search/services/title-taxonomy-remote.service.ts`)
+
+- `TitleExpansionService` (~806 lines): `resolveRoles(roles, {scope})` → `ResolvedRoles {roles, rolePlans, scope, searchTitles, requestedClasses, taxonomyAvailable, titleExpressions?, googleTitleExpressions?, booleanTitleExpression?, roleClasses?}`. `expandTitles`, `classifyTitles`, `getCuratedQuery` (priority: family root CSV → specific function CSV → role query fallback), `getGoogleQuery`, `capExpression` (provider budget vs google budget), `getTermRank`, `getSimilarTitles`, `getOrWords`. Caches 6h TTL. `CURATED_GRADE_FALLBACK='leadership'`, `SIMILAR_TITLES_MAX=12`.
+- `boolean-expression-budget.util.ts`: `DEFAULT_BOOLEAN_TERM_BUDGET={maxTerms:20,maxWords:45,maxTermsPerGroup:12}`, `GOOGLE_TITLE_TERM_BUDGET={maxTerms:16,maxWords:28,maxTermsPerGroup:10}`; `parseBooleanExpression`, `printBooleanExpression`, `countBooleanTerms`, `collectBooleanTerms`, `capBooleanExpression` (drops least-frequent terms from term-only OR groups), `isWithinBooleanBudget`.
+- `title-boolean.util.ts`: `toGoogleTitleClause` (AND→space, NOT→-, collapse spaces), `isGoogleTitleClauseUsable` (≤30 words).
+- `title-family-fallback.util.ts` (has `plant-head` family), `role-mention-split.util.ts` (`splitRoleMention`, `toSearchTerms`), `title-class.type.ts`.
+- `TitleTaxonomyRemoteService` endpoints (base `ARXENA_SITE_ORGCHART_URL ?? ARXENA_SITE_URL`): `/api/title-taxonomy/function-roots`, `/functions`, `/grades`, `/slice`, `/similar-titles`, `/similar-job-titles`, `/classify-title`, `/classify-titles`, `/classify-profile`, `/classify-profiles`, `/keywords`, `/role-query`, `/industry-categories`, `/search-keywords`, `/search-keywords/batch`, `/manual-boolean-queries`, `/api/llm-classifier/classify`. Types: `TitleTaxonomyItem`, `TitleTaxonomyManualBooleanQueryItem {kind,label,std_grade,boolean_query,keywords?}`.
+- `taxonomy-platform-maps.ts`: `SALES_NAV_FUNCTION_ROOT_TO_IDS`, `SALES_NAV_GRADE_TO_SENIORITIES`, `APOLLO_GRADE_TO_SENIORITIES`, `APOLLO_FUNCTION_ROOT_TO_MASTER`, `APOLLO_STD_FUNCTION_TO_DEPARTMENTS`; `stdFunction`, `stdGrade`, `functionRoot` inputs.
+- `title-taxonomy-resolved-intent.util.ts`: `buildTitleTaxonomyResolvedIntent` maps unified BD LLM output + org-chart filters to `POST /api/title-taxonomy/search-keywords` `resolved_intent` body (`company_name`, `scope:'single_role'`, `merge_boolean_standardize_for_grades`, `merge_boolean_standardize_for_functions`, `std_grade_levels`, `role_description`, `std_function_roots`).
+- `orgchart-linkedin-query-router.service.ts` (~796 lines): `buildOrgchartLinkedInStrategies`, `buildGeneratedSearchParametersForOrgchart`, `enrichBusinessDivisionLinkedinKeywords`, `resolvePreResolvedFacetSearchTerms`; `OrgchartQueryGeneratorPreference='python'|'multi_agent'`.
+- `people-api.controller.ts` taxonomy endpoints: `taxonomy/constants`, `taxonomy/tree`, `taxonomy/function-roots`, `taxonomy/functions`, `taxonomy/grades`, `taxonomy/slice`, `taxonomy/classify-llm`, `taxonomy/boolean-strings`, `taxonomy/manual-boolean-queries`.
+- `title-taxonomy.module.ts` has no dependencies (importable anywhere without a cycle); exports `TitleTaxonomyRemoteService`, `TitleExpansionService`.
+
+### arxena-site Python service (`/Users/arnavsaxena/arx/arxena-site/`)
+
+- `routes/title_taxonomy_api.py` (284 lines): blueprint `/api/title-taxonomy` — `/function-roots`, `/functions`, `/grades`, `/slice`, `/similar-titles`, `/similar-job-titles`, `/classify-title`, `/classify-titles`, `/classify-profile`, `/classify-profiles`, `/keywords`, `/role-query`, `/industry-categories`, `/search-keywords`, `/manual-boolean-queries`, `/search-keywords/batch`. `CLASSIFY_TITLES_MAX=200`, `CLASSIFY_PROFILES_MAX=500`, `SIMILAR_TITLES_MAX=500`.
+- `routes/query_generator_api.py` (801 lines): `/linkedin/xray/options`, `/linkedin/xray`, `/linkedin/xray/parse`, `/linkedin` (single keywords via `MinifiedStringQuery.get_simplified_query_string` + `enforce_linkedin_query`), `/linkedin/query-set` (`run_linkedin_query_set_computation`).
+- `arxenas3/title_taxonomy/service.py` (1046 lines): `TitleTaxonomyService` — `get_function_roots`, `get_functions`, `get_taxonomy_slice`, `get_grades`, `get_manual_boolean_queries`, `get_similar_titles`, `get_similar_job_titles`, `classify_title(s)`, `classify_profile(s)`, `generate_keywords(function_id, function_root, max_terms, scope)`, `generate_role_query(function, grade, scope)`, `generate_search_keywords_from_query`, `get_industry_categories`.
+- `arxenas3/query_generators/linkedin_truth_keywords.py` (1892 lines): `boolean_query_from_std_function`, `classify_job_title_and_boolean_query`, `build_keyword_frequency_map`, `terms_to_keywords_expression`, `run_linkedin_query_set_computation`, `select_leaf_representative_or_terms`, `build_grade_frequency_map`, `filter_subsumed_keyword_terms`, `linkedin_prefer_singular_keywords`, `normalize_query_scope` (ROLE_SCOPE/FAMILY_SCOPE), `role_protect_terms`, `build_function_terms_for_query`, `standardize_query_set_inputs`. Query-set flow: standardize inputs → truth-table keyword frequency map → drop multi-term when singleton token exists → grade frequency map → rank (manual seeds boosted) → `linkedin_prefer_singular_keywords` → chunk into 6-term queries (`build_query_set_keywords_only`).
+- `arxenas3/query_generators/std_manual_boolean_queries.py`: curated CSV `arxenas3/model_arxena/static/std_manual_boolean_queries.csv` (874 lines) columns `kind,label,std_grade,boolean_query,keywords`; kinds `std_function|std_function_root`; grades `entry|mid|leadership`; `--sync-labels`, `--fill-defaults`; env `ARX_MANUAL_BOOLEAN_QUERIES_CSV`.
+- `arxenas3/query_generators/boolean-query-from-std-function.md`: pipeline `job_title → BooleanStandardize.get_functions_list/get_std_functions_root_list/get_grades_list → std_function, std_function_root, std_grade → truth-table leaves → title-attested phrases → abbrev aliases → prune subsumed → "term1 OR term2 OR \"multi word\""`. Role scope vs family scope: role = anchor function + aliases; family = root + every child function. `role_equivalents.py` holds `ROLE_ALIAS_PHRASES` (symmetric) and `ROLE_EQUIVALENT_PHRASES` (directional, e.g. manufacturing→operations only), `ROLE_NOISE_TERMS`.
+- `arxenas3/model_arxena/boolean_standardization.py` (2463 lines): `BooleanStandardize` — `get_functions_list`, `get_std_functions_root_list`, `get_grades_list`, `classify_title_response`, `get_underlying_functions_matched_list`, `get_underlying_grades_matched_list`, `get_truth_table_and_leaf_keywords`, `get_final_name_function_root_dict`, `get_std_function_root_std_function_final_name`.
+- `query_generators/linkedin_query_enforcer.py`: `MAX_TERMS_KEYWORDS=6`, `MAX_TERMS_JOB_TITLE=6`, `MAX_TERMS_COMBINED=10`, `MAX_COMPANIES=20`; `extract_terms`, `count_terms`, `truncate_to_limit`.
+- `query_generators/minified_string_query.py`: `MinifiedStringQuery` (sympy-based algebraic and/or/not from bool trees).
+- `routes/llm_classifier_api.py`: `/api/llm-classifier/classify` (job-title classifier, lazily built, lock-guarded).
+
+### Candidate data sources / transformers (`candidate-data-sources/`)
+
+- `DataSourceTransformerFactoryService` with `DataSourceType` enum: `HIRING_NAUKRI`, `RMS_NAUKRI`, `RESDEX_NAUKRI`, `APNA_DATABASE`, `LINKEDIN_PREMIUM`, `LINKEDIN_PREMIUM_JOBS`, `LINKEDIN_RECRUITER_JOBS`, `LINKEDIN_RECRUITER_LITE`, `PROFILE_DATA_NAUKRI`, `SPREADSHEET_IMPORT`, `DATA_UPLOAD`, `LINKEDIN_SALES_NAVIGATOR`, `LINKEDIN_SEARCH`, `LINKEDIN_XRAY`, `PARSED_CV`.
+- Transformers: `resdex-naukri`, `hiring-naukri`, `linkedin-premium`, `spreadsheet-import-twenty`, `rms-naukri`, `apna-database`, `naukri-profile-data`, `uploaded-profiles`, `linkedin-recruiter-jobs`, `linkedin-premium-jobs`, `linkedin-sales-navigator`, `linkedin-search`, `linkedin-xray`, `parsed-cv`, `linkedin-recruiter-people`, `apify-linkedin-company-profile`.
+- `carryFitmentOntoDraft` copies `fitmentOutcome/fitmentScore/fitmentReason` onto the draft (transformers drop unknown keys).
+- `BaseDataSourceTransformerService` abstract: `transformToUserProfile`, `getDataSourceIdentifier`, `createBaseUserProfile`.
+- `ApifyService` (`apify/`): `APIFY_API_TOKEN`, `ensureActorExists`, run/dataset helpers; used by `LinkedInSearchService` (Apify company profile scraper actor `LINKEDIN_COMPANY_PROFILE_SCRAPER_ACTOR_ID`) and `SearchCrunchbaseCompaniesService` (default actor `BBfgvSNWcySEk1jQO`).
+- Naukri via `extension-bridge` (browser extension): tools `resdex_download_cv`, `resdex_open_tabs`, `resdex_fetch_and_send_profiles`, `resdex_crawl`, `hiring_naukri_crawl`, `hiring_naukri_fetch_and_send_profiles`, `rms_naukri_crawl`, `rms_naukri_fetch_and_send_profiles`, `naukri_update_contact`, `naukri_upload_profiles`; also `linkedin_send_message`, `linkedin_send_connection_request`, `linkedin_get_unread_messages`, `linkedin_fetch_cookies`, `whatsapp_send_message`, `whatsapp_send_attachment`.
+- Crunchbase: `SearchCrunchbaseCompaniesService` (Apify actor, cookies via `crunchbase-cookies.controller.ts`), not a `run_sourcing_query` source.
+- `serp-company-search/` (`SerpCompanySearchService`, `linkedin-company-from-serp.util.ts`).
+
+### Sourcing subagent vs main agent
+
+- `SOURCING_TOOL_NAMES` (`tool-provider/constants/sourcing-tool-names.const.ts`): `run_sourcing_query`, `find_people_by_company`, `search_apollo_people`, `search_apollo_companies`, `search_people_index`, `search_companies_index`, `search_wikidata_companies`, `search_bright_data_business`, `search_local_businesses`, `search_local_businesses_nearby`, `get_local_business_details`, `autocomplete_local_businesses`, `find_candidate_in_arxena_internal`, `fetch_profiles`, `resolve_linkedin_url`, `write_linkedin_url`, `resolve_company_from_raw_name`, `preview_ai_column`, `run_ai_column`, `get_ai_column_run_status`, `cancel_ai_column_run`, `remove_ai_column`, `preview_sample_message_column`, `read_project_people`, `read_project_companies`, `export_or_dedupe_project_tab`, `get_sourcing_ledger`, `get_project_costs`.
+- `run_subagent` (`ai-agent-execution/subagent-tools/run-subagent.tool.ts`, 341 lines): `RUN_SUBAGENT_TOOL_NAME='run_subagent'`; `SUBAGENT_DEFAULT_SKILL_NAMES=['sourcing']`; `SUBAGENT_DEFAULT_TOOL_NAMES=[...SOURCING_TOOL_NAMES]`; `SUBAGENT_MAX_RESULT_CHARS=20_000`; input `{name, task, systemPrompt?, skillNames?, skillSections?, toolNames?, maxSteps? (1–100)}`; returns `{text, toolNamesCalled}`; nested `generateText` loop, no recursion, no `ask_question`.
+- Main agent never calls sourcing tools directly; `sourcing.md` says "Delegate: you never source directly" — one `run_subagent` per mandate, `maxSteps: 100`, `skillSections`, `toolNames` for write step (`upload_profiles_to_crm`, `save_companies_to_crm`, `start_candidate_stage`).
+- `sourcing.md` front matter: `priority: 20`, `subagentOnly: true`, `parts: [companies, people, industry-search, industry-labels, requirements, scoring, rubrics, query-planning]`, `defaultSections: [people, companies]`.
+- `outreach-command/utils/sourcing-spec.util.ts`: `SourcingConstraintField` (title, seniority, function, industry, company, company_type, location, skill, certification, experience_years, salary, age, keyword, other); `SourcingSpecDraft {hard, soft, exclusions, normalized{titles, industries}, target{count,precisionFloor?}, budgetUsd?, queryType?, precisionVsRecall?}`; `sourcingSpecFromParsedRequirement` (identity constraints hard; skills/certs hard only for high_precision; pay/age soft); `normalizeSourcingSpecDraft` (accepts model-written strings/numbers, keeps only present fields so a later brief refines without restating).
+- `outreach-command/utils/sourcing-ledger.util.ts` (1007 lines): `SourcingBrief`, `SourcingRequestType`, `SourcingCoverage='best_effort'|'exhaustive'`, `SourcingUniverse`, `SourcingQueryPlan`, `SourcingPersona='sales'|'exec_search'`, `SourcingTargetType`, `SourcingConfidence`, `SOURCING_PLAN_DEFAULTS`, `mergeSourcingBrief`, `latestBriefForThread`, `SourcingLedgerEvent` (search/brief/checkpoint), `computeSourcingFunnel`, `computePairFunnel`, `computeSourcingFrontier`, `summarizePairStates`.
+- `find_people_by_company` (`find-people-by-company-tool.ts`, 1634 lines): `FindPeopleCascadeService` (cascade: earlier run → Bright Data → Google/pages/leadership page → Harvest), `FindPeopleRunService` (chunked background run), `ProcessFindPeopleChunkJob`, `FindPeopleGoogleSearchService`, `FindPeopleSerpSourcesService`, `find-people-confidence.util.ts`, `find-people-progress.util.ts`. Terminal states: `found | none_found | ambiguous | unresolvable | excluded`. `otherFieldsOf` writes confidence/freshness/rungUsed/evidence/sourceCompanyId/Name/foundVia. `pilotSize` 10, `fromProject`, `onlyViewMatches`, `onlyFailed`, `rerunFound`, `roles`, `criteria`, `maxRung`, `minConfidence`, `target`, `waitSeconds`, `runId`, `cancel`.
+- `sourcing.module.ts` imports: AiBillingModule, JudgeModule, OutreachCommandModule, ToolModule, LinkedInSearchModule, OrgChartModule, BrightDataModule, ArxWebSearchModule; providers: SourcingService, SourcingEvalService, SourcingRunStore, 5 sources, RunSourcingQueryTool, SearchBrightDataBusinessTool.
+- `candidate-search.module.ts` imports TitleTaxonomyModule, BillingModule, CandidateAvatarModule, CandidateDataSourcesModule, EnvironmentModule, LinkedInSearchModule, UnipilePoolModule, WorkspaceModificationsModule, WorkspaceCacheStorageModule, AiBillingModule, AiModelsModule, CandidateSourcingModule, GraphQLExecutionModule; controllers CandidateSearchController, ApolloSearchController.
+- `candidate-search.controller.ts`: `@Controller('candidate-search')` `GET parameters/:type`, `POST resolve-parameters`, `POST search-from-file`, `GET linkedin-request-status`, `GET cache/results`, `POST expand-companies`, `POST expand-job-titles`.
+- `search-intent-router.prompt.ts`: routes to `open_market` vs `employer_scoped` (primary_employer_name).
+- `candidate-search-base.service.ts` (1117 lines): `resolveSearchParameters`, `executeLinkedInSearch`, `getLinkedInAccountId`, `fetchLinkedInParameters`, `shouldUseRawEndpointForClassicPeople`, `filterResultsByLocation`.
+- `search-parameter-generation.service.ts` (432 lines): `streamCompaniesSearchParameters`, `streamJobsSearchParameters`.
+- `search-execution.service.ts` (1505 lines): `probeStrategyFirstPageTotalCount`, `executeMultiPageSearchWithoutValidation`, `executeMultiPageStrategySearch`, `fetchPage`, `processPageResults`, `performFinalValidation`, `buildResponse`, `logPageScoresAndValidation`.
+- `fetch-profiles.service.ts`: `FetchProfilesSource='bright_data'|'harvest'`; `fetch` → `resolveWithoutUrl` → `chooseProfile` → `fetchFromBusinessSearch` / `fetchFromBrightData` / `fetchFromHarvest` → `writeProfiles`; concurrency pools (`NAME_LOOKUP_CONCURRENCY`, `BUSINESS_SEARCH_CONCURRENCY`, `BRIGHT_DATA_CONCURRENCY`, `HARVEST_CONCURRENCY`).
+- `arxena-tools/library/tools/people-api-tools.ts`: `search_people_api` (PRIMARY people tool: `naturalLanguage`, `query`, `personName`, `jobTitle`, `companyId`, `companyName`, `website`, `stdFunction`, `stdGrade`, `country`, `searchUrl` → `POST people-api/people/search`), `search_people_by_job_title` (alias), `list_people_data_sources` (aliases: auto, index, apollo, pdl, contactout, harvest, pool, unipile), `list_taxonomy_constants`, taxonomy list/classify tools.
+- `arx-sourcing-agent` (separate NestJS service at `/Users/arnavsaxena/arx/arx-sourcing-agent/`): one Vercel AI SDK loop over arxena's MCP bridge; `POST /runs` (`requirement`, optional `projectId`), `GET /runs/:runId`, `POST /runs/:runId/answer`, `GET /runs/:runId/transcript`; `sourcing_run` table holds run state only; reads `get_sourcing_ledger` for counts and `get_outreach_tab` (now `read_project_people`) for ≤10 sample rows; `newRun: true` opens a fresh budget window.
+
+### Skill docs (sourcing)
+
+- `sourcing.md`: vocabulary (Search/Snapshot/Profile fetch/Evidence level/Later check/Enrichment), funnel order, intake gate (Cheap/Expensive × Clear/Ambiguous), "Delegate: you never source directly", "Be fast (inside the subagent)", Plan table (request → section → default source), Learn, Execute (Provider, Source order, Results and write contract).
+- `sourcing-people.md`: what each source returns/filters, provider map, learn_tools, people constraints, job title search table (Bright Data `titles`/`pastTitle`; Sales Nav `role:{include}`; Harvest `currentJobTitles`; Recruiter `scope:"CURRENT"`; Classic keywords flaky; Google; Apollo), education/alumni/years (profile-stage criterion, not filter), job title rules, People by company (company × role pair, pilotSize 10, `fromProject`, `onlyViewMatches`, `rerunFound`, `onlyFailed`).
+- `sourcing-requirements.md`: brief fields, coverage (best_effort/exhaustive), data sources table (bright-data, serp, harvest, linkedin, apollo/exa/wikidata), match words to filter, by kind of request table, ambiguous terms, title that is not the job, several requirements (one project per role), age/later checks/conflicts.
+- `sourcing-query-planning.md`: build queries (carrier/fences), dipstick, probe then scale, large lists, keep aggregate clean, evidence.
+- `sourcing-scoring.md`: rubric first, score snapshots (`preview_ai_column`/`run_ai_column` with `fitment:{stage:'snapshot',criteria}`), fetch profiles for undecided, enrich, score full profiles (`stage:'profile'`, `rerunAll:true`), read yield, re-score on evidence change; what needs a yes.
+- `sourcing-companies.md`: provider map, returns, filters, learn_tools, companies constraints, Places on a map (`plan-local-business-city-coverage`, `fetch-and-upsert-local-businesses`, `resolve_company_from_raw_name`, `run_sourcing_query` bright-data instant).
+- `sourcing-rubrics.md`: 5 archetypes (`title-led`, `company-led`, `skill-led`, `scale-led`, `candidate-led`), 3–6 criteria, one primary + at most one secondary; rank by scope not title.
+- `sourcing-industry-search.md`: map segment → every industry label (incl. parent/sibling + V1 label), label alone is weak evidence (pair with product words), ask sub-segments when parent named, channels/attributes are not industries; cheapest-first source order (internal-index → bright-data → harvest/sales nav → apollo/exa/wikidata); by kind of search table (companies in industry, people whose employer is in industry, peers of named company, peers of client for a hire, adjacent industries, industry + size/revenue).
+- `render-sourcing-sources.util.ts` (303 lines): renders `{{sources: ...}}`, `{{fact: key.name}}`, `{{source: key entity}}`; `renderSourcingFacts`, `renderSourcingSourceNames`, `renderSourcingSources`; `SOURCING_ALWAYS_LEARNED_TOOLS = {people:['read_project_people'], companies:['read_project_companies']}`.
+
+## Skills and prompts
+
+### Skills
+
+- Markdown in `skill-metadata/contents/`, front matter `description`, `priority`, `routes`, `parts`, `requires`, `defaultSections`.
+- `sourcing.md` is composite with `parts:` (companies, people, industry-search, industry-labels, requirements, scoring, rubrics, query-planning).
+- `load_skills` returns requested sections + `requires`; `learn_tools` returns compact call contracts; `execute_tool` dispatches.
+- `skill.service.ts` `readSkill()` overlays code content; `removedSkills` filters.
+- `skill-content-integrity.spec.ts` checks tool names + token budgets.
+
+### Prompts
+
+- `CHAT_SYSTEM_PROMPTS` in `chat-system-prompts.const.ts` loads `contents/*.md`.
+- `whatsapp.md` appended when `browsingContext.type === 'whatsapp'`.
+- Candidate chat prompts in `workspace-modifications/object-apis/data/prompts.ts`: `CANDIDATE_CHAT_PROMPT` + `START_CHAT_STAGE` / `MEETING_SCHEDULING_STAGE`; `PROJECT_PROMPTS_VERSION = 2`; project overrides stored in `project.prompts` (empty `{}` = follow defaults).
+- `buildLaneBrief` appends `## Current context` to every stage prompt.
+
+## Verified gotchas
+
+### Tools and schemas
+
+- The registered pausing tool is `ask_question` (singular). `ask_questions` is only a legacy alias in `PAUSING_TOOLS`; `learn_tools(["ask_questions"])` returns `notFound`.
+- `z.record(z.string(), z.unknown())` rejects arrays — RAW_JSON fields cannot take arrays via CRUD tools.
+- `mergeOtherFields` snake_cases keys (`fitmentScore` → `fitment_score`); read both spellings.
+- `run_subagent` is a nested `generateText` loop (100 steps / 10 min, 20k char clip, no recursion). Child gets core tools + named `toolNames`; no `ask_question`.
+- `execute_tool` serializes non-`ToolOutput` values (metadata/view tools return raw arrays/objects) as JSON instead of reading `.message`/`.result` off them.
+- `get_field_metadata` accepts `fieldName` to read one field's SELECT options; never guess enum values — read `options[].value` first.
+- `DEFAULT_WHATSAPP_GRAPH_VERSION = 'v27.0'` is used by both the message sender and the template sender.
+- `code_interpreter` descriptor is commented out in `action-tool.provider.ts` — unreachable by any agent.
+- `computer` only when `COMPUTER_ENABLED` + `COMPUTER_TOOL` permission; subagent gets no `loadImage`.
+- `run_sourcing_query` has 5 adapters (`linkedin`, `harvest`, `bright-data`, `serp`, `web-llm`); `SOURCING_SOURCES` lists 12 entries, `CHOOSABLE_SOURCE_KEYS` 9.
+- `find_people_by_company` is `.strict()`; `roles` default `['CEO','Managing Director','Founder']`; `perCompanyUsd = perPairUsd * roles.length`.
+- `upload_profiles_to_crm` writes Person + Candidate together; `save_companies_to_crm` writes Companies only; `save_outreach_targets_to_crm` was deleted.
+- `read_project_people` / `read_project_companies` were renamed from `get_outreach_tab`; `export_or_dedupe_project_tab` from `outreach_tab`.
+- `list_candidates_for_project` / `get_candidates_by_project_id` are unlisted deprecated aliases.
+- `start_candidate_stage` marks `INTERVIEW_SLOTS_SHARED` before the message is sent — status alone is not proof of delivery; use `get_lane_turn_status`.
+- `startStage` refuses stopped/closed chats and returns `{ started, skipped, rejected }`.
+- `bookInterviewSlot` uses an advisory lock + `FOR UPDATE`; a new round clears the previous `bookedSlot`.
+- `wait_then` caps at 30 days, one wait per turn, calls `scheduleWakeUp({ kind: 'scheduled_action' })`, replies `#DONTRESPOND#`.
+- `schedule_candidate_action` is the main-agent tool; `resume_candidate_chat` clears `stopChat` + `wakeUps`.
+- `CandidateWakeRecoveryService` re-queues `candidateFlags.wakeUps` on boot.
+
+### Candidate lane and news
+
+- `CandidateNewsListener` watches `status`, `candConversationStatus`, `otherFields`; `attention: 'turn'` wakes, `'note'` posts a note, `'none'` is silent.
+- `CandidateNewsDebounceService` buffers per thread in Redis, 90s delayed job, one `CandidateNewsTurnJob` drains.
+- `runAgentTurn` checks `streamAgentChat`'s return; on `{ queued: true }` it returns without waiting; `flushNextQueuedMessage` delivers WhatsApp for agent-originated messages.
+- `MODEL_HISTORY_MESSAGE_LIMIT = 200`; `compactHistoryForModel` drops reasoning/skill sections.
+- `REPLY_TIMEOUT_MS = 240_000` (4 min), `JOB_WAIT_TIMEOUT_MS = 540_000` (9 min); timeout hands off to `DeliverWhatsappTurnJob`.
+- `FOCUS_WINDOW_MS = 30 * 60 * 1000`.
+- `/reset` archives the thread, creates a fresh one, cancels the stream, closes a pending question; handled before any model call.
+- `statusSource: 'classifier' | 'system' | 'recruiter'` — a recruiter-set status is sticky until the candidate replies after `statusSetAt`.
+- `CandidateLaneEvent` has 15 kinds; `renderCandidateLaneEvent`; `buildCandidateLaneEventId`; dedupe 24h.
+- `screeningPlan` — `scoreScreeningAnswers` is deterministic 0–2 per answer; `ScreeningOutcome = 'pass' | 'fail' | 'incomplete'`.
+- `fitmentRubric` — `FITMENT_STAGES = ['snapshot','profile','cv','conversation','client_feedback']`; `normalizeFitmentScore` 0..1→0..100; `toFitmentPercent`.
+- `CandidateEngagementDataUpdateService` is constructed with `new` (not DI); use `candidate-lane-registry.util.ts` for lane→service calls.
+- `RecruiterAgentModule` is `@Global()`; `AiModelsModule` is `@Global()`.
+- `WhatsappAgentService` constructor has 12 positional params — tests pass `{} as never`.
+- `waitForReply` reads `agentMessagePart` directly by SQL — interim messages must go to `chatMessage`, not `agentMessage`.
+- `mapUIMessagePartsToDBParts` returns null for `data-tool-progress`, `data-code-execution`, `data-compaction`, `data-thread-title` — live progress is not persisted.
+
+### WhatsApp / Meta
+
+- `messaging-controls.ts` `whatsapp-official` branch now checks `response?.status === 'failed'` and calls `failSendAndPersist` (it used to ignore the result).
+- `facebook-whatsapp-api.ts` now throws on API errors; `sendWhatsappUtilityMessage` checks `response?.data?.messages?.[0]?.id`.
+- `DEFAULT_WHATSAPP_GRAPH_VERSION = 'v27.0'` in `whatsapp-graph-api.util.ts`.
+- Template param mismatch: legacy `whatsapp-template-messages.ts` builder vs `whatsapp-template.registry.ts`; the registry is the source of truth; empty template params cause Meta 400.
+- `use_system_meta_account` workspace flag; `resolveUseSystemMetaAccount` falls back to env credentials when the flag is missing; `getMetaWhatsappCredentials` in `workspace-modifications.service.ts`.
+- `ext-sock-whatsapp` was removed entirely — `WHATSAPP_WEB` is no longer supported.
+- `WHATSAPP_OFFICIAL` is the default when candidate `messagingChannel` is null; `WHATSAPP_UNIPILE` / `LINKEDIN_CONNECT` etc. are explicit.
+- `WHATSAPP_SIGNUP_REF_SECRET` is the dedicated HMAC secret; do not use `APP_SECRET` (JWT key).
+- `buildWhatsappSignupUrl` rewrites `arxena.com` → `app.arxena.com`.
+- `whatsapp-webhook.controller.ts` verify token is hardcoded `'12345'`; no signature verification on POST.
+- `CHAT_KILL_SWITCH` (`run_chat_kill_switch.sh`); `CHAT_KILL_SWITCH=outbound` suppresses sends.
+- `WhatsappCloudSenderService` has `sendText` (chunks 4000 chars) and `sendMedia` (upload to `/media`, then send `document`/`image`/`audio`).
+- `WhatsappAgentMediaService` downloads Meta media → `FileAiChatService.uploadFile` → `AiChatFileAttachment` (max 100 MB); `transcribeAudio` for voice notes.
+- `attach_file_to_project` attaches an AgentChat `fileId` to a project and fills project fields from the JD; `send_whatsapp_file` sends a file back to the recruiter.
+- `set_candidate_messaging_channel` switches a candidate's `messagingChannel` (e.g. `WHATSAPP_OFFICIAL`); `start_candidate_stage` has no channel parameter.
+- `arx-delivery.controller.ts` shortlist delivery endpoints have no agent tool wrapper.
+- `candidate-chat-simulator` — `POST /arx-chat/simulate/candidate-reply`, `GET /arx-chat/simulate/status`.
+- `meta-whatsapp.controller.ts` returns `{ status: 'failed', message }` on error.
+
+### Models and workspace
+
+- `getWorkspaceChatCompletionClient` reads `smartModel || fastModel`, resolves the provider, falls back to legacy `openaikey` + `gpt-4o`.
+- `resolveOpenAiCompatibleProviderConfig` — workspace credential wins over env key; returns null for non-OpenAI-compatible SDKs.
+- `to-chat-completion-response-format.util.ts` — json_schema → json_object fallback.
+- `DEFAULT_RECOMMENDED_MODELS` — removing a model breaks workspaces pinned to it when `useRecommendedModels = true`; `validateModelAvailability` throws. Fallback added in the model registry.
+- `PROJECT_PROMPTS_VERSION = 2` — projects store `{}` + version; `upgrade:2-25:reset-project-prompts-to-defaults` resets.
+- `create_one_project` did not set `recruiterId` — fixed via `apply-project-recruiter-default.util.ts`; `WorkspaceMemberArxService.getByProject` falls back to `createdBy.workspaceMemberId`.
+- `getOrCreateDeskProjectId` — the desk thread resolves to the Desk project; `chat-execution.service.ts` sets `toolContext.projectId` from `getThreadProjectId(threadId)` for WhatsApp.
+- `upgrade-sequence-runner` resume cursor bug fixed: `findEarliestUnappliedInstanceStep` rewinds to the earliest unapplied instance step.
+- `CLICKHOUSE_URL` — if unset, the clickhouse sink is not registered; prod had it set with no ClickHouse → error spam; commented out.
+- `CandidateFitmentService.rescoreCandidate` writes `fitmentOutcome/fitmentScore/fitmentReason/fitmentStage/fitmentScoredAt/fitmentPreviousOutcome` via `OutreachTabService.writeOtherFields`.
+- `ProjectThreadContextService` uses raw SQL against `getWorkspaceSchemaName(workspaceId)`; `otherFields` is JSONB.
+- `OutreachTabService.writeOtherFields` merges ephemeral + CRM rows, merges `aiColumns` key-by-key.
+- `mergeOutreachOtherFields` protects only `aiColumns` keys.
+- `SourcingService.progressOf` vs `computeSourcingFunnel` — two counters disagree (search events vs row outcomes).
+- `SourcingBudgetService` enforces `capsUsd.run`; `capsUsd.fetch`/`enrich` are unread.
+- `upload_profiles_to_crm` has no fitment gate and no CRM dedupe by LinkedIn URL (duplicate Persons possible).
+- `find_people_by_company` `otherFieldsOf` writes confidence/freshness/rungUsed/evidence/sourceCompanyId/Name/foundVia; no `fitmentOutcome`.
+- `fetch_profiles` resolved URL is in-memory only; no re-score after fetch.
+- `run_ai_column` is a chunked background job on `aiFilteringQueue`; `CHUNKED_RUN_STALL_AFTER_MS = 6min`; checks `approvedCostUsd`/`autoRunLimitUsd` but not `capsUsd`.
+- `SourcingLedgerService` — Redis + S3 backup, 30d TTL, `MAX_EVENTS = 200`.
+- `get_sourcing_ledger` brief keys; no `spec`.
+- `SOURCING_PLAN_DEFAULTS` — `minConfidence: 'medium'`, `freshnessDays: 365`, `perPairUsd: 0.1`, `maxRungByPersona: { sales: 4, exec_search: 2 }`.
+- `title-family-fallback.util.ts` has a `plant-head` family.
+- `linkedin-industries.md` is the industry taxonomy.
+- `sample_jds/` has real JDs for testing.
+
+### Dev workflow
+
+- `npx nx typecheck twenty-server`; `npx tsc --noEmit -p packages/twenty-server/tsconfig.json` fails with TS5103 (`ignoreDeprecations: "6.0"` vs tsc 5.9.3). `npx tsc -p` OOMs; use the TS API on a single file.
+- `npx nx lint:diff-with-main` crashes with a stack overflow on large diffs; run `npx oxlint` / `npx oxfmt` directly on changed files.
+- Pre-existing failures to verify by stashing: `unipile-webhook-enqueue.spec.ts`, `load-skill.tool.spec.ts`, `outreach-workflow-graphs.spec.ts`, `chat-system-prompts.const.spec.ts`, `system-prompt-builder.service.spec.ts`.
+- Server logs: `/Users/arnavsaxena/Sync/*.log` (iterm2); `tmp/agent-runs/tserv.log`.
+- Local DB: 5 workspaces; Arxena workspace id `91a39322-7e06-4547-89a0-dfd00c2dec21`, schema `workspace_8mece1b7gvt08plw4jxiv0469`.
+- Prod: `ssh app.arxena.com`, `/home/ubuntu/twenty`, pm2 `twenty-server`, `twenty-worker`, `twenty-website`; logs `~/.pm2/logs/`.
+- `docs/` was deleted in commit `d673e1e6e1` — do not recreate unless asked.
+- `tmp/agent-runs/` is scratch; `browser-screenshots/` is for screenshots.

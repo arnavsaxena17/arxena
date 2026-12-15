@@ -6,6 +6,7 @@ import {
   CANDIDATE_CONVERSATION_STATUS_VALUES,
   computeScreeningMaxScore,
   HIRING_PLAN_STAGE_LABELS,
+  MESSAGING_CHANNEL_SELECT_VALUES,
   SCREENING_PLAN_MODES,
 } from 'twenty-shared/arx';
 import { z } from 'zod';
@@ -76,6 +77,16 @@ const setCandidateConversationStatusSchema = z.object({
     .min(1)
     .describe(
       'Why, in a few words, e.g. "recruiter says she joined elsewhere"',
+    ),
+});
+
+const setCandidateMessagingChannelSchema = z.object({
+  projectId: z.string().uuid(),
+  candidateIds: z.array(z.string().uuid()).min(1).max(500),
+  channel: z
+    .enum(MESSAGING_CHANNEL_SELECT_VALUES)
+    .describe(
+      'The channel the candidate chat sends on: WHATSAPP_UNIPILE, WHATSAPP_OFFICIAL, LINKEDIN_INMAIL, LINKEDIN_CONNECT, COMMENT or EMAIL.',
     ),
 });
 
@@ -342,6 +353,32 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
             };
           } catch (error) {
             return failure('set_candidate_conversation_status failed', error);
+          }
+        },
+      },
+      set_candidate_messaging_channel: {
+        description:
+          'Switch the channel a candidate chat sends on (the candidate\'s messagingChannel field). Use it when the recruiter asks to try another channel, e.g. "send it on WhatsApp official" → WHATSAPP_OFFICIAL. The next start_candidate_stage goes out on the new channel; this does not send anything itself.',
+        inputSchema: setCandidateMessagingChannelSchema,
+        execute: async (
+          input: z.infer<typeof setCandidateMessagingChannelSchema>,
+        ) => {
+          try {
+            const { updated, skipped } =
+              await this.candidateLaneService.setMessagingChannel({
+                workspaceId: context.workspaceId,
+                projectId: input.projectId,
+                candidateIds: input.candidateIds,
+                channel: input.channel,
+              });
+
+            return {
+              success: updated.length > 0,
+              message: `Set messagingChannel to ${input.channel} on ${updated.length} candidate(s)${skipped.length > 0 ? `; ${skipped.length} not on this project` : ''}. Start the stage again to send on the new channel.`,
+              result: { updated, skipped, channel: input.channel },
+            };
+          } catch (error) {
+            return failure('set_candidate_messaging_channel failed', error);
           }
         },
       },

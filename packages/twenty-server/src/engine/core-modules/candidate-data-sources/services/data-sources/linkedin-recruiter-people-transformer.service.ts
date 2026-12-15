@@ -108,7 +108,7 @@ export class LinkedInRecruiterPeopleTransformerService extends LinkedInSearchTra
         people: { id: peopleId },
         attachments: { edges: [] },
         videoInterview: { edges: [] },
-        whatsappProvider: 'application03',
+        whatsappProvider: 'application03_any_source_passive_chat_any',
         input: '',
         remarks: '',
         name:

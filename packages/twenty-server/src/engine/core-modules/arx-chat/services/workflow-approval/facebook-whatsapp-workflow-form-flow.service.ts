@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import FormData from 'form-data';
 
+import { DEFAULT_WHATSAPP_GRAPH_VERSION } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+
 import {
   buildWorkflowFormFlowJson,
   getFlowNameForRegistry,
@@ -12,8 +14,7 @@ import {
   type WorkflowFormRegistryName,
 } from './workflow-form-template.registry';
 
-const GRAPH_API_VERSION = 'v21.0';
-const GRAPH_API_BASE = `https://graph.facebook.com/${GRAPH_API_VERSION}`;
+const GRAPH_API_BASE = `https://graph.facebook.com/${DEFAULT_WHATSAPP_GRAPH_VERSION}`;
 
 export type EnsureFlowResult = {
   registryName: WorkflowFormRegistryName;

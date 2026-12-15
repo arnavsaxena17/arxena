@@ -429,7 +429,7 @@ export class MessagingControls {
 
       console.log('whatsapp_key in sendWhatsappMessage :::', whatsapp_key);
       if (whatsapp_key === 'whatsapp-official') {
-        await new FacebookWhatsappChatApi(
+        const response = await new FacebookWhatsappChatApi(
           this.workspaceQueryService,
           this.staticGraphQLService,
         ).sendWhatsappMessageVIAFacebookAPI(
@@ -440,6 +440,17 @@ export class MessagingControls {
           chatControl,
           apiToken,
         );
+
+        if (response?.status === 'failed') {
+          return this.failSendAndPersist(
+            candidate,
+            whatappUpdateMessageObj,
+            apiToken,
+            response.message,
+            'Failed to send message via WhatsApp Official',
+          );
+        }
+
         return { status: 'success' };
       } else if (
         messagingChannelEquals(whatsapp_key, MessagingChannel.LINKEDIN_CONNECT)
@@ -644,7 +655,7 @@ export class MessagingControls {
       candidateProfile: candidateNode,
       candidateFirstName: candidateNode?.name || '',
       phoneNumberFrom: workspaceMember.phoneNumber || '',
-      whatsappMessageType: candidateNode?.whatsappProvider || 'application03',
+      whatsappMessageType: candidateNode?.whatsappProvider || 'application03_any_source_passive_chat_any',
       phoneNumberTo: messageTo,
       messages: [{ content: messageToSend }],
       messageType: 'botMessage',

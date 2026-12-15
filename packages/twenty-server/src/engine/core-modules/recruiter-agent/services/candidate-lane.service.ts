@@ -26,6 +26,7 @@ import {
   parseCandidateFlags,
   type ScreeningPlan,
   type ScreeningResult,
+  type MessagingChannel,
 } from 'twenty-shared/arx';
 import {
   DataSource,
@@ -1763,6 +1764,53 @@ export class CandidateLaneService
         }
       },
     );
+  }
+
+  // The channel a candidate chat sends on is the candidate's messagingChannel
+  // field. The lane reads it on every turn, so switching it here is enough for
+  // the next stage to go out on the new channel.
+  async setMessagingChannel({
+    workspaceId,
+    projectId,
+    candidateIds,
+    channel,
+  }: {
+    workspaceId: string;
+    projectId?: string | null;
+    candidateIds: string[];
+    channel: MessagingChannel;
+  }): Promise<{ updated: string[]; skipped: string[] }> {
+    const candidates = await this.withRepository<
+      CandidateRecord,
+      CandidateRecord[]
+    >(workspaceId, 'candidate', (repository) =>
+      repository.find({
+        where: projectId
+          ? { id: In(candidateIds), projectId }
+          : { id: In(candidateIds) },
+      }),
+    );
+    const updated: string[] = [];
+
+    for (const candidate of candidates) {
+      await this.withRepository<CandidateRecord, void>(
+        workspaceId,
+        'candidate',
+        async (repository) => {
+          await repository.update(candidate.id, {
+            messagingChannel: channel,
+          });
+        },
+      );
+      updated.push(candidate.id);
+    }
+
+    const updatedSet = new Set(updated);
+
+    return {
+      updated,
+      skipped: candidateIds.filter((id) => !updatedSet.has(id)),
+    };
   }
 
   // Sets the status for candidates of a project; the agent's tool and the

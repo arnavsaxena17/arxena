@@ -23,7 +23,7 @@
     appId: string;
     /** Your Facebook Login for Business configuration ID */
     configId: string;
-    /** Graph API version (default: 'v21.0') */
+    /** Graph API version (default: 'v27.0') */
     graphApiVersion?: string;
     /** Callback when signup is completed successfully */
     onSignupComplete?: (data: SignupCompleteData) => void;

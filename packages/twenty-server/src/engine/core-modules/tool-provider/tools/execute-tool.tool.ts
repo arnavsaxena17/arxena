@@ -36,6 +36,16 @@ const collectImageFiles = (output: ToolOutput): ToolOutputFile[] => {
   );
 };
 
+// Metadata and view tools return raw arrays/objects, not a ToolOutput. Reading
+// `.message`/`.result` off those yields undefined and the model sees an empty
+// text part, so the whole value has to be serialized instead.
+const isToolOutput = (value: unknown): value is ToolOutput =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  'success' in value &&
+  typeof (value as { success?: unknown }).success === 'boolean';
+
 const executeToolInputZodSchema = z.object({
   toolName: z.string().describe('Exact tool name. Do not guess.'),
   arguments: z
@@ -122,11 +132,18 @@ export const createExecuteToolTool = (
     }: {
       output: ToolOutput;
     }): Promise<ToolResultOutput> => {
-      const imageFiles = collectImageFiles(output);
       const content: Array<
         | { type: 'text'; text: string }
         | { type: 'image-data'; data: string; mediaType: string }
       > = [];
+
+      if (!isToolOutput(output)) {
+        content.push({ type: 'text', text: JSON.stringify(output) });
+
+        return { type: 'content', value: content };
+      }
+
+      const imageFiles = collectImageFiles(output);
 
       const summary = [
         output.message,

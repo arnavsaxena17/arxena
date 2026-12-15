@@ -44,7 +44,7 @@ const build = ({ candidateFlags = {} as Record<string, unknown> } = {}) => {
     cache as never,
   );
 
-  return { service, candidate, cache, messageQueueService };
+  return { service, candidate, cache, messageQueueService, repository };
 };
 
 const turn = (overrides: Record<string, unknown> = {}) => ({
@@ -281,5 +281,23 @@ describe('CandidateLaneService wake dedupe', () => {
       true,
       expect.any(Number),
     );
+  });
+});
+
+describe('CandidateLaneService setMessagingChannel', () => {
+  it('should write the channel on the candidates of the project', async () => {
+    const { service, candidate, repository } = build();
+
+    repository.find.mockResolvedValueOnce([candidate]);
+
+    const result = await service.setMessagingChannel({
+      workspaceId: WORKSPACE_ID,
+      projectId: 'p1',
+      candidateIds: ['c1'],
+      channel: 'WHATSAPP_OFFICIAL' as never,
+    });
+
+    expect(result).toEqual({ updated: ['c1'], skipped: [] });
+    expect(candidate.messagingChannel).toBe('WHATSAPP_OFFICIAL');
   });
 });

@@ -1,7 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 
-import { postWhatsappMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+import {
+  DEFAULT_WHATSAPP_GRAPH_VERSION,
+  postWhatsappMessage,
+} from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import {
   getWhatsappTemplateEntry,
   resolveTemplateParams,
@@ -46,7 +49,7 @@ export class WhatsappTemplateSenderService {
 
       const names: string[] = [];
       let nextPageUrl: string | null =
-        `https://graph.facebook.com/v21.0/${assetId}/message_templates`;
+        `https://graph.facebook.com/${DEFAULT_WHATSAPP_GRAPH_VERSION}/${assetId}/message_templates`;
 
       while (nextPageUrl) {
         const response: {

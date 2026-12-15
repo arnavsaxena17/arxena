@@ -5,7 +5,7 @@ import { buildWorkflowFormMetaPrunePlan } from '../src/engine/core-modules/arx-c
 
 config({ path: resolve(__dirname, '../.env') });
 
-const GRAPH = 'https://graph.facebook.com/v21.0';
+const GRAPH = 'https://graph.facebook.com/v27.0';
 
 const main = async () => {
   const apiToken = process.env.FACEBOOK_WHATSAPP_API_TOKEN?.trim();

@@ -12,7 +12,10 @@ import {
     workspaceMemberDisplayName,
     workspaceMemberFirstName,
 } from 'twenty-shared';
-import { getCandidateLastEngagementChatControl } from 'twenty-shared/arx';
+import {
+  getCandidateLastEngagementChatControl,
+  toCandidateSource,
+} from 'twenty-shared/arx';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
@@ -96,7 +99,7 @@ export class MetaWhatsappController {
           (process.env.SERVER_BASE_URL || '') +
             personObj?.candidates?.edges[0]?.node?.videoInterview?.edges[0]
               ?.node?.interviewLink?.primaryLinkUrl || '',
-        candidateSource: 'Apna',
+        candidateSource: toCandidateSource(candidateNode?.source) || 'Apna',
       };
 
       console.log(
@@ -158,12 +161,19 @@ export class MetaWhatsappController {
     const sendMessageObj: sendWhatsappTemplateMessageObjectType =
       request.body as unknown as sendWhatsappTemplateMessageObjectType;
 
-    new FacebookWhatsappChatApi(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    ).sendWhatsappTemplateMessage(sendMessageObj, apiToken);
+    try {
+      await new FacebookWhatsappChatApi(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+      ).sendWhatsappTemplateMessage(sendMessageObj, apiToken);
 
-    return { status: 'success' };
+      return { status: 'success' };
+    } catch (error) {
+      return {
+        status: 'failed',
+        message: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
 
   @Post('utility')
@@ -174,12 +184,19 @@ export class MetaWhatsappController {
     const sendMessageObj: SendWhatsappUtilityMessageObjectType =
       request.body as unknown as SendWhatsappUtilityMessageObjectType;
 
-    new FacebookWhatsappChatApi(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    ).sendWhatsappUtilityMessage(sendMessageObj, apiToken);
+    try {
+      await new FacebookWhatsappChatApi(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+      ).sendWhatsappUtilityMessage(sendMessageObj, apiToken);
 
-    return { status: 'success' };
+      return { status: 'success' };
+    } catch (error) {
+      return {
+        status: 'failed',
+        message: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
 
   @Post('message')

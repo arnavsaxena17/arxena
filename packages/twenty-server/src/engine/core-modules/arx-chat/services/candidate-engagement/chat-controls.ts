@@ -8,6 +8,7 @@ import {
   workspaceMemberDisplayName,
   workspaceMemberFirstName,
 } from 'twenty-shared';
+import { toCandidateSource } from 'twenty-shared/arx';
 
 import { ToolCallingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/tool-calling-agents';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
@@ -113,10 +114,10 @@ export class ChatControls {
             messageTemplate = 'walkin_meeting_scheduling';
           } else {
             messageTemplate =
-              whatappUpdateMessageObj?.whatsappMessageType || 'application03';
+              whatappUpdateMessageObj?.whatsappMessageType || 'application03_any_source_passive_chat_any';
           }
         } else {
-          messageTemplate = 'application03';
+          messageTemplate = 'application03_any_source_passive_chat_any';
         }
         const videoInterviewLink =
           candidate?.videoInterview?.edges[0]?.node?.interviewLink
@@ -147,9 +148,9 @@ export class ChatControls {
             whatappUpdateMessageObj?.candidateProfile?.project?.jobLocation,
           videoInterviewLink: videoInterviewLink,
           candidateSource:
-            whatappUpdateMessageObj?.candidateProfile?.source === ''
-              ? 'Linkedin'
-              : whatappUpdateMessageObj?.candidateProfile?.source || '',
+            toCandidateSource(
+              whatappUpdateMessageObj?.candidateProfile?.source,
+            ) || 'linkedin',
         };
 
         console.log('sendTemplateMessageObj::', sendTemplateMessageObj);
@@ -179,6 +180,7 @@ export class ChatControls {
       }
     } catch (error) {
       console.log('Error in runChatControlMessageSending:', error);
+      throw error;
     }
 
     return response;

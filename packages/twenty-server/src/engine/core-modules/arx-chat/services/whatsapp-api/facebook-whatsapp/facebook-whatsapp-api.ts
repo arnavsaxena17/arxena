@@ -29,7 +29,10 @@ import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/ut
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { postWhatsappMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+import {
+  DEFAULT_WHATSAPP_GRAPH_VERSION,
+  postWhatsappMessage,
+} from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
 import { WhatsappTemplateMessages } from './whatsapp-template-messages';
 
@@ -53,7 +56,7 @@ export class FacebookWhatsappChatApi {
     return {
       method: 'post',
       maxBodyLength: Infinity,
-      url: `https://graph.facebook.com/v18.0/${phoneNumberId}/${configType}`,
+      url: `https://graph.facebook.com/${DEFAULT_WHATSAPP_GRAPH_VERSION}/${phoneNumberId}/${configType}`,
       headers: {
         Authorization: `Bearer ${whatsappAPIToken}`,
         'Content-Type': 'application/json',
@@ -63,7 +66,7 @@ export class FacebookWhatsappChatApi {
 
   async getGraphApiConfig(apiToken: string, filePath: string) {
     console.log(
-      'getGraphApiConfig for meta graph facebook api for v18.0 official',
+      `getGraphApiConfig for meta graph facebook api for ${DEFAULT_WHATSAPP_GRAPH_VERSION} official`,
     );
     const workspaceId =
       await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
@@ -80,7 +83,7 @@ export class FacebookWhatsappChatApi {
     formData.append('messaging_product', 'whatsapp');
 
     return {
-      url: `https://graph.facebook.com/v18.0/${phoneNumberId}/media`,
+      url: `https://graph.facebook.com/${DEFAULT_WHATSAPP_GRAPH_VERSION}/${phoneNumberId}/media`,
       headers: {
         Authorization: `Bearer ${whatsappAPIToken}`,
         ...formData.getHeaders(),
@@ -156,7 +159,7 @@ export class FacebookWhatsappChatApi {
       credentials: {
         phoneNumberId,
         apiToken: whatsappAPIToken,
-        graphVersion: 'v18.0',
+        graphVersion: DEFAULT_WHATSAPP_GRAPH_VERSION,
       },
       payload: {
         messaging_product: 'whatsapp',
@@ -432,28 +435,36 @@ export class FacebookWhatsappChatApi {
 
     try {
       const response = await axios.request(config);
+      const messageId = response?.data?.messages?.[0]?.id;
 
-      if (response?.data?.messages[0]?.message_status === 'accepted') {
-        return response?.data;
+      if (!messageId) {
+        throw new Error(
+          'WhatsApp did not accept the message (no message id returned)',
+        );
       }
+
+      return response?.data;
     } catch (error) {
       console.log('\nWhatsApp API Error Summary:');
       console.log('Error Message:', error.message);
-      console.log(
-        '\nRequest Data:',
-        JSON.stringify(error.config.data, null, 2),
-      );
-      console.log('\nRequest Parameters:', {
-        url: error.config.url,
-        method: error.config.method,
-        auth: error.config.headers.Authorization.substring(0, 20) + '...',
-      });
+      if (error.config) {
+        console.log(
+          '\nRequest Data:',
+          JSON.stringify(error.config.data, null, 2),
+        );
+        console.log('\nRequest Parameters:', {
+          url: error.config.url,
+          method: error.config.method,
+          auth: error.config.headers?.Authorization?.substring(0, 20) + '...',
+        });
+      }
       if (error.response) {
         console.log('\nResponse:', {
           status: error.response.status,
           data: error.response.data,
         });
       }
+      throw error;
     }
   }
 
@@ -480,30 +491,41 @@ export class FacebookWhatsappChatApi {
 
     try {
       const response = await axios.request(config);
+      const messageId = response?.data?.messages?.[0]?.id;
 
-      if (response?.data?.messages[0]?.message_status === 'accepted') {
-        console.log(
-          'Message to facebook is accepted (utility message',
-          response?.data,
+      if (!messageId) {
+        throw new Error(
+          'WhatsApp did not accept the message (no message id returned)',
         );
-
-        return response?.data;
       }
+
+      console.log(
+        'Message to facebook is accepted (utility message',
+        response?.data,
+      );
+
+      return response?.data;
     } catch (error) {
       console.log('\nWhatsApp API Error:', {
         error: JSON.stringify(error, null, 2),
         message: error.message,
-        requestData: JSON.stringify(error.config.data, null, 2),
-        params: {
-          url: error.config.url,
-          method: error.config.method,
-          auth: error.config.headers.Authorization.substring(0, 20) + '...',
-        },
+        requestData: error.config
+          ? JSON.stringify(error.config.data, null, 2)
+          : undefined,
+        params: error.config
+          ? {
+              url: error.config.url,
+              method: error.config.method,
+              auth:
+                error.config.headers?.Authorization?.substring(0, 20) + '...',
+            }
+          : undefined,
         response: error.response && {
           status: error.response.status,
           data: error.response.data,
         },
       });
+      throw error;
     }
   }
 
@@ -526,7 +548,7 @@ export class FacebookWhatsappChatApi {
     const getDocumentConfig = {
       ...baseConfig,
       method: 'get',
-      url: `https://graph.facebook.com/v18.0/${sendTemplateMessageObj.documentId}`,
+      url: `https://graph.facebook.com/${DEFAULT_WHATSAPP_GRAPH_VERSION}/${sendTemplateMessageObj.documentId}`,
       responseType: 'json' as ResponseType,
     };
 
@@ -617,7 +639,7 @@ export class FacebookWhatsappChatApi {
 
       const config = {
         method: 'get',
-        url: `https://graph.facebook.com/v21.0/${facebookWhatsappAssetId}/message_templates`,
+        url: `https://graph.facebook.com/${DEFAULT_WHATSAPP_GRAPH_VERSION}/${facebookWhatsappAssetId}/message_templates`,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${whatsappAPIToken}`,
@@ -764,7 +786,7 @@ export class FacebookWhatsappChatApi {
     const audioConfig = {
       ...baseConfig,
       method: 'get',
-      url: `https://graph.facebook.com/v18.0/${audioMessageObject.audioId}`,
+      url: `https://graph.facebook.com/${DEFAULT_WHATSAPP_GRAPH_VERSION}/${audioMessageObject.audioId}`,
       responseType: 'json' as ResponseType,
     };
 

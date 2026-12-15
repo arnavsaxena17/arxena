@@ -26,6 +26,9 @@ const buildContext = (
   discussionDate: 'last week',
   nextStep: 'a quick call',
   availableDate: 'tomorrow',
+  dayText: 'today',
+  meetingWeekdayDate: 'Mon, Jan 5',
+  meetingShortDate: '5 Jan',
   ...overrides,
 });
 
@@ -50,7 +53,7 @@ describe('WHATSAPP_TEMPLATE_REGISTRY', () => {
 
 describe('resolveTemplateParams', () => {
   it('should resolve one parameter per registry entry, in order', () => {
-    const entry = getWhatsappTemplateEntry('application03');
+    const entry = getWhatsappTemplateEntry('application03_chat_tomorrow');
 
     expect(entry).toBeDefined();
 
@@ -80,8 +83,22 @@ describe('resolveTemplateParams', () => {
     expect(params[8]).toBe('Naukri');
   });
 
+  it('should map linkedin_search to LinkedIn and include the day parameter', () => {
+    const entry = getWhatsappTemplateEntry(
+      'application03_any_source_passive_chat_any',
+    );
+    const params = resolveTemplateParams(
+      entry!,
+      buildContext({ candidateSource: 'linkedin_search', dayText: 'tomorrow' }),
+    );
+
+    expect(params).toHaveLength(10);
+    expect(params[8]).toBe('LinkedIn');
+    expect(params[9]).toBe('tomorrow');
+  });
+
   it('should never send an empty parameter, which Meta rejects', () => {
-    const entry = getWhatsappTemplateEntry('application03');
+    const entry = getWhatsappTemplateEntry('application03_chat_tomorrow');
     const params = resolveTemplateParams(
       entry!,
       buildContext({ candidateFirstName: '', recruiterName: '   ' }),

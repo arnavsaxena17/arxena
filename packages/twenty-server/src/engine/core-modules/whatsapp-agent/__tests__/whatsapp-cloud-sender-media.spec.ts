@@ -7,7 +7,7 @@ jest.mock('axios');
 jest.mock(
   'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util',
   () => ({
-    DEFAULT_WHATSAPP_GRAPH_VERSION: 'v21.0',
+    DEFAULT_WHATSAPP_GRAPH_VERSION: 'v27.0',
     postWhatsappMessage: jest.fn(),
   }),
 );
@@ -59,7 +59,7 @@ describe('WhatsappCloudSenderService.sendMedia', () => {
 
     expect(result).toEqual({ messageId: 'wamid.MEDIA' });
     expect(axiosMock.post).toHaveBeenCalledWith(
-      'https://graph.facebook.com/v21.0/407894769081859/media',
+      'https://graph.facebook.com/v27.0/407894769081859/media',
       expect.anything(),
       expect.objectContaining({
         headers: expect.objectContaining({
