@@ -20,7 +20,6 @@ import { GoogleCalendarModule } from 'src/engine/core-modules/calendar-events/go
 import { DataSourceEntity } from 'src/engine/metadata-modules/data-source/data-source.entity';
 // import { FeatureFlagEntity } from '../feature-flag/feature-flag.entity';
 import { AppTokenEntity } from 'src/engine/core-modules/app-token/app-token.entity';
-// import { ExtSockWhatsappController } from 'src/engine/core-modules/arx-chat/controllers/ext-sock-whatsapp.controller';
 import { CoreGraphQLApiModule } from 'src/engine/api/graphql/core-graphql-api.module';
 import { WorkspaceResolverBuilderModule } from 'src/engine/api/graphql/workspace-resolver-builder/workspace-resolver-builder.module';
 import { WorkspaceSchemaBuilderModule } from 'src/engine/api/graphql/workspace-schema-builder/workspace-schema-builder.module';
@@ -35,10 +34,6 @@ import { VoiceCallController } from 'src/engine/core-modules/arx-chat/controller
 import { WhatsappUnipileController } from 'src/engine/core-modules/arx-chat/controllers/whatsapp-unipile.controller';
 import { WorkflowApprovalController } from 'src/engine/core-modules/arx-chat/controllers/workflow-approval.controller';
 import { WorkflowFormWhatsappController } from 'src/engine/core-modules/arx-chat/controllers/workflow-form-whatsapp.controller';
-import { ExtSockWhatsappController } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/ext-sock-whatsapp.controller';
-import { WhatsappMessageProcessor } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/ext-sock-whatsapp.job';
-import { ExtSockWhatsappService } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/ext-sock-whatsapp.service';
-import { ExtSockWhatsappWhitelistProcessingService } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/ext-sock-whitelist-processing';
 import { UnipileAccountPoolService } from 'src/engine/core-modules/arx-chat/services/unipile-account-pool.service';
 import { UnipileWebhookProcessor } from 'src/engine/core-modules/arx-chat/services/unipile-webhook.processor.job';
 import { UnipileWebhookService } from 'src/engine/core-modules/arx-chat/services/unipile-webhook.service';
@@ -108,12 +103,6 @@ import { WhatsappUnipileSyncService } from './services/whatsapp-unipile/whatsapp
 import { UnipilePoolModule } from './unipile-pool.module';
 import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 
-const isWorker = process.argv[1]?.includes('queue-worker');
-
-const conditionalImports = isWorker
-  ? [ExtSockWhatsappWhitelistProcessingService, WhatsappMessageProcessor]
-  : [];
-
 @Module({
   imports: [
     MeteredLlmModule,
@@ -170,7 +159,6 @@ const conditionalImports = isWorker
     GoogleControllers,
     VideoInterviewProcessController,
     VoiceCallController,
-    ExtSockWhatsappController,
     LinkedinUnipileController,
     CrunchbaseCookiesController,
     WhatsappUnipileController,
@@ -183,8 +171,6 @@ const conditionalImports = isWorker
   ],
   providers: [
     CalendarEmailService,
-    ...conditionalImports,
-    ExtSockWhatsappService,
     LinkedInSessionTrackerService,
     WebSocketGateway,
     WebSocketService,
@@ -227,7 +213,6 @@ const conditionalImports = isWorker
   exports: [
     // The recruiter agent queues candidate chats through the same service
     UpdateChat,
-    ExtSockWhatsappService,
     CandidateEngagementArx,
     WhatsAppMonitoringUnifiedService,
     LinkedInUnipileMonitoringService,

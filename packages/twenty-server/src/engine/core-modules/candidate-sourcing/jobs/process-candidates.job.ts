@@ -1,7 +1,6 @@
 import { ProcessCandidatesJobData } from 'twenty-shared';
 
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
-import { ExtSockWhatsappWhitelistProcessingService } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/ext-sock-whitelist-processing';
 import { CandidateService } from 'src/engine/core-modules/candidate-sourcing/services/candidate.service';
 import { DataSourceTransformerFactoryService } from 'src/engine/core-modules/candidate-data-sources/services/data-source-transformer-factory.service';
 import { UploadProgressPubSubService } from 'src/engine/core-modules/candidate-sourcing/services/upload-progress-pubsub.service';
@@ -19,7 +18,6 @@ export class CandidateQueueProcessor {
     private readonly candidateService: CandidateService,
     private readonly workspaceQueryService: WorkspaceQueryService,
     private readonly staticGraphQLService: StaticGraphQLService,
-    private readonly whitelistProcessingService: ExtSockWhatsappWhitelistProcessingService,
     private readonly dataSourceTransformerFactory: DataSourceTransformerFactoryService,
     private readonly uploadProgressPubSubService: UploadProgressPubSubService,
     private readonly uploadProfilesToCrmWorkflowResumeService: UploadProfilesToCrmWorkflowResumeService,

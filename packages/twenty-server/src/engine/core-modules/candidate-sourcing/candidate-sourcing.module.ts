@@ -11,9 +11,7 @@ import { TypeORMModule } from 'src/database/typeorm/typeorm.module';
 import { CoreGraphQLApiModule } from 'src/engine/api/graphql/core-graphql-api.module';
 import { AppTokenEntity } from 'src/engine/core-modules/app-token/app-token.entity';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
-import { ExtSockWhatsappMessageProcessor } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/ext-sock-whatsapp-message-process';
-import { ExtSockWhatsappWhitelistProcessingService } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/ext-sock-whitelist-processing';
-import { RedisService } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/redis-service-ops';
+import { RedisService } from 'src/engine/core-modules/redis-client/redis-ops.service';
 import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
 import { ApiKeyModule } from 'src/engine/core-modules/api-key/api-key.module';
 import { CandidateAvatarModule } from 'src/engine/core-modules/candidate-avatar/candidate-avatar.module';
@@ -41,6 +39,7 @@ import { OrgChartProgressRedisService } from 'src/engine/core-modules/candidate-
 import { OtherFieldsService } from 'src/engine/core-modules/candidate-sourcing/services/other-fields.service';
 import { PersonService } from 'src/engine/core-modules/candidate-sourcing/services/person.service';
 import { UploadProgressPubSubService } from 'src/engine/core-modules/candidate-sourcing/services/upload-progress-pubsub.service';
+import { FileModule } from 'src/engine/core-modules/file/file.module';
 import { GraphQLExecutionModule } from 'src/engine/core-modules/graphql/graphql-execution.module';
 import { GoogleConnectedAccountAuthModule } from 'src/engine/core-modules/google-auth/google-connected-account-auth.module';
 import { JwtModule } from 'src/engine/core-modules/jwt/jwt.module';
@@ -78,6 +77,7 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
     TypeORMModule,
     AuthModule,
     GraphQLExecutionModule,
+    FileModule,
     WorkspaceModificationsModule,
     GoogleConnectedAccountAuthModule,
     CoreGraphQLApiModule,
@@ -100,9 +100,7 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
   providers: [
     GoogleSheetsService,
     // JobService,
-    ExtSockWhatsappWhitelistProcessingService,
     PersonService,
-    ExtSockWhatsappMessageProcessor,
     RedisService,
     ProcessCandidatesService,
     ProcessAiFiltersService,
@@ -132,7 +130,6 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
   ],
   exports: [
     CandidateDataSourcesModule,
-    ExtSockWhatsappMessageProcessor,
     RedisService,
     PersonService,
     CandidateService,

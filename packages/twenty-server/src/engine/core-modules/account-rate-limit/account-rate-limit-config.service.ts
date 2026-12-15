@@ -11,7 +11,7 @@ import {
   type WhatsappAccountRateLimits,
 } from 'twenty-shared/arx';
 
-import { RedisService } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/redis-service-ops';
+import { RedisService } from 'src/engine/core-modules/redis-client/redis-ops.service';
 import { KeyValuePairType } from 'src/engine/core-modules/key-value-pair/key-value-pair.entity';
 import { KeyValuePairService } from 'src/engine/core-modules/key-value-pair/key-value-pair.service';
 

@@ -23,7 +23,6 @@ export enum MessageQueue {
   // Arxena queues
   candidateQueue = 'candidate-queue',
   aiFilteringQueue = 'ai-filtering-queue',
-  extSockWhatsappQueue = 'ext-sock-whatsapp-queue',
   googleContactsQueue = 'google-contacts-queue',
   candidateEngagementQueue = 'candidate-engagement-queue',
   engagedCandidateProcessingQueue = 'engaged-candidate-processing-queue',

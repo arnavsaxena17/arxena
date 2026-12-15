@@ -173,7 +173,7 @@ describe('RedisService.tryAcquireSlidingWindowSlot', () => {
       eval: jest.fn().mockResolvedValue(0),
     };
     const { RedisService } = await import(
-      '../ext-sock-whatsapp/redis-service-ops'
+      'src/engine/core-modules/redis-client/redis-ops.service'
     );
     const redisService = new RedisService({ get: jest.fn() } as never);
     (redisService as unknown as { redisClient: typeof redisClient }).redisClient =
@@ -196,7 +196,7 @@ describe('RedisService.tryAcquireSlidingWindowSlot', () => {
       eval: jest.fn().mockResolvedValue(1500),
     };
     const { RedisService } = await import(
-      '../ext-sock-whatsapp/redis-service-ops'
+      'src/engine/core-modules/redis-client/redis-ops.service'
     );
     const redisService = new RedisService({ get: jest.fn() } as never);
     (redisService as unknown as { redisClient: typeof redisClient }).redisClient =

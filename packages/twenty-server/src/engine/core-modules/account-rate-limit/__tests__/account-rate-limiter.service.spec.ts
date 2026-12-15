@@ -1,4 +1,4 @@
-import { RedisService } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/redis-service-ops';
+import { RedisService } from 'src/engine/core-modules/redis-client/redis-ops.service';
 import {
   AccountRateLimiterService,
   buildAccountRateLimitUsageScanPattern,

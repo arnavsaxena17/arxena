@@ -58,8 +58,6 @@ export type {
   Name,
   Industry,
   ColumnDefinition,
-  WhatsappMessageData,
-  WhatsappMessageJobData,
   ProcessCandidatesJobData,
   ProcessResumeUploadsJobData,
   ProcessAiFiltersJobData,

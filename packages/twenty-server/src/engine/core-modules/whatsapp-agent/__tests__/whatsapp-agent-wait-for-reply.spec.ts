@@ -35,6 +35,7 @@ describe('WhatsappAgentService.waitForReply', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
       { query } as never,
     ) as never as { waitForReply: WaitForReply };
 

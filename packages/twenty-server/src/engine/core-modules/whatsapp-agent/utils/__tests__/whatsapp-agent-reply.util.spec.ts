@@ -1,6 +1,7 @@
 import {
   buildProposalDecision,
   buildProjectReply,
+  extractMedia,
   formatForWhatsapp,
   renderPendingProposalPrompt,
   stripRecordReferences,
@@ -175,5 +176,69 @@ describe('renderPendingProposalPrompt', () => {
     expect(prompt).toContain('Start a candidate chat with Rohit Ner.');
     expect(prompt).toContain('1) Approve');
     expect(prompt).toContain('2) Reject');
+  });
+});
+
+describe('extractMedia', () => {
+  it('should read a document with its caption and filename', () => {
+    expect(
+      extractMedia({
+        type: 'document',
+        document: {
+          id: '1135690179465351',
+          mime_type: 'application/pdf',
+          filename: 'JD - Group HR Head - Surat.pdf',
+          caption: 'Can you attach this JD to the project?',
+        },
+      }),
+    ).toEqual({
+      kind: 'document',
+      mediaId: '1135690179465351',
+      mimeType: 'application/pdf',
+      filename: 'JD - Group HR Head - Surat.pdf',
+      caption: 'Can you attach this JD to the project?',
+      isVoiceNote: false,
+    });
+  });
+
+  it('should synthesize a filename for an image', () => {
+    expect(
+      extractMedia({
+        type: 'image',
+        image: { id: 'img-1', mime_type: 'image/jpeg' },
+      }),
+    ).toEqual({
+      kind: 'image',
+      mediaId: 'img-1',
+      mimeType: 'image/jpeg',
+      filename: 'image-img-1.jpeg',
+      caption: null,
+      isVoiceNote: false,
+    });
+  });
+
+  it('should name a voice note and keep the ogg extension', () => {
+    expect(
+      extractMedia({
+        type: 'audio',
+        audio: {
+          id: 'audio-1',
+          mime_type: 'audio/ogg; codecs=opus',
+          voice: true,
+        },
+      }),
+    ).toEqual({
+      kind: 'audio',
+      mediaId: 'audio-1',
+      mimeType: 'audio/ogg; codecs=opus',
+      filename: 'voice-note-audio-1.ogg',
+      caption: null,
+      isVoiceNote: true,
+    });
+  });
+
+  it('should return null for a message with no media', () => {
+    expect(extractMedia({ type: 'text', text: { body: 'hi' } })).toBeNull();
+    expect(extractMedia({ type: 'document', document: {} })).toBeNull();
   });
 });

@@ -62,6 +62,27 @@ export class AgentMessageLogService {
     return rows[0]?.id ?? null;
   }
 
+  // The binding lives on userWorkspace, which is core (not workspace-scoped),
+  // so this reads it directly rather than through the workspace ORM.
+  async findUserWorkspace(userWorkspaceId: string): Promise<{
+    userId: string;
+    whatsappPhoneE164: string | null;
+    whatsappStatus: string | null;
+  } | null> {
+    const rows: Array<{
+      userId: string;
+      whatsappPhoneE164: string | null;
+      whatsappStatus: string | null;
+    }> = await this.dataSource.query(
+      `SELECT "userId", "whatsappPhoneE164", "whatsappStatus"
+       FROM core."userWorkspace"
+       WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
+      [userWorkspaceId],
+    );
+
+    return rows[0] ?? null;
+  }
+
   async existsByExternalMessageId(
     workspaceId: string,
     externalMessageId: string,

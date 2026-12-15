@@ -158,7 +158,6 @@ export const OUTREACH_ENRICH_STATUS_OPTIONS = [
 const MESSAGING_CHANNEL_OPTION_COLORS: Record<MessagingChannel, string> = {
   [MessagingChannel.BAILEYS]: 'green',
   [MessagingChannel.WHATSAPP_UNIPILE]: 'green',
-  [MessagingChannel.WHATSAPP_WEB]: 'turquoise',
   [MessagingChannel.WHATSAPP_OFFICIAL]: 'blue',
   [MessagingChannel.LINKEDIN_INMAIL]: 'purple',
   [MessagingChannel.LINKEDIN_SOCK]: 'orange',

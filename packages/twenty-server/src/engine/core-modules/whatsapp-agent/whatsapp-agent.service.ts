@@ -15,6 +15,7 @@ import { AgentChatStreamingService } from 'src/engine/metadata-modules/ai/ai-cha
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { WorkspaceDomainsService } from 'src/engine/core-modules/domain/workspace-domains/services/workspace-domains.service';
 import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
+import { type AiChatFileAttachment } from 'src/engine/metadata-modules/ai/ai-chat/types/ai-chat-file-attachment.type';
 import type { AskQuestionItem, ProposedToolCall } from 'twenty-shared/ai';
 
 import {
@@ -23,6 +24,7 @@ import {
 } from './agent-message-log.service';
 import { DELIVER_WHATSAPP_TURN_JOB_NAME } from './jobs/deliver-whatsapp-turn-job-name.constant';
 import { type DeliverWhatsappTurnJobData } from './jobs/deliver-whatsapp-turn-job.types';
+import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
 import {
   type ProjectSummary,
@@ -34,12 +36,14 @@ import {
   buildProposalDecision,
   buildProjectReply,
   errorMessage,
+  extractMedia,
   extractText,
   formatForWhatsapp,
   isNonEmpty,
   renderPendingProposalPrompt,
   renderPendingQuestionPrompt,
   stripRecordReferences,
+  type WhatsappInboundMedia,
   type WhatsappInboundMessage,
 } from './utils/whatsapp-agent-reply.util';
 import {
@@ -113,6 +117,7 @@ export class WhatsappAgentService {
     private readonly aiBillingService: AiBillingService,
     private readonly workspaceDomainsService: WorkspaceDomainsService,
     private readonly whatsappCloudSenderService: WhatsappCloudSenderService,
+    private readonly whatsappAgentMediaService: WhatsappAgentMediaService,
     private readonly agentMessageLogService: AgentMessageLogService,
     private readonly whatsappAgentRouterService: WhatsappAgentRouterService,
     @InjectMessageQueue(MessageQueue.aiStreamQueue)
@@ -248,8 +253,9 @@ export class WhatsappAgentService {
       ? message.context.id
       : null;
     const text = extractText(message);
+    const media = extractMedia(message);
 
-    if (!isNonEmpty(text)) {
+    if (!isNonEmpty(text) && !media) {
       await this.agentMessageLogService.log({
         workspaceId: workspace.id,
         direction: 'in',
@@ -263,7 +269,7 @@ export class WhatsappAgentService {
       });
       await this.sendAndLog({
         to: fromPhone,
-        body: 'I can only read text messages for now — voice notes and files are coming.',
+        body: "I can't read that kind of message yet — send it as text, a PDF, an image or a voice note.",
         workspaceId: workspace.id,
         recruiterId,
         project: null,
@@ -275,9 +281,53 @@ export class WhatsappAgentService {
       return;
     }
 
+    const attachment = media
+      ? await this.ingestInboundMedia({
+          media,
+          workspaceId: workspace.id,
+          userWorkspaceId: userWorkspace.id,
+        })
+      : null;
+
+    if (media && attachment === null) {
+      await this.agentMessageLogService.log({
+        workspaceId: workspace.id,
+        direction: 'in',
+        recruiterId,
+        projectId: null,
+        phoneFrom: phoneE164,
+        phoneTo: this.agentDisplayPhone,
+        text: `[${media.kind}: ${media.filename}]`,
+        externalMessageId: wamid,
+        messageObj: { threadId: null, replyToMessageId, routedBy: 'desk' },
+      });
+      await this.sendAndLog({
+        to: fromPhone,
+        body: "I couldn't open that file — try sending it again.",
+        workspaceId: workspace.id,
+        recruiterId,
+        project: null,
+        threadId: null,
+        replyToMessageId: wamid,
+        routedBy: 'desk',
+      });
+
+      return;
+    }
+
+    // A voice note arrives as its transcript, so the turn reads as if the
+    // recruiter had typed it. A file keeps its caption and gains the fileId the
+    // model needs to reference it in a tool call.
+    const turnText = isNonEmpty(attachment?.text)
+      ? attachment.text
+      : isNonEmpty(text)
+        ? text
+        : `Attached file: ${media?.filename ?? 'file'}`;
+    const fileAttachments = attachment?.fileAttachments ?? [];
+
     // Commands are answered before any model call, so they cost nothing and
     // work even when the thread is parked on a question
-    const command = parseWhatsappCommand(text);
+    const command = parseWhatsappCommand(turnText);
 
     const route = command
       ? await this.whatsappAgentRouterService.resolveCommandThread({
@@ -289,7 +339,7 @@ export class WhatsappAgentService {
           workspaceId: workspace.id,
           userWorkspace,
           recruiterId,
-          text,
+          text: turnText,
           replyToMessageId,
         });
 
@@ -299,7 +349,7 @@ export class WhatsappAgentService {
       threadId: route.threadId,
       projectId: route.project?.id ?? null,
       routedBy: route.routedBy,
-      text: text.slice(0, 120),
+      text: turnText.slice(0, 120),
     });
 
     await this.agentMessageLogService.log({
@@ -309,7 +359,7 @@ export class WhatsappAgentService {
       projectId: route.project?.id ?? null,
       phoneFrom: phoneE164,
       phoneTo: this.agentDisplayPhone,
-      text,
+      text: turnText,
       externalMessageId: wamid,
       messageObj: {
         threadId: route.threadId,
@@ -360,7 +410,7 @@ export class WhatsappAgentService {
     const pendingQuestion = await this.getPendingQuestion(threadId);
 
     if (pendingQuestion) {
-      const answer = buildAnswer(text, pendingQuestion.questions);
+      const answer = buildAnswer(turnText, pendingQuestion.questions);
 
       if (answer === null) {
         await this.deliverReply({
@@ -423,7 +473,7 @@ export class WhatsappAgentService {
     const pendingProposal = await this.getPendingProposal(threadId);
 
     if (pendingProposal) {
-      const decision = buildProposalDecision(text);
+      const decision = buildProposalDecision(turnText);
 
       if (decision === null) {
         await this.deliverReply({
@@ -502,11 +552,12 @@ export class WhatsappAgentService {
       threadId,
       userWorkspaceId: userWorkspace.id,
       workspace,
-      text,
+      text: turnText,
       // Marks the transport. It is persisted on the thread and replayed on
       // resumed turns, which is what keeps replies short after an ask_question.
       browsingContext: { type: 'whatsapp' },
       messageId: randomUUID(),
+      fileAttachments,
     });
 
     this.debug('queued', {
@@ -1031,6 +1082,66 @@ export class WhatsappAgentService {
     });
 
     return { sent: true, project: route.project, threadId: route.threadId };
+  }
+
+  // A media message carries only a Meta id, so the bytes are fetched and
+  // stored as an AgentChat file before the turn runs. That is the same file
+  // shape Ask AI uploads, so the model sees it natively (PDF, image) or through
+  // the code interpreter, and a tool can act on it by fileId.
+  private async ingestInboundMedia({
+    media,
+    workspaceId,
+    userWorkspaceId,
+  }: {
+    media: WhatsappInboundMedia;
+    workspaceId: string;
+    userWorkspaceId: string;
+  }): Promise<{
+    text: string | null;
+    fileAttachments: AiChatFileAttachment[];
+  } | null> {
+    const downloaded = await this.whatsappAgentMediaService.downloadMedia(
+      media.mediaId,
+    );
+
+    if (!downloaded) {
+      return null;
+    }
+
+    const stored = await this.whatsappAgentMediaService.storeAsAgentChatFile({
+      buffer: downloaded.buffer,
+      filename: media.filename,
+      workspaceId,
+    });
+
+    if (!stored) {
+      return null;
+    }
+
+    if (media.kind === 'audio') {
+      const transcript = await this.whatsappAgentMediaService.transcribeAudio({
+        buffer: downloaded.buffer,
+        filename: media.filename,
+        workspaceId,
+        userWorkspaceId,
+      });
+
+      // A voice note is the message, so its transcript replaces the text. The
+      // file is still attached so the agent can replay it if it needs to.
+      return {
+        text: isNonEmpty(transcript)
+          ? transcript
+          : (media.caption ?? 'Voice note (could not be transcribed)'),
+        fileAttachments: [stored],
+      };
+    }
+
+    const caption = media.caption ?? `Attached file: ${media.filename}`;
+
+    return {
+      text: `${caption}\n\n[Attached file: ${stored.filename} fileId=${stored.id}]`,
+      fileAttachments: [stored],
+    };
   }
 
   // Free-form messages need the recruiter to have written in the last 24

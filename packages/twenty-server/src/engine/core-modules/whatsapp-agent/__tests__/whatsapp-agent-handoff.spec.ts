@@ -26,6 +26,7 @@ describe('WhatsappAgentService.handOffToDeliveryJob', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
       messageQueueService as never,
       {} as never,
       {} as never,

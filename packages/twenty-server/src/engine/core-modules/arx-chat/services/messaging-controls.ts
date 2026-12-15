@@ -5,7 +5,6 @@ import mime from 'mime-types';
 import path from 'path';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
-import { ExtSockWhatsappMessageProcessor } from 'src/engine/core-modules/arx-chat/services/ext-sock-whatsapp/ext-sock-whatsapp-message-process';
 import { LinkedinUnipileMessagingService } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile/linkedin-unipile-messaging.service';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { SendEmailFunctionality } from 'src/engine/core-modules/arx-chat/utils/send-gmail';
@@ -381,7 +380,7 @@ export class MessagingControls {
   }> {
     try {
       // Single outbound kill switch: covers every channel below (official,
-      // Baileys, ext-sock, Unipile, LinkedIn, email).
+      // Baileys, Unipile, LinkedIn, email).
       if (isChatKilled('outbound')) {
         console.log(
           'CHAT_KILL_SWITCH=outbound: skipping outbound chat message send',
@@ -462,19 +461,6 @@ export class MessagingControls {
             'Failed to send message via Baileys',
           );
         }
-        return { status: 'success' };
-      } else if (whatsapp_key === 'whatsapp-web') {
-        await new ExtSockWhatsappMessageProcessor(
-          this.workspaceQueryService,
-          this.staticGraphQLService,
-        ).sendWhatsappMessageVIAExtSockWhatsappAPI(
-          whatappUpdateMessageObj,
-          candidate,
-          candidateJob,
-          mostRecentMessageArr,
-          chatControl,
-          apiToken,
-        );
         return { status: 'success' };
       } else if (
         messagingChannelEquals(whatsapp_key, MessagingChannel.LINKEDIN_CONNECT)
@@ -794,14 +780,6 @@ export class MessagingControls {
         chatControl,
         apiToken,
       );
-    } else if (whatsapp_key === 'whatsapp-web') {
-      await this.sendAttachmentExtSockWhatsapp(
-        attachmentMessage,
-        candidate,
-        candidateJob,
-        chatControl,
-        apiToken,
-      );
     } else if (whatsapp_key === 'baileys') {
       await new BaileysWhatsappAPI(
         this.workspaceQueryService,
@@ -977,82 +955,6 @@ export class MessagingControls {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
           console.log('Error cleaning up temporary attachment file:', error);
         }
-      }
-    }
-  }
-
-  async sendAttachmentExtSockWhatsapp(
-    attachmentMessage: AttachmentMessageObject,
-    candidate: CandidateNode,
-    candidateJob: Project,
-    chatControl: ChatControlsObjType,
-    apiToken: string,
-  ) {
-    console.log('Going to send attachment to ext-sock-whatsapp');
-    const messagingChannel = candidate.messagingChannel;
-    console.log(
-      'messagingChannel for sending attachment to ext-sock-whatsapp',
-      messagingChannel,
-    );
-    if (
-      messagingChannelEquals(messagingChannel, MessagingChannel.WHATSAPP_WEB)
-    ) {
-      try {
-        console.log(
-          'attachmentMessage for sending attachment to ext-sock-whatsapp',
-          attachmentMessage,
-        );
-        const arxenaSiteBaseUrl =
-          process.env.ARXENA_SITE_BASE_URL || 'http://localhost:5050';
-
-        // Read the file from the local path
-        const fileBuffer = await fs.promises.readFile(
-          attachmentMessage.fileData.filePath,
-        );
-
-        // Create form data
-        const formData = new FormData();
-
-        // Add extension_id to form data - extract from apiToken or add as needed
-        // formData.append('extension_id', 'YOUR_EXTENSION_ID'); // You'll need to get this value
-        // @ts-expect-error
-        formData.append(
-          'file',
-          new Blob([fileBuffer]),
-          attachmentMessage.fileData.fileName,
-        );
-
-        console.log('attachmentMessage:', attachmentMessage);
-        console.log(
-          'attachmentMessage phoneNumberTo:',
-          attachmentMessage.phoneNumberTo,
-        );
-        console.log(
-          'attachmentMessage phoneNumberFrom:',
-          attachmentMessage.phoneNumberFrom,
-        );
-        formData.append('phoneNumberTo', attachmentMessage.phoneNumberTo);
-        formData.append('phoneNumberFrom', attachmentMessage.phoneNumberFrom);
-        formData.append('candidate', JSON.stringify(candidate));
-        formData.append('candidateJob', JSON.stringify(candidateJob));
-        formData.append('chatControl', JSON.stringify(chatControl));
-        formData.append('apiToken', apiToken);
-
-        const response = await axios.post(
-          `${arxenaSiteBaseUrl}/upload_attachment`,
-          formData,
-          {
-            headers: {
-              'Content-Type': 'multipart/form-data',
-              Authorization: `Bearer ${apiToken}`,
-            },
-          },
-        );
-
-        console.log('Attachment sent to ext-sock-whatsapp:', response.data);
-      } catch (error) {
-        console.error('Error sending attachment to ext-sock-whatsapp:', error);
-        throw error; // Re-throw to handle at higher level if needed
       }
     }
   }

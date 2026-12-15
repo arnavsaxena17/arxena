@@ -1,7 +1,6 @@
 export enum MessagingChannel {
   BAILEYS = 'BAILEYS',
   WHATSAPP_UNIPILE = 'WHATSAPP_UNIPILE',
-  WHATSAPP_WEB = 'WHATSAPP_WEB',
   WHATSAPP_OFFICIAL = 'WHATSAPP_OFFICIAL',
   LINKEDIN_INMAIL = 'LINKEDIN_INMAIL',
   LINKEDIN_SOCK = 'LINKEDIN_SOCK',
@@ -15,7 +14,6 @@ export type MessagingChannelValue = `${MessagingChannel}`;
 export const MESSAGING_CHANNEL_SELECT_VALUES = [
   MessagingChannel.BAILEYS,
   MessagingChannel.WHATSAPP_UNIPILE,
-  MessagingChannel.WHATSAPP_WEB,
   MessagingChannel.WHATSAPP_OFFICIAL,
   MessagingChannel.LINKEDIN_INMAIL,
   MessagingChannel.LINKEDIN_SOCK,
@@ -27,7 +25,6 @@ export const MESSAGING_CHANNEL_SELECT_VALUES = [
 export const MESSAGING_CHANNEL_LABELS: Record<MessagingChannel, string> = {
   [MessagingChannel.BAILEYS]: 'Baileys',
   [MessagingChannel.WHATSAPP_UNIPILE]: 'WhatsApp Unipile',
-  [MessagingChannel.WHATSAPP_WEB]: 'WhatsApp Web',
   [MessagingChannel.WHATSAPP_OFFICIAL]: 'WhatsApp Official',
   [MessagingChannel.LINKEDIN_INMAIL]: 'LinkedIn InMail',
   [MessagingChannel.LINKEDIN_SOCK]: 'LinkedIn Sock',
@@ -39,7 +36,6 @@ export const MESSAGING_CHANNEL_LABELS: Record<MessagingChannel, string> = {
 export const WHATSAPP_MESSAGING_CHANNELS = [
   MessagingChannel.BAILEYS,
   MessagingChannel.WHATSAPP_UNIPILE,
-  MessagingChannel.WHATSAPP_WEB,
   MessagingChannel.WHATSAPP_OFFICIAL,
 ] as const;
 
@@ -58,7 +54,6 @@ const MESSAGING_CHANNEL_ALIASES: Record<string, MessagingChannel> = {
 const MESSAGING_CHANNEL_TRANSPORT_KEYS: Record<MessagingChannel, string> = {
   [MessagingChannel.BAILEYS]: 'baileys',
   [MessagingChannel.WHATSAPP_UNIPILE]: 'whatsapp-unipile',
-  [MessagingChannel.WHATSAPP_WEB]: 'whatsapp-web',
   [MessagingChannel.WHATSAPP_OFFICIAL]: 'whatsapp-official',
   [MessagingChannel.LINKEDIN_INMAIL]: 'linkedin-inmail',
   [MessagingChannel.LINKEDIN_SOCK]: 'linkedin-sock',

@@ -14,6 +14,9 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import * as multer from 'multer';
 
 import axios from 'axios';
+import { promises as fsPromises } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import {
   buildProjectConfigUpdate,
   CandidateEdge,
@@ -47,6 +50,7 @@ import {
   PersonCandidateDraft,
 } from 'twenty-shared';
 import { isNonEmptyString } from '@sniptt/guards';
+import { FileFolder } from 'twenty-shared/types';
 import { v4 } from 'uuid';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
@@ -70,6 +74,9 @@ import {
   validateAndExtractProjectId,
 } from 'src/engine/core-modules/candidate-sourcing/utils/project-id.utils';
 import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
+import { FileService } from 'src/engine/core-modules/file/services/file.service';
+import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
+import { type JobDetails } from 'src/engine/core-modules/candidate-sourcing/types/job-details.interface';
 import { hydrateLinkedinPremiumCandidates } from 'src/engine/core-modules/candidate-sourcing/utils/hydrate-linkedin-premium-from-fetch.util';
 import { FetchLinkedinProfileService } from 'src/engine/core-modules/linkedin-profile-runtime/services/fetch-linkedin-profile.service';
 import { GoogleSheetsService } from 'src/engine/core-modules/google-sheets/google-sheets.service';
@@ -77,6 +84,37 @@ import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-gra
 import { PROJECT_PROMPTS_VERSION } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
+
+const extensionForMimeType = (mimeType: string): string => {
+  const subtype = mimeType.split('/')[1]?.split(';')[0]?.trim();
+
+  return isNonEmptyString(subtype) ? subtype.replace(/[^a-z0-9]/gi, '') : 'bin';
+};
+
+const fileCategoryForMimeType = (mimeType: string): string => {
+  if (mimeType.startsWith('image/')) {
+    return 'IMAGE';
+  }
+
+  if (mimeType.startsWith('audio/')) {
+    return 'AUDIO';
+  }
+
+  if (mimeType.startsWith('video/')) {
+    return 'VIDEO';
+  }
+
+  if (
+    mimeType === 'application/pdf' ||
+    mimeType.includes('wordprocessingml') ||
+    mimeType === 'application/msword' ||
+    mimeType.startsWith('text/')
+  ) {
+    return 'TEXT_DOCUMENT';
+  }
+
+  return 'OTHER';
+};
 
 const getCandidateProjectIdForByLinkedInUrls = (
   candidate: Record<string, unknown>,
@@ -118,6 +156,8 @@ export class CandidateSourcingController {
     private readonly otherFieldsService: OtherFieldsService,
     private readonly fileStorageService: FileStorageService,
     private readonly fetchLinkedinProfileService: FetchLinkedinProfileService,
+    private readonly fileService: FileService,
+    private readonly attachmentProcessing: AttachmentProcessingService,
   ) {}
 
   @Post('update-candidate')
@@ -4085,6 +4125,133 @@ export class CandidateSourcingController {
         error.status || HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+  }
+
+  /**
+   * Attach a file the agent already holds (an AgentChat upload, e.g. a JD the
+   * recruiter sent on WhatsApp) to a project, and optionally parse it into the
+   * project's fields. The file has to be re-uploaded into the attachment FILES
+   * field: that field only accepts files written for it, so an AgentChat file
+   * cannot be referenced directly.
+   */
+  @Post('attach-file-to-project')
+  @UseGuards(JwtAuthGuard)
+  async attachFileToProject(@Req() request: any) {
+    try {
+      const projectId = request.body.projectId ?? request.body.jobId;
+      const { fileId, name, parseJd } = request.body;
+
+      if (!projectId || !fileId) {
+        throw new HttpException(
+          'Missing projectId or fileId',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      const apiToken = request.headers.authorization
+        .split(' ')[1]
+        .replace(/[\r\n]+/g, '');
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+      const file = await this.fileService.getFileContentById({
+        fileId,
+        workspaceId,
+        fileFolder: FileFolder.AgentChat,
+      });
+
+      if (!file) {
+        throw new HttpException('File not found', HttpStatus.NOT_FOUND);
+      }
+
+      const fileName = isNonEmptyString(name)
+        ? name
+        : `attachment-${fileId}.${extensionForMimeType(file.mimeType)}`;
+      const tempPath = join(
+        tmpdir(),
+        `attach-${Date.now()}-${fileName.replace(/[^\w.-]/g, '_')}`,
+      );
+
+      try {
+        await fsPromises.writeFile(tempPath, file.buffer);
+
+        const uploaded = await this.attachmentProcessing.uploadAttachmentFile(
+          tempPath,
+          apiToken,
+          fileName,
+        );
+
+        if (!uploaded?.fileId) {
+          throw new HttpException(
+            'Failed to store the file for the project',
+            HttpStatus.INTERNAL_SERVER_ERROR,
+          );
+        }
+
+        const attachmentResponse =
+          await this.attachmentProcessing.createAttachmentFromUploadedFile(
+            {
+              input: {
+                name: fileName,
+                file: [{ fileId: uploaded.fileId, label: fileName }],
+                fileCategory: fileCategoryForMimeType(file.mimeType),
+                targetProjectId: projectId,
+              },
+            },
+            apiToken,
+          );
+
+        const attachmentId =
+          attachmentResponse?.data?.data?.createAttachment?.id ?? null;
+
+        if (parseJd === false) {
+          return { success: true, attachmentId, parsed: null };
+        }
+
+        const jobDetails = await this.jdParserService.processJDFromFile(
+          tempPath,
+          apiToken,
+        );
+        const parsed = this.buildProjectUpdateFromJobDetails(jobDetails);
+
+        await this.staticGraphQLService.executeGraphQL(
+          UpdateOneProject,
+          { idToUpdate: projectId, input: parsed },
+          apiToken,
+        );
+
+        return { success: true, attachmentId, parsed };
+      } finally {
+        await fsPromises.unlink(tempPath).catch(() => undefined);
+      }
+    } catch (error) {
+      throw new HttpException(
+        error.message || 'Failed to attach the file to the project',
+        error.status || HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  // Mirrors what the web JD upload writes back to the project, so a JD sent on
+  // WhatsApp lands the same way as one uploaded in the app.
+  private buildProjectUpdateFromJobDetails(
+    jobDetails: JobDetails,
+  ): Record<string, unknown> {
+    return {
+      name: jobDetails.job_name || undefined,
+      description: jobDetails.company_one_line_pitch || undefined,
+      jobCode: jobDetails.job_code || undefined,
+      jobLocation: jobDetails.location || undefined,
+      salaryBracket: jobDetails.salary || undefined,
+      position: jobDetails.job_name || undefined,
+      companyName: jobDetails.company_name || undefined,
+      companyDetails: jobDetails.company_one_line_pitch || undefined,
+      companyWebsiteUrl: jobDetails.company_website_url || undefined,
+      pathPosition: (jobDetails.company_industry || '').replace(
+        /[\s\-_]/g,
+        '',
+      ),
+    };
   }
 
   /**

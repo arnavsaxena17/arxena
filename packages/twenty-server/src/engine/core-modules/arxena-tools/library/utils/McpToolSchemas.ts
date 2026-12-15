@@ -555,6 +555,63 @@ export const UPLOAD_JD_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] = [
   },
 ] as const;
 
+/** Descriptor for attach_file_to_project tool input. */
+export const ATTACH_FILE_TO_PROJECT_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
+  [
+    {
+      key: 'projectId',
+      type: 'string',
+      description:
+        'Project ID to attach the file to. Defaults to the project this chat is on.',
+      required: false,
+    },
+    {
+      key: 'fileId',
+      type: 'string',
+      description:
+        'Id of the attached file, from the "[Attached file: <name> fileId=<id>]" line.',
+      required: true,
+    },
+    {
+      key: 'name',
+      type: 'string',
+      description: 'Optional display name for the attachment',
+      required: false,
+    },
+    {
+      key: 'parseJd',
+      type: 'boolean',
+      description:
+        'Parse the file as a job description and fill the project fields. Defaults to true.',
+      required: false,
+    },
+  ] as const;
+
+/** Descriptor for send_whatsapp_file tool input. */
+export const SEND_WHATSAPP_FILE_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
+  [
+    {
+      key: 'fileId',
+      type: 'string',
+      description:
+        'Id of the attached file, from the "[Attached file: <name> fileId=<id>]" line.',
+      required: true,
+    },
+    {
+      key: 'caption',
+      type: 'string',
+      description: 'Optional message to send with the file',
+      required: false,
+    },
+    {
+      key: 'to',
+      type: 'string',
+      description:
+        'Optional phone number. Defaults to the recruiter this chat is with.',
+      required: false,
+    },
+  ] as const;
+
 /** Descriptor for get_candidates_by_project_id tool input. */
 export const GET_CANDIDATES_BY_JOB_ID_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
   [
@@ -1485,7 +1542,6 @@ export const SEARCH_HARVEST_ACCOUNTS_INPUT_DESCRIPTOR: readonly McpInputFieldDes
     },
     ...HARVEST_SEARCH_PAGING_FIELDS,
   ] as const;
-
 
 /** Descriptor for search_linkedin_companies tool input. */
 export const SEARCH_LINKEDIN_COMPANIES_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =

@@ -1,15 +1,22 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { TokenModule } from 'src/engine/core-modules/auth/token/token.module';
 import { WorkspaceDomainsModule } from 'src/engine/core-modules/domain/workspace-domains/workspace-domains.module';
+import { FileModule } from 'src/engine/core-modules/file/file.module';
+import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
+import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
+import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/workspace-cache-storage.module';
 import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-billing.module';
 import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.module';
 import { AiModelsModule } from 'src/engine/metadata-modules/ai/ai-models/ai-models.module';
 
 import { AgentMessageLogService } from './agent-message-log.service';
+import { WhatsappAgentController } from './whatsapp-agent.controller';
 import { DeliverWhatsappTurnJob } from './jobs/deliver-whatsapp-turn.job';
+import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
 import { WhatsappAgentRouterService } from './whatsapp-agent-router.service';
 import { WhatsappAgentService } from './whatsapp-agent.service';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
@@ -22,10 +29,16 @@ import { WhatsappPhoneBindingService } from './whatsapp-phone-binding.service';
     WorkspaceDomainsModule,
     AiModelsModule,
     AiBillingModule,
+    FileModule,
+    MeteredLlmModule,
+    TokenModule,
+    WorkspaceCacheStorageModule,
     TypeOrmModule.forFeature([UserWorkspaceEntity, WorkspaceEntity]),
   ],
   providers: [
+    JwtAuthGuard,
     WhatsappCloudSenderService,
+    WhatsappAgentMediaService,
     AgentMessageLogService,
     WhatsappAgentRouterService,
     WhatsappAgentService,
@@ -33,6 +46,7 @@ import { WhatsappPhoneBindingService } from './whatsapp-phone-binding.service';
     WhatsappPhoneBindingResolver,
     DeliverWhatsappTurnJob,
   ],
+  controllers: [WhatsappAgentController],
   exports: [
     WhatsappAgentService,
     WhatsappCloudSenderService,

@@ -1,10 +1,12 @@
 import {
+  ATTACH_FILE_TO_PROJECT_INPUT_DESCRIPTOR,
   FETCH_LINKEDIN_MESSAGES_INPUT_DESCRIPTOR,
   GET_ALL_MESSAGES_BY_CANDIDATE_ID_INPUT_DESCRIPTOR,
   LIST_WHATSAPP_TEMPLATES_INPUT_DESCRIPTOR,
   SELECT_WHATSAPP_TEMPLATE_INPUT_DESCRIPTOR,
   SEND_BULK_CHATS_BY_CANDIDATE_IDS_INPUT_DESCRIPTOR,
   SEND_CHAT_INPUT_DESCRIPTOR,
+  SEND_WHATSAPP_FILE_INPUT_DESCRIPTOR,
   SHARE_JD_TO_CANDIDATE_INPUT_DESCRIPTOR,
   UPLOAD_JD_INPUT_DESCRIPTOR,
   VISIT_LINKEDIN_PROFILE_INPUT_DESCRIPTOR,
@@ -131,6 +133,46 @@ export const arxChatTools: McpTool[] = [
         config.apiToken,
         'candidate-sourcing',
         'upload-jd',
+        body,
+      );
+    },
+  },
+
+  {
+    definition: {
+      name: 'attach_file_to_project',
+      description:
+        'Attach a file the recruiter sent (a JD, a brief) to a project. Parses it into the project fields by default. Use the fileId from the "[Attached file: ... fileId=...]" line.',
+      inputSchema: descriptorToInputSchema(
+        ATTACH_FILE_TO_PROJECT_INPUT_DESCRIPTOR,
+      ),
+    },
+    handler: async (args, config) => {
+      const body = args as Record<string, unknown>;
+      return callRestAPI(
+        config.baseUrl,
+        config.apiToken,
+        'candidate-sourcing',
+        'attach-file-to-project',
+        body,
+      );
+    },
+  },
+
+  {
+    definition: {
+      name: 'send_whatsapp_file',
+      description:
+        'Send a file the recruiter sent back to them on WhatsApp. Use the fileId from the "[Attached file: ... fileId=...]" line.',
+      inputSchema: descriptorToInputSchema(SEND_WHATSAPP_FILE_INPUT_DESCRIPTOR),
+    },
+    handler: async (args, config) => {
+      const body = args as Record<string, unknown>;
+      return callRestAPI(
+        config.baseUrl,
+        config.apiToken,
+        'whatsapp-agent',
+        'send-file',
         body,
       );
     },

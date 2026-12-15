@@ -7,6 +7,18 @@ import type {
 
 import { type ProjectSummary } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent-router.service';
 
+// A media message carries a Meta media id, not the bytes. The id is exchanged
+// for a short-lived download URL when the turn runs.
+export type WhatsappMediaPart = {
+  id?: string;
+  mime_type?: string;
+  filename?: string;
+  caption?: string;
+  sha256?: string;
+  // Audio only: a recorded voice note rather than an uploaded file
+  voice?: boolean;
+};
+
 export type WhatsappInboundMessage = {
   id?: string;
   from?: string;
@@ -20,6 +32,19 @@ export type WhatsappInboundMessage = {
     button_reply?: { id?: string; title?: string };
     list_reply?: { id?: string; title?: string };
   };
+  document?: WhatsappMediaPart;
+  image?: WhatsappMediaPart;
+  audio?: WhatsappMediaPart;
+  video?: WhatsappMediaPart;
+};
+
+export type WhatsappInboundMedia = {
+  kind: 'document' | 'image' | 'audio' | 'video';
+  mediaId: string;
+  mimeType: string;
+  filename: string;
+  caption: string | null;
+  isVoiceNote: boolean;
 };
 
 export const buildProjectReply = ({
@@ -62,6 +87,53 @@ export const extractText = (message: WhatsappInboundMessage): string | null => {
 
   if (isNonEmpty(interactiveReply?.title)) {
     return interactiveReply.title;
+  }
+
+  return null;
+};
+
+const MEDIA_KINDS = ['document', 'image', 'audio', 'video'] as const;
+
+const extensionForMimeType = (mimeType: string): string => {
+  const subtype = mimeType.split('/')[1]?.split(';')[0]?.trim();
+
+  if (!isNonEmpty(subtype)) {
+    return 'bin';
+  }
+
+  // WhatsApp voice notes report audio/ogg; codecs=opus
+  return subtype === 'ogg' ? 'ogg' : subtype.replace(/[^a-z0-9]/gi, '');
+};
+
+// A media message has no text body, so the caption is the only thing the
+// recruiter typed. The filename is what the model and the attachment row show.
+export const extractMedia = (
+  message: WhatsappInboundMessage,
+): WhatsappInboundMedia | null => {
+  for (const kind of MEDIA_KINDS) {
+    const part = message[kind];
+
+    if (!isNonEmpty(part?.id)) {
+      continue;
+    }
+
+    const mimeType = isNonEmpty(part.mime_type)
+      ? part.mime_type
+      : 'application/octet-stream';
+    const extension = extensionForMimeType(mimeType);
+    const fallbackName =
+      kind === 'audio' && part.voice === true
+        ? `voice-note-${part.id}.${extension}`
+        : `${kind}-${part.id}.${extension}`;
+
+    return {
+      kind,
+      mediaId: part.id,
+      mimeType,
+      filename: isNonEmpty(part.filename) ? part.filename : fallbackName,
+      caption: isNonEmpty(part.caption) ? part.caption : null,
+      isVoiceNote: kind === 'audio' && part.voice === true,
+    };
   }
 
   return null;
