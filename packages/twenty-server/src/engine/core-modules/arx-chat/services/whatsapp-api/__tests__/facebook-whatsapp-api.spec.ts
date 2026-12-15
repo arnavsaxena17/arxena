@@ -85,3 +85,24 @@ describe('FacebookWhatsappChatApi.sendWhatsappUtilityMessage', () => {
     ).rejects.toThrow('WhatsApp did not accept the message');
   });
 });
+
+describe('FacebookWhatsappChatApi.sendWhatsappTextMessage', () => {
+  beforeEach(() => {
+    axiosRequestMock.mockReset();
+  });
+
+  it('should refuse to call Meta when the recipient phone number is empty', async () => {
+    await expect(
+      buildApi().sendWhatsappTextMessage(
+        {
+          phoneNumberFrom: '918411937769',
+          phoneNumberTo: '',
+          messages: 'Hey Rohit',
+        },
+        'api-token',
+      ),
+    ).rejects.toThrow('Candidate has no phone number');
+
+    expect(axiosRequestMock).not.toHaveBeenCalled();
+  });
+});

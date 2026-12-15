@@ -1,9 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import axios from 'axios';
-import { createReadStream, promises as fsPromises } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import OpenAI from 'openai';
 
 import { DEFAULT_WHATSAPP_GRAPH_VERSION } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
@@ -137,7 +134,7 @@ export class WhatsappAgentMediaService {
   }
 
   // Voice notes are billed as AI_TRANSCRIPTION. Whisper reads ogg/opus
-  // directly, so the buffer only needs a temp file with the right extension.
+  // directly, so the buffer is wrapped as an in-memory upload.
   async transcribeAudio({
     buffer,
     filename,
@@ -149,11 +146,8 @@ export class WhatsappAgentMediaService {
     workspaceId: string;
     userWorkspaceId: string;
   }): Promise<string | null> {
-    const tempPath = join(tmpdir(), `wa-voice-${Date.now()}-${filename}`);
-
     try {
-      await fsPromises.writeFile(tempPath, buffer);
-
+      const file = await OpenAI.toFile(buffer, filename);
       const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
       const result = await this.meteredLlmService.openAiTranscription(
         {
@@ -163,7 +157,7 @@ export class WhatsappAgentMediaService {
           keySource: 'platform',
         },
         client,
-        { file: createReadStream(tempPath), model: 'whisper-1' },
+        { file, model: 'whisper-1' },
       );
 
       return isNonEmpty(result.text) ? result.text : null;
@@ -175,8 +169,6 @@ export class WhatsappAgentMediaService {
       );
 
       return null;
-    } finally {
-      await fsPromises.unlink(tempPath).catch(() => undefined);
     }
   }
 }

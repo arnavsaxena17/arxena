@@ -38,6 +38,7 @@ export type StaticCurrentUser = {
   firstName: string;
   lastName: string;
   email: string;
+  createdAt?: string;
   workspaceMember: { id?: string };
   currentWorkspace: {
     id: string;
@@ -128,6 +129,7 @@ export class StaticGraphQLService {
         firstName: user?.firstName ?? '',
         lastName: user?.lastName ?? '',
         email: user?.email ?? '',
+        createdAt: user?.createdAt?.toISOString(),
         workspaceMember: { id: workspaceMemberId },
         currentWorkspace: {
           id: workspaceId,

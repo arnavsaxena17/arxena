@@ -16,6 +16,7 @@ import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/service
 import { WorkspaceDomainsService } from 'src/engine/core-modules/domain/workspace-domains/services/workspace-domains.service';
 import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
 import { type AiChatFileAttachment } from 'src/engine/metadata-modules/ai/ai-chat/types/ai-chat-file-attachment.type';
+import { RECRUITER_UPDATE_TEMPLATE } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
 import type { AskQuestionItem, ProposedToolCall } from 'twenty-shared/ai';
 
 import {
@@ -740,8 +741,9 @@ export class WhatsappAgentService {
     }
 
     const recipient = this.getReachablePhone(userWorkspace);
+    const boundPhone = recipient ?? this.getBoundPhone(userWorkspace);
 
-    if (!recipient) {
+    if (!boundPhone) {
       return { delivered: false };
     }
 
@@ -760,8 +762,9 @@ export class WhatsappAgentService {
     if (reply.kind === 'timeout') {
       // The turn outlived even the delivery window. Say so once, so the
       // recruiter is not left waiting on a message that will never come.
-      await this.deliverReply({
-        to: recipient,
+      await this.deliverProactive({
+        userWorkspace,
+        to: boundPhone,
         workspace,
         recruiterId:
           await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
@@ -785,8 +788,9 @@ export class WhatsappAgentService {
     if (reply.kind === 'waiting') {
       // The turn paused on a wait; the resume job delivers the real reply.
       if (isNonEmpty(reply.text)) {
-        await this.deliverReply({
-          to: recipient,
+        await this.deliverProactive({
+          userWorkspace,
+          to: boundPhone,
           workspace,
           recruiterId:
             await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
@@ -807,8 +811,9 @@ export class WhatsappAgentService {
       return { delivered: isNonEmpty(reply.text) };
     }
 
-    await this.deliverReply({
-      to: recipient,
+    await this.deliverProactive({
+      userWorkspace,
+      to: boundPhone,
       workspace,
       recruiterId:
         await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
@@ -853,8 +858,9 @@ export class WhatsappAgentService {
     }
 
     const recipient = this.getReachablePhone(userWorkspace);
+    const boundPhone = recipient ?? this.getBoundPhone(userWorkspace);
 
-    if (!recipient) {
+    if (!boundPhone) {
       return { delivered: false };
     }
 
@@ -869,8 +875,9 @@ export class WhatsappAgentService {
       // The resumed turn paused again: send its own line if it wrote one, and
       // let the next resume deliver the real reply.
       if (isNonEmpty(reply.text)) {
-        await this.deliverReply({
-          to: recipient,
+        await this.deliverProactive({
+          userWorkspace,
+          to: boundPhone,
           workspace,
           recruiterId:
             await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
@@ -902,8 +909,9 @@ export class WhatsappAgentService {
       return { delivered: false };
     }
 
-    await this.deliverReply({
-      to: recipient,
+    await this.deliverProactive({
+      userWorkspace,
+      to: boundPhone,
       workspace,
       recruiterId:
         await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
@@ -966,8 +974,9 @@ export class WhatsappAgentService {
     }
 
     const recipient = this.getReachablePhone(userWorkspace);
+    const boundPhone = recipient ?? this.getBoundPhone(userWorkspace);
 
-    if (!recipient) {
+    if (!boundPhone) {
       // The turn still runs; the recruiter sees it in the app
       return { delivered: false };
     }
@@ -991,8 +1000,9 @@ export class WhatsappAgentService {
         userWorkspace.userId,
       );
 
-    await this.deliverReply({
-      to: recipient,
+    await this.deliverProactive({
+      userWorkspace,
+      to: boundPhone,
       workspace,
       recruiterId,
       project: await this.whatsappAgentRouterService.findThreadProject(
@@ -1055,8 +1065,9 @@ export class WhatsappAgentService {
     }
 
     const recipient = this.getReachablePhone(userWorkspace);
+    const boundPhone = recipient ?? this.getBoundPhone(userWorkspace);
 
-    if (!recipient) {
+    if (!boundPhone) {
       return {
         sent: false,
         project: route.project,
@@ -1072,18 +1083,31 @@ export class WhatsappAgentService {
         userWorkspace.userId,
       );
 
-    await this.sendAndLog({
-      to: recipient,
-      body: `Now on: ${route.project.label}`,
-      workspaceId,
+    const sent = await this.deliverProactive({
+      userWorkspace,
+      to: boundPhone,
+      workspace,
       recruiterId,
       project: route.project,
       threadId: route.threadId,
       replyToMessageId: null,
       routedBy: 'agent',
+      text: `Now on: ${route.project.label}`,
+      isPlainText: true,
+      useProjectReply: false,
     });
 
-    return { sent: true, project: route.project, threadId: route.threadId };
+    return {
+      sent,
+      project: route.project,
+      threadId: route.threadId,
+      ...(sent
+        ? {}
+        : {
+            reason:
+              'The recruiter has no WhatsApp connected, or their 24-hour WhatsApp window is closed',
+          }),
+    };
   }
 
   // A media message carries only a Meta id, so the bytes are fetched and
@@ -1144,6 +1168,107 @@ export class WhatsappAgentService {
       text: `${caption}\n\n[Attached file: ${stored.filename} fileId=${stored.id}]`,
       fileAttachments: [stored],
     };
+  }
+
+  // The bound number regardless of the 24h window, so a proactive update can
+  // fall back to an approved template instead of being dropped.
+  private getBoundPhone(userWorkspace: UserWorkspaceEntity): string | null {
+    if (
+      !isNonEmpty(userWorkspace.whatsappPhoneE164) ||
+      userWorkspace.whatsappStatus === 'PAUSED' ||
+      userWorkspace.whatsappStatus === 'BLOCKED'
+    ) {
+      return null;
+    }
+
+    return userWorkspace.whatsappPhoneE164.replace(/\D/g, '');
+  }
+
+  // Sends a proactive message: free-form inside the 24h window, otherwise the
+  // approved recruiter utility template so the update still reaches the phone.
+  private async deliverProactive({
+    userWorkspace,
+    to,
+    workspace,
+    recruiterId,
+    project,
+    threadId,
+    replyToMessageId,
+    routedBy,
+    text,
+    isPlainText = false,
+    useProjectReply = true,
+  }: DeliveryTarget & {
+    userWorkspace: UserWorkspaceEntity;
+    text: string;
+    isPlainText?: boolean;
+    useProjectReply?: boolean;
+  }): Promise<boolean> {
+    if (this.getReachablePhone(userWorkspace)) {
+      if (useProjectReply) {
+        await this.deliverReply({
+          to,
+          workspace,
+          recruiterId,
+          project,
+          threadId,
+          replyToMessageId,
+          routedBy,
+          text,
+          isPlainText,
+        });
+      } else {
+        await this.sendAndLog({
+          to,
+          body: text,
+          workspaceId: workspace.id,
+          recruiterId,
+          project,
+          threadId,
+          replyToMessageId,
+          routedBy,
+        });
+      }
+
+      return true;
+    }
+
+    const firstName =
+      (await this.agentMessageLogService.findRecruiterFirstName(
+        workspace.id,
+        userWorkspace.userId,
+      )) ?? 'there';
+    const updateText = this.sanitizeTemplateParam(text);
+    const sent = await this.whatsappCloudSenderService.sendTemplate({
+      to,
+      templateName: RECRUITER_UPDATE_TEMPLATE,
+      parameters: [firstName, updateText],
+    });
+
+    if (!sent) {
+      return false;
+    }
+
+    await this.agentMessageLogService.log({
+      workspaceId: workspace.id,
+      direction: 'out',
+      recruiterId,
+      projectId: project?.id ?? null,
+      phoneFrom: this.agentDisplayPhone,
+      phoneTo: `+${to.replace(/\D/g, '')}`,
+      text: `[Template: ${RECRUITER_UPDATE_TEMPLATE}] ${updateText}`,
+      externalMessageId: sent.messageId,
+      messageObj: { threadId, replyToMessageId, routedBy },
+    });
+
+    return true;
+  }
+
+  // Meta rejects newlines and empty values inside template parameters
+  private sanitizeTemplateParam(value: string): string {
+    const normalized = value.replace(/\s+/g, ' ').trim();
+
+    return normalized.length > 0 ? normalized.slice(0, 900) : '-';
   }
 
   // Free-form messages need the recruiter to have written in the last 24

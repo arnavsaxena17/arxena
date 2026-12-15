@@ -13,6 +13,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import * as multer from 'multer';
 
+import { isNonEmptyString } from '@sniptt/guards';
 import axios from 'axios';
 import { promises as fsPromises } from 'fs';
 import { tmpdir } from 'os';
@@ -23,7 +24,6 @@ import {
   CandidateEnrichmentEdge,
   CreateOneVideoInterviewTemplate,
   getGraphqlToFindManyProjects,
-  graphQLToUpdateOneWorkspaceMemberArx,
   graphqlMutationToDeleteManyAttachments,
   graphqlMutationToDeleteManyCandidates,
   graphqlMutationToDeleteManyPeople,
@@ -36,10 +36,12 @@ import {
   graphQlTofindManyCandidateEnrichments,
   graphqlToFindManyProjects,
   graphQltoUpdateOneCandidate,
+  graphQLToUpdateOneWorkspaceMemberArx,
   mergeChatQuestionsPreservingOrder,
   mutations,
   PageInfo,
   parseRowOtherFields,
+  PersonCandidateDraft,
   PersonEdge,
   PersonNode,
   Project,
@@ -47,14 +49,13 @@ import {
   queries,
   resolveIsOrgChartEnabledFromWorkspace,
   UpdateOneProject,
-  PersonCandidateDraft,
 } from 'twenty-shared';
-import { isNonEmptyString } from '@sniptt/guards';
 import { FileFolder } from 'twenty-shared/types';
 import { v4 } from 'uuid';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
+import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import {
   JobDescriptionParseRequest,
   ParsedJobDescription,
@@ -69,18 +70,17 @@ import { JDParserService } from 'src/engine/core-modules/candidate-sourcing/serv
 import { OtherFieldsService } from 'src/engine/core-modules/candidate-sourcing/services/other-fields.service';
 import { PersonService } from 'src/engine/core-modules/candidate-sourcing/services/person.service';
 import { UploadProgressPubSubService } from 'src/engine/core-modules/candidate-sourcing/services/upload-progress-pubsub.service';
+import { type JobDetails } from 'src/engine/core-modules/candidate-sourcing/types/job-details.interface';
+import { hydrateLinkedinPremiumCandidates } from 'src/engine/core-modules/candidate-sourcing/utils/hydrate-linkedin-premium-from-fetch.util';
 import {
   createProjectIdErrorResponse,
   validateAndExtractProjectId,
 } from 'src/engine/core-modules/candidate-sourcing/utils/project-id.utils';
 import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
-import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
-import { type JobDetails } from 'src/engine/core-modules/candidate-sourcing/types/job-details.interface';
-import { hydrateLinkedinPremiumCandidates } from 'src/engine/core-modules/candidate-sourcing/utils/hydrate-linkedin-premium-from-fetch.util';
-import { FetchLinkedinProfileService } from 'src/engine/core-modules/linkedin-profile-runtime/services/fetch-linkedin-profile.service';
 import { GoogleSheetsService } from 'src/engine/core-modules/google-sheets/google-sheets.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { FetchLinkedinProfileService } from 'src/engine/core-modules/linkedin-profile-runtime/services/fetch-linkedin-profile.service';
 import { PROJECT_PROMPTS_VERSION } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
@@ -196,7 +196,7 @@ export class CandidateSourcingController {
         status: 'Success',
         message: 'Candidate updated in spreadsheet',
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error updating candidate spreadsheet:', err);
 
       return {
@@ -234,7 +234,7 @@ export class CandidateSourcingController {
             fields: edge.node.fields ?? edge.node.filterFields ?? [],
           })) ?? [],
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error in findManyAiFilters:', err);
       return { status: 'Failed', error: err };
     }
@@ -277,7 +277,7 @@ export class CandidateSourcingController {
       }
 
       return { status: 'Success' };
-    } catch (error) {
+    } catch (error: any) {
       console.log('Error in updateProfiles:', error);
 
       return { status: 'Failed', error: error.message };
@@ -323,7 +323,7 @@ export class CandidateSourcingController {
         projectId: aiFiltersRequest.projectId,
         jobId: aiFiltersRequest.projectId,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error in process AI filters controller:', err);
       return {
         status: 'error',
@@ -394,7 +394,7 @@ export class CandidateSourcingController {
       );
 
       return { status: 'Success' };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error in refresh chats:', err);
 
       return { status: 'Failed', error: err };
@@ -429,7 +429,7 @@ export class CandidateSourcingController {
       );
       console.log('Received this response:', response.data);
       return { status: 'Success' };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error in refresh chats:', err);
       return { status: 'Failed', error: err };
     }
@@ -514,7 +514,7 @@ export class CandidateSourcingController {
         // googleSheetId,
         // googleSheetUrl,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.log('Error in createJobInArxena:', error);
 
       return { error: error.message };
@@ -574,8 +574,8 @@ export class CandidateSourcingController {
       );
 
       console.log('response:', response.data);
-    } catch {
-      console.log('Error in creating video interview template ');
+    } catch (error: any) {
+      console.log('Error in creating video interview template ', error);
     }
   }
 
@@ -632,7 +632,7 @@ export class CandidateSourcingController {
         'Response from update job in create Job IN Arxena:',
         responseToUpdateJob.data.data,
       );
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating Twenty job:', error);
     }
   }
@@ -662,7 +662,7 @@ export class CandidateSourcingController {
         googleSheetId = spreadsheet?.googleSheetId ?? null;
         googleSheetUrl = spreadsheet?.googleSheetUrl;
       }
-    } catch (spreadsheetError) {
+    } catch (spreadsheetError: any) {
       console.log(
         'Warning: Failed to create spreadsheet error:',
         spreadsheetError,
@@ -708,7 +708,7 @@ export class CandidateSourcingController {
       console.log('Response from create new job in Arxena::', response.data);
 
       return response.data;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error calling create new job in Arxena:', error);
       return { data: error.message };
     }
@@ -716,7 +716,7 @@ export class CandidateSourcingController {
 
   @Post('refresh-table-data')
   @UseGuards(JwtAuthGuard)
-  async refreshTableData(@Req() req) {
+  async refreshTableData(@Req() req: any) {
     console.log('Called refresh table data API');
     const apiToken = req.headers.authorization
       .split(' ')[1]
@@ -734,7 +734,7 @@ export class CandidateSourcingController {
 
   @Post('upload-profiles')
   @UseGuards(JwtAuthGuard)
-  async uploadProfiles(@Req() req) {
+  async uploadProfiles(@Req() req: any) {
     console.log('Called upload profiles API');
     const apiToken = req.headers.authorization
       .split(' ')[1]
@@ -873,7 +873,7 @@ export class CandidateSourcingController {
             candidates = [jsonData];
             console.log('Using single jsonData wrapped in array');
           }
-        } catch (parseError) {
+        } catch (parseError: any) {
           console.error('Error parsing JSON data:', parseError);
           return {
             status: 'fail',
@@ -937,23 +937,23 @@ export class CandidateSourcingController {
       const uploadSessionId = v4();
 
       // Get recruiter ID for progress reporting
-      let actualRecruiterId = recruiterId;
+      let actualRecruiterId: string = recruiterId;
       if (!actualRecruiterId) {
         try {
           const currentUser = await new WorkspaceMemberArxService(
             this.staticGraphQLService,
           ).getCurrentUser(apiToken, origin);
-          actualRecruiterId = currentUser?.workspaceMember?.id;
+          actualRecruiterId = currentUser?.workspaceMember?.id ?? '';
           console.log(
             '🔍 [UploadProfiles] Extracted recruiter ID from current user:',
             actualRecruiterId,
           );
           console.log(
             '🔍 [UploadProfiles] Current user workspace member:',
-            currentUser?.workspaceMember?.userEmail,
+            currentUser?.email,
           );
           console.log('🔍 [UploadProfiles] Current user id:', currentUser?.id);
-        } catch (userError) {
+        } catch (userError: any) {
           console.warn(
             'Could not get current user for progress reporting:',
             userError.message,
@@ -980,7 +980,7 @@ export class CandidateSourcingController {
             totalBatches,
           );
           console.log('Successfully published upload started notification');
-        } catch (pubSubError) {
+        } catch (pubSubError: any) {
           console.warn('Pub-sub notification failed:', pubSubError.message);
         }
       } else {
@@ -1055,7 +1055,7 @@ export class CandidateSourcingController {
         message: 'Profiles upload processing queued successfully',
         jobId: jobId,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error in uploadProfiles:', error);
 
       // Publish upload error notification
@@ -1070,7 +1070,7 @@ export class CandidateSourcingController {
             error.message || 'Unknown error occurred',
           );
         }
-      } catch (pubSubError) {
+      } catch (pubSubError: any) {
         console.warn('Pub-sub error notification failed:', pubSubError.message);
       }
 
@@ -1084,7 +1084,7 @@ export class CandidateSourcingController {
 
   @Post('post-candidates')
   @UseGuards(JwtAuthGuard)
-  async sourceCandidates(@Req() req) {
+  async sourceCandidates(@Req() req: any) {
     console.log('Called post candidates API');
     const apiToken = req.headers.authorization
       .split(' ')[1]
@@ -1127,7 +1127,7 @@ export class CandidateSourcingController {
         message: 'Candidate processing queued successfully',
         jobId: jobId,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error in sourceCandidates:', error);
 
       return {
@@ -1188,7 +1188,7 @@ export class CandidateSourcingController {
         // Legacy alias for callers still reading `.job`
         job: project,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error fetching project by ID:', err);
       return {
         status: 'Failed',
@@ -1203,7 +1203,7 @@ export class CandidateSourcingController {
     const apiToken = request?.headers?.authorization
       ?.split(' ')[1]
       .replace(/[\r\n]+/g, '');
-    let projects = [];
+    let projects: Array<{ node: Project; cursor?: string }> = [];
 
     if (!apiToken) {
       return { projects, jobs: projects };
@@ -1215,7 +1215,7 @@ export class CandidateSourcingController {
           apiToken,
         );
       console.log('Number of projects in get all projects:', projects.length);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching projects in get all projects:', error);
       projects = [];
     }
@@ -1272,7 +1272,7 @@ export class CandidateSourcingController {
       uuid = createProject?.id;
 
       return { status: 'success', job_uuid: uuid, project_uuid: uuid };
-    } catch (error) {
+    } catch (error: any) {
       console.log('Error in postJob', error);
 
       return { error: error.message };
@@ -1298,7 +1298,7 @@ export class CandidateSourcingController {
     console.log('responseForAllProjects:', responseForAllProjects);
     const projects = responseForAllProjects?.data?.data?.projects?.edges || [];
 
-    const sortedProjects = projects.sort((a, b) => {
+    const sortedProjects = projects.sort((a: any, b: any) => {
       const dateA = new Date(a.node.createdAt);
       const dateB = new Date(b.node.createdAt);
       return dateB.getTime() - dateA.getTime();
@@ -1360,14 +1360,14 @@ export class CandidateSourcingController {
         questions,
       );
 
-      await this.otherFieldsService.updateJobChatQuestions(
+      await this.otherFieldsService.updateProjectChatQuestions(
         jobObject.id,
         mergedQuestions,
         apiToken,
       );
 
       return { status: 'success' };
-    } catch (error) {
+    } catch (error: any) {
       console.log('Error in add questions', error);
 
       return { error: (error as Error).message };
@@ -1391,7 +1391,7 @@ export class CandidateSourcingController {
         };
       }
 
-      await this.otherFieldsService.updateJobChatQuestions(
+      await this.otherFieldsService.updateProjectChatQuestions(
         projectId,
         chatQuestions,
         apiToken,
@@ -1399,7 +1399,7 @@ export class CandidateSourcingController {
       );
 
       return { status: 'success' };
-    } catch (error) {
+    } catch (error: any) {
       console.log('Error in update chat questions', error);
 
       return { error: (error as Error).message };
@@ -1436,7 +1436,7 @@ export class CandidateSourcingController {
         message: 'Candidate field value updated successfully',
         result,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error updating candidate field value:', err);
       return {
         status: 'Failed',
@@ -1477,7 +1477,7 @@ export class CandidateSourcingController {
         message: 'Candidate field updated successfully',
         result,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error updating candidate field:', err);
       return {
         status: 'Failed',
@@ -1515,7 +1515,7 @@ export class CandidateSourcingController {
         `Found ${candidateFields?.length || 0} candidate fields for project ${actualProjectId}`,
       );
 
-      const formattedFields = candidateFields.map((field) => ({
+      const formattedFields = candidateFields.map((field: string) => ({
         name: field || '',
         label: field || '',
       }));
@@ -1530,7 +1530,7 @@ export class CandidateSourcingController {
         candidateFields: formattedFields,
         otherFieldKeys: formattedFields,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error fetching candidate fields by project:', err);
       return {
         status: 'Failed',
@@ -1561,7 +1561,7 @@ export class CandidateSourcingController {
         status: 'Success',
         job: job,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error finding job by path position:', err);
       return {
         status: 'Failed',
@@ -1598,7 +1598,7 @@ export class CandidateSourcingController {
       return {
         ...response?.data,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.log('Error in updateJobInArxena:', error);
 
       return { error: error.message };
@@ -1631,7 +1631,7 @@ export class CandidateSourcingController {
       );
       console.log('response:', response.data);
       return response.data;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error calling update job in Arxena:', error);
       return { data: error.message };
     }
@@ -1649,7 +1649,7 @@ export class CandidateSourcingController {
     while (true) {
       try {
         return await operation();
-      } catch (error) {
+      } catch (error: any) {
         retryCount++;
         if (retryCount >= maxRetries) {
           throw error; // If we've hit max retries, throw the last error
@@ -1709,7 +1709,7 @@ export class CandidateSourcingController {
         status: 'success',
         data: filterConfig,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error in process AI filter:', err);
       return {
         status: 'failed',
@@ -1760,7 +1760,7 @@ export class CandidateSourcingController {
         status: 'success',
         data: tokenAnalysis,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error computing tokens:', err);
       return {
         status: 'Failed',
@@ -1796,7 +1796,7 @@ export class CandidateSourcingController {
         status: 'Success',
         message: 'Test snackbar event received (handled via pub-sub)',
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error processing test snackbar:', err);
       return {
         status: 'Failed',
@@ -1838,7 +1838,7 @@ export class CandidateSourcingController {
           'Test WhatsApp failure notification received (handled via pub-sub)',
         data: testData,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error(
         'Error processing test WhatsApp failure notification:',
         err,
@@ -1892,7 +1892,7 @@ export class CandidateSourcingController {
         status: 'Success',
         message: 'AI filtering progress update received (handled via pub-sub)',
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error processing AI filtering progress:', err);
       return {
         status: 'Failed',
@@ -1929,7 +1929,7 @@ export class CandidateSourcingController {
         status: 'Success',
         message: 'Data table refresh request received (handled via pub-sub)',
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error processing table data update:', err);
       return {
         status: 'Failed',
@@ -1977,7 +1977,7 @@ export class CandidateSourcingController {
         status: 'Success',
         message: 'Notification request received (handled via pub-sub)',
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error processing notification:', err);
       return {
         status: 'Failed',
@@ -2039,7 +2039,7 @@ export class CandidateSourcingController {
 
       console.log('get-phone-number-status response:', responseObj);
       return responseObj;
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error getting phone number status:', err);
       return {
         status: 'Failed',
@@ -2063,7 +2063,7 @@ export class CandidateSourcingController {
       );
 
       // Status mapping from labels to values (matching the STATUS_LABELS_REVERSE)
-      const STATUS_LABELS_REVERSE = {
+      const STATUS_LABELS_REVERSE: Record<string, string> = {
         'Not Interested': 'NOT_INTERESTED',
         Interested: 'INTERESTED',
         'CV Received': 'CV_RECEIVED',
@@ -2131,7 +2131,7 @@ export class CandidateSourcingController {
           error: response?.data?.errors || 'Unknown error',
         };
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error updating candidate status:', err);
       return {
         status: 'Failed',
@@ -2176,9 +2176,12 @@ export class CandidateSourcingController {
           },
           apiToken,
         );
-      const jobs = responseFromGetAllJobs?.data?.data?.projects?.edges || [];
+      const jobs: any[] =
+        responseFromGetAllJobs?.data?.data?.projects?.edges || [];
 
-      const workspaceMember = currentUser?.workspaceMember;
+      const workspaceMember = await new WorkspaceMemberArxService(
+        this.staticGraphQLService,
+      ).getFromCurrentUser(apiToken, origin);
 
       // Map jobs to the expected format
       const mappedJobs = jobs.map((jobEdge: any) => {
@@ -2250,7 +2253,7 @@ export class CandidateSourcingController {
         status: 'successful_fid',
         user_obj: userObj,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error in getUserObj:', err);
       return {
         status: 'Failed',
@@ -2334,7 +2337,7 @@ export class CandidateSourcingController {
         workspaceMemberId: updated,
         chromeExtensionId,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error in setChromeExtensionId:', err);
       return {
         status: 'Failed',
@@ -2475,7 +2478,7 @@ export class CandidateSourcingController {
 
       console.log('This is the response_obj from update_contact:', responseObj);
       return responseObj;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error in update-contact:', error);
       return {
         status: 'fail',
@@ -2519,7 +2522,7 @@ export class CandidateSourcingController {
         message: `Replicated CV attachments across ${result.matchedCandidateIds.length} candidate(s); created ${result.attachmentsCreated} attachment record(s)`,
         ...result,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error replicating CV attachments:', error);
       return {
         status: 'error',
@@ -2557,7 +2560,7 @@ export class CandidateSourcingController {
           : `Created ${result.attachmentsCreated} attachment record(s) across ${result.groupsWithReplication} identity group(s) (${scope})`,
         ...result,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error in bulk CV attachment backfill:', error);
       return {
         status: 'error',
@@ -2644,7 +2647,7 @@ export class CandidateSourcingController {
         candidateData: request.body.candidate_data,
         uniqueStringKey: request.body.uniqueStringKey,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error processing CV upload test:', error);
       return {
         status: 'error',
@@ -2727,7 +2730,7 @@ export class CandidateSourcingController {
           candidateData.resdex_doubleEncryptedUserName;
         resdex_download_resId = candidateData.resdex_download_resId;
         resdex_download_uname = candidateData.resdex_download_uname;
-      } catch (parseError) {
+      } catch (parseError: any) {
         console.error('Error parsing form data:', parseError);
         return {
           status: 'error',
@@ -2814,7 +2817,7 @@ export class CandidateSourcingController {
           if (profileUrl) {
             console.log('Profile URL found:', profileUrl);
           }
-        } catch (error) {
+        } catch (error: any) {
           console.error('Error extracting job info from profile data:', error);
           // Continue processing even if profile data parsing fails
         }
@@ -2835,7 +2838,7 @@ export class CandidateSourcingController {
         if (!workspaceId) {
           throw new Error('Could not get workspace ID from token');
         }
-      } catch (error) {
+      } catch (error: any) {
         console.error('Error getting workspace ID:', error);
         return {
           status: 'error',
@@ -2865,7 +2868,7 @@ export class CandidateSourcingController {
         console.log(
           `Saved CV file to storage: workspace-${workspaceId}/client_uploads/client_cv_uploads/${jobName}/${fileName}`,
         );
-      } catch (fileError) {
+      } catch (fileError: any) {
         console.error('Error saving file:', fileError);
         return {
           status: 'error',
@@ -2884,7 +2887,7 @@ export class CandidateSourcingController {
         try {
           const profileData = JSON.parse(profileDataStr);
           popupData = profileData.popup_data || {};
-        } catch (error) {
+        } catch (error: any) {
           console.warn('Error parsing profileData for popup_data:', error);
         }
       }
@@ -2908,7 +2911,7 @@ export class CandidateSourcingController {
           if (workspaceMember?.id) {
             popupData.recruiterId = workspaceMember.id;
           }
-        } catch (error) {
+        } catch (error: any) {
           console.warn('Could not get recruiter ID for popup_data:', error);
         }
       }
@@ -2925,7 +2928,7 @@ export class CandidateSourcingController {
             json_data: jsonDataStr,
             popup_data: popupData, // Include popup_data with job information
           };
-        } catch (error) {
+        } catch (error: any) {
           console.error(
             'Error parsing profileData for contact processing:',
             error,
@@ -3010,13 +3013,13 @@ export class CandidateSourcingController {
           apiToken,
         );
         console.log('[CV-Upload] Update table data completed');
-      } catch (error) {
+      } catch (error: any) {
         console.error('[CV-Upload] Error updating table data:', error);
         // Don't fail the whole request if table update fails
       }
 
       // Return response similar to original update_contact
-      const responseObj = {
+      const responseObj: Record<string, any> = {
         status: 'success',
         message: 'CV uploaded and processed successfully',
         file_path: filePath,
@@ -3033,7 +3036,7 @@ export class CandidateSourcingController {
 
       console.log('CV upload completed successfully:', responseObj);
       return responseObj;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error processing CV upload:', error);
       return {
         status: 'error',
@@ -3106,7 +3109,7 @@ export class CandidateSourcingController {
             openaiError.response?.data?.error?.message || openaiError.message,
         };
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error in createChatKitSession:', err);
       return {
         status: 'Failed',
@@ -3223,7 +3226,7 @@ export class CandidateSourcingController {
         message: 'Contact information updated successfully',
         updatedCandidates: candidates.length,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating contact from enrichment:', error);
       return {
         status: 'error',
@@ -3330,7 +3333,7 @@ export class CandidateSourcingController {
               saved: false,
             };
           }
-        } catch (error) {
+        } catch (error: any) {
           console.error(`Error checking candidates for ${linkedinUrl}:`, error);
           results[linkedinUrl] = {
             saved: false,
@@ -3342,7 +3345,7 @@ export class CandidateSourcingController {
         status: 'success',
         results,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error getting candidates by LinkedIn URLs:', error);
       return {
         status: 'error',
@@ -3428,11 +3431,12 @@ export class CandidateSourcingController {
           body.limit,
           ...(currentCursor ? [new Date(currentCursor)] : []),
         ];
-        const batch = await this.workspaceQueryService.executeWorkspaceRawQuery(
-          sql,
-          params,
-          payload,
-        );
+        const batch =
+          await this.workspaceQueryService.executeWorkspaceRawQuery<any[]>(
+            sql,
+            params,
+            payload,
+          );
         lastBatchLength = batch.length;
         allResults = allResults.concat(batch);
         hasMorePages = batch.length === body.limit;
@@ -3499,7 +3503,7 @@ export class CandidateSourcingController {
         data: { candidates: { edges, pageInfo } },
         executionTime: totalTime,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error in search Candidates:', error);
       throw new HttpException(
         error.message || 'Failed to search candidates',
@@ -3547,7 +3551,7 @@ export class CandidateSourcingController {
         | undefined;
       const candidateId = candidates?.edges[0]?.node?.id;
       return { candidateId };
-    } catch (err) {
+    } catch (err: any) {
       return { candidateId: null };
     }
   }
@@ -3576,7 +3580,7 @@ export class CandidateSourcingController {
         | undefined;
       const candidateId = candidates?.edges[0]?.node?.id;
       return { candidateId };
-    } catch (err) {
+    } catch (err: any) {
       return { candidateId: null };
     }
   }
@@ -3605,7 +3609,7 @@ export class CandidateSourcingController {
           ?.map((edge: any) => edge.node?.id)
           .filter((id: string) => id) || [];
       return { candidateIds, personId: people?.edges[0]?.node?.id };
-    } catch (err) {
+    } catch (err: any) {
       return { candidateIds: [], personId: undefined };
     }
   }
@@ -3636,7 +3640,7 @@ export class CandidateSourcingController {
         | undefined;
       const candidateId = candidates?.edges[0]?.node?.id || null;
       return { candidateId };
-    } catch (err) {
+    } catch (err: any) {
       return { candidateId: null };
     }
   }
@@ -3677,7 +3681,7 @@ export class CandidateSourcingController {
         },
         apiToken,
       );
-    } catch (err) {
+    } catch (err: any) {
       return { status: 'Failed', message: 'Error deleting candidate' };
     }
     try {
@@ -3689,7 +3693,7 @@ export class CandidateSourcingController {
         apiToken,
       );
       return { status: 'Success' };
-    } catch (err) {
+    } catch (err: any) {
       return { status: 'Failed', message: 'Error deleting person' };
     }
   }
@@ -3730,7 +3734,7 @@ export class CandidateSourcingController {
         },
         apiToken,
       );
-    } catch (err) {
+    } catch (err: any) {
       return { status: 'Failed', message: 'Error deleting candidate' };
     }
     try {
@@ -3742,7 +3746,7 @@ export class CandidateSourcingController {
         apiToken,
       );
       return { status: 'Success' };
-    } catch (err) {
+    } catch (err: any) {
       return { status: 'Failed', message: 'Error deleting person' };
     }
   }
@@ -3830,7 +3834,7 @@ export class CandidateSourcingController {
               (candidateId) => !foundCandidateIds.includes(candidateId),
             );
             results.failed.push(...missingCandidateIds);
-          } catch (err) {
+          } catch (err: any) {
             results.failed.push(...batchCandidateIds);
           }
         },
@@ -3890,7 +3894,7 @@ export class CandidateSourcingController {
               (personId) => !foundPersonIds.includes(personId),
             );
             results.failed.push(...missingPersonIds);
-          } catch (err) {
+          } catch (err: any) {
             results.failed.push(...batchPersonIds);
           }
         },
@@ -3959,7 +3963,7 @@ export class CandidateSourcingController {
           ? deletedRecords.length
           : 0;
         deleted[label] = deletedCount;
-      } catch (error) {
+      } catch (error: any) {
         const message =
           error instanceof Error ? error.message : `Failed to delete ${label}`;
         errors.push(`${label}: ${message}`);
@@ -4046,7 +4050,7 @@ export class CandidateSourcingController {
           }
 
           candidatesDeleted += batchCandidateIds.length;
-        } catch (error) {
+        } catch (error: any) {
           candidatesFailed += batchCandidateIds.length;
           const message =
             error instanceof Error
@@ -4069,7 +4073,7 @@ export class CandidateSourcingController {
         apiToken,
       );
       deleted.project = 1;
-    } catch (error) {
+    } catch (error: any) {
       const message =
         error instanceof Error ? error.message : 'Failed to delete project';
       return {
@@ -4119,7 +4123,7 @@ export class CandidateSourcingController {
         authToken,
       );
       return result;
-    } catch (error) {
+    } catch (error: any) {
       throw new HttpException(
         error.message || 'Failed to process JD',
         error.status || HttpStatus.INTERNAL_SERVER_ERROR,
@@ -4224,7 +4228,7 @@ export class CandidateSourcingController {
       } finally {
         await fsPromises.unlink(tempPath).catch(() => undefined);
       }
-    } catch (error) {
+    } catch (error: any) {
       throw new HttpException(
         error.message || 'Failed to attach the file to the project',
         error.status || HttpStatus.INTERNAL_SERVER_ERROR,
@@ -4329,7 +4333,7 @@ export class CandidateSourcingController {
         apiToken,
       );
       return { status: 'Success' };
-    } catch (error) {
+    } catch (error: any) {
       throw new HttpException(
         error.message || 'Failed to create prompts',
         error.status || HttpStatus.INTERNAL_SERVER_ERROR,

@@ -34,6 +34,7 @@ export type WhatsappTemplateContext = {
   dayText: string;
   meetingWeekdayDate: string;
   meetingShortDate: string;
+  recruiterUpdateText: string;
 };
 
 export type WhatsappTemplateParamKey = keyof WhatsappTemplateContext;
@@ -63,7 +64,9 @@ export type WhatsappTemplatePurpose =
   // Politely close the conversation
   | 'rejection'
   // Nudge a candidate who went quiet mid-conversation
-  | 'follow_up';
+  | 'follow_up'
+  // Proactive update to the recruiter after their 24h window has closed
+  | 'recruiter_update';
 
 export type WhatsappTemplateRegistryEntry = {
   name: string;
@@ -147,8 +150,7 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     purpose: 'first_contact',
     description:
       'Introduces the recruiter and the role to a candidate sourced from Naukri, asking for a call tomorrow.',
-    whenToUse:
-      'The candidate has never replied and was sourced from Naukri.',
+    whenToUse: 'The candidate has never replied and was sourced from Naukri.',
     params: application03EightParams,
   },
   {
@@ -156,8 +158,7 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     purpose: 'first_contact',
     description:
       'Introduces the recruiter and the role to a candidate sourced from LinkedIn, asking for a call tomorrow.',
-    whenToUse:
-      'The candidate has never replied and was sourced from LinkedIn.',
+    whenToUse: 'The candidate has never replied and was sourced from LinkedIn.',
     params: application03EightParams,
   },
   {
@@ -265,10 +266,8 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
   {
     name: 'client_interview_scheduling',
     purpose: 'meeting_scheduling',
-    description:
-      'Schedules a client interview and names the interviewer.',
-    whenToUse:
-      'The candidate needs a client interview slot confirmed.',
+    description: 'Schedules a client interview and names the interviewer.',
+    whenToUse: 'The candidate needs a client interview slot confirmed.',
     params: [
       { key: 'candidateFirstName', fallback: SPACE },
       { key: 'availableDate', fallback: SPACE },
@@ -287,9 +286,9 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
   {
     name: 'check_interest',
     purpose: 'follow_up',
-    description: 'Asks the candidate whether they are still interested in the role.',
-    whenToUse:
-      'The candidate went quiet and a short interest check is enough.',
+    description:
+      'Asks the candidate whether they are still interested in the role.',
+    whenToUse: 'The candidate went quiet and a short interest check is enough.',
     params: [{ key: 'candidateFirstName', fallback: SPACE }],
   },
   {
@@ -347,12 +346,26 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     purpose: 'first_contact',
     description:
       'Acknowledges a candidate application and says it is under review.',
-    whenToUse:
-      'The candidate has just applied and needs an acknowledgement.',
+    whenToUse: 'The candidate has just applied and needs an acknowledgement.',
     params: [
       { key: 'candidateFirstName', fallback: SPACE },
       { key: 'jobPositionName', fallback: SPACE },
       { key: 'companyName', fallback: SPACE },
+    ],
+  },
+  {
+    name: 'arxena_recruiter_update',
+    purpose: 'recruiter_update',
+    description:
+      'Sends a proactive update to the recruiter after their 24h WhatsApp window has closed.',
+    whenToUse:
+      'The recruiter has not messaged in 24 hours and the agent has a proactive update (candidate news, scheduled task, project focus).',
+    params: [
+      { key: 'recruiterFirstName', fallback: 'there' },
+      {
+        key: 'recruiterUpdateText',
+        fallback: 'You have a new update in Arxena.',
+      },
     ],
   },
 ];
@@ -374,6 +387,9 @@ export const getWhatsappTemplatesByPurpose = (
 // work without the LLM, so this is a fixed choice rather than a guess.
 export const DEFAULT_REENGAGEMENT_TEMPLATE =
   'application03_any_source_passive_chat_any';
+
+// The only template the recruiter-facing agent can send after the 24h window
+export const RECRUITER_UPDATE_TEMPLATE = 'arxena_recruiter_update';
 
 export const resolveTemplateParams = (
   entry: WhatsappTemplateRegistryEntry,

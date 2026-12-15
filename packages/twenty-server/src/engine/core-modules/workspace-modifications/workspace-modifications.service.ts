@@ -863,6 +863,24 @@ export class WorkspaceQueryService {
       );
     });
 
+    // Workspaces on the shared instance Meta account leave the per-workspace
+    // phone columns empty, so the identifier match above never finds them.
+    // When the webhook's phone_number_id is the instance number, every
+    // workspace that opted into the system account is a candidate.
+    const systemPhoneNumberId =
+      process.env.FACEBOOK_WHATSAPP_PHONE_NUMBER_ID?.trim();
+    const normalizedPhoneNumberId = phoneNumberId?.trim();
+
+    if (
+      systemPhoneNumberId &&
+      normalizedPhoneNumberId &&
+      (systemPhoneNumberId === normalizedPhoneNumberId ||
+        systemPhoneNumberId.includes(normalizedPhoneNumberId) ||
+        normalizedPhoneNumberId.includes(systemPhoneNumberId))
+    ) {
+      queryParts.push(`"use_system_meta_account" IS TRUE`);
+    }
+
     const rows = await this.metadataDataSource.query<Array<{ id: string }>>(
       `SELECT "id" FROM core."workspace" WHERE ${queryParts.join(' OR ')}`,
       params,

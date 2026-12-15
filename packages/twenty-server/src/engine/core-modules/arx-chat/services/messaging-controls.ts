@@ -18,6 +18,7 @@ import {
 } from 'src/engine/core-modules/arx-chat/utils/candidate-chat-send-outcome.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getMissingRecipientReason } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
 import {
   MessagingChannel,
   messagingChannelEquals,
@@ -428,6 +429,22 @@ export class MessagingControls {
       );
 
       console.log('whatsapp_key in sendWhatsappMessage :::', whatsapp_key);
+
+      const missingRecipientReason = getMissingRecipientReason(
+        whatsapp_key,
+        whatappUpdateMessageObj.phoneNumberTo,
+      );
+
+      if (missingRecipientReason) {
+        return this.failSendAndPersist(
+          candidate,
+          whatappUpdateMessageObj,
+          apiToken,
+          missingRecipientReason,
+          missingRecipientReason,
+        );
+      }
+
       if (whatsapp_key === 'whatsapp-official') {
         const response = await new FacebookWhatsappChatApi(
           this.workspaceQueryService,
@@ -759,6 +776,19 @@ export class MessagingControls {
       'whatsapp_key in sendAttachmentMessageOnWhatsapp ::',
       whatsapp_key,
     );
+
+    const missingRecipientReason = getMissingRecipientReason(
+      whatsapp_key,
+      attachmentMessage.phoneNumberTo,
+    );
+
+    if (missingRecipientReason) {
+      return {
+        status: 'failed',
+        message: missingRecipientReason,
+      };
+    }
+
     if (whatsapp_key === 'whatsapp-official') {
       await new FacebookWhatsappChatApi(
         this.workspaceQueryService,

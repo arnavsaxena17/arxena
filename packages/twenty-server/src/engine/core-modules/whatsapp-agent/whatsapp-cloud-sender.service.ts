@@ -71,7 +71,13 @@ export class WhatsappCloudSenderService {
     process.env.FACEBOOK_WHATSAPP_PHONE_NUMBER_ID?.trim() ?? '';
   private readonly apiToken =
     process.env.FACEBOOK_WHATSAPP_API_TOKEN?.trim() ?? '';
+  private readonly assetId =
+    process.env.FACEBOOK_WHATSAPP_ASSET_ID?.trim() ?? '';
   private readonly graphVersion = DEFAULT_WHATSAPP_GRAPH_VERSION;
+  private readonly templateApprovalCache = new Map<
+    string,
+    { approved: boolean; checkedAt: number }
+  >();
 
   isConfigured(): boolean {
     return isNonEmpty(this.agentPhoneNumberId) && isNonEmpty(this.apiToken);
@@ -137,6 +143,126 @@ export class WhatsappCloudSenderService {
     }
 
     return sent;
+  }
+
+  // Meta only allows a template once it is APPROVED; checking first avoids
+  // burning a send attempt on a template that is still in review.
+  async isTemplateApproved(templateName: string): Promise<boolean> {
+    if (!this.isConfigured() || !isNonEmpty(this.assetId)) {
+      return true;
+    }
+
+    const cached = this.templateApprovalCache.get(templateName);
+
+    if (cached && Date.now() - cached.checkedAt < 5 * 60 * 1000) {
+      return cached.approved;
+    }
+
+    try {
+      const response = await axios.get<{
+        data?: Array<{ name?: string; status?: string }>;
+      }>(
+        `https://graph.facebook.com/${this.graphVersion}/${this.assetId}/message_templates`,
+        {
+          params: { name: templateName, fields: 'name,status' },
+          headers: { Authorization: `Bearer ${this.apiToken}` },
+        },
+      );
+
+      const approved = (response.data?.data ?? []).some(
+        (template) =>
+          template.name === templateName && template.status === 'APPROVED',
+      );
+
+      this.templateApprovalCache.set(templateName, {
+        approved,
+        checkedAt: Date.now(),
+      });
+
+      return approved;
+    } catch (error) {
+      this.logger.warn(
+        `Could not check WhatsApp template approval for ${templateName}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+
+      return false;
+    }
+  }
+
+  // Sends an approved template through the agent number. Used when the
+  // recruiter's 24h customer-service window is closed and free-form text is
+  // not allowed.
+  async sendTemplate({
+    to,
+    templateName,
+    parameters,
+    languageCode = 'en',
+  }: {
+    to: string;
+    templateName: string;
+    parameters: string[];
+    languageCode?: string;
+  }): Promise<{ messageId: string | null } | null> {
+    if (isChatKilled('outbound') || isChatKilled('agent')) {
+      this.logger.warn(
+        'WhatsApp agent template send skipped: CHAT_KILL_SWITCH is active',
+      );
+
+      return null;
+    }
+
+    if (!this.isConfigured()) {
+      this.logger.warn(
+        'WhatsApp template send skipped: agent number is not configured',
+      );
+
+      return null;
+    }
+
+    if (!(await this.isTemplateApproved(templateName))) {
+      this.logger.warn(
+        `WhatsApp template ${templateName} is not approved yet; skipping send`,
+      );
+
+      return null;
+    }
+
+    try {
+      const response = await postWhatsappMessage({
+        credentials: {
+          phoneNumberId: this.agentPhoneNumberId,
+          apiToken: this.apiToken,
+          graphVersion: this.graphVersion,
+        },
+        payload: {
+          messaging_product: 'whatsapp',
+          to,
+          type: 'template',
+          template: {
+            name: templateName,
+            language: { code: languageCode },
+            components: [
+              {
+                type: 'body',
+                parameters: parameters.map((text) => ({ type: 'text', text })),
+              },
+            ],
+          },
+        },
+      });
+
+      return { messageId: extractWhatsappMessageId(response?.data) };
+    } catch (error) {
+      this.logger.error(
+        `WhatsApp template send failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+
+      return null;
+    }
   }
 
   // Meta will not accept bytes on the message call: the file is uploaded to

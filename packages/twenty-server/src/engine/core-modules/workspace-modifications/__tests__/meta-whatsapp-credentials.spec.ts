@@ -155,3 +155,65 @@ describe('WorkspaceQueryService.getMetaWhatsappCredentials', () => {
     });
   });
 });
+
+describe('WorkspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers', () => {
+  const originalEnv = { ...process.env };
+
+  const buildService = () => {
+    const metadataDataSource = {
+      query: jest.fn().mockResolvedValue([{ id: 'workspace-1' }]),
+    };
+
+    const service = new WorkspaceQueryService(
+      {} as never,
+      {} as never,
+      {} as never,
+      metadataDataSource as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    return { service, metadataDataSource };
+  };
+
+  beforeEach(() => {
+    process.env.FACEBOOK_WHATSAPP_PHONE_NUMBER_ID = '407894769081859';
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  it('includes workspaces on the shared instance Meta account', async () => {
+    const { service, metadataDataSource } = buildService();
+
+    await service.findWorkspaceIdsByWhatsappIdentifiers({
+      phoneNumberId: '407894769081859',
+    });
+
+    const [query, params] = metadataDataSource.query.mock.calls[0];
+
+    expect(query).toContain('"use_system_meta_account" IS TRUE');
+    expect(params).toEqual(['%407894769081859%']);
+  });
+
+  it('does not include system-account workspaces for a different number', async () => {
+    const { service, metadataDataSource } = buildService();
+
+    await service.findWorkspaceIdsByWhatsappIdentifiers({
+      phoneNumberId: '999999999999999',
+    });
+
+    const [query] = metadataDataSource.query.mock.calls[0];
+
+    expect(query).not.toContain('"use_system_meta_account" IS TRUE');
+  });
+});

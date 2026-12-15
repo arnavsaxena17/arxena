@@ -144,6 +144,14 @@ export class FacebookWhatsappChatApi {
     sendTextMessageObj: ChatRequestBody,
     apiToken: string,
   ) {
+    const recipient = sendTextMessageObj.phoneNumberTo?.trim();
+
+    if (!recipient) {
+      throw new Error(
+        'Candidate has no phone number to send a WhatsApp message to',
+      );
+    }
+
     const workspaceId =
       await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
     const { apiToken: whatsappAPIToken, phoneNumberId } =
@@ -164,7 +172,7 @@ export class FacebookWhatsappChatApi {
       payload: {
         messaging_product: 'whatsapp',
         recipient_type: 'individual',
-        to: sendTextMessageObj.phoneNumberTo.replace('+', ''),
+        to: recipient.replace('+', ''),
         type: 'text',
         text: { preview_url: false, body: sendTextMessageObj.messages },
       },

@@ -184,6 +184,7 @@ export class WhatsappReengagementService {
       dayText,
       meetingWeekdayDate,
       meetingShortDate,
+      recruiterUpdateText: '',
     };
   }
 

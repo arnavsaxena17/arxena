@@ -29,6 +29,7 @@ const buildContext = (
   dayText: 'today',
   meetingWeekdayDate: 'Mon, Jan 5',
   meetingShortDate: '5 Jan',
+  recruiterUpdateText: '3 candidates replied to your outreach.',
   ...overrides,
 });
 

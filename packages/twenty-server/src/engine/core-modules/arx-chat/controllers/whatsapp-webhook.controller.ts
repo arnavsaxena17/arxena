@@ -2,6 +2,7 @@ import { Controller, Get, Logger, Post, Req, Res } from '@nestjs/common';
 
 import { WorkflowFormWhatsappDecisionService } from 'src/engine/core-modules/arx-chat/services/workflow-approval/workflow-form-whatsapp-decision.service';
 import { VoiceCallService } from 'src/engine/core-modules/arx-chat/services/voice-call/voice-call.service';
+import { CandidateLaneInboundService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-lane-inbound.service';
 import { IncomingWhatsappMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/incoming-messages';
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
 import { WhatsappReadReceiptService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-read-receipt.service';
@@ -31,6 +32,7 @@ export class WhatsappWebhook {
     private readonly whatsappAgentService: WhatsappAgentService,
     private readonly whatsappReadReceiptService: WhatsappReadReceiptService,
     private readonly whatsappReengagementService: WhatsappReengagementService,
+    private readonly candidateLaneInboundService: CandidateLaneInboundService,
     @InjectMessageQueue(MessageQueue.engagedCandidateProcessingQueue)
     private readonly messageQueueService?: MessageQueueService,
     private readonly gtmInboundReplyWindowService?: OutreachInboundReplyWindowService,
@@ -225,13 +227,68 @@ export class WhatsappWebhook {
       void markInboundAsRead();
     }
 
+    // The agent number is shared by the Ask-AI recruiter lane and the candidate
+    // lane, and the same phone can be a recruiter, a client and a candidate.
+    // An open candidate conversation owns the inbound message, so the recruiter
+    // lane never answers a candidate with a signup link.
+    const phoneNumberId = value?.metadata?.phone_number_id as
+      | string
+      | undefined;
+    const isAgentNumber =
+      this.whatsappAgentService.isAgentNumber(phoneNumberId);
+    const inboundSenderPhone = hasMessages
+      ? (value?.messages?.[0]?.from as string | undefined)
+      : (value?.statuses?.[0]?.recipient_id as string | undefined);
+    const inboundText = hasMessages
+      ? (value?.messages?.[0]?.text?.body as string | undefined)
+      : undefined;
+
+    const inboundLane =
+      isAgentNumber && hasMessages
+        ? await this.candidateLaneInboundService
+            .resolveLaneForInbound({
+              phoneNumber: inboundSenderPhone,
+              phoneNumberId,
+              text: inboundText,
+            })
+            .catch((error) => {
+              // A lookup failure must not drop the message: fall back to the
+              // recruiter lane, which is the behaviour before this check existed.
+              this.logger.error(
+                'Candidate lane inbound lookup failed',
+                error as Error,
+              );
+
+              return 'recruiter' as const;
+            })
+        : 'recruiter';
+
+    // Statuses carry the wamid of the sent message, not the sender's phone, so
+    // the row that owns the wamid decides the lane.
+    const statusBelongsToCandidateLane =
+      isAgentNumber &&
+      hasStatuses &&
+      !hasMessages &&
+      (await this.candidateLaneInboundService
+        .isCandidateLaneMessageId({
+          externalMessageId: value?.statuses?.[0]?.id as string | undefined,
+          phoneNumberId,
+        })
+        .catch((error) => {
+          this.logger.error(
+            'Candidate lane status lookup failed',
+            error as Error,
+          );
+
+          return false;
+        }));
+
     // Ask-AI agent lane: acknowledge immediately, then run the agent off the request path.
     if (
       hasMessages &&
       !isChatKilled('agent') &&
-      this.whatsappAgentService.isAgentNumber(
-        value?.metadata?.phone_number_id as string | undefined,
-      )
+      isAgentNumber &&
+      inboundLane === 'recruiter'
     ) {
       response.sendStatus(200);
       void this.whatsappAgentService.handleInbound(value).catch((error) => {
@@ -242,13 +299,13 @@ export class WhatsappWebhook {
     }
 
     // A3: statuses for messages the agent number sent. They carry no
-    // candidate, so they must not reach the candidate path below.
+    // candidate, so they must not reach the candidate path below. Candidate
+    // lane sends share the number, so their statuses fall through.
     if (
       hasStatuses &&
       !hasMessages &&
-      this.whatsappAgentService.isAgentNumber(
-        value?.metadata?.phone_number_id as string | undefined,
-      )
+      isAgentNumber &&
+      !statusBelongsToCandidateLane
     ) {
       response.sendStatus(200);
       void this.whatsappAgentService.handleStatuses(value).catch((error) => {

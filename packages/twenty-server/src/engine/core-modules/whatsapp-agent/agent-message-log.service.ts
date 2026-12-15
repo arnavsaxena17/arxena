@@ -63,6 +63,22 @@ export class AgentMessageLogService {
     return rows[0]?.id ?? null;
   }
 
+  async findRecruiterFirstName(
+    workspaceId: string,
+    userId: string,
+  ): Promise<string | null> {
+    const rows: Array<{ nameFirstName: string | null }> =
+      await this.dataSource.query(
+        `SELECT "nameFirstName" FROM "${getWorkspaceSchemaName(workspaceId)}"."workspaceMember"
+         WHERE "userId" = $1 AND "deletedAt" IS NULL LIMIT 1`,
+        [userId],
+      );
+
+    const firstName = rows[0]?.nameFirstName?.trim();
+
+    return firstName && firstName.length > 0 ? firstName : null;
+  }
+
   // The binding lives on userWorkspace, which is core (not workspace-scoped),
   // so this reads it directly rather than through the workspace ORM.
   async findUserWorkspace(userWorkspaceId: string): Promise<{

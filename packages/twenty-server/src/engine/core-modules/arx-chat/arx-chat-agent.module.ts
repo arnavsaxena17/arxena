@@ -87,6 +87,7 @@ import { CandidateChatSimulatorService } from './services/candidate-chat-simulat
 import { CandidateEngagementDataUpdateService } from './services/candidate-engagement/candidate-engagement-data-update.service';
 import { EngagedCandidateProcessor } from './services/candidate-engagement/engaged-candidate-processor.job';
 import { EngagedCandidateQueueService } from './services/candidate-engagement/engaged-candidate-queue.service';
+import { CandidateLaneInboundService } from './services/candidate-engagement/candidate-lane-inbound.service';
 import { ExtensionUnipileConnectionStatusService } from './services/candidate-engagement/extension-unipile-connection-status.service';
 import { GmailDraftShortlistQueueProcessor } from './services/candidate-engagement/gmail-draft-shortlist-queue.job';
 import { GmailDraftShortlistQueueService } from './services/candidate-engagement/gmail-draft-shortlist-queue.service';
@@ -184,6 +185,7 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
     MessagingControls,
     EngagedCandidateQueueService,
     EngagedCandidateProcessor,
+    CandidateLaneInboundService,
     GmailDraftShortlistQueueService,
     GmailDraftShortlistQueueProcessor,
     UnipileWebhookService,
