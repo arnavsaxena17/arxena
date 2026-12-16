@@ -1,0 +1,131 @@
+import { ClientAgentToolServiceImpl } from 'src/engine/core-modules/client-agent/services/client-agent-tool.service';
+import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
+
+const buildService = ({
+  projectRows = [] as Array<{ id: string; name: string | null; searchName: string | null }>,
+  cvSentRows = [] as Array<Record<string, unknown>>,
+} = {}) => {
+  const dataSource = {
+    query: jest.fn(async (query: string) => {
+      if (query.includes('FROM') && query.includes('"_project" p')) {
+        return projectRows;
+      }
+
+      if (query.includes('"_cvSent"')) {
+        return cvSentRows;
+      }
+
+      return [];
+    }),
+  };
+  const clientNewsService = {
+    publishEvents: jest.fn().mockResolvedValue(undefined),
+  };
+  const clientLaneGuardService = {
+    audit: jest.fn(),
+  };
+  const fileService = { getFileContentById: jest.fn() };
+  const whatsappCloudSenderService = {
+    sendMedia: jest.fn(),
+    getAgentPhoneNumberId: jest.fn().mockReturnValue('agent-number-id'),
+  };
+  const agentMessageLogService = { log: jest.fn() };
+
+  return {
+    service: new ClientAgentToolServiceImpl(
+      dataSource as never,
+      clientNewsService as never,
+      clientLaneGuardService as never,
+      fileService as never,
+      whatsappCloudSenderService as never,
+      agentMessageLogService as never,
+    ),
+    dataSource,
+    clientNewsService,
+    clientLaneGuardService,
+  };
+};
+
+const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
+
+const context = (clientContactId: string | null): ToolProviderContext =>
+  ({
+    workspaceId: WORKSPACE_ID,
+    clientContactId,
+    lane: 'client',
+  }) as ToolProviderContext;
+
+describe('ClientAgentToolServiceImpl scoping', () => {
+  it('refuses a project that belongs to another client contact', async () => {
+    const { service } = buildService({ projectRows: [] });
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    const result = await tools.get_project_progress.execute!(
+      { projectId: '11111111-1111-4111-8111-111111111111' },
+      {} as never,
+    );
+
+    expect(result).toMatchObject({
+      success: false,
+      message: 'Project not found for this client',
+    });
+  });
+
+  it('refuses every project tool when the thread has no client contact', async () => {
+    const { service } = buildService();
+    const tools = service.generateClientAgentTools(context(null));
+
+    const result = await tools.list_shortlisted_candidates.execute!(
+      { projectId: '11111111-1111-4111-8111-111111111111', limit: 10 },
+      {} as never,
+    );
+
+    expect(result).toMatchObject({
+      success: false,
+      message: 'Project not found for this client',
+    });
+  });
+
+  it('scopes the project lookup to the client contact', async () => {
+    const { service, dataSource } = buildService({
+      projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
+      cvSentRows: [],
+    });
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    await tools.get_project_progress.execute!(
+      { projectId: 'project-1' },
+      {} as never,
+    );
+
+    const projectQuery = (
+      dataSource.query.mock.calls as unknown as Array<unknown[]>
+    ).find(
+      (call) =>
+        String(call[0]).includes('"_project" p') &&
+        String(call[0]).includes('primaryClientContactId'),
+    );
+
+    expect(projectQuery?.[1]).toEqual(['project-1', 'client-1']);
+  });
+
+  it('audits a client tool call', async () => {
+    const { service, clientLaneGuardService } = buildService({
+      projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
+    });
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    await tools.update_project_requirements.execute!(
+      { projectId: 'project-1', requirement: 'Needs 10 years' },
+      {} as never,
+    );
+
+    expect(clientLaneGuardService.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'TOOL_CALLED',
+        clientContactId: 'client-1',
+        projectId: 'project-1',
+      }),
+    );
+  });
+});

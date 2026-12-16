@@ -28,6 +28,11 @@ import { type ToolIndexEntry } from 'src/engine/core-modules/tool-provider/types
 import { CreateCalendarEventTool } from 'src/engine/core-modules/tool/tools/calendar-tool/create-calendar-event-tool';
 import { CodeInterpreterTool } from 'src/engine/core-modules/tool/tools/code-interpreter-tool/code-interpreter-tool';
 import { ComputerTool } from 'src/engine/core-modules/tool/tools/computer-tool/computer-tool';
+import { DeleteCredentialTool } from 'src/engine/core-modules/tool/tools/credential-vault-tool/delete-credential-tool';
+import { CheckNaukriMfaLoginTool } from 'src/engine/core-modules/tool/tools/naukri-mfa-tool/check-naukri-mfa-login.tool';
+import { StartNaukriMfaLoginTool } from 'src/engine/core-modules/tool/tools/naukri-mfa-tool/start-naukri-mfa-login.tool';
+import { ListCredentialsTool } from 'src/engine/core-modules/tool/tools/credential-vault-tool/list-credentials-tool';
+import { RequestCredentialTool } from 'src/engine/core-modules/tool/tools/credential-vault-tool/request-credential-tool';
 import { DraftEmailTool } from 'src/engine/core-modules/tool/tools/email-tool/draft-email-tool';
 import { SendEmailTool } from 'src/engine/core-modules/tool/tools/email-tool/send-email-tool';
 import { FetchProfilesTool } from 'src/engine/core-modules/tool/tools/fetch-profiles-tool/fetch-profiles-tool';
@@ -110,6 +115,11 @@ export class ActionToolProvider implements ToolProvider {
     private readonly codeInterpreterService: CodeInterpreterService,
     private readonly computerService: ComputerService,
     private readonly computerTool: ComputerTool,
+    private readonly requestCredentialTool: RequestCredentialTool,
+    private readonly listCredentialsTool: ListCredentialsTool,
+    private readonly deleteCredentialTool: DeleteCredentialTool,
+    private readonly startNaukriMfaLoginTool: StartNaukriMfaLoginTool,
+    private readonly checkNaukriMfaLoginTool: CheckNaukriMfaLoginTool,
     private readonly permissionsService: PermissionsService,
     private readonly i18nService: I18nService,
   ) {
@@ -147,6 +157,11 @@ export class ActionToolProvider implements ToolProvider {
       ['extract_json_paths', this.extractJsonPathsTool],
       ['search_output', this.searchOutputTool],
       ['computer', this.computerTool],
+      ['request_credential', this.requestCredentialTool],
+      ['list_credentials', this.listCredentialsTool],
+      ['delete_credential', this.deleteCredentialTool],
+      ['start_naukri_mfa_login', this.startNaukriMfaLoginTool],
+      ['check_naukri_mfa_login', this.checkNaukriMfaLoginTool],
     ]);
   }
 
@@ -461,16 +476,16 @@ export class ActionToolProvider implements ToolProvider {
         PermissionFlagType.CODE_INTERPRETER_TOOL,
       ));
 
-    // if (hasCodeInterpreterPermission) {
-    //   descriptors.push(
-    //     this.buildDescriptor(
-    //       'code_interpreter',
-    //       this.codeInterpreterTool,
-    //       includeSchemas,
-    //       context.locale,
-    //     ),
-    //   );
-    // }
+    if (hasCodeInterpreterPermission) {
+      descriptors.push(
+        this.buildDescriptor(
+          'code_interpreter',
+          this.codeInterpreterTool,
+          includeSchemas,
+          context.locale,
+        ),
+      );
+    }
 
     const hasComputerPermission =
       this.computerService.isEnabled() &&
@@ -485,6 +500,52 @@ export class ActionToolProvider implements ToolProvider {
         this.buildDescriptor(
           'computer',
           this.computerTool,
+          includeSchemas,
+          context.locale,
+        ),
+      );
+    }
+
+    descriptors.push(
+      this.buildDescriptor(
+        'request_credential',
+        this.requestCredentialTool,
+        includeSchemas,
+        context.locale,
+      ),
+    );
+
+    descriptors.push(
+      this.buildDescriptor(
+        'list_credentials',
+        this.listCredentialsTool,
+        includeSchemas,
+        context.locale,
+      ),
+    );
+
+    descriptors.push(
+      this.buildDescriptor(
+        'delete_credential',
+        this.deleteCredentialTool,
+        includeSchemas,
+        context.locale,
+      ),
+    );
+
+    if (hasComputerPermission) {
+      descriptors.push(
+        this.buildDescriptor(
+          'start_naukri_mfa_login',
+          this.startNaukriMfaLoginTool,
+          includeSchemas,
+          context.locale,
+        ),
+      );
+      descriptors.push(
+        this.buildDescriptor(
+          'check_naukri_mfa_login',
+          this.checkNaukriMfaLoginTool,
           includeSchemas,
           context.locale,
         ),
@@ -528,6 +589,7 @@ export class ActionToolProvider implements ToolProvider {
     return tool.execute(args, {
       workspaceId: context.workspaceId,
       roleId: context.roleId,
+      workspaceMemberId: context.actorContext?.workspaceMemberId ?? undefined,
       userId: context.userId,
       userWorkspaceId: context.userWorkspaceId,
       threadId: context.threadId,

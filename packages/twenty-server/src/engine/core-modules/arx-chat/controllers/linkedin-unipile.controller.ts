@@ -19,6 +19,7 @@ import { AccountRateLimiterService } from 'src/engine/core-modules/account-rate-
 import { EnvironmentService } from 'src/engine/core-modules/environment/environment.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { OrgChartClientIpService } from 'src/engine/core-modules/org-chart/services/org-chart-client-ip.service';
+import { CredentialVaultService } from 'src/engine/core-modules/credential-vault/services/credential-vault.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AuthWorkspace } from 'src/engine/decorators/auth/auth-workspace.decorator';
@@ -60,8 +61,12 @@ import { resolveLinkedinSyncClientIp } from '../utils/resolve-linkedin-sync-clie
 
 // DTOs for LinkedIn Unipile integration
 interface LinkedinCredentialsDto {
-  username: string;
-  password: string;
+  // Preferred: id of a credential stored in the secure vault. The secret is
+  // decrypted server-side and never travels through the model.
+  credentialId?: string;
+  // Legacy direct fields, kept for the extension and older callers.
+  username?: string;
+  password?: string;
 }
 
 interface LinkedinCookieAuthDto {
@@ -275,11 +280,58 @@ export class LinkedinUnipileController {
     private readonly linkedinStoredCookieValidationService: LinkedinStoredCookieValidationService,
     private readonly accountRateLimitConfigService: AccountRateLimitConfigService,
     private readonly accountRateLimiterService: AccountRateLimiterService,
+    private readonly credentialVaultService: CredentialVaultService,
   ) {
     this.logger.log(`Unipile API URL: ${this.unipileApiUrl}`);
     this.logger.log(
       `Unipile Access Token configured: ${!!this.unipileAccessToken}`,
     );
+  }
+
+  // Resolves the LinkedIn login from the secure vault when a credentialId is
+  // given, falling back to the legacy direct fields for the extension.
+  private async resolveLinkedinCredentials(
+    credentials: LinkedinCredentialsDto,
+    workspaceId: string,
+    workspaceMemberId: string | undefined,
+  ): Promise<{ username: string; password: string } | null> {
+    if (credentials.credentialId) {
+      if (!workspaceMemberId) {
+        return null;
+      }
+
+      const resolved = await this.credentialVaultService.resolvePayload({
+        workspaceId,
+        workspaceMemberId,
+        credentialId: credentials.credentialId,
+      });
+
+      if (!resolved) {
+        return null;
+      }
+
+      const { username, password } = resolved.payload;
+
+      if (!username || !password) {
+        return null;
+      }
+
+      await this.credentialVaultService.markUsed({
+        workspaceId,
+        credentialId: resolved.entry.id,
+      });
+
+      return { username, password };
+    }
+
+    if (credentials.username && credentials.password) {
+      return {
+        username: credentials.username,
+        password: credentials.password,
+      };
+    }
+
+    return null;
   }
 
   /**
@@ -869,14 +921,28 @@ export class LinkedinUnipileController {
         };
       }
 
+      const resolved = await this.resolveLinkedinCredentials(
+        credentials,
+        workspace.id,
+        request.workspaceMemberId,
+      );
+
+      if (!resolved) {
+        return {
+          success: false,
+          error:
+            'No LinkedIn credential found. Ask the user to store it in the secure vault first.',
+        };
+      }
+
       const result =
         (await this.linkedinUnipileRequestService.makeUnipileRequest(
           '/api/v1/accounts',
           'POST',
           {
             provider: 'LINKEDIN',
-            username: credentials.username,
-            password: credentials.password,
+            username: resolved.username,
+            password: resolved.password,
           },
           { returnStatus: true },
         )) as LinkedinUnipileStatusHttpResult;
@@ -886,9 +952,7 @@ export class LinkedinUnipileController {
       this.logger.log(
         `Unipile connect/credentials response: status=${status}, object=${data?.object ?? 'none'}, account_id=${data?.account_id ?? 'none'}`,
       );
-      this.logger.log(
-        `Unipile connect/credentials response: data=${JSON.stringify(data, null, 2)}`,
-      );
+      // Response body can carry session tokens; never log it.
 
       // 202 = checkpoint per Unipile docs; also treat body as checkpoint if object is 'Checkpoint' (in case API returns 201)
       const isCheckpoint =

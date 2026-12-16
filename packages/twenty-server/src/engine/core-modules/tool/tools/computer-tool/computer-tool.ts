@@ -7,6 +7,7 @@ import { v4 } from 'uuid';
 
 import { ApplicationService } from 'src/engine/core-modules/application/application.service';
 import { ComputerService } from 'src/engine/core-modules/computer/computer.service';
+import { CredentialVaultService } from 'src/engine/core-modules/credential-vault/services/credential-vault.service';
 import { type ComputerOutputFile } from 'src/engine/core-modules/computer/drivers/interfaces/computer-driver.interface';
 import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
 import { FileUrlService } from 'src/engine/core-modules/file/file-url/file-url.service';
@@ -51,6 +52,7 @@ export class ComputerTool implements Tool {
     private readonly fileUrlService: FileUrlService,
     private readonly fileService: FileService,
     private readonly applicationService: ApplicationService,
+    private readonly credentialVaultService: CredentialVaultService,
   ) {}
 
   async execute(
@@ -61,6 +63,17 @@ export class ComputerTool implements Tool {
     const executionId = v4();
 
     try {
+      const credentialValue = await this.resolveCredentialValue(input, context);
+
+      if (input.action === 'fill_credential' && !credentialValue) {
+        return {
+          success: false,
+          message: 'Could not resolve the stored credential',
+          error:
+            'No matching credential in the vault. Ask the user to store it with request_credential first.',
+        };
+      }
+
       const result = await this.computerService.execute(
         {
           action: input.action,
@@ -74,6 +87,8 @@ export class ComputerTool implements Tool {
           command: input.command,
           expression: input.expression,
           app: input.app,
+          selector: input.selector,
+          credentialValue,
         },
         {
           sessionId: context.threadId
@@ -201,6 +216,45 @@ export class ComputerTool implements Tool {
     }
 
     return content;
+  }
+
+  // Resolves the secret for fill_credential server-side. The value is passed
+  // straight to the driver and never returned in the tool output.
+  private async resolveCredentialValue(
+    input: ComputerToolInput,
+    context: ToolExecutionContext,
+  ): Promise<string | undefined> {
+    if (input.action !== 'fill_credential' || !input.credentialId) {
+      return undefined;
+    }
+
+    if (!context.workspaceMemberId) {
+      return undefined;
+    }
+
+    const resolved = await this.credentialVaultService.resolvePayload({
+      workspaceId: context.workspaceId,
+      workspaceMemberId: context.workspaceMemberId,
+      credentialId: input.credentialId,
+    });
+
+    if (!resolved) {
+      return undefined;
+    }
+
+    const field = input.credentialField ?? 'password';
+    const value = resolved.payload[field];
+
+    if (!value) {
+      return undefined;
+    }
+
+    await this.credentialVaultService.markUsed({
+      workspaceId: context.workspaceId,
+      credentialId: resolved.entry.id,
+    });
+
+    return value;
   }
 
   private async uploadFiles(

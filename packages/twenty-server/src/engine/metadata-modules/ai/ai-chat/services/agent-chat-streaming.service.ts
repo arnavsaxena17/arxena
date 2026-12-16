@@ -36,6 +36,7 @@ import { type StreamAgentChatJobData } from 'src/engine/metadata-modules/ai/ai-c
 import { AgentChatEventPublisherService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-event-publisher.service';
 import { AgentChatStreamHeartbeatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-stream-heartbeat.service';
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
+import { scrubCredentialsFromText } from 'src/engine/core-modules/credential-vault/utils/scrub-credentials.util';
 import { AiChatFileAttachment } from 'src/engine/metadata-modules/ai/ai-chat/types/ai-chat-file-attachment.type';
 import { mapErrorToStreamError } from 'src/engine/metadata-modules/ai/ai-chat/utils/map-error-to-stream-error.util';
 import {
@@ -58,6 +59,7 @@ type StreamAgentChatOptions = {
   modelId?: string;
   messageId?: string;
   fileAttachments?: AiChatFileAttachment[];
+  systemPromptOverride?: string | null;
 };
 
 @Injectable()
@@ -166,11 +168,12 @@ export class AgentChatStreamingService {
     threadId,
     userWorkspaceId,
     workspace,
-    text,
+    text: rawText,
     browsingContext,
     modelId,
     messageId,
     fileAttachments,
+    systemPromptOverride,
   }: StreamAgentChatOptions): Promise<
     | {
         queued: false;
@@ -180,6 +183,8 @@ export class AgentChatStreamingService {
       }
     | { queued: true; messageId: string }
   > {
+    const { text } = scrubCredentialsFromText(rawText);
+
     const thread = await this.threadRepository.findOne(workspace.id, {
       where: {
         id: threadId,
@@ -286,6 +291,7 @@ export class AgentChatStreamingService {
           hasTitle: !!thread.title,
           conversationSizeTokens: thread.conversationSize,
           existingTurnId: savedUserMessage.turnId ?? undefined,
+          systemPromptOverride: systemPromptOverride ?? null,
         },
       );
 

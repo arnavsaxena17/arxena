@@ -5,6 +5,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ApplicationModule } from 'src/engine/core-modules/application/application.module';
 import { UnipilePoolModule } from 'src/engine/core-modules/arx-chat/unipile-pool.module';
 import { BrightDataModule } from 'src/engine/core-modules/bright-data/bright-data.module';
+import { CredentialVaultModule } from 'src/engine/core-modules/credential-vault/credential-vault.module';
+import { NaukriMfaModule } from 'src/engine/core-modules/naukri-mfa/naukri-mfa.module';
 import { FeatureFlagModule } from 'src/engine/core-modules/feature-flag/feature-flag.module';
 import { FileEntity } from 'src/engine/core-modules/file/entities/file.entity';
 import { FileModule } from 'src/engine/core-modules/file/file.module';
@@ -23,6 +25,11 @@ import { CreateCalendarEventTool } from 'src/engine/core-modules/tool/tools/cale
 import { CodeInterpreterTool } from 'src/engine/core-modules/tool/tools/code-interpreter-tool/code-interpreter-tool';
 import { ResolveCompanyFromRawNameTool } from 'src/engine/core-modules/tool/tools/company-name-resolver-tool/resolve-company-from-raw-name-tool';
 import { ComputerTool } from 'src/engine/core-modules/tool/tools/computer-tool/computer-tool';
+import { DeleteCredentialTool } from 'src/engine/core-modules/tool/tools/credential-vault-tool/delete-credential-tool';
+import { CheckNaukriMfaLoginTool } from 'src/engine/core-modules/tool/tools/naukri-mfa-tool/check-naukri-mfa-login.tool';
+import { StartNaukriMfaLoginTool } from 'src/engine/core-modules/tool/tools/naukri-mfa-tool/start-naukri-mfa-login.tool';
+import { ListCredentialsTool } from 'src/engine/core-modules/tool/tools/credential-vault-tool/list-credentials-tool';
+import { RequestCredentialTool } from 'src/engine/core-modules/tool/tools/credential-vault-tool/request-credential-tool';
 import { DraftEmailTool } from 'src/engine/core-modules/tool/tools/email-tool/draft-email-tool';
 import { EmailComposerService } from 'src/engine/core-modules/tool/tools/email-tool/email-composer.service';
 import { SendEmailTool } from 'src/engine/core-modules/tool/tools/email-tool/send-email-tool';
@@ -117,6 +124,8 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     WorkspaceManyOrAllFlatEntityMapsCacheModule,
     UnipilePoolModule,
     BrightDataModule,
+    CredentialVaultModule,
+    NaukriMfaModule,
     // SourcingJudgeService for find_people_by_company and fetch_profiles
     JudgeModule,
     LocalBusinessDataModule,
@@ -156,6 +165,11 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     SearchHelpCenterTool,
     CodeInterpreterTool,
     ComputerTool,
+    RequestCredentialTool,
+    ListCredentialsTool,
+    DeleteCredentialTool,
+    StartNaukriMfaLoginTool,
+    CheckNaukriMfaLoginTool,
     SendFilesTool,
     NavigateAppTool,
     HighlightOrgChartTool,
@@ -227,6 +241,11 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     SearchHelpCenterTool,
     CodeInterpreterTool,
     ComputerTool,
+    RequestCredentialTool,
+    ListCredentialsTool,
+    DeleteCredentialTool,
+    StartNaukriMfaLoginTool,
+    CheckNaukriMfaLoginTool,
     SendFilesTool,
     NavigateAppTool,
     HighlightOrgChartTool,

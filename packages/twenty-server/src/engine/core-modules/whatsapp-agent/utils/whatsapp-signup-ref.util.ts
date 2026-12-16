@@ -9,6 +9,13 @@ const SIGNUP_REF_SIG_HEX_LENGTH = 16;
 const MIN_PHONE_DIGITS = 8;
 const MAX_PHONE_DIGITS = 15;
 
+// Client signup refs carry the workspace and role in addition to the phone, so
+// the binding can provision a CLIENT_TYPE member and a clientContact row. The
+// prefix keeps them distinguishable from the legacy digits-only recruiter ref.
+const CLIENT_REF_PREFIX = 'c1.';
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const getSignupRefSecret = (): string => {
   const secret =
     process.env.WHATSAPP_SIGNUP_REF_SECRET?.trim() ||
@@ -35,6 +42,24 @@ export type WhatsappSignupRef = {
   sig: string;
 };
 
+export type WhatsappSignupRole = 'recruiter' | 'client';
+
+export type WhatsappSignupRefPayload = {
+  phoneE164: string;
+  role: WhatsappSignupRole;
+  workspaceId: string | null;
+  companyId: string | null;
+  projectId: string | null;
+};
+
+type ClientRefPayload = {
+  p: string;
+  r: 'client';
+  w: string;
+  c?: string;
+  m?: string;
+};
+
 export const buildWhatsappSignupUrl = ({
   frontendUrl,
   signupRef,
@@ -56,7 +81,7 @@ export const buildWhatsappSignupUrl = ({
     appUrl = normalizedUrl;
   }
 
-  return `${appUrl}/welcome?ref=${signupRef.ref}&sig=${signupRef.sig}`;
+  return `${appUrl}/welcome?ref=${encodeURIComponent(signupRef.ref)}&sig=${signupRef.sig}`;
 };
 
 export const createWhatsappSignupRef = (
@@ -71,6 +96,154 @@ export const createWhatsappSignupRef = (
   return { ref, sig: signRef(ref) };
 };
 
+// A client signup ref carries the workspace the contact belongs to and the
+// optional company/project, so the binding can provision the client role
+// without trusting anything the browser sends.
+export const createClientWhatsappSignupRef = ({
+  phoneE164,
+  workspaceId,
+  companyId,
+  projectId,
+}: {
+  phoneE164: string;
+  workspaceId: string;
+  companyId?: string | null;
+  projectId?: string | null;
+}): WhatsappSignupRef | null => {
+  const digits = toDigits(phoneE164);
+
+  if (
+    digits.length < MIN_PHONE_DIGITS ||
+    digits.length > MAX_PHONE_DIGITS ||
+    !UUID_PATTERN.test(workspaceId)
+  ) {
+    return null;
+  }
+
+  const payload: ClientRefPayload = {
+    p: digits,
+    r: 'client',
+    w: workspaceId,
+    ...(companyId && UUID_PATTERN.test(companyId) ? { c: companyId } : {}),
+    ...(projectId && UUID_PATTERN.test(projectId) ? { m: projectId } : {}),
+  };
+
+  const ref = `${CLIENT_REF_PREFIX}${Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')}`;
+
+  return { ref, sig: signRef(ref) };
+};
+
+const verifySignature = (ref: string, sig: string): boolean => {
+  const trimmedSig = sig.trim().toLowerCase();
+
+  if (
+    trimmedSig.length !== SIGNUP_REF_SIG_HEX_LENGTH ||
+    !/^[0-9a-f]+$/.test(trimmedSig)
+  ) {
+    return false;
+  }
+
+  const expectedSig = signRef(ref);
+
+  try {
+    const providedBuffer = Buffer.from(trimmedSig, 'utf8');
+    const expectedBuffer = Buffer.from(expectedSig, 'utf8');
+
+    return (
+      providedBuffer.length === expectedBuffer.length &&
+      timingSafeEqual(providedBuffer, expectedBuffer)
+    );
+  } catch {
+    return false;
+  }
+};
+
+const parseClientRef = (ref: string): ClientRefPayload | null => {
+  try {
+    const decoded = Buffer.from(
+      ref.slice(CLIENT_REF_PREFIX.length),
+      'base64url',
+    ).toString('utf8');
+    const parsed = JSON.parse(decoded) as Partial<ClientRefPayload>;
+
+    if (
+      typeof parsed?.p !== 'string' ||
+      !/^\d+$/.test(parsed.p) ||
+      parsed.p.length < MIN_PHONE_DIGITS ||
+      parsed.p.length > MAX_PHONE_DIGITS ||
+      parsed.r !== 'client' ||
+      typeof parsed.w !== 'string' ||
+      !UUID_PATTERN.test(parsed.w)
+    ) {
+      return null;
+    }
+
+    if (parsed.c !== undefined && !UUID_PATTERN.test(parsed.c)) {
+      return null;
+    }
+
+    if (parsed.m !== undefined && !UUID_PATTERN.test(parsed.m)) {
+      return null;
+    }
+
+    return parsed as ClientRefPayload;
+  } catch {
+    return null;
+  }
+};
+
+// Returns the full payload for either ref shape, or null when the signature
+// does not match the ref.
+export const verifyWhatsappSignupRefPayload = ({
+  ref,
+  sig,
+}: {
+  ref?: string | null;
+  sig?: string | null;
+}): WhatsappSignupRefPayload | null => {
+  if (typeof ref !== 'string' || typeof sig !== 'string') {
+    return null;
+  }
+
+  const trimmedRef = ref.trim();
+
+  if (trimmedRef.length === 0 || !verifySignature(trimmedRef, sig)) {
+    return null;
+  }
+
+  if (trimmedRef.startsWith(CLIENT_REF_PREFIX)) {
+    const payload = parseClientRef(trimmedRef);
+
+    if (!payload) {
+      return null;
+    }
+
+    return {
+      phoneE164: `+${payload.p}`,
+      role: 'client',
+      workspaceId: payload.w,
+      companyId: payload.c ?? null,
+      projectId: payload.m ?? null,
+    };
+  }
+
+  if (
+    !/^\d+$/.test(trimmedRef) ||
+    trimmedRef.length < MIN_PHONE_DIGITS ||
+    trimmedRef.length > MAX_PHONE_DIGITS
+  ) {
+    return null;
+  }
+
+  return {
+    phoneE164: `+${trimmedRef}`,
+    role: 'recruiter',
+    workspaceId: null,
+    companyId: null,
+    projectId: null,
+  };
+};
+
 // Returns the normalized E.164 phone number, or null when the signature does
 // not match the ref.
 export const verifyWhatsappSignupRef = ({
@@ -80,38 +253,5 @@ export const verifyWhatsappSignupRef = ({
   ref?: string | null;
   sig?: string | null;
 }): string | null => {
-  if (typeof ref !== 'string' || typeof sig !== 'string') {
-    return null;
-  }
-
-  const trimmedRef = ref.trim();
-  const trimmedSig = sig.trim().toLowerCase();
-
-  if (
-    !/^\d+$/.test(trimmedRef) ||
-    trimmedRef.length < MIN_PHONE_DIGITS ||
-    trimmedRef.length > MAX_PHONE_DIGITS ||
-    trimmedSig.length !== SIGNUP_REF_SIG_HEX_LENGTH ||
-    !/^[0-9a-f]+$/.test(trimmedSig)
-  ) {
-    return null;
-  }
-
-  const expectedSig = signRef(trimmedRef);
-
-  try {
-    const providedBuffer = Buffer.from(trimmedSig, 'utf8');
-    const expectedBuffer = Buffer.from(expectedSig, 'utf8');
-
-    if (
-      providedBuffer.length !== expectedBuffer.length ||
-      !timingSafeEqual(providedBuffer, expectedBuffer)
-    ) {
-      return null;
-    }
-  } catch {
-    return null;
-  }
-
-  return `+${trimmedRef}`;
+  return verifyWhatsappSignupRefPayload({ ref, sig })?.phoneE164 ?? null;
 };

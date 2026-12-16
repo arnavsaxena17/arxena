@@ -9,7 +9,7 @@
 export {
   graphqlQueryToCreateVideoInterview,
   deleteOneChatMessage,
-  createResponseMutation,
+  createvideoInterviewResponseMutation,
   graphqlMutationToDeleteManyCandidates,
   graphqlMutationToDeleteManyPeople,
   graphqlToUpdateChatMessage,

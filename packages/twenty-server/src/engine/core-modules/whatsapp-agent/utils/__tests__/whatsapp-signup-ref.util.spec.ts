@@ -1,7 +1,9 @@
 import {
   buildWhatsappSignupUrl,
+  createClientWhatsappSignupRef,
   createWhatsappSignupRef,
   verifyWhatsappSignupRef,
+  verifyWhatsappSignupRefPayload,
 } from 'src/engine/core-modules/whatsapp-agent/utils/whatsapp-signup-ref.util';
 
 describe('whatsapp-signup-ref.util', () => {
@@ -82,5 +84,58 @@ describe('whatsapp-signup-ref.util', () => {
     ).toBe(
       'http://localhost:3001/welcome?ref=918411937769&sig=52e4243fea1bcc63',
     );
+  });
+
+  it('round-trips a client ref with workspace, company and project', () => {
+    const workspaceId = '11111111-1111-4111-8111-111111111111';
+    const companyId = '22222222-2222-4222-8222-222222222222';
+    const projectId = '33333333-3333-4333-8333-333333333333';
+    const clientRef = createClientWhatsappSignupRef({
+      phoneE164,
+      workspaceId,
+      companyId,
+      projectId,
+    });
+
+    expect(clientRef).not.toBeNull();
+    expect(clientRef?.ref.startsWith('c1.')).toBe(true);
+    expect(verifyWhatsappSignupRefPayload(clientRef!)).toEqual({
+      phoneE164,
+      role: 'client',
+      workspaceId,
+      companyId,
+      projectId,
+    });
+    expect(verifyWhatsappSignupRef(clientRef!)).toBe(phoneE164);
+  });
+
+  it('reports a recruiter ref as the recruiter role', () => {
+    const signupRef = createWhatsappSignupRef(phoneE164)!;
+
+    expect(verifyWhatsappSignupRefPayload(signupRef)).toEqual({
+      phoneE164,
+      role: 'recruiter',
+      workspaceId: null,
+      companyId: null,
+      projectId: null,
+    });
+  });
+
+  it('rejects a tampered client ref', () => {
+    const clientRef = createClientWhatsappSignupRef({
+      phoneE164,
+      workspaceId: '11111111-1111-4111-8111-111111111111',
+    })!;
+    const tamperedRef = clientRef.ref.slice(0, -1) + 'A';
+
+    expect(
+      verifyWhatsappSignupRefPayload({ ref: tamperedRef, sig: clientRef.sig }),
+    ).toBeNull();
+  });
+
+  it('refuses to mint a client ref without a valid workspace id', () => {
+    expect(
+      createClientWhatsappSignupRef({ phoneE164, workspaceId: 'not-a-uuid' }),
+    ).toBeNull();
   });
 });

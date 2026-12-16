@@ -17,6 +17,10 @@ export const RECRUITER_AGENT_TOOL_NAMES = [
   'resume_candidate_chat',
   'cancel_candidate_stage',
   'schedule_candidate_action',
+  'start_client_chat',
+  'send_client_message',
+  'share_shortlist_to_client',
+  'get_client_project_state',
 ] as const;
 
 export type RecruiterAgentToolName =

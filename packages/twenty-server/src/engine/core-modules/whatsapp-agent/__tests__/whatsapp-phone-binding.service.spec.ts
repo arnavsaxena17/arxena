@@ -1,14 +1,19 @@
 import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
+import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
+import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 
 import { WhatsappCloudSenderService } from '../whatsapp-cloud-sender.service';
 import { WhatsappPhoneBindingService } from '../whatsapp-phone-binding.service';
-import { createWhatsappSignupRef } from '../utils/whatsapp-signup-ref.util';
+import {
+  createClientWhatsappSignupRef,
+  createWhatsappSignupRef,
+} from '../utils/whatsapp-signup-ref.util';
 
 describe('WhatsappPhoneBindingService', () => {
   const userWorkspaceId = 'user-workspace-id';
+  const workspaceId = '11111111-1111-4111-8111-111111111111';
   const phoneE164 = '+919999999999';
 
   let service: WhatsappPhoneBindingService;
@@ -17,6 +22,16 @@ describe('WhatsappPhoneBindingService', () => {
     update: jest.Mock;
   };
   let sender: { sendText: jest.Mock; getAgentPhoneNumberId: jest.Mock };
+  let dataSource: { query: jest.Mock };
+  let globalWorkspaceOrmManager: {
+    executeInWorkspaceContext: jest.Mock;
+    getRepository: jest.Mock;
+  };
+  let workspaceMemberRepository: {
+    find: jest.Mock;
+    insert: jest.Mock;
+    update: jest.Mock;
+  };
 
   const signupRef = createWhatsappSignupRef(phoneE164)!;
 
@@ -29,6 +44,18 @@ describe('WhatsappPhoneBindingService', () => {
       sendText: jest.fn().mockResolvedValue(undefined),
       getAgentPhoneNumberId: jest.fn().mockReturnValue('agent-number-id'),
     };
+    dataSource = { query: jest.fn().mockResolvedValue([]) };
+    workspaceMemberRepository = {
+      find: jest.fn().mockResolvedValue([]),
+      insert: jest.fn().mockResolvedValue({ identifiers: [{ id: 'wm-1' }] }),
+      update: jest.fn().mockResolvedValue(undefined),
+    };
+    globalWorkspaceOrmManager = {
+      executeInWorkspaceContext: jest.fn(async (callback: () => Promise<void>) =>
+        callback(),
+      ),
+      getRepository: jest.fn().mockResolvedValue(workspaceMemberRepository),
+    };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -38,6 +65,11 @@ describe('WhatsappPhoneBindingService', () => {
           useValue: repository,
         },
         { provide: WhatsappCloudSenderService, useValue: sender },
+        { provide: getDataSourceToken(), useValue: dataSource },
+        {
+          provide: GlobalWorkspaceOrmManager,
+          useValue: globalWorkspaceOrmManager,
+        },
       ],
     }).compile();
 
@@ -46,7 +78,12 @@ describe('WhatsappPhoneBindingService', () => {
 
   it('binds the phone and sends a confirmation', async () => {
     repository.findOne
-      .mockResolvedValueOnce({ id: userWorkspaceId, whatsappPhoneE164: null })
+      .mockResolvedValueOnce({
+        id: userWorkspaceId,
+        workspaceId,
+        userId: 'user-1',
+        whatsappPhoneE164: null,
+      })
       .mockResolvedValueOnce(null);
 
     const result = await service.bindPhoneToUserWorkspace({
@@ -70,6 +107,7 @@ describe('WhatsappPhoneBindingService', () => {
   it('is a no-op when the phone is already bound to this workspace', async () => {
     repository.findOne.mockResolvedValueOnce({
       id: userWorkspaceId,
+      workspaceId,
       whatsappPhoneE164: phoneE164,
     });
 
@@ -84,11 +122,17 @@ describe('WhatsappPhoneBindingService', () => {
     expect(sender.sendText).not.toHaveBeenCalled();
   });
 
-  it('reports a conflict when another workspace holds the phone', async () => {
+  it('reports a conflict when another user workspace in the same workspace holds the phone', async () => {
     repository.findOne
-      .mockResolvedValueOnce({ id: userWorkspaceId, whatsappPhoneE164: null })
+      .mockResolvedValueOnce({
+        id: userWorkspaceId,
+        workspaceId,
+        userId: 'user-1',
+        whatsappPhoneE164: null,
+      })
       .mockResolvedValueOnce({
         id: 'other-user-workspace',
+        workspaceId,
         whatsappPhoneE164: phoneE164,
       });
 
@@ -99,13 +143,41 @@ describe('WhatsappPhoneBindingService', () => {
     });
 
     expect(result).toEqual({ status: 'conflict', phoneE164 });
+    expect(repository.findOne).toHaveBeenLastCalledWith({
+      where: { whatsappPhoneE164: phoneE164, workspaceId },
+    });
     expect(repository.update).not.toHaveBeenCalled();
     expect(sender.sendText).not.toHaveBeenCalled();
   });
 
+  it('allows the same phone in a different workspace', async () => {
+    repository.findOne
+      .mockResolvedValueOnce({
+        id: userWorkspaceId,
+        workspaceId,
+        userId: 'user-1',
+        whatsappPhoneE164: null,
+      })
+      .mockResolvedValueOnce(null);
+
+    const result = await service.bindPhoneToUserWorkspace({
+      ref: signupRef.ref,
+      sig: signupRef.sig,
+      userWorkspaceId,
+    });
+
+    expect(result).toEqual({ status: 'bound', phoneE164 });
+    expect(repository.update).toHaveBeenCalled();
+  });
+
   it('reports a conflict when the unique index rejects the write', async () => {
     repository.findOne
-      .mockResolvedValueOnce({ id: userWorkspaceId, whatsappPhoneE164: null })
+      .mockResolvedValueOnce({
+        id: userWorkspaceId,
+        workspaceId,
+        userId: 'user-1',
+        whatsappPhoneE164: null,
+      })
       .mockResolvedValueOnce(null);
     repository.update.mockRejectedValueOnce({ code: '23505' });
 
@@ -133,7 +205,12 @@ describe('WhatsappPhoneBindingService', () => {
 
   it('does not fail the binding when the confirmation send throws', async () => {
     repository.findOne
-      .mockResolvedValueOnce({ id: userWorkspaceId, whatsappPhoneE164: null })
+      .mockResolvedValueOnce({
+        id: userWorkspaceId,
+        workspaceId,
+        userId: 'user-1',
+        whatsappPhoneE164: null,
+      })
       .mockResolvedValueOnce(null);
     sender.sendText.mockRejectedValueOnce(new Error('graph down'));
 
@@ -144,5 +221,48 @@ describe('WhatsappPhoneBindingService', () => {
     });
 
     expect(result).toEqual({ status: 'bound', phoneE164 });
+  });
+
+  it('provisions a CLIENT_TYPE member and clientContact for a client signup ref', async () => {
+    const clientRef = createClientWhatsappSignupRef({
+      phoneE164,
+      workspaceId,
+      companyId: '22222222-2222-4222-8222-222222222222',
+    })!;
+
+    repository.findOne
+      .mockResolvedValueOnce({
+        id: userWorkspaceId,
+        workspaceId,
+        userId: 'user-1',
+        whatsappPhoneE164: null,
+      })
+      .mockResolvedValueOnce(null);
+    dataSource.query
+      .mockResolvedValueOnce([]) // existing clientContact
+      .mockResolvedValueOnce([]) // existing person
+      .mockResolvedValueOnce([{ id: 'person-1' }]) // created person
+      .mockResolvedValueOnce([]); // insert clientContact
+
+    const result = await service.bindPhoneToUserWorkspace({
+      ref: clientRef.ref,
+      sig: clientRef.sig,
+      userWorkspaceId,
+    });
+
+    expect(result).toEqual({ status: 'bound', phoneE164 });
+    expect(workspaceMemberRepository.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ typeWorkspaceMember: 'CLIENT_TYPE' }),
+    );
+    expect(dataSource.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO'),
+      expect.arrayContaining([
+        'person-1',
+        '22222222-2222-4222-8222-222222222222',
+        null,
+        'user-1',
+        'wm-1',
+      ]),
+    );
   });
 });

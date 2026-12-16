@@ -12,6 +12,7 @@ import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialE
 import type { UIDataTypes, UIMessagePart, UITools } from 'ai';
 
 import { CodeInterpreterService } from 'src/engine/core-modules/code-interpreter/code-interpreter.service';
+import { scrubCredentialsFromText } from 'src/engine/core-modules/credential-vault/utils/scrub-credentials.util';
 import { FileEntity } from 'src/engine/core-modules/file/entities/file.entity';
 import { RedisClientService } from 'src/engine/core-modules/redis-client/redis-client.service';
 import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/tool-context.type';
@@ -101,16 +102,22 @@ export class AgentChatService {
     workspaceId,
     projectId,
     title,
+    clientContactId,
+    lane,
   }: {
     userWorkspaceId: string;
     workspaceId: string;
     projectId?: string | null;
     title?: string | null;
+    clientContactId?: string | null;
+    lane?: 'recruiter' | 'client' | null;
   }) {
     const savedThread = await this.threadRepository.save(workspaceId, {
       userWorkspaceId,
       ...(isDefined(projectId) ? { projectId } : {}),
       ...(isDefined(title) ? { title } : {}),
+      ...(isDefined(clientContactId) ? { clientContactId } : {}),
+      ...(isDefined(lane) ? { lane } : {}),
     });
 
     await this.workspaceEventBroadcaster.broadcast({
@@ -138,14 +145,24 @@ export class AgentChatService {
     workspaceId,
     projectId,
     title,
+    clientContactId,
+    lane,
   }: {
     userWorkspaceId: string;
     workspaceId: string;
     projectId: string;
     title?: string | null;
+    clientContactId?: string | null;
+    lane?: 'recruiter' | 'client' | null;
   }): Promise<AgentChatThreadEntity> {
     const existing = await this.threadRepository.findOne(workspaceId, {
-      where: { userWorkspaceId, projectId, deletedAt: IsNull() },
+      where: {
+        userWorkspaceId,
+        projectId,
+        deletedAt: IsNull(),
+        ...(isDefined(clientContactId) ? { clientContactId } : {}),
+        ...(isDefined(lane) ? { lane } : {}),
+      },
       order: { createdAt: 'DESC' },
     });
 
@@ -158,6 +175,8 @@ export class AgentChatService {
       workspaceId,
       projectId,
       title,
+      clientContactId,
+      lane,
     });
   }
 
@@ -450,7 +469,7 @@ export class AgentChatService {
 
   async queueMessage({
     threadId,
-    text,
+    text: rawText,
     id,
     fileAttachments,
     workspaceId,
@@ -463,6 +482,8 @@ export class AgentChatService {
     workspaceId: string;
     userWorkspaceId: string;
   }): Promise<AgentMessageEntity> {
+    const { text } = scrubCredentialsFromText(rawText);
+
     const messageValues = {
       ...(id ? { id } : {}),
       threadId,
@@ -987,12 +1008,16 @@ export class AgentChatService {
     workspaceId,
     projectId,
     title,
+    clientContactId,
+    lane,
   }: {
     threadId: string;
     userWorkspaceId: string;
     workspaceId: string;
     projectId?: string | null;
     title?: string | null;
+    clientContactId?: string | null;
+    lane?: 'recruiter' | 'client' | null;
   }): Promise<AgentChatThreadEntity> {
     const thread = await this.getThreadById({
       threadId,
@@ -1026,6 +1051,8 @@ export class AgentChatService {
       workspaceId,
       projectId: projectId ?? thread.projectId,
       title: title ?? thread.title,
+      clientContactId: clientContactId ?? thread.clientContactId,
+      lane: lane ?? thread.lane,
     });
   }
 

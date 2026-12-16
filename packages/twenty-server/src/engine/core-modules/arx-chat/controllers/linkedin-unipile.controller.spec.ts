@@ -62,6 +62,7 @@ describe('LinkedinUnipileController', () => {
       linkedinStoredCookieValidationService as never,
       {} as never,
       {} as never,
+      {} as never,
     );
 
     return {

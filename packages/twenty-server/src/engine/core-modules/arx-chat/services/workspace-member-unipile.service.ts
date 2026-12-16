@@ -95,7 +95,6 @@ export class WorkspaceMemberUnipileService {
   }
 
   private fromDbLinkedinCookieToken(value: string | null): string | null {
-    this.logger.log(`From DB LinkedIn cookie token: ${value}`);
     if (value == null || value.trim() === '') {
       return null;
     }
@@ -227,7 +226,7 @@ export class WorkspaceMemberUnipileService {
       input[WORKSPACE_MEMBER_ARX_FIELD_NAMES.linkedinLiAtToken] =
         this.toDbLinkedinCookieToken(tokens.linkedinLiAtToken);
       this.logger.log(
-        `Linkedin li at token in UPDATE WORKSPACE MEMBER LINKEDIN COOKIE TOKENS: ${input[WORKSPACE_MEMBER_ARX_FIELD_NAMES.linkedinLiAtToken]}`,
+        `Linkedin li at token updated for member: ${workspaceMemberId}`,
       );
     }
 
@@ -235,7 +234,7 @@ export class WorkspaceMemberUnipileService {
       input[WORKSPACE_MEMBER_ARX_FIELD_NAMES.linkedinLiAToken] =
         this.toDbLinkedinCookieToken(tokens.linkedinLiAToken);
       this.logger.log(
-        `Linkedin li a token in UPDATE WORKSPACE MEMBER LINKEDIN COOKIE TOKENS: ${input[WORKSPACE_MEMBER_ARX_FIELD_NAMES.linkedinLiAToken]}`,
+        `Linkedin li a token updated for member: ${workspaceMemberId}`,
       );
     }
 

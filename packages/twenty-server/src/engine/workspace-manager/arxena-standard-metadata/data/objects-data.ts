@@ -51,6 +51,17 @@ const allObjects: ArxenaObjectDefinition[] = [
   {
     object: {
       description:
+        'Client-side contact for a project (role record on a Person, like Candidate)',
+      icon: 'IconUserStar',
+      labelPlural: 'Client Contacts',
+      labelSingular: 'Client Contact',
+      nameSingular: 'clientContact',
+      namePlural: 'clientContacts',
+    },
+  },
+  {
+    object: {
+      description:
         'One pending outreach approval, identified by a workflow run step',
       icon: 'IconCheckbox',
       labelPlural: 'Today items',

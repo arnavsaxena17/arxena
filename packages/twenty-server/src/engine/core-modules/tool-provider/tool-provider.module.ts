@@ -11,6 +11,7 @@ import { TOOL_PROVIDERS } from 'src/engine/core-modules/tool-provider/constants/
 import { ActionToolProvider } from 'src/engine/core-modules/tool-provider/providers/action-tool.provider';
 import { DashboardToolProvider } from 'src/engine/core-modules/tool-provider/providers/dashboard-tool.provider';
 import { RecruiterAgentToolProvider } from 'src/engine/core-modules/tool-provider/providers/recruiter-agent-tool.provider';
+import { ClientAgentToolProvider } from 'src/engine/core-modules/tool-provider/providers/client-agent-tool.provider';
 import { DatabaseToolProvider } from 'src/engine/core-modules/tool-provider/providers/database-tool.provider';
 import { LogicFunctionToolProvider } from 'src/engine/core-modules/tool-provider/providers/logic-function-tool.provider';
 import { MetadataToolProvider } from 'src/engine/core-modules/tool-provider/providers/metadata-tool.provider';
@@ -92,6 +93,7 @@ import { ToolRegistryService } from './services/tool-registry.service';
     WebhookToolProvider,
     WorkflowToolProvider,
     RecruiterAgentToolProvider,
+    ClientAgentToolProvider,
     {
       // TOOL_PROVIDERS contains only providers implementing ToolProvider
       // (registry tools with descriptors). The native tool binder is a
@@ -111,6 +113,7 @@ import { ToolRegistryService } from './services/tool-registry.service';
         arxenaProvider: ArxenaToolProvider,
         downstreamMcpProvider: DownstreamMcpToolProvider,
         recruiterAgentProvider: RecruiterAgentToolProvider,
+        clientAgentProvider: ClientAgentToolProvider,
       ) => [
         actionProvider,
         databaseProvider,
@@ -124,6 +127,7 @@ import { ToolRegistryService } from './services/tool-registry.service';
         arxenaProvider,
         downstreamMcpProvider,
         recruiterAgentProvider,
+        clientAgentProvider,
       ],
       inject: [
         ActionToolProvider,
@@ -138,6 +142,7 @@ import { ToolRegistryService } from './services/tool-registry.service';
         ArxenaToolProvider,
         DownstreamMcpToolProvider,
         RecruiterAgentToolProvider,
+        ClientAgentToolProvider,
       ],
     },
     ToolRegistryService,

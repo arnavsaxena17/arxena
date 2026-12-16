@@ -9,6 +9,14 @@ export const COMMON_PRELOAD_TOOLS: string[] = [
   // to discover it first tends to conclude it does not exist. Preloading the
   // schema keeps it in view; it is skipped when COMPUTER_ENABLED is false.
   'computer',
+  // The model must reach for the secure link instead of asking for a password
+  // in chat, so the vault tools stay in view from the first turn.
+  'request_credential',
+  'list_credentials',
+  // Naukri employer login needs the rotating MFA QR scan page; a model that
+  // has to discover these first tends to screenshot the QR instead.
+  'start_naukri_mfa_login',
+  'check_naukri_mfa_login',
 ];
 
 // Drops tools the server has switched off, so the prompt never lists a tool

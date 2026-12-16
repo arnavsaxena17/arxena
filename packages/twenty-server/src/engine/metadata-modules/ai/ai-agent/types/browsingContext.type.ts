@@ -45,4 +45,8 @@ export type BrowsingContextType =
   // replayed on every resumed turn, which is what keeps the channel sticky.
   | {
       type: 'whatsapp';
+      // Which lane the WhatsApp turn belongs to. Absent means the recruiter
+      // Ask-AI lane, so existing threads keep their behaviour.
+      lane?: 'recruiter' | 'client';
+      clientContactId?: string | null;
     };

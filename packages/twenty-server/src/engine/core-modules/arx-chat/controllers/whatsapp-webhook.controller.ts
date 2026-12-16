@@ -18,6 +18,7 @@ import { MessageQueueService } from 'src/engine/core-modules/message-queue/servi
 import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { WhatsappAgentService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.service';
+import { ClientAgentService } from 'src/engine/core-modules/client-agent/client-agent.service';
 
 @Controller('webhook')
 export class WhatsappWebhook {
@@ -30,6 +31,7 @@ export class WhatsappWebhook {
     private readonly whatsappMediaStorageService: WhatsappMediaStorageService,
     private readonly workflowFormWhatsappDecisionService: WorkflowFormWhatsappDecisionService,
     private readonly whatsappAgentService: WhatsappAgentService,
+    private readonly clientAgentService: ClientAgentService,
     private readonly whatsappReadReceiptService: WhatsappReadReceiptService,
     private readonly whatsappReengagementService: WhatsappReengagementService,
     private readonly candidateLaneInboundService: CandidateLaneInboundService,
@@ -294,6 +296,28 @@ export class WhatsappWebhook {
       void this.whatsappAgentService.handleInbound(value).catch((error) => {
         this.logger.error('WhatsApp agent inbound failed', error as Error);
       });
+
+      return;
+    }
+
+    // Client lane: same ack-then-run shape, but the client agent only sees the
+    // client's own projects and shared candidates.
+    if (
+      hasMessages &&
+      !isChatKilled('agent') &&
+      isAgentNumber &&
+      inboundLane === 'client'
+    ) {
+      response.sendStatus(200);
+      const message = value?.messages?.[0];
+      const fromPhone = message?.from ?? '';
+      const phoneE164 = `+${fromPhone.replace(/\D/g, '')}`;
+
+      void this.clientAgentService
+        .handleInbound({ message, phoneE164, fromPhone })
+        .catch((error) => {
+          this.logger.error('WhatsApp client inbound failed', error as Error);
+        });
 
       return;
     }

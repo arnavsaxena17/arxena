@@ -208,6 +208,8 @@ export class ToolRegistryService {
             const content = await descriptor.toModelOutput!(output, {
               workspaceId: context.workspaceId,
               roleId: context.roleId,
+              workspaceMemberId:
+                context.actorContext?.workspaceMemberId ?? undefined,
               userId: context.userId,
               userWorkspaceId: context.userWorkspaceId,
               threadId: context.threadId,
@@ -245,6 +247,8 @@ export class ToolRegistryService {
       userId?: string;
       userWorkspaceId?: string;
       locale?: keyof typeof APP_LOCALES;
+      clientContactId?: string | null;
+      lane?: 'recruiter' | 'client';
     },
   ): Promise<ToolIndexEntry[]> {
     const context = this.buildContextFromToolContext({
@@ -253,6 +257,8 @@ export class ToolRegistryService {
       userId: options?.userId,
       userWorkspaceId: options?.userWorkspaceId,
       locale: options?.locale,
+      clientContactId: options?.clientContactId,
+      lane: options?.lane,
     });
 
     return this.getCatalog(context);
@@ -531,6 +537,8 @@ export class ToolRegistryService {
       threadId: context.threadId,
       turnId: context.turnId,
       projectId: context.projectId,
+      clientContactId: context.clientContactId,
+      lane: context.lane,
       locale: context.locale,
       onCodeExecutionUpdate: context.onCodeExecutionUpdate,
       onToolProgress: context.onToolProgress,

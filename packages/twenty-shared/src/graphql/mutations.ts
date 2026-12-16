@@ -23,7 +23,7 @@ export const deleteOneChatMessage = `mutation DeleteOneChatMessage($idToDelete: 
   }
 }`;
 
-export const createResponseMutation = `mutation CreateOneVideoInterviewResponse($input: VideoInterviewResponseCreateInput!) {
+export const createvideoInterviewResponseMutation = `mutation CreateOneVideoInterviewResponse($input: VideoInterviewResponseCreateInput!) {
   createVideoInterviewResponse(data: $input) {
     id
     videoInterviewId

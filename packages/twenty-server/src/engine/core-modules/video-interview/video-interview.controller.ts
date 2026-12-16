@@ -11,23 +11,22 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
-import ffmpeg from 'fluent-ffmpeg';
 import { spawn } from 'child_process';
+import ffmpeg from 'fluent-ffmpeg';
 import * as fs from 'fs';
 import * as multer from 'multer';
 import * as path from 'path';
 import {
   buildCandidateFlagsPatchUpdate,
-  createResponseMutation,
   extractWorkspaceMemberNode,
   findManyAttachmentsQuery,
   findWorkspaceMembersForArx,
   getAttachmentDownloadUrl,
+  graphQltoUpdateOneCandidate,
   graphQueryToFindManyvideoInterviews,
   graphqQlToFindManyVideoInterviewQuestionsQuery,
-  graphQltoUpdateOneCandidate,
   updateOneVideoInterviewMutation,
-  workspaceMemberFilterById,
+  workspaceMemberFilterById
 } from 'twenty-shared';
 import { AttachmentProcessingService } from '../arx-chat/utils/attachment-processes';
 import { StaticGraphQLService } from '../graphql/static-graphql.service';
@@ -342,7 +341,7 @@ export class VideoInterviewController {
       };
       const graphqlQueryObjForCreationOfResponse =
         await this.staticGraphQLService.executeGraphQL(
-          createResponseMutation,
+          createvideoInterviewResponseMutation,
           createResponseVariables,
           apiToken,
         );

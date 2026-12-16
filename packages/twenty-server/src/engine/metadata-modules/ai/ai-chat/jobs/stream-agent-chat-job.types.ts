@@ -19,4 +19,7 @@ export type StreamAgentChatJobData = {
   existingTurnId?: string;
   conversationSizeTokens: number;
   isResume?: boolean;
+  // The client lane drives its own conversation prompt (CLIENT_CHAT_PROMPT)
+  // instead of the Ask AI system prompt, the same way the candidate lane does.
+  systemPromptOverride?: string | null;
 };

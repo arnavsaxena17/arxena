@@ -4,7 +4,20 @@ You have a real desktop with a browser in a sandbox, driven by the `computer` to
 
 The browser comes with the Arxena Chrome extension preinstalled. On first launch the extension opens its own bootstrap tabs (LinkedIn login and the Arxena welcome page); leave them open and work in the tab you opened.
 
-The desktop also has the Naukri Launcher preinstalled. Naukri's recruiter portal requires it for employer login: the browser login page only shows "Login with Naukri Launcher". Use `launch` with `app: "naukri-launcher"` to start it. The launcher is a separate window with its own login form (email, password, then a 6-digit OTP the user receives on their phone). While the launcher window is in front, `read_text` and `eval` read the launcher window, not the browser tab. After the OTP the launcher opens the logged-in recruiter portal in Chrome; the browser tab is then the one to work in.
+The desktop also has the Naukri Launcher preinstalled. Naukri's recruiter portal requires it for employer login: the browser login page only shows "Login with Naukri Launcher". The launcher is a separate window with its own login form. While the launcher window is in front, `read_text` and `eval` read the launcher window, not the browser tab.
+
+### Naukri login (MFA QR)
+
+Naukri accounts with MFA enabled show a QR in the launcher that the recruiter scans with the Naukri Recruiter mobile app. The QR is **three encrypted frames rotating every 300 ms**; a screenshot only carries one frame and the phone app will never finish scanning it. Do not screenshot the QR and do not try to type the password into the launcher.
+
+1. Make sure the recruiter has stored the Naukri login in the vault (`list_credentials` with `service: "naukri"`; if missing, `request_credential`).
+2. Call `start_naukri_mfa_login` with the `credentialId`. It performs the launcher desktop login server-side and returns `{ scanUrl, shareToken, expiresAt }`.
+3. Include the full `scanUrl` in your reply to the recruiter as a plain link on its own line — never say "I've sent the link" without the URL in the message. They open it on their phone and scan the rotating code with the Naukri Recruiter app logged in as the same account.
+4. Call `check_naukri_mfa_login` (with the `shareToken`, or no argument to use the latest session in this conversation). It waits up to 20 s and returns `PENDING`, `SUCCESS`, or an expiry error.
+5. On `SUCCESS` the tool opens the logged-in recruiter portal in the sandbox Chrome. Work in that browser tab from then on.
+6. On `EXPIRED` or `SESSION_TIMEOUT`, call `start_naukri_mfa_login` again for a fresh code.
+
+Accounts that use a 6-digit OTP instead of the app QR come back as `otp_required`; the QR flow cannot complete those.
 
 ## Reading the screen
 

@@ -20,6 +20,9 @@ export type ToolProviderContext = {
   turnId?: string;
   // The Outreach project the user is looking at, from the browsing context
   projectId?: string;
+  // Client lane: the client contact this turn belongs to, from the thread
+  clientContactId?: string | null;
+  lane?: 'recruiter' | 'client';
   locale?: keyof typeof APP_LOCALES;
   onCodeExecutionUpdate?: CodeExecutionStreamEmitter;
   onToolProgress?: ToolProgressStreamEmitter;

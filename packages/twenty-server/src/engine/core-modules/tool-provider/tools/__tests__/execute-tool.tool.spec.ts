@@ -13,6 +13,36 @@ const buildTool = (resolveAndExecute: jest.Mock) =>
     },
   );
 
+describe('execute_tool credential guard', () => {
+  it('refuses direct username/password for the LinkedIn connect tool', async () => {
+    const resolveAndExecute = jest.fn();
+    const tool = buildTool(resolveAndExecute);
+
+    const output = await tool.execute({
+      toolName: 'linkedin_unipile_connect_credentials',
+      arguments: { username: 'me@example.com', password: 'hunter2' },
+    });
+
+    expect(output.success).toBe(false);
+    expect(output.error).toContain('request_credential');
+    expect(resolveAndExecute).not.toHaveBeenCalled();
+  });
+
+  it('lets a credentialId through', async () => {
+    const resolveAndExecute = jest
+      .fn()
+      .mockResolvedValue({ success: true, message: 'ok' });
+    const tool = buildTool(resolveAndExecute);
+
+    await tool.execute({
+      toolName: 'linkedin_unipile_connect_credentials',
+      arguments: { credentialId: 'credential-1' },
+    });
+
+    expect(resolveAndExecute).toHaveBeenCalled();
+  });
+});
+
 describe('execute_tool toModelOutput', () => {
   it('serializes a raw array result instead of an empty text part', async () => {
     const fields = [

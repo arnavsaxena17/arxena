@@ -258,6 +258,15 @@ export {
   cleanCompanyNameForDisplay,
   cleanPersonNameForDisplay,
 } from './cleanOutreachDisplayNames';
+export type {
+  ClientLaneEventAttention,
+  ClientLaneEventKind,
+  ClientLaneEvent,
+} from './clientLaneEvent';
+export {
+  renderClientLaneEvent,
+  buildClientLaneEventId,
+} from './clientLaneEvent';
 export type { CompanyCacheKeyInput } from './companyName';
 export {
   COMPANY_LEGAL_SUFFIXES,

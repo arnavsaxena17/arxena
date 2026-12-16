@@ -66,13 +66,19 @@ const buildService = ({
       .mockResolvedValue(boundRecruiter ? { id: 'user-workspace-1' } : null),
   };
 
+  const clientLaneInboundService = {
+    isClientPhone: jest.fn().mockResolvedValue(false),
+  };
+
   return {
     service: new CandidateLaneInboundService(
       workspaceQueryService as never,
       decisionsService as never,
       userWorkspaceRepository as never,
+      clientLaneInboundService as never,
     ),
     decisionsService,
+    clientLaneInboundService,
   };
 };
 

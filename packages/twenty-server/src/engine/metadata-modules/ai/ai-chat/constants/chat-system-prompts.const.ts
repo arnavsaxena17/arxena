@@ -38,4 +38,6 @@ export const CHAT_SYSTEM_PROMPTS = {
   RESPONSE_FORMAT: loadPromptSection('response-format.md'),
   // Appended only for WhatsApp turns, so the in-app prompt stays unchanged
   WHATSAPP: loadPromptSection('whatsapp.md'),
+  // Appended only for WhatsApp client-lane turns
+  WHATSAPP_CLIENT: loadPromptSection('whatsapp-client.md'),
 };

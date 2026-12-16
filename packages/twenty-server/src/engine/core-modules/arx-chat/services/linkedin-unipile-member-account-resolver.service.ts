@@ -49,25 +49,11 @@ export class LinkedinUnipileMemberAccountResolverService {
       args.reconnectLogContext?.trim() || 'member LinkedIn Unipile account';
 
     this.logger.log(
-      `Resolve member linkedin unipile account for workspace member id: ${args.workspaceMemberId}`,
-    );
-    this.logger.log(
-      `Workspace id in RESOLVE MEMBER LINKEDIN UNIPILE ACCOUNT: ${args.workspaceId}`,
-    );
-    this.logger.log(
-      `Auth token in RESOLVE MEMBER LINKEDIN UNIPILE ACCOUNT: ${args.authToken}`,
-    );
-    this.logger.log(
-      `Reconnect source token in RESOLVE MEMBER LINKEDIN UNIPILE ACCOUNT: ${args.reconnectSourceToken?.trim() ?? undefined}`,
-    );
-    this.logger.log(
-      `Premium token in RESOLVE MEMBER LINKEDIN UNIPILE ACCOUNT: ${args.premiumToken?.trim() ?? undefined}`,
-    );
-    this.logger.log(
-      `User agent in RESOLVE MEMBER LINKEDIN UNIPILE ACCOUNT: ${args.userAgent?.trim() ?? undefined}`,
-    );
-    this.logger.log(
-      `Ip in RESOLVE MEMBER LINKEDIN UNIPILE ACCOUNT: ${args.ip?.trim() ?? undefined}`,
+      `Resolve member linkedin unipile account workspaceMemberId=${args.workspaceMemberId} ` +
+        `workspaceId=${args.workspaceId} hasAuthToken=${Boolean(args.authToken)} ` +
+        `hasReconnectToken=${Boolean(args.reconnectSourceToken?.trim())} ` +
+        `hasPremiumToken=${Boolean(args.premiumToken?.trim())} ` +
+        `ip=${args.ip?.trim() ?? 'none'}`,
     );
     let staleProfileAccountCleared = false;
     let accountId =

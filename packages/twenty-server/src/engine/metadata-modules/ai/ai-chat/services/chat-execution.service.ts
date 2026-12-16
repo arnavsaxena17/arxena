@@ -41,6 +41,7 @@ import { ExceptionHandlerService } from 'src/engine/core-modules/exception-handl
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { getPreloadToolNames } from 'src/engine/core-modules/tool-provider/constants/common-preload-tools.const';
 import { SOURCING_TOOL_NAME_SET } from 'src/engine/core-modules/tool-provider/constants/sourcing-tool-names.const';
+import { CLIENT_AGENT_TOOL_NAMES } from 'src/engine/core-modules/tool-provider/constants/client-agent-tool-names.const';
 import { ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import {
   EXECUTE_TOOL_TOOL_NAME,
@@ -136,6 +137,8 @@ import {
 } from 'src/engine/metadata-modules/ai/ai.exception';
 import { SkillService } from 'src/engine/metadata-modules/skill/skill.service';
 
+const CLIENT_AGENT_TOOL_NAME_SET = new Set<string>(CLIENT_AGENT_TOOL_NAMES);
+
 export type ChatExecutionOptions = {
   workspace: WorkspaceEntity;
   userWorkspaceId: string;
@@ -150,6 +153,7 @@ export type ChatExecutionOptions = {
   modelId?: string;
   abortSignal?: AbortSignal;
   conversationSizeTokens: number;
+  systemPromptOverride?: string | null;
 };
 
 export type ChatExecutionResult = {
@@ -195,6 +199,7 @@ export class ChatExecutionService {
     modelId,
     abortSignal,
     conversationSizeTokens,
+    systemPromptOverride,
   }: ChatExecutionOptions): Promise<ChatExecutionResult> {
     this.logger.log(
       `[AI_CHAT] start workspaceId=${workspace.id} ` +
@@ -226,6 +231,18 @@ export class ChatExecutionService {
       browsingContext?.type === 'whatsapp' && isDefined(threadId)
         ? await this.projectThreadContextService.getThreadProjectId(threadId)
         : null;
+
+    const isClientLane =
+      browsingContext?.type === 'whatsapp' &&
+      browsingContext.lane === 'client';
+    const clientContactId = isClientLane
+      ? (browsingContext.clientContactId ??
+        (isDefined(threadId)
+          ? await this.projectThreadContextService.getThreadClientContactId(
+              threadId,
+            )
+          : null))
+      : null;
 
     // Ad hoc work has no project of its own, but every search tool needs one to
     // write its tab. Default it to the workspace's Desk project instead of
@@ -262,20 +279,37 @@ export class ChatExecutionService {
       turnId,
       // Search tools write the project tab when the model omits projectId
       projectId: threadProjectId ?? deskProjectId ?? undefined,
+      clientContactId,
+      lane: isClientLane ? ('client' as const) : ('recruiter' as const),
       locale,
       onCodeExecutionUpdate,
       onToolProgress,
     };
 
-    const toolCatalog = await this.toolRegistry.buildToolIndex(
+    const fullToolCatalog = await this.toolRegistry.buildToolIndex(
       workspace.id,
       roleId,
-      { userId, userWorkspaceId, locale },
+      {
+        userId,
+        userWorkspaceId,
+        locale,
+        clientContactId,
+        lane: isClientLane ? 'client' : 'recruiter',
+      },
     );
 
-    const skillCatalog = await this.skillService.findAllFlatSkills(
-      workspace.id,
-    );
+    // The client lane is a hard allowlist: only the client tools exist for the
+    // model. run_subagent, execute_tool and get_tool_catalog are deliberately
+    // absent because any of them would let the model reach recruiter tools.
+    const toolCatalog = isClientLane
+      ? fullToolCatalog.filter((entry) =>
+          CLIENT_AGENT_TOOL_NAME_SET.has(entry.name),
+        )
+      : fullToolCatalog;
+
+    const skillCatalog = isClientLane
+      ? []
+      : await this.skillService.findAllFlatSkills(workspace.id);
 
     const arxenaCount = toolCatalog.filter(
       (entry) => entry.category === ToolCategory.ARXENA,
@@ -298,9 +332,9 @@ export class ChatExecutionService {
       ...disabledSearchToolNames,
       ...SOURCING_TOOL_NAME_SET,
     ]);
-    const preloadedToolNameList = getPreloadToolNames(
-      mainAgentExcludedToolNames,
-    );
+    const preloadedToolNameList = isClientLane
+      ? []
+      : getPreloadToolNames(mainAgentExcludedToolNames);
 
     this.logger.log(
       `[AI_CHAT] catalogs tools=${toolCatalog.length} skills=${skillCatalog.length} ` +
@@ -456,59 +490,71 @@ export class ChatExecutionService {
       browsingContext?.type,
     );
 
-    const activeTools: ToolSet = {
-      // ...directTools,
-      [ASK_QUESTION_TOOL_NAME]: createAskQuestionTool(),
-      ...(pausingToolNames.includes(REQUEST_FORM_TOOL_NAME)
-        ? { [REQUEST_FORM_TOOL_NAME]: createRequestFormTool() }
-        : {}),
-      ...(pausingToolNames.includes(PROPOSE_TOOL_CALL_TOOL_NAME)
-        ? {
-            [PROPOSE_TOOL_CALL_TOOL_NAME]: createProposeToolCallTool({
-              findTool: async (toolName) =>
-                toolCatalog.find((entry) => entry.name === toolName),
-              executeTool,
-            }),
-          }
-        : {}),
-      [WAIT_FOR_DURATION_TOOL_NAME]: createWaitForDurationTool(waitSlot, {
-        // WhatsApp cannot hold a turn open past its reply window, so a longer
-        // wait would drop the reply. Anything longer belongs in a Task.
-        maxDurationInMinutes: isWhatsappChannel
-          ? WHATSAPP_MAX_WAIT_MINUTES
-          : undefined,
-      }),
-      // A delegated subagent runs its own tool loop and hands back one answer,
-      // so a long narrow job does not spend this conversation's context
-      [RUN_SUBAGENT_TOOL_NAME]: createRunSubagentTool({
-        toolRegistry: this.toolRegistry,
-        toolContext,
-        skillService: this.skillService,
-        aiBillingService: this.aiBillingService,
-        resolveModel: async (requestedModelId) =>
-          isDefined(requestedModelId)
-            ? this.aiModelRegistryService.resolveModelForAgentInWorkspace(
-                { modelId: requestedModelId },
-                workspace.id,
-              )
-            : registeredModel,
-        getProviderOptions: (model) =>
-          getCallLevelProviderOptions({
-            sdkPackage: model.sdkPackage,
-            providerOptions:
-              this.aiModelConfigService.getReasoningProviderOptions(model),
-            promptCacheKey: `${threadId ?? 'subagent'}:${RUN_SUBAGENT_TOOL_NAME}`,
+    const activeTools: ToolSet = isClientLane
+      ? {
+          [ASK_QUESTION_TOOL_NAME]: createAskQuestionTool(),
+          [WAIT_FOR_DURATION_TOOL_NAME]: createWaitForDurationTool(waitSlot, {
+            maxDurationInMinutes: WHATSAPP_MAX_WAIT_MINUTES,
           }),
-        // The subagent keeps the sourcing tools the main agent is denied
-        excludeTools: disabledSearchToolNames,
-      }),
-      // The prompt tells the model to browse with get_tool_catalog, so Ask AI
-      // must expose it like the MCP endpoint does.
-      [GET_TOOL_CATALOG_TOOL_NAME]: getToolCatalogTool,
-      [LEARN_TOOLS_TOOL_NAME]: coreTools.learnTools,
-      [EXECUTE_TOOL_TOOL_NAME]: coreTools.executeTool,
-      [LOAD_SKILL_TOOL_NAME]: coreTools.loadSkills,
-    };
+          ...(await this.toolRegistry.getToolsByName(
+            [...CLIENT_AGENT_TOOL_NAME_SET],
+            toolContext,
+            { compactOutput: true, spillLargeOutput: true },
+          )),
+        }
+      : {
+          // ...directTools,
+          [ASK_QUESTION_TOOL_NAME]: createAskQuestionTool(),
+          ...(pausingToolNames.includes(REQUEST_FORM_TOOL_NAME)
+            ? { [REQUEST_FORM_TOOL_NAME]: createRequestFormTool() }
+            : {}),
+          ...(pausingToolNames.includes(PROPOSE_TOOL_CALL_TOOL_NAME)
+            ? {
+                [PROPOSE_TOOL_CALL_TOOL_NAME]: createProposeToolCallTool({
+                  findTool: async (toolName) =>
+                    toolCatalog.find((entry) => entry.name === toolName),
+                  executeTool,
+                }),
+              }
+            : {}),
+          [WAIT_FOR_DURATION_TOOL_NAME]: createWaitForDurationTool(waitSlot, {
+            // WhatsApp cannot hold a turn open past its reply window, so a longer
+            // wait would drop the reply. Anything longer belongs in a Task.
+            maxDurationInMinutes: isWhatsappChannel
+              ? WHATSAPP_MAX_WAIT_MINUTES
+              : undefined,
+          }),
+          // A delegated subagent runs its own tool loop and hands back one answer,
+          // so a long narrow job does not spend this conversation's context
+          [RUN_SUBAGENT_TOOL_NAME]: createRunSubagentTool({
+            toolRegistry: this.toolRegistry,
+            toolContext,
+            skillService: this.skillService,
+            aiBillingService: this.aiBillingService,
+            resolveModel: async (requestedModelId) =>
+              isDefined(requestedModelId)
+                ? this.aiModelRegistryService.resolveModelForAgentInWorkspace(
+                    { modelId: requestedModelId },
+                    workspace.id,
+                  )
+                : registeredModel,
+            getProviderOptions: (model) =>
+              getCallLevelProviderOptions({
+                sdkPackage: model.sdkPackage,
+                providerOptions:
+                  this.aiModelConfigService.getReasoningProviderOptions(model),
+                promptCacheKey: `${threadId ?? 'subagent'}:${RUN_SUBAGENT_TOOL_NAME}`,
+              }),
+            // The subagent keeps the sourcing tools the main agent is denied
+            excludeTools: disabledSearchToolNames,
+          }),
+          // The prompt tells the model to browse with get_tool_catalog, so Ask AI
+          // must expose it like the MCP endpoint does.
+          [GET_TOOL_CATALOG_TOOL_NAME]: getToolCatalogTool,
+          [LEARN_TOOLS_TOOL_NAME]: coreTools.learnTools,
+          [EXECUTE_TOOL_TOOL_NAME]: coreTools.executeTool,
+          [LOAD_SKILL_TOOL_NAME]: coreTools.loadSkills,
+        };
 
     this.logger.log(
       `[AI_CHAT] activeTools count=${Object.keys(activeTools).length} ` +
@@ -581,7 +627,21 @@ export class ChatExecutionService {
     if (browsingContext?.type === 'whatsapp' && isDefined(threadId)) {
       const threadProjectId = whatsappThreadProjectId;
 
-      if (isDefined(threadProjectId)) {
+      if (isClientLane) {
+        const clientContext = isDefined(threadProjectId)
+          ? await this.projectThreadContextService.buildClientBrief(
+              workspace.id,
+              threadProjectId,
+              clientContactId ?? '',
+            )
+          : 'This is the client desk thread: no project is open. A new requirement starts a new project.';
+
+        processedMessages = this.injectBrowsingContextIntoLastUserMessage(
+          processedMessages,
+          clientContext,
+          'recordPage',
+        );
+      } else if (isDefined(threadProjectId)) {
         const projectContext = [
           this.buildRecordPageContext(workspace, 'project', threadProjectId),
           await this.projectThreadContextService.buildProjectBrief(
@@ -618,15 +678,21 @@ export class ChatExecutionService {
       userContext.timezone,
     );
 
-    const systemPrompt = this.systemPromptBuilder.buildFullPrompt(
-      toolCatalog,
-      skillCatalog,
-      preloadedToolNames,
-      storedFiles,
-      workspace.aiAdditionalInstructions ?? undefined,
-      userContext,
-      browsingContext?.type === 'whatsapp' ? 'whatsapp' : undefined,
-    );
+    const systemPrompt = isDefined(systemPromptOverride)
+      ? systemPromptOverride
+      : this.systemPromptBuilder.buildFullPrompt(
+          toolCatalog,
+          skillCatalog,
+          preloadedToolNames,
+          storedFiles,
+          workspace.aiAdditionalInstructions ?? undefined,
+          userContext,
+          browsingContext?.type === 'whatsapp'
+            ? isClientLane
+              ? 'whatsapp-client'
+              : 'whatsapp'
+            : undefined,
+        );
 
     const providerOptions = getCacheProviderOptions(registeredModel.sdkPackage);
 

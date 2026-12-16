@@ -14,4 +14,6 @@ export enum ToolCategory {
   EXTERNAL_MCP = 'EXTERNAL_MCP',
   // Recruiter agent: project focus, candidate chat stages, awaiting-human answers
   RECRUITER = 'RECRUITER',
+  // Client agent: project progress, shared shortlists, client feedback
+  CLIENT = 'CLIENT',
 }

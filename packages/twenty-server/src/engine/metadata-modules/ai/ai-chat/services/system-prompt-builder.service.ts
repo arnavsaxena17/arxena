@@ -175,7 +175,7 @@ export class SystemPromptBuilderService {
     }>,
     workspaceInstructions?: string,
     userContext?: UserContext,
-    channel?: 'whatsapp',
+    channel?: 'whatsapp' | 'whatsapp-client',
   ): string {
     const parts: string[] = [
       CHAT_SYSTEM_PROMPTS.CORE,
@@ -188,6 +188,8 @@ export class SystemPromptBuilderService {
     // byte-identical to before.
     if (channel === 'whatsapp') {
       parts.push(CHAT_SYSTEM_PROMPTS.WHATSAPP);
+    } else if (channel === 'whatsapp-client') {
+      parts.push(CHAT_SYSTEM_PROMPTS.WHATSAPP_CLIENT);
     }
     const contextSection = this.buildContextSection({
       userContext,
@@ -598,6 +600,8 @@ ${introLead}
         return 'Connected apps (workspace MCP servers)';
       case ToolCategory.RECRUITER:
         return 'Recruiter agent (project focus, candidate chats, scheduled follow-ups)';
+      case ToolCategory.CLIENT:
+        return 'Client agent (project progress, shared shortlists, client feedback)';
       default:
         return assertUnreachable(category);
     }

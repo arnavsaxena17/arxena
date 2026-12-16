@@ -20,6 +20,7 @@ import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/se
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
 import { CandidateNewsDebounceService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news-debounce.service';
 import { CandidateNewsService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news.service';
+import { ClientNewsService } from 'src/engine/core-modules/recruiter-agent/services/client-news.service';
 import { CandidateScreeningService } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
 import { CandidateWakeRecoveryService } from 'src/engine/core-modules/recruiter-agent/services/candidate-wake-recovery.service';
 import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
@@ -61,6 +62,7 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     CandidateLaneService,
     CandidateNewsService,
     CandidateNewsDebounceService,
+    ClientNewsService,
     CandidateScreeningService,
     CandidateFitmentService,
     CandidateWakeRecoveryService,
@@ -87,6 +89,8 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     CandidateFitmentService,
     ProjectFitmentRubricService,
     ScreeningPlanService,
+    CandidateNewsDebounceService,
+    ClientNewsService,
   ],
 })
 export class RecruiterAgentModule {}

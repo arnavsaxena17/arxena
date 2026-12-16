@@ -346,6 +346,84 @@ export class E2BComputerDriver implements ComputerDriver {
         };
       }
 
+      case 'fill_credential': {
+        if (!request.selector || !request.credentialValue) {
+          return {
+            summary: 'fill_credential requires selector and credentialValue',
+            files: [],
+            error: 'missing selector or credentialValue',
+          };
+        }
+
+        // The secret is written to a temp file inside the sandbox and read by
+        // the page script, so it never appears in a shell command line or in
+        // the tool result.
+        const secretPath = `/tmp/.cv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+        await sandbox.files.write(secretPath, request.credentialValue);
+
+        const fillExpression = `(() => {
+          const el = document.querySelector(${JSON.stringify(request.selector)});
+          if (!el) return 'NOT_FOUND';
+          el.focus();
+          el.value = SECRET;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'FILLED';
+        })()`;
+
+        const fillScript = `
+import json
+import urllib.request
+import websocket
+
+secret = open(${JSON.stringify(secretPath)}, "r", encoding="utf-8").read()
+expression = ${JSON.stringify(fillExpression)}.replace("SECRET", json.dumps(secret))
+
+targets = json.load(urllib.request.urlopen("http://127.0.0.1:${CHROME_CDP_PORT}/json", timeout=5))
+pages = [t for t in targets if t.get("type") == "page"]
+if not pages:
+    print("CDP_NO_PAGE")
+    raise SystemExit(0)
+
+connection = websocket.create_connection(pages[0]["webSocketDebuggerUrl"], timeout=30)
+connection.send(json.dumps({
+    "id": 1,
+    "method": "Runtime.evaluate",
+    "params": {"expression": expression, "returnByValue": True},
+}))
+while True:
+    message = json.loads(connection.recv())
+    if message.get("id") == 1:
+        print("VALUE:" + json.dumps(message.get("result", {}).get("result", {}).get("value")))
+        break
+connection.close()
+`;
+
+        const encoded = Buffer.from(fillScript, 'utf8').toString('base64');
+
+        try {
+          const execution = await sandbox.commands.run(
+            `echo ${encoded} | base64 -d | python3 -`,
+            { timeoutMs: 60_000 },
+          );
+
+          const filled = (execution.stdout ?? '').includes('"FILLED"');
+
+          return {
+            summary: filled
+              ? 'Filled the credential field'
+              : 'Could not fill the credential field',
+            files: [],
+            error: filled ? undefined : 'fill failed',
+          };
+        } finally {
+          await sandbox.commands
+            .run(`rm -f ${secretPath}`, { timeoutMs: 5_000 })
+            .catch(() => undefined);
+        }
+      }
+
       case 'eval': {
         if (!request.expression) {
           return {

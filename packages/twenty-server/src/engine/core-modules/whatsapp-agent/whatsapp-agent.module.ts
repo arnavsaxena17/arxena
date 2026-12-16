@@ -52,6 +52,7 @@ import { WhatsappPhoneBindingService } from './whatsapp-phone-binding.service';
     WhatsappCloudSenderService,
     WhatsappAgentRouterService,
     AgentMessageLogService,
+    WhatsappAgentMediaService,
   ],
 })
 export class WhatsappAgentModule {}

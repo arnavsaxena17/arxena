@@ -53,6 +53,99 @@ export class ProjectThreadContextService {
     return rows[0]?.projectId ?? null;
   }
 
+  async getThreadClientContactId(threadId: string): Promise<string | null> {
+    const rows: Array<{ clientContactId: string | null }> =
+      await this.dataSource.query(
+        `SELECT "clientContactId" FROM core."agentChatThread" WHERE id = $1 LIMIT 1`,
+        [threadId],
+      );
+
+    return rows[0]?.clientContactId ?? null;
+  }
+
+  // Client-safe brief: project facts the client may see, shared-candidate
+  // counts, and the client's own requirements. Never the recruiter pipeline
+  // summary or fitment internals.
+  async buildClientBrief(
+    workspaceId: string,
+    projectId: string,
+    clientContactId: string,
+  ): Promise<string> {
+    const schema = getWorkspaceSchemaName(workspaceId);
+
+    try {
+      const projects: Array<{
+        id: string;
+        name: string | null;
+        searchName: string | null;
+        jobCode: string | null;
+        jobLocation: string | null;
+        clientRequirements: string | null;
+        clientBrief: string | null;
+      }> = await this.dataSource.query(
+        `SELECT id, name, "searchName", "jobCode", "jobLocation", "clientRequirements", "clientBrief"
+         FROM "${schema}"."_project" WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
+        [projectId],
+      );
+
+      const project = projects[0];
+
+      if (!project) {
+        return '';
+      }
+
+      const lines = [
+        `This WhatsApp thread is about one project only: "${project.searchName ?? project.name ?? projectId}" (projectId: ${project.id}${project.jobCode ? `, jobCode: ${project.jobCode}` : ''}).`,
+      ];
+
+      if (project.jobLocation) {
+        lines.push(`Location: ${project.jobLocation}`);
+      }
+
+      if (project.clientRequirements) {
+        lines.push(
+          `Client requirements (the client's own words):\n${truncate(project.clientRequirements)}`,
+        );
+      }
+
+      if (project.clientBrief) {
+        lines.push(`Client brief:\n${truncate(project.clientBrief)}`);
+      }
+
+      const shared: Array<{ decision: string | null; count: string }> =
+        await this.dataSource.query(
+          `SELECT "clientDecision" AS decision, COUNT(*)::text AS count
+           FROM "${schema}"."_cvSent"
+           WHERE "projectId" = $1 AND "deletedAt" IS NULL
+           GROUP BY 1`,
+          [projectId],
+        );
+
+      if (shared.length > 0) {
+        const total = shared.reduce((sum, row) => sum + Number(row.count), 0);
+        const parts = shared
+          .map((row) => `${row.count} ${row.decision ?? 'PENDING'}`)
+          .join('; ');
+
+        lines.push(`Shared candidates: ${total}. By client decision: ${parts}.`);
+      } else {
+        lines.push('No candidates have been shared with this client yet.');
+      }
+
+      lines.push(
+        `Client contact id: ${clientContactId}. Only this client's projects and shared candidates are in scope.`,
+      );
+
+      return lines.join('\n\n');
+    } catch (error) {
+      this.logger.warn(
+        `Client brief failed for ${projectId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+
+      return '';
+    }
+  }
+
   // The desk thread is not tied to a job, but every search tool needs a project
   // to write its tab. Ad hoc work goes to the workspace's Desk project, created
   // on first use so the agent never has to ask which project a one-off lookup

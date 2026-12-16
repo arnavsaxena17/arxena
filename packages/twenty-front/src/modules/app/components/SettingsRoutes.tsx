@@ -466,6 +466,14 @@ const SettingsWorkflowApprovals = lazy(() =>
   })),
 );
 
+const SettingsCredentialVault = lazy(() =>
+  import(
+    '@/settings/credential-vault/components/SettingsCredentialVault'
+  ).then((module) => ({
+    default: module.SettingsCredentialVault,
+  })),
+);
+
 const SettingsAccountsFacebookSignUp = lazy(() =>
   import('~/pages/settings/accounts/SettingsAccountsFacebookSignUp').then(
     (module) => ({
@@ -762,6 +770,10 @@ export const SettingsRoutes = ({ isAdminPageEnabled }: SettingsRoutesProps) => (
         <Route
           path={SettingsPath.WorkflowApprovals}
           element={<SettingsWorkflowApprovals />}
+        />
+        <Route
+          path={SettingsPath.CredentialVault}
+          element={<SettingsCredentialVault />}
         />
         <Route
           path={SettingsPath.FacebookSignUp}

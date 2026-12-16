@@ -88,6 +88,8 @@ import { CandidateEngagementDataUpdateService } from './services/candidate-engag
 import { EngagedCandidateProcessor } from './services/candidate-engagement/engaged-candidate-processor.job';
 import { EngagedCandidateQueueService } from './services/candidate-engagement/engaged-candidate-queue.service';
 import { CandidateLaneInboundService } from './services/candidate-engagement/candidate-lane-inbound.service';
+import { ClientLaneInboundService } from './services/client-engagement/client-lane-inbound.service';
+import { ClientAgentModule } from 'src/engine/core-modules/client-agent/client-agent.module';
 import { ExtensionUnipileConnectionStatusService } from './services/candidate-engagement/extension-unipile-connection-status.service';
 import { GmailDraftShortlistQueueProcessor } from './services/candidate-engagement/gmail-draft-shortlist-queue.job';
 import { GmailDraftShortlistQueueService } from './services/candidate-engagement/gmail-draft-shortlist-queue.service';
@@ -103,6 +105,7 @@ import { WhatsappUnipileRequestService } from './services/whatsapp-unipile-reque
 import { WhatsappUnipileSyncService } from './services/whatsapp-unipile/whatsapp-unipile-sync.service';
 import { UnipilePoolModule } from './unipile-pool.module';
 import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
+import { CredentialVaultModule } from 'src/engine/core-modules/credential-vault/credential-vault.module';
 
 @Module({
   imports: [
@@ -131,6 +134,7 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
     CandidateAvatarModule,
     WhatsappMediaModule,
     WhatsappAgentModule,
+    ClientAgentModule,
     UnipileAttachmentModule,
     CandidateSearchModule,
     CandidateSourcingModule,
@@ -140,6 +144,7 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
     UnipilePoolModule,
     OutreachCommandModule,
     WorkflowApprovalModule,
+    CredentialVaultModule,
     OrgChartModule,
     AiChatModule,
     TypeORMModule,
@@ -186,6 +191,7 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
     EngagedCandidateQueueService,
     EngagedCandidateProcessor,
     CandidateLaneInboundService,
+    ClientLaneInboundService,
     GmailDraftShortlistQueueService,
     GmailDraftShortlistQueueProcessor,
     UnipileWebhookService,

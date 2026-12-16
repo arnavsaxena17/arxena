@@ -11,6 +11,11 @@ export const ACTION_TOOL_IDS = [
   'search_help_center',
   'code_interpreter',
   'computer',
+  'request_credential',
+  'list_credentials',
+  'delete_credential',
+  'start_naukri_mfa_login',
+  'check_naukri_mfa_login',
   'send_files',
   'navigate_app',
   'highlight_org_chart',
@@ -58,6 +63,21 @@ export const ACTION_TOOL_LABELS: Record<ActionToolId, ActionToolLabel> = {
   },
   computer: {
     label: i18nLabel(msg`Computer`),
+  },
+  request_credential: {
+    label: i18nLabel(msg`Request Credential`),
+  },
+  list_credentials: {
+    label: i18nLabel(msg`List Credentials`),
+  },
+  delete_credential: {
+    label: i18nLabel(msg`Delete Credential`),
+  },
+  start_naukri_mfa_login: {
+    label: i18nLabel(msg`Start Naukri MFA Login`),
+  },
+  check_naukri_mfa_login: {
+    label: i18nLabel(msg`Check Naukri MFA Login`),
   },
   send_files: {
     label: i18nLabel(msg`Send Files`),

@@ -12,6 +12,8 @@ import {
   AGENT_INBOUND_MESSAGE_TYPE,
   AGENT_MESSAGE_TYPE_PREFIX,
   AGENT_OUTBOUND_MESSAGE_TYPE,
+  CLIENT_INBOUND_MESSAGE_TYPE,
+  CLIENT_OUTBOUND_MESSAGE_TYPE,
 } from 'src/engine/core-modules/whatsapp-agent/constants/agent-chat-message-types.constant';
 
 export type AgentMessageRoute =
@@ -27,6 +29,8 @@ export type AgentMessageObj = {
   threadId: string | null;
   replyToMessageId: string | null;
   routedBy: AgentMessageRoute;
+  lane?: 'recruiter' | 'client';
+  clientContactId?: string | null;
 };
 
 export type AgentMessageRow = {
@@ -144,6 +148,77 @@ export class AgentMessageLogService {
     return rows[0] ?? null;
   }
 
+  async findLatestForClientContact(
+    workspaceId: string,
+    clientContactId: string,
+  ): Promise<AgentMessageRow | null> {
+    const rows: AgentMessageRow[] = await this.dataSource.query(
+      `SELECT id, "projectId", "createdAt", "messageObj"
+       FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
+       WHERE "clientContactId" = $1 AND "typeOfMessage" IN ($2, $3) AND "deletedAt" IS NULL
+       ORDER BY "createdAt" DESC LIMIT 1`,
+      [clientContactId, CLIENT_INBOUND_MESSAGE_TYPE, CLIENT_OUTBOUND_MESSAGE_TYPE],
+    );
+
+    return rows[0] ?? null;
+  }
+
+  async findOutboundClientByExternalMessageId(
+    workspaceId: string,
+    externalMessageId: string,
+  ): Promise<AgentMessageRow | null> {
+    const rows: AgentMessageRow[] = await this.dataSource.query(
+      `SELECT id, "projectId", "createdAt", "messageObj"
+       FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
+       WHERE "externalMessageId" = $1 AND "typeOfMessage" = $2 AND "deletedAt" IS NULL
+       LIMIT 1`,
+      [externalMessageId, CLIENT_OUTBOUND_MESSAGE_TYPE],
+    );
+
+    return rows[0] ?? null;
+  }
+
+  // Resolves the client contact for a phone number in one workspace. The
+  // contact row is the role record; the phone lives on the Person.
+  async findClientContactByPhone(
+    workspaceId: string,
+    phoneE164: string,
+  ): Promise<{
+    id: string;
+    personId: string;
+    companyId: string | null;
+    workspaceMemberId: string | null;
+    userId: string | null;
+  } | null> {
+    const digits = phoneE164.replace(/\D/g, '');
+    const needle = digits.slice(-10);
+
+    if (needle.length < 10) {
+      return null;
+    }
+
+    const rows: Array<{
+      id: string;
+      personId: string;
+      companyId: string | null;
+      workspaceMemberId: string | null;
+      userId: string | null;
+    }> = await this.dataSource.query(
+      `SELECT cc."id", cc."personId", cc."companyId", cc."workspaceMemberId", cc."userId"
+       FROM "${getWorkspaceSchemaName(workspaceId)}"."_clientContact" cc
+       JOIN "${getWorkspaceSchemaName(workspaceId)}".person person ON person."id" = cc."personId"
+       WHERE cc."deletedAt" IS NULL
+         AND (
+           person."phonesPrimaryPhoneNumber" ILIKE $1
+           OR person."phonesAdditionalPhones"::text ILIKE $1
+         )
+       ORDER BY cc."createdAt" ASC LIMIT 1`,
+      [`%${needle}%`],
+    );
+
+    return rows[0] ?? null;
+  }
+
   async log({
     workspaceId,
     direction,
@@ -154,6 +229,8 @@ export class AgentMessageLogService {
     text,
     externalMessageId,
     messageObj,
+    lane = 'recruiter',
+    clientContactId = null,
   }: {
     workspaceId: string;
     direction: 'in' | 'out';
@@ -164,6 +241,8 @@ export class AgentMessageLogService {
     text: string;
     externalMessageId: string | null;
     messageObj: AgentMessageObj;
+    lane?: 'recruiter' | 'client';
+    clientContactId?: string | null;
   }): Promise<string | null> {
     try {
       return await this.globalWorkspaceOrmManager.executeInWorkspaceContext(
@@ -175,18 +254,22 @@ export class AgentMessageLogService {
               { shouldBypassPermissionChecks: true },
             );
           const systemActor = buildCreatedByFromSystem();
+          const isClientLane = lane === 'client';
           // Plain object, not repository.create(): create() drops the
           // composite createdBy
           const saved = await repository.save({
-            name: `WhatsApp agent ${direction}`,
+            name: `WhatsApp ${isClientLane ? 'client' : 'agent'} ${direction}`,
             createdBy: systemActor,
             updatedBy: systemActor,
             message: text,
-            messageObj,
+            messageObj: { ...messageObj, lane, clientContactId },
             phoneFrom,
             phoneTo,
-            typeOfMessage:
-              direction === 'in'
+            typeOfMessage: isClientLane
+              ? direction === 'in'
+                ? CLIENT_INBOUND_MESSAGE_TYPE
+                : CLIENT_OUTBOUND_MESSAGE_TYPE
+              : direction === 'in'
                 ? AGENT_INBOUND_MESSAGE_TYPE
                 : AGENT_OUTBOUND_MESSAGE_TYPE,
             externalMessageId,
@@ -194,6 +277,7 @@ export class AgentMessageLogService {
             whatsappProvider: 'whatsapp-official',
             recruiterId,
             projectId,
+            ...(isClientLane ? { clientContactId } : {}),
           });
 
           return (saved as ChatMessageRecord).id;

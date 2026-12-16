@@ -105,6 +105,21 @@ export const createExecuteToolTool = (
   ): Promise<ToolOutput> => {
     const { toolName, arguments: args = {} } = parameters;
     console.log('executeToolTool', toolName, args);
+
+    // Defense in depth: the model must never pass a raw secret to a tool that
+    // now takes a vault credentialId. The prompt says so; this catches a slip.
+    if (
+      toolName === 'linkedin_unipile_connect_credentials' &&
+      ('password' in args || 'username' in args)
+    ) {
+      return {
+        success: false,
+        message: 'Credentials cannot be passed directly',
+        error:
+          'Do not pass username or password. Call request_credential to get a secure link, then pass the credentialId from list_credentials.',
+      };
+    }
+
     if (options?.excludeTools?.has(toolName)) {
       return {
         success: false,

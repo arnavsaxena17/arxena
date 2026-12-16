@@ -384,6 +384,7 @@ export class StreamAgentChatJob {
               onCompaction,
               abortSignal,
               conversationSizeTokens: data.conversationSizeTokens,
+              systemPromptOverride: data.systemPromptOverride ?? null,
             });
 
           checkHasNoMoreAvailableCredits = hasNoMoreAvailableCredits;

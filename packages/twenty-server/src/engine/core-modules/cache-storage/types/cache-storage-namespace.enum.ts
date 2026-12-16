@@ -22,5 +22,8 @@ export enum CacheStorageNamespace {
   EngineContactEnrichment = 'engine:contact-enrichment',
   EngineTheOrg = 'engine:theorg',
   EngineRawFetchArchive = 'engine:raw-fetch-archive',
+  EnginePublicTokenLink = 'engine:public-token-link',
+  EngineNaukriMfa = 'engine:naukri-mfa',
+  EngineClientLane = 'engine:client-lane',
   IntegrationTests = 'integration-tests',
 }

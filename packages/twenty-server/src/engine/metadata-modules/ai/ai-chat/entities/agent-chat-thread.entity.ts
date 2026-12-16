@@ -13,6 +13,7 @@ import {
 import { ADD_LAST_STREAM_ERROR_TO_AGENT_CHAT_THREAD_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-19/add-last-stream-error-to-agent-chat-thread-upgrade-command-name.constant';
 import { ADD_LAST_BROWSING_CONTEXT_TO_AGENT_CHAT_THREAD_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-25/add-last-browsing-context-to-agent-chat-thread-upgrade-command-name.constant';
 import { ADD_PROJECT_ID_TO_AGENT_CHAT_THREAD_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-25/add-project-id-to-agent-chat-thread-upgrade-command-name.constant';
+import { ADD_CLIENT_LANE_TO_AGENT_CHAT_THREAD_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-25/add-client-lane-to-agent-chat-thread-upgrade-command-name.constant';
 import { ADD_PENDING_TOOL_CALL_TO_AGENT_CHAT_THREAD_UPGRADE_COMMAND_NAME } from 'src/database/commands/upgrade-version-command/2-25/add-pending-tool-call-to-agent-chat-thread-upgrade-command-name.constant';
 import { WasIntroducedInUpgrade } from 'src/engine/core-modules/upgrade/decorators/was-introduced-in-upgrade.decorator';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
@@ -113,6 +114,20 @@ export class AgentChatThreadEntity {
   })
   @Column({ type: 'uuid', nullable: true })
   projectId: string | null;
+
+  // Client lane: the client contact this thread belongs to, and the lane it
+  // runs on. Null on recruiter and candidate threads.
+  @WasIntroducedInUpgrade({
+    upgradeCommandName: ADD_CLIENT_LANE_TO_AGENT_CHAT_THREAD_UPGRADE_COMMAND_NAME,
+  })
+  @Column({ type: 'uuid', nullable: true })
+  clientContactId: string | null;
+
+  @WasIntroducedInUpgrade({
+    upgradeCommandName: ADD_CLIENT_LANE_TO_AGENT_CHAT_THREAD_UPGRADE_COMMAND_NAME,
+  })
+  @Column({ type: 'varchar', nullable: true })
+  lane: 'recruiter' | 'client' | null;
 
   @OneToMany(() => AgentTurnEntity, (turn) => turn.thread)
   turns: EntityRelation<AgentTurnEntity[]>;

@@ -16,6 +16,7 @@ import { ApplicationModule } from 'src/engine/core-modules/application/applicati
 import { PreInstalledAppsModule } from 'src/engine/core-modules/application/pre-installed-apps/pre-installed-apps.module';
 import { ApprovedAccessDomainModule } from 'src/engine/core-modules/approved-access-domain/approved-access-domain.module';
 import { ArxChatAgentModule } from 'src/engine/core-modules/arx-chat/arx-chat-agent.module';
+import { ClientAgentModule } from 'src/engine/core-modules/client-agent/client-agent.module';
 import { RecruiterAgentModule } from 'src/engine/core-modules/recruiter-agent/recruiter-agent.module';
 import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
 import { BillingWebhookModule } from 'src/engine/core-modules/billing-webhook/billing-webhook.module';
@@ -37,6 +38,8 @@ import { ComputerModule } from 'src/engine/core-modules/computer/computer.module
 import { ComputerSessionCleanupModule } from 'src/engine/core-modules/computer/crons/computer-session-cleanup.module';
 import { CodeInterpreterSessionCleanupModule } from 'src/engine/core-modules/code-interpreter/crons/code-interpreter-session-cleanup.module';
 import { ContactEnrichmentModule } from 'src/engine/core-modules/contact-enrichment/contact-enrichment.module';
+import { CredentialVaultModule } from 'src/engine/core-modules/credential-vault/credential-vault.module';
+import { NaukriMfaModule } from 'src/engine/core-modules/naukri-mfa/naukri-mfa.module';
 import { DnsManagerModule } from 'src/engine/core-modules/dns-manager/dns-manager.module';
 import { DpaModule } from 'src/engine/core-modules/dpa/dpa.module';
 import { EmailModule } from 'src/engine/core-modules/email/email.module';
@@ -223,6 +226,8 @@ import { FileModule } from './file/file.module';
     CandidateSearchModule,
     CandidateSourcingModule,
     ContactEnrichmentModule,
+    CredentialVaultModule,
+    NaukriMfaModule,
     CandidateAvatarModule,
     McpFederationModule,
     ExtensionBridgeModule,
@@ -242,6 +247,7 @@ import { FileModule } from './file/file.module';
     PostsApiModule,
     OutreachCommandModule,
     ArxChatAgentModule,
+    ClientAgentModule,
     RecruiterAgentModule,
     GoogleCalendarModule,
     GoogleDriveModule,

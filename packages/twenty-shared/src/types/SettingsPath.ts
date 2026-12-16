@@ -105,6 +105,7 @@ export enum SettingsPath {
   WhatsappUnipile = 'whatsapp-unipile',
   FacebookSignUp = 'facebook-signup',
   WorkflowApprovals = 'workflow-approvals',
+  CredentialVault = 'credential-vault',
   SearchPlans = 'search-plans',
   DevelopersOrgChartEmbedNew = 'developers/org-chart-embed/new',
   DevelopersOrgChartEmbedDetail = 'developers/org-chart-embed/:embedKeyId',

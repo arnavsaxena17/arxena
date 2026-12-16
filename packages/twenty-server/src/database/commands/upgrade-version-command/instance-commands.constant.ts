@@ -146,7 +146,10 @@ import { AddUserWorkspaceWhatsappColumnsFastInstanceCommand } from 'src/database
 import { AddLastBrowsingContextToAgentChatThreadFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1793700000000-add-last-browsing-context-to-agent-chat-thread';
 import { AddPendingToolCallToAgentChatThreadFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1793800000000-add-pending-tool-call-to-agent-chat-thread';
 import { AddProjectIdToAgentChatThreadFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1793910000000-add-project-id-to-agent-chat-thread';
+import { AddClientLaneToAgentChatThreadFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1794000000000-add-client-lane-to-agent-chat-thread';
+import { ScopeWhatsappPhoneBindingPerWorkspaceFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1794100000000-scope-whatsapp-phone-binding-per-workspace';
 import { AddUseSystemMetaAccountToWorkspaceFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1797234480000-add-use-system-meta-account-to-workspace';
+import { CreateCredentialVaultTablesFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1797405146162-create-credential-vault-tables';
 
 export const INSTANCE_COMMANDS = [
   AddViewFieldGroupIdIndexOnViewFieldFastInstanceCommand,
@@ -295,5 +298,8 @@ export const INSTANCE_COMMANDS = [
   AddLastBrowsingContextToAgentChatThreadFastInstanceCommand,
   AddPendingToolCallToAgentChatThreadFastInstanceCommand,
   AddProjectIdToAgentChatThreadFastInstanceCommand,
+  AddClientLaneToAgentChatThreadFastInstanceCommand,
+  ScopeWhatsappPhoneBindingPerWorkspaceFastInstanceCommand,
   AddUseSystemMetaAccountToWorkspaceFastInstanceCommand,
+  CreateCredentialVaultTablesFastInstanceCommand,
 ];

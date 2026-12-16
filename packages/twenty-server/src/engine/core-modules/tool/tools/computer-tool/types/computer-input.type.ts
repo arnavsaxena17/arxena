@@ -11,7 +11,8 @@ export type ComputerToolInput = {
     | 'wait'
     | 'exec'
     | 'eval'
-    | 'launch';
+    | 'launch'
+    | 'fill_credential';
   url?: string;
   x?: number;
   y?: number;
@@ -22,6 +23,9 @@ export type ComputerToolInput = {
   command?: string;
   expression?: string;
   app?: string;
+  credentialId?: string;
+  credentialField?: 'username' | 'password' | 'cookie' | 'otp' | 'apiKey' | 'phone';
+  selector?: string;
   loadingMessage: string;
   completedMessage?: string;
 };

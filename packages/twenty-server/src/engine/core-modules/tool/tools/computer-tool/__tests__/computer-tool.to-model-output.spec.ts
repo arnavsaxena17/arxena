@@ -14,6 +14,10 @@ const buildTool = (
   const applicationService = {
     findWorkspaceTwentyStandardAndCustomApplicationOrThrow: jest.fn(),
   };
+  const credentialVaultService = {
+    resolvePayload: jest.fn(),
+    markUsed: jest.fn(),
+  };
 
   const tool = new ComputerTool(
     computerService as never,
@@ -21,6 +25,7 @@ const buildTool = (
     fileUrlService as never,
     fileService as never,
     applicationService as never,
+    credentialVaultService as never,
   );
 
   return { tool, fileService };

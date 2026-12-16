@@ -2569,15 +2569,10 @@ export const LINKEDIN_UNIPILE_GET_OWN_PROFILE_INPUT_DESCRIPTOR: readonly McpInpu
 export const LINKEDIN_UNIPILE_CONNECT_CREDENTIALS_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
   [
     {
-      key: 'username',
+      key: 'credentialId',
       type: 'string',
-      description: 'LinkedIn login email or username',
-      required: true,
-    },
-    {
-      key: 'password',
-      type: 'string',
-      description: 'LinkedIn password',
+      description:
+        'Vault credential id from list_credentials. The password is decrypted server-side and never passed in chat.',
       required: true,
     },
   ] as const;

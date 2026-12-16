@@ -10,7 +10,8 @@ export type ComputerAction =
   | 'wait'
   | 'exec'
   | 'eval'
-  | 'launch';
+  | 'launch'
+  | 'fill_credential';
 
 export type ComputerActionRequest = {
   action: ComputerAction;
@@ -27,6 +28,11 @@ export type ComputerActionRequest = {
   expression?: string;
   // Application name for action=launch, e.g. "naukri-launcher"
   app?: string;
+  // Secret value for action=fill_credential. Resolved server-side from the
+  // vault and never returned to the model.
+  credentialValue?: string;
+  // CSS selector of the input to fill for action=fill_credential
+  selector?: string;
 };
 
 export type ComputerOutputFile = {

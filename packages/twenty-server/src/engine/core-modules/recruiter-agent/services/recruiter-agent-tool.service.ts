@@ -11,6 +11,7 @@ import {
 } from 'twenty-shared/arx';
 import { z } from 'zod';
 
+import { ClientOutboundService } from 'src/engine/core-modules/client-agent/services/client-outbound.service';
 import {
   CANDIDATE_CHAT_STAGE_ALIASES,
   CandidateLaneService,
@@ -23,6 +24,38 @@ import { type RecruiterAgentToolService } from 'src/engine/core-modules/tool-pro
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 import { WhatsappAgentService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.service';
+
+const startClientChatSchema = z.object({
+  projectId: z.string().uuid().describe('The project id'),
+  clientContactId: z.string().uuid().describe('The client contact id'),
+  stage: z
+    .enum(['startClientChat', 'shareShortlist', 'requestFeedback'])
+    .describe(
+      'startClientChat: capture a new requirement. shareShortlist: present approved candidates. requestFeedback: chase a decision.',
+    ),
+  instruction: z
+    .string()
+    .optional()
+    .describe('Anything the recruiter wants passed on to the client'),
+});
+
+const sendClientMessageSchema = z.object({
+  projectId: z.string().uuid().optional(),
+  clientContactId: z.string().uuid(),
+  message: z.string().min(1).describe("The recruiter's message to the client"),
+});
+
+const shareShortlistToClientSchema = z.object({
+  projectId: z.string().uuid(),
+  clientContactId: z.string().uuid(),
+  candidateIds: z.array(z.string().uuid()).min(1).max(50),
+  message: z.string().optional(),
+});
+
+const getClientProjectStateSchema = z.object({
+  projectId: z.string().uuid(),
+  clientContactId: z.string().uuid(),
+});
 
 const focusProjectSchema = z.object({
   projectId: z
@@ -232,6 +265,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     private readonly candidateFitmentService: CandidateFitmentService,
     private readonly hiringPlanService: HiringPlanService,
     private readonly screeningPlanService: ScreeningPlanService,
+    private readonly clientOutboundService: ClientOutboundService,
   ) {}
 
   generateRecruiterAgentTools(context: ToolProviderContext): ToolSet {
@@ -733,6 +767,121 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
             };
           } catch (error) {
             return failure('schedule_candidate_action failed', error);
+          }
+        },
+      },
+      start_client_chat: {
+        description:
+          'Start a client conversation stage on WhatsApp: capture a new requirement, share an approved shortlist, or chase a decision. The client lane writes the message; never message the client yourself.',
+        inputSchema: startClientChatSchema,
+        execute: async (input: z.infer<typeof startClientChatSchema>) => {
+          try {
+            const result = await this.clientOutboundService.startClientChat({
+              workspaceId: context.workspaceId,
+              projectId: input.projectId,
+              clientContactId: input.clientContactId,
+              stage: input.stage,
+              instruction: input.instruction ?? null,
+            });
+
+            if (!result.sent) {
+              return failure(result.reason);
+            }
+
+            return {
+              success: true,
+              message: `Client chat started (${input.stage}).`,
+              result: { threadId: result.threadId },
+            };
+          } catch (error) {
+            return failure('start_client_chat failed', error);
+          }
+        },
+      },
+      send_client_message: {
+        description:
+          'Send a message to a client on WhatsApp through the client lane. Use it for anything the recruiter wants passed on that is not a stage.',
+        inputSchema: sendClientMessageSchema,
+        execute: async (input: z.infer<typeof sendClientMessageSchema>) => {
+          try {
+            const result = await this.clientOutboundService.sendClientMessage({
+              workspaceId: context.workspaceId,
+              projectId: input.projectId ?? null,
+              clientContactId: input.clientContactId,
+              message: input.message,
+            });
+
+            if (!result.sent) {
+              return failure(result.reason);
+            }
+
+            return {
+              success: true,
+              message: 'Message sent to the client.',
+              result: { threadId: result.threadId },
+            };
+          } catch (error) {
+            return failure('send_client_message failed', error);
+          }
+        },
+      },
+      share_shortlist_to_client: {
+        description:
+          'Share approved candidates with a client: writes CV Sent rows for the shortlist, then sends the client-safe summary on WhatsApp and asks for feedback.',
+        inputSchema: shareShortlistToClientSchema,
+        execute: async (
+          input: z.infer<typeof shareShortlistToClientSchema>,
+        ) => {
+          try {
+            const result =
+              await this.clientOutboundService.shareShortlistToClient({
+                workspaceId: context.workspaceId,
+                projectId: input.projectId,
+                clientContactId: input.clientContactId,
+                candidateIds: input.candidateIds,
+                message: input.message ?? null,
+              });
+
+            if (!result.sent) {
+              return failure(result.reason);
+            }
+
+            return {
+              success: true,
+              message: `Shared ${result.shared} candidate(s) with the client.`,
+              result: { shared: result.shared, threadId: result.threadId },
+            };
+          } catch (error) {
+            return failure('share_shortlist_to_client failed', error);
+          }
+        },
+      },
+      get_client_project_state: {
+        description:
+          "Read a project's client-facing state: shared candidates by decision, the client's requirements, the last client message, and whether the client opted out. Never returns the recruiter pipeline or fitment internals.",
+        inputSchema: getClientProjectStateSchema,
+        execute: async (
+          input: z.infer<typeof getClientProjectStateSchema>,
+        ) => {
+          try {
+            const state =
+              await this.clientOutboundService.getClientProjectState({
+                workspaceId: context.workspaceId,
+                projectId: input.projectId,
+                clientContactId: input.clientContactId,
+              });
+
+            if (!state) {
+              return failure('Project not found for this client');
+            }
+
+            return {
+              success: true,
+              message: `${state.label}: ${state.sharedCandidates.length} shared candidate(s)${state.optedOut ? ', client opted out' : ''}.`,
+              result: state,
+            };
+          } catch (error) {
+            return failure('get_client_project_state failed', error);
           }
         },
       },

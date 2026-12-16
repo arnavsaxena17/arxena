@@ -1,4 +1,5 @@
 import { AiChatCompactionIndicator } from '@/ai/components/AiChatCompactionIndicator';
+import { AiChatCredentialRequestCard } from '@/ai/components/AiChatCredentialRequestCard';
 import { AiChatInitialLoadingIndicator } from '@/ai/components/AiChatInitialLoadingIndicator';
 import { CodeExecutionDisplay } from '@/ai/components/CodeExecutionDisplay';
 import { RoutingStatusDisplay } from '@/ai/components/RoutingStatusDisplay';
@@ -61,6 +62,10 @@ const MessagePartRenderer = ({
       if (isToolUIPart(part)) {
         if (getToolName(part) === WAIT_FOR_DURATION_TOOL_NAME) {
           return <AiChatWaitStatusRenderer toolPart={part} />;
+        }
+
+        if (getToolName(part) === 'request_credential') {
+          return <AiChatCredentialRequestCard toolPart={part} />;
         }
 
         if (PAUSING_TOOL_NAMES.has(getToolName(part))) {

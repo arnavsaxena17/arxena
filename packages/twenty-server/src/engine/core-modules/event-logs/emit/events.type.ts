@@ -15,6 +15,14 @@ import {
   type ObjectRecordUpsertedTrackEvent,
 } from 'src/engine/core-modules/event-logs/emit/events/object-event/object-record-upserted';
 import {
+  type CREDENTIAL_VAULT_EVENT,
+  type CredentialVaultTrackEvent,
+} from 'src/engine/core-modules/event-logs/emit/events/workspace-event/credential-vault/credential-vault-event';
+import {
+  type CLIENT_LANE_EVENT,
+  type ClientLaneTrackEvent,
+} from 'src/engine/core-modules/event-logs/emit/events/workspace-event/client-lane/client-lane-event';
+import {
   type CUSTOM_DOMAIN_ACTIVATED_EVENT,
   type CustomDomainActivatedTrackEvent,
 } from 'src/engine/core-modules/event-logs/emit/events/workspace-event/custom-domain/custom-domain-activated';
@@ -64,7 +72,9 @@ export type TrackEventName =
   | typeof USER_SIGNUP_EVENT
   | typeof WORKSPACE_CREATED_EVENT
   | typeof PAYMENT_RECEIVED_EVENT
-  | typeof SERVER_ADMIN_ACCESS_CHANGED_EVENT;
+  | typeof SERVER_ADMIN_ACCESS_CHANGED_EVENT
+  | typeof CREDENTIAL_VAULT_EVENT
+  | typeof CLIENT_LANE_EVENT;
 
 export interface TrackEvents {
   [CUSTOM_DOMAIN_ACTIVATED_EVENT]: CustomDomainActivatedTrackEvent;
@@ -80,6 +90,8 @@ export interface TrackEvents {
   [WORKSPACE_CREATED_EVENT]: WorkspaceCreatedTrackEvent;
   [PAYMENT_RECEIVED_EVENT]: PaymentReceivedTrackEvent;
   [SERVER_ADMIN_ACCESS_CHANGED_EVENT]: ServerAdminAccessChangedTrackEvent;
+  [CREDENTIAL_VAULT_EVENT]: CredentialVaultTrackEvent;
+  [CLIENT_LANE_EVENT]: ClientLaneTrackEvent;
 }
 
 export type TrackEventProperties<T extends TrackEventName> =

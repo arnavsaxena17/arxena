@@ -15,6 +15,7 @@ export const ComputerToolInputZodSchema = z.object({
       'exec',
       'eval',
       'launch',
+      'fill_credential',
     ])
     .describe(
       'What to do on the desktop. read_text returns the visible text of the frontmost window and costs far fewer tokens than screenshot, so read before you screenshot. eval runs JavaScript in the page and is far more reliable than guessing click coordinates; prefer it for finding and clicking elements. exec runs a shell command in the sandbox, for installing software or inspecting files.',
@@ -70,6 +71,25 @@ export const ComputerToolInputZodSchema = z.object({
     .optional()
     .describe(
       'Required for action=launch. The application to start on the desktop, e.g. "naukri-launcher" or "google-chrome".',
+    ),
+  credentialId: z
+    .string()
+    .uuid()
+    .optional()
+    .describe(
+      'Required for action=fill_credential. Vault credential id from list_credentials. The secret is resolved server-side and never returned to you.',
+    ),
+  credentialField: z
+    .enum(['username', 'password', 'cookie', 'otp', 'apiKey', 'phone'])
+    .optional()
+    .describe(
+      'For action=fill_credential. Which field of the stored credential to fill. Defaults to password.',
+    ),
+  selector: z
+    .string()
+    .optional()
+    .describe(
+      'Required for action=fill_credential. CSS selector of the input to fill, e.g. "#password".',
     ),
   loadingMessage: z
     .string()
