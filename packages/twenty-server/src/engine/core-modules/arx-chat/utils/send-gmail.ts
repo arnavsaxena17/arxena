@@ -1,14 +1,38 @@
 import { CandidateNode, Project } from 'twenty-shared';
 
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationRecorder } from 'src/engine/core-modules/arx-chat/utils/chat-simulation-recorder.util';
 import { GmailSender } from 'src/engine/core-modules/gmail-sender/gmail-sender';
 import { MailerService } from 'src/engine/core-modules/gmail-sender/gmail-sender.service';
 import { GmailMessageData } from 'src/engine/core-modules/gmail-sender/services/gmail-sender-objects-types';
 
 export class SendEmailFunctionality {
+  private async recordSimulatedEmail(
+    gmailMessageData: GmailMessageData,
+    twenty_token: string,
+  ): Promise<{ status: string; simulated: true }> {
+    await getChatSimulationRecorder()?.recordEmail({
+      token: twenty_token,
+      from: gmailMessageData.sendEmailFrom,
+      to: gmailMessageData.sendEmailTo,
+      subject: gmailMessageData.subject,
+      body: gmailMessageData.message,
+      attachments: gmailMessageData.attachments?.map(
+        (attachment) => attachment.filename,
+      ),
+    });
+
+    return { status: 'Email sent successfully', simulated: true };
+  }
+
   async sendEmailFunction(
     gmailMessageData: GmailMessageData,
     twenty_token: string,
   ) {
+    if (isChatSimulationEnabled()) {
+      return this.recordSimulatedEmail(gmailMessageData, twenty_token);
+    }
+
     // Create a new calendar event
     const mailerService = new MailerService();
     const gmailSender = new GmailSender(mailerService);
@@ -25,6 +49,10 @@ export class SendEmailFunctionality {
     gmailMessageData: GmailMessageData,
     twenty_token: string,
   ) {
+    if (isChatSimulationEnabled()) {
+      return this.recordSimulatedEmail(gmailMessageData, twenty_token);
+    }
+
     const mailerService = new MailerService();
     const gmailSender = new GmailSender(mailerService);
     const response = await gmailSender

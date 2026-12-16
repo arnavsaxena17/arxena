@@ -80,11 +80,13 @@ export class CandidateLaneInboundService {
     phoneNumberId,
     projectId,
     workspaceId,
+    scanAllWorkspaces,
   }: {
     phoneNumber?: string | null;
     phoneNumberId?: string | null;
     projectId?: string | null;
     workspaceId?: string | null;
+    scanAllWorkspaces?: boolean;
   }): Promise<boolean> {
     const digits = (phoneNumber ?? '').replace(/\D/g, '');
 
@@ -96,10 +98,12 @@ export class CandidateLaneInboundService {
 
     const workspaceIds = workspaceId
       ? [workspaceId]
-      : await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
-        phoneNumberId,
-        phoneNumber,
-      });
+      : scanAllWorkspaces
+        ? await this.workspaceQueryService.getWorkspaces()
+        : await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
+          phoneNumberId,
+          phoneNumber,
+        });
 
     if (workspaceIds.length === 0) {
       return false;
@@ -153,24 +157,28 @@ export class CandidateLaneInboundService {
     text,
     projectId,
     workspaceId,
+    scanAllWorkspaces,
   }: {
     phoneNumber?: string | null;
     phoneNumberId?: string | null;
     text?: string | null;
     projectId?: string | null;
     workspaceId?: string | null;
+    scanAllWorkspaces?: boolean;
   }): Promise<InboundLane> {
     const isEngagedCandidate = await this.isEngagedCandidatePhone({
       phoneNumber,
       phoneNumberId,
       projectId,
       workspaceId,
+      scanAllWorkspaces,
     });
     const isClient = await this.clientLaneInboundService.isClientPhone({
       phoneNumber,
       phoneNumberId,
       projectId,
       workspaceId,
+      scanAllWorkspaces,
     });
 
     if (!isEngagedCandidate && !isClient) {

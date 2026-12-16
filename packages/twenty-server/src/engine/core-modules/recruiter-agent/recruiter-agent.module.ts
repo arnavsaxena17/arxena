@@ -4,6 +4,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ArxChatAgentModule } from 'src/engine/core-modules/arx-chat/arx-chat-agent.module';
 import { TokenModule } from 'src/engine/core-modules/auth/token/token.module';
 import { CandidateSourcingModule } from 'src/engine/core-modules/candidate-sourcing/candidate-sourcing.module';
+import { FileModule } from 'src/engine/core-modules/file/file.module';
+import { GraphQLExecutionModule } from 'src/engine/core-modules/graphql/graphql-execution.module';
 import { JudgeModule } from 'src/engine/core-modules/judge/judge.module';
 import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { OutreachCommandModule } from 'src/engine/core-modules/outreach-command/outreach-command.module';
@@ -23,6 +25,7 @@ import { CandidateNewsService } from 'src/engine/core-modules/recruiter-agent/se
 import { ClientNewsService } from 'src/engine/core-modules/recruiter-agent/services/client-news.service';
 import { CandidateScreeningService } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
 import { CandidateWakeRecoveryService } from 'src/engine/core-modules/recruiter-agent/services/candidate-wake-recovery.service';
+import { DocumentSharingService } from 'src/engine/core-modules/recruiter-agent/services/document-sharing.service';
 import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
 import { ProjectFitmentRubricService } from 'src/engine/core-modules/recruiter-agent/services/project-fitment-rubric.service';
 import { RecruiterAgentToolServiceImpl } from 'src/engine/core-modules/recruiter-agent/services/recruiter-agent-tool.service';
@@ -53,6 +56,8 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     CandidateSourcingModule,
     JudgeModule,
     WorkspaceModificationsModule,
+    FileModule,
+    GraphQLExecutionModule,
     TypeOrmModule.forFeature([UserWorkspaceEntity, WorkspaceEntity]),
   ],
   providers: [
@@ -69,6 +74,7 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     HiringPlanService,
     ProjectFitmentRubricService,
     ScreeningPlanService,
+    DocumentSharingService,
     RecruiterAgentToolServiceImpl,
     {
       provide: RECRUITER_AGENT_TOOL_SERVICE_TOKEN,

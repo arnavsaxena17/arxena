@@ -4,6 +4,7 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { v4 as uuidv4 } from 'uuid';
 
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
+import { capSimulationDelay } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
@@ -22,7 +23,9 @@ export class ScheduledJobService {
   scheduleJobForSpecificTime(data: any, scheduledTime: Date): string {
     const projectId = uuidv4();
     const now = new Date();
-    const timeUntilExecution = scheduledTime.getTime() - now.getTime();
+    const timeUntilExecution = capSimulationDelay(
+      scheduledTime.getTime() - now.getTime(),
+    );
 
     if (timeUntilExecution <= 0) {
       console.log('Target time is in the past, executing immediately');

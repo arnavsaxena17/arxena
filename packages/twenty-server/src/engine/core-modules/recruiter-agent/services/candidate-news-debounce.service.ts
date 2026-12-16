@@ -10,6 +10,8 @@ import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queu
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { CANDIDATE_NEWS_TURN_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
 import { type CandidateNewsTurnJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
+import { capSimulationDelay, isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 
 // How long a burst of news is collected before the agent is woken. Long enough
 // that a batch of screening completions lands in one turn, short enough that a
@@ -121,6 +123,9 @@ export class CandidateNewsDebounceService {
     userWorkspaceId: string;
     threadId: string;
   }): Promise<void> {
+    const delay = capSimulationDelay(CANDIDATE_NEWS_DEBOUNCE_MS);
+    // The claim still covers the real window: a second event inside it must
+    // not add a second job even though the lab job fires sooner
     const claimed = await this.cache.setIfAbsent(
       scheduledKey(threadId),
       true,
@@ -134,8 +139,14 @@ export class CandidateNewsDebounceService {
     try {
       await this.messageQueueService.add<CandidateNewsTurnJobData>(
         CANDIDATE_NEWS_TURN_JOB_NAME,
-        { workspaceId, userWorkspaceId, threadId },
-        { delay: CANDIDATE_NEWS_DEBOUNCE_MS },
+        {
+          workspaceId,
+          userWorkspaceId,
+          threadId,
+          simulation: isChatSimulationEnabled(),
+          phone: getChatSimulationPhone(),
+        },
+        { delay },
       );
     } catch (error) {
       // The claim would otherwise hold for the whole window with no job behind

@@ -30,6 +30,8 @@ import {
 } from 'src/engine/core-modules/outreach-command/services/outreach-deferred-resume.service';
 import { parseOutreachResumeAtFromHint } from 'src/engine/core-modules/outreach-command/utils/parse-outreach-resume-at.util';
 import type { EngagedCandidateJobData } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/engaged-candidate-processor.job';
+import { capSimulationDelay, isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 
 @Injectable()
 @Processor(MessageQueue.delayedJobsQueue)
@@ -97,7 +99,7 @@ export class OutreachInboundReplyWindowService {
         chatId,
       },
       {
-        delay: minutes * 60 * 1000,
+        delay: capSimulationDelay(minutes * 60 * 1000),
       },
     );
 
@@ -207,7 +209,7 @@ export class OutreachInboundReplyWindowService {
             await this.delayedQueue.add<OutreachDeferredResumeJobData>(
               OUTREACH_DEFERRED_RESUME_JOB_NAME,
               { workspaceId, candidateId },
-              { delay: delayMs },
+              { delay: capSimulationDelay(delayMs) },
             );
           }
         }
@@ -222,6 +224,8 @@ export class OutreachInboundReplyWindowService {
           apiToken,
           isIncomingMessage: true,
           processImmediately: true,
+          simulation: isChatSimulationEnabled(),
+          phone: getChatSimulationPhone(),
         },
         {
           priority: 1,

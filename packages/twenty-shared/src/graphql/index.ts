@@ -54,6 +54,7 @@ export {
   graphqlMutationToDeleteManyAttachments,
   graphqlMutationToDeleteManyVideoInterviewTemplates,
   graphqlMutationToDeleteOneProject,
+  graphqlToAddNewClientContact,
 } from './mutations';
 export { queries, mutations } from './queries-mutations-collector';
 export {
@@ -105,4 +106,5 @@ export {
   graphqlQueryToFindManyPeopleEngagedCandidatesOlderSchema,
   getExistingRelationsQuery,
   findManyViewsQuery,
+  graphqlQueryToFindClientContacts,
 } from './queries';

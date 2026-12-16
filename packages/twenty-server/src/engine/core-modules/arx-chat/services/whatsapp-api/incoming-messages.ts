@@ -32,7 +32,7 @@ import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decora
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { EXCLUDE_AGENT_CHAT_MESSAGES_SQL } from 'src/engine/core-modules/whatsapp-agent/constants/agent-chat-message-types.constant';
-import { isWhatsappSimulationActive } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
@@ -868,11 +868,12 @@ export class IncomingWhatsappMessages {
 
     // Narrow the candidate workspaces with one cheap query before scanning
     // tenant schemas. Without this every inbound message walks all workspaces.
-    const candidateWorkspaceIds =
-      await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
-        phoneNumberId: incomingRecipientIdentifierId,
-        phoneNumber: incomingSenderIdentifierId,
-      });
+    const candidateWorkspaceIds = isChatSimulationEnabled()
+      ? await this.workspaceQueryService.getWorkspaces()
+      : await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
+          phoneNumberId: incomingRecipientIdentifierId,
+          phoneNumber: incomingSenderIdentifierId,
+        });
 
     if (candidateWorkspaceIds.length === 0) {
       console.log(
@@ -1011,7 +1012,7 @@ export class IncomingWhatsappMessages {
             }
           }
 
-          if (recentMessage.length === 0) {
+          if (recentMessage.length === 0 && !isChatSimulationEnabled()) {
             console.log(
               'No messages found for this phone number in workspace so will return because incoming not worth it:',
               workspaceId,
@@ -1711,8 +1712,16 @@ export class IncomingWhatsappMessages {
             messageType: 'string',
           };
 
+          const documentCaption =
+            requestBody?.entry[0]?.changes[0]?.value?.messages[0]?.document
+              ?.caption?.trim() || '';
+          const documentLabel = sendTemplateMessageObj.filename
+            ? `Document received: ${sendTemplateMessageObj.filename}`
+            : 'Document received';
           const replyObject = {
-            chatReply: chatReply || 'CV Received',
+            chatReply: documentCaption
+              ? `${documentLabel}\n${documentCaption}`
+              : chatReply || documentLabel,
             whatsappDeliveryStatus: 'receivedFromCandidate',
             phoneNumberFrom: whatsappIncomingMessage.phoneNumberFrom,
             externalMessageId:
@@ -1838,7 +1847,7 @@ export class IncomingWhatsappMessages {
         candidateJob,
       );
       const shouldBufferInbound =
-        !isWhatsappSimulationActive() &&
+        !isChatSimulationEnabled() &&
         Boolean(this.gtmInboundReplyWindowService) &&
         shouldQueue &&
         !replyObject.isFromMe &&
@@ -1910,7 +1919,7 @@ export class IncomingWhatsappMessages {
         shouldQueue &&
         !replyObject.isFromMe &&
         candidateProfileDataNodeObj?.id &&
-        !isOutreachCandidate
+        (!isOutreachCandidate || isChatSimulationEnabled())
       ) {
         try {
           const workspaceId =

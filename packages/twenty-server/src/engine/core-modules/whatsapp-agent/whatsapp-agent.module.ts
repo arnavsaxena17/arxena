@@ -14,6 +14,8 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
 import { AiModelsModule } from 'src/engine/metadata-modules/ai/ai-models/ai-models.module';
 
 import { AgentMessageLogService } from './agent-message-log.service';
+import { WhatsappLeadEntity } from './entities/whatsapp-lead.entity';
+import { WhatsappLeadMessageEntity } from './entities/whatsapp-lead-message.entity';
 import { WhatsappAgentController } from './whatsapp-agent.controller';
 import { DeliverWhatsappTurnJob } from './jobs/deliver-whatsapp-turn.job';
 import { ResumeWhatsappAgentAutomationJob } from './jobs/resume-whatsapp-agent-automation.job';
@@ -25,6 +27,7 @@ import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
 import { WhatsappPhoneBindingResolver } from './whatsapp-phone-binding.resolver';
 import { WhatsappPhoneBindingService } from './whatsapp-phone-binding.service';
 import { WhatsappLeadIntakeService } from './whatsapp-lead-intake.service';
+import { WhatsappLaneIdentityService } from './whatsapp-lane-identity.service';
 
 @Module({
   imports: [
@@ -36,7 +39,12 @@ import { WhatsappLeadIntakeService } from './whatsapp-lead-intake.service';
     MeteredLlmModule,
     TokenModule,
     WorkspaceCacheStorageModule,
-    TypeOrmModule.forFeature([UserWorkspaceEntity, WorkspaceEntity]),
+    TypeOrmModule.forFeature([
+      UserWorkspaceEntity,
+      WorkspaceEntity,
+      WhatsappLeadEntity,
+      WhatsappLeadMessageEntity,
+    ]),
   ],
   providers: [
     JwtAuthGuard,
@@ -47,6 +55,7 @@ import { WhatsappLeadIntakeService } from './whatsapp-lead-intake.service';
     WhatsappAgentService,
     WhatsappPhoneBindingService,
     WhatsappLeadIntakeService,
+    WhatsappLaneIdentityService,
     WhatsappPhoneBindingResolver,
     DeliverWhatsappTurnJob,
     WhatsappAgentAutomationListener,
@@ -59,6 +68,8 @@ import { WhatsappLeadIntakeService } from './whatsapp-lead-intake.service';
     WhatsappAgentRouterService,
     AgentMessageLogService,
     WhatsappAgentMediaService,
+    WhatsappLeadIntakeService,
+    WhatsappLaneIdentityService,
   ],
 })
 export class WhatsappAgentModule {}

@@ -65,6 +65,21 @@ export class ToolCallingAgents {
         apiToken: string,
       ) => this.shareJD(inputs, candidate, candidateJob, chatControl, apiToken),
 
+      send_document: (
+        inputs: { attachmentId?: string; name?: string; caption?: string },
+        candidate: CandidateNode,
+        candidateJob: Project,
+        chatControl: ChatControlsObjType,
+        apiToken: string,
+      ) =>
+        this.sendDocument(
+          inputs,
+          candidate,
+          candidateJob,
+          chatControl,
+          apiToken,
+        ),
+
       update_candidate_profile: (
         inputs: any,
         candidate: CandidateNode,
@@ -345,6 +360,32 @@ export class ToolCallingAgents {
       console.log('Error in shareJD:', error);
 
       return 'Could not share the JD. Tell the recruiter it failed.';
+    }
+  }
+
+  async sendDocument(
+    inputs: { attachmentId?: string; name?: string; caption?: string },
+    candidate: CandidateNode,
+    candidateJob: Project,
+    chatControl: ChatControlsObjType,
+    apiToken: string,
+  ) {
+    try {
+      return await new ToolCallsProcessing(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+        this.workspaceMemberUnipileService,
+      ).sendDocumentToCandidate(
+        inputs,
+        candidate,
+        candidateJob,
+        chatControl,
+        apiToken,
+      );
+    } catch (error) {
+      console.log('Error in sendDocument:', error);
+
+      return 'Could not send the document. Tell the recruiter it failed.';
     }
   }
 

@@ -21,6 +21,8 @@ import {
 } from 'twenty-shared';
 import { v4 as uuidv4 } from 'uuid';
 import { WorkspaceMemberArxService } from '../workspace-member-arx.service';
+import { capSimulationDelay, isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { CandidateEngagementDataUpdateService } from './candidate-engagement-data-update.service';
 import { EngagedCandidateJobData } from './engaged-candidate-processor.job';
 import { FilterCandidates } from './filter-candidates';
@@ -55,6 +57,8 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
         timestamp: Date.now(),
         messageId,
         isIncomingMessage,
+        simulation: isChatSimulationEnabled(),
+        phone: getChatSimulationPhone(),
         ...(slidingWindowDelayMinutes != null && { slidingWindowDelayMinutes }),
       };
 
@@ -97,6 +101,8 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
         apiToken,
         chatControlType,
         isIncomingMessage,
+        simulation: isChatSimulationEnabled(),
+        phone: getChatSimulationPhone(),
         ...(slidingWindowDelayMinutes != null && { slidingWindowDelayMinutes }),
       };
       console.log(`🔄 QUEUEING CANDIDATE FOR ENGAGEMENT: ${candidateId}`);
@@ -108,7 +114,9 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
         {
           priority: 1,
           id: `engaged-candidate-interim-${candidateId}-${chatControlType}`,
-          ...(delayMs != null && delayMs > 0 ? { delay: delayMs } : {}),
+          ...(delayMs != null && delayMs > 0
+            ? { delay: capSimulationDelay(delayMs) }
+            : {}),
         },
       );
 
@@ -229,7 +237,12 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
             new Date(b.node.createdAt).getTime() -
             new Date(a.node.createdAt).getTime(),
         );
-        mostRecentMessageObj = messagesList[0]?.node.messageObj;
+        // A row's messageObj is normally the chat history array, but a
+        // non-chat row (e.g. a recorded email/calendar event) can be the most
+        // recent one; fall back to the newest row that actually holds history.
+        mostRecentMessageObj = messagesList.find((edge) =>
+          Array.isArray(edge?.node?.messageObj),
+        )?.node.messageObj;
       } else {
         mostRecentMessageObj = candidateProfileDataNodeObj?.chatMessages.edges[0]?.node.messageObj;
       }

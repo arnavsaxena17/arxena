@@ -19,6 +19,7 @@ import {
 } from 'twenty-shared';
 
 import { ChatControls } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/chat-controls';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import {
@@ -560,6 +561,48 @@ export class FacebookWhatsappChatApi {
       responseType: 'json' as ResponseType,
     };
 
+    const filePath = `${process.cwd()}/${sendTemplateMessageObj.filename}`;
+
+    // The lab has no Meta media to fetch: write a minimal valid PDF so the
+    // upload + attachment creation below still runs.
+    if (isChatSimulationEnabled()) {
+      fs.writeFileSync(
+        filePath,
+        '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+      );
+
+      const uploaded = await new AttachmentProcessingService(
+        this.staticGraphQLService,
+      ).uploadAttachmentFile(
+        filePath,
+        apiToken,
+        sendTemplateMessageObj.filename,
+      );
+
+      if (uploaded?.fileId) {
+        await new AttachmentProcessingService(
+          this.staticGraphQLService,
+        ).createAttachmentFromUploadedFile(
+          {
+            input: {
+              name: sendTemplateMessageObj.filename,
+              file: [
+                {
+                  fileId: uploaded.fileId,
+                  label: sendTemplateMessageObj.filename,
+                },
+              ],
+              fileCategory: 'TEXT_DOCUMENT',
+              targetCandidateId: candidateProfileData.id,
+            },
+          },
+          apiToken,
+        );
+      }
+
+      return;
+    }
+
     const response = await axios.request(getDocumentConfig);
     const downloadConfig = {
       ...getDocumentConfig,
@@ -568,7 +611,6 @@ export class FacebookWhatsappChatApi {
     };
 
     const fileDownloadResponse = await axios.request(downloadConfig);
-    const filePath = `${process.cwd()}/${sendTemplateMessageObj.filename}`;
     const writeStream = fs.createWriteStream(filePath);
 
     fileDownloadResponse.data.pipe(writeStream);

@@ -41,11 +41,13 @@ export class ClientLaneInboundService {
     phoneNumberId,
     projectId,
     workspaceId,
+    scanAllWorkspaces,
   }: {
     phoneNumber?: string | null;
     phoneNumberId?: string | null;
     projectId?: string | null;
     workspaceId?: string | null;
+    scanAllWorkspaces?: boolean;
   }): Promise<boolean> {
     const digits = (phoneNumber ?? '').replace(/\D/g, '');
 
@@ -57,10 +59,12 @@ export class ClientLaneInboundService {
 
     const workspaceIds = workspaceId
       ? [workspaceId]
-      : await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
-        phoneNumberId,
-        phoneNumber,
-      });
+      : scanAllWorkspaces
+        ? await this.workspaceQueryService.getWorkspaces()
+        : await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
+          phoneNumberId,
+          phoneNumber,
+        });
 
     if (workspaceIds.length === 0) {
       return false;

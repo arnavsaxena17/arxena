@@ -15,6 +15,27 @@ export type ChatMessagesForTable = {
   } | null> | null;
 } | null;
 
+// Internal prompts the main agent hands the candidate lane; stored as
+// candidateMessage rows but never sent to the candidate.
+const AGENT_INSTRUCTION_CONTROL_KEYWORDS = new Set([
+  'startChat',
+  'startVideoInterviewChat',
+  'startMeetingSchedulingChat',
+  'firstInterviewReminder',
+  'secondInterviewReminder',
+]);
+
+export const isAgentInstructionMessage = (
+  message?: string | null,
+): boolean => {
+  const trimmed = message?.trim() ?? '';
+
+  return (
+    trimmed.startsWith('[Arxena]') ||
+    AGENT_INSTRUCTION_CONTROL_KEYWORDS.has(trimmed)
+  );
+};
+
 type ChatTurn = {
   role: string;
   content: string;
@@ -68,7 +89,12 @@ const resolveOutboundSenderLabel = (
 const resolveSenderLabel = (
   name?: string | null,
   outboundSenderFirstName?: string | null,
+  message?: string | null,
 ): string => {
+  if (isAgentInstructionMessage(message)) {
+    return 'Agent instruction';
+  }
+
   if (name === 'candidateMessage') {
     return 'Candidate';
   }
@@ -151,6 +177,7 @@ export const formatMessagesExchanged = (
       const sender = resolveSenderLabel(
         node.name,
         options?.outboundSenderFirstName,
+        node.message,
       );
 
       return timestamp
@@ -177,7 +204,9 @@ export const resolveLastInboundChat = (
 
   const flattened = flattenChatMessageNodes(nodes).filter(
     (node) =>
-      isNonEmptyString(node.message) && node.name === 'candidateMessage',
+      isNonEmptyString(node.message) &&
+      node.name === 'candidateMessage' &&
+      !isAgentInstructionMessage(node.message),
   );
 
   if (flattened.length === 0) {

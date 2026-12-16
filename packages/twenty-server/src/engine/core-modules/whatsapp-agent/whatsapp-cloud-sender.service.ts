@@ -10,7 +10,7 @@ import {
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import { stripRecordReferences } from 'src/engine/core-modules/whatsapp-agent/utils/whatsapp-agent-reply.util';
-import { getWhatsappSimulationRunId } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 
 const MAX_WHATSAPP_TEXT_LENGTH = 4000;
 const MEDIA_UPLOAD_TIMEOUT_MS = 60_000;
@@ -100,12 +100,11 @@ export class WhatsappCloudSenderService {
       return [];
     }
 
-    const simulationRunId = getWhatsappSimulationRunId();
-    if (simulationRunId) {
+    if (isChatSimulationEnabled()) {
       return chunkWhatsappText(
         stripRecordReferences(body),
         MAX_WHATSAPP_TEXT_LENGTH,
-      ).map((text) => ({ text, messageId: `lab_${simulationRunId}_${randomUUID()}` }));
+      ).map((text) => ({ text, messageId: `sim_${randomUUID()}` }));
     }
 
     if (!this.isConfigured()) {
@@ -223,9 +222,8 @@ export class WhatsappCloudSenderService {
       return null;
     }
 
-    const simulationRunId = getWhatsappSimulationRunId();
-    if (simulationRunId) {
-      return { messageId: `lab_${simulationRunId}_${randomUUID()}` };
+    if (isChatSimulationEnabled()) {
+      return { messageId: `sim_${randomUUID()}` };
     }
 
     if (!this.isConfigured()) {
@@ -305,9 +303,8 @@ export class WhatsappCloudSenderService {
       return null;
     }
 
-    const simulationRunId = getWhatsappSimulationRunId();
-    if (simulationRunId) {
-      return { messageId: `lab_${simulationRunId}_${randomUUID()}` };
+    if (isChatSimulationEnabled()) {
+      return { messageId: `sim_${randomUUID()}` };
     }
 
     if (!this.isConfigured()) {

@@ -12,6 +12,7 @@ import {
 import { z } from 'zod';
 
 import { ClientOutboundService } from 'src/engine/core-modules/client-agent/services/client-outbound.service';
+import { DocumentSharingService } from 'src/engine/core-modules/recruiter-agent/services/document-sharing.service';
 import {
   CANDIDATE_CHAT_STAGE_ALIASES,
   CandidateLaneService,
@@ -55,6 +56,79 @@ const shareShortlistToClientSchema = z.object({
 const getClientProjectStateSchema = z.object({
   projectId: z.string().uuid(),
   clientContactId: z.string().uuid(),
+});
+
+const shareDocumentSchema = z.object({
+  fileId: z
+    .string()
+    .min(1)
+    .describe('The AgentChat fileId of the document to share'),
+  name: z.string().min(1).describe('Document name, e.g. "Offer Letter"'),
+  fileCategory: z
+    .enum([
+      'TEXT_DOCUMENT',
+      'SPREADSHEET',
+      'PRESENTATION',
+      'IMAGE',
+      'AUDIO',
+      'VIDEO',
+      'ARCHIVE',
+      'OTHER',
+    ])
+    .optional(),
+  candidateId: z.string().uuid().optional(),
+  projectId: z.string().uuid().optional(),
+  clientContactId: z.string().uuid().optional(),
+  personId: z.string().uuid().optional(),
+  sendTo: z
+    .enum(['candidate', 'client', 'none'])
+    .describe(
+      'candidate: send to the candidate through the candidate lane. client: send to the client through the client lane. none: only tag it for later retrieval.',
+    ),
+  caption: z.string().optional(),
+});
+
+const listDocumentsSchema = z.object({
+  candidateId: z.string().uuid().optional(),
+  projectId: z.string().uuid().optional(),
+  clientContactId: z.string().uuid().optional(),
+});
+
+const recordCandidateStageSchema = z.object({
+  candidateId: z.string().uuid(),
+  stage: z
+    .enum(['screening', 'interview', 'offer', 'joining'])
+    .describe('The process stage to record data for'),
+  data: z
+    .record(z.string(), z.unknown())
+    .describe('Stage data, e.g. offer terms, joining date, signed copy'),
+});
+
+const notifyRecruiterSchema = z.object({
+  text: z
+    .string()
+    .min(1)
+    .describe('One short line to send the recruiter on WhatsApp'),
+  projectId: z
+    .string()
+    .uuid()
+    .optional()
+    .describe('Project thread to send on; omit for the desk thread'),
+});
+
+const readAttachmentTextSchema = z.object({
+  fileId: z
+    .string()
+    .min(1)
+    .describe('The AgentChat fileId from the "[Attached file: ... fileId=...]" line'),
+  fileName: z
+    .string()
+    .optional()
+    .describe('The file name, used to pick the extractor (pdf, docx, txt, md)'),
+});
+
+const closePositionSchema = z.object({
+  projectId: z.string().uuid().describe('The project to close'),
 });
 
 const focusProjectSchema = z.object({
@@ -266,6 +340,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     private readonly hiringPlanService: HiringPlanService,
     private readonly screeningPlanService: ScreeningPlanService,
     private readonly clientOutboundService: ClientOutboundService,
+    private readonly documentSharingService: DocumentSharingService,
   ) {}
 
   generateRecruiterAgentTools(context: ToolProviderContext): ToolSet {
@@ -827,7 +902,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       share_shortlist_to_client: {
         description:
-          'Share approved candidates with a client: writes CV Sent rows for the shortlist, then sends the client-safe summary on WhatsApp and asks for feedback.',
+          'Share approved candidates with a client: marks them as shared on the candidate row, then sends the client-safe summary on WhatsApp and asks for feedback.',
         inputSchema: shareShortlistToClientSchema,
         execute: async (
           input: z.infer<typeof shareShortlistToClientSchema>,
@@ -853,6 +928,225 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
             };
           } catch (error) {
             return failure('share_shortlist_to_client failed', error);
+          }
+        },
+      },
+      share_document: {
+        description:
+          'Tag a document (offer letter, CV, JD, salary slip, etc.) to a candidate, project and/or client contact so it can be retrieved later, and optionally send it through the candidate lane or the client lane. The recruiter agent never messages a candidate or client directly: sending is delegated to the lane.',
+        inputSchema: shareDocumentSchema,
+        execute: async (input: z.infer<typeof shareDocumentSchema>) => {
+          try {
+            const tagged = await this.documentSharingService.tagDocument({
+              workspaceId: context.workspaceId,
+              userId: context.userId,
+              fileId: input.fileId,
+              name: input.name,
+              fileCategory: input.fileCategory,
+              target: {
+                candidateId: input.candidateId,
+                projectId: input.projectId,
+                clientContactId: input.clientContactId,
+                personId: input.personId,
+              },
+            });
+
+            if (!tagged) {
+              return failure('Could not store the document');
+            }
+
+            if (input.sendTo === 'candidate') {
+              if (!input.candidateId) {
+                return failure('candidateId is required to send to a candidate');
+              }
+
+              const { turnId } =
+                await this.documentSharingService.sendDocumentToCandidate({
+                  workspaceId: context.workspaceId,
+                  userId: context.userId,
+                  candidateId: input.candidateId,
+                  attachmentId: tagged.attachmentId,
+                  name: tagged.name,
+                  caption: input.caption,
+                });
+
+              return {
+                success: true,
+                message: `Document "${tagged.name}" tagged and queued for the candidate lane.`,
+                result: { ...tagged, turnId },
+              };
+            }
+
+            if (input.sendTo === 'client') {
+              if (!input.clientContactId) {
+                return failure('clientContactId is required to send to a client');
+              }
+
+              const result =
+                await this.documentSharingService.sendDocumentToClient({
+                  workspaceId: context.workspaceId,
+                  projectId: input.projectId ?? null,
+                  clientContactId: input.clientContactId,
+                  attachmentId: tagged.attachmentId,
+                  fileId: tagged.fileId,
+                  caption: input.caption,
+                });
+
+              if (!result.sent) {
+                return failure(result.reason);
+              }
+
+              return {
+                success: true,
+                message: `Document "${tagged.name}" tagged and sent to the client.`,
+                result: tagged,
+              };
+            }
+
+            return {
+              success: true,
+              message: `Document "${tagged.name}" tagged for later retrieval.`,
+              result: tagged,
+            };
+          } catch (error) {
+            return failure('share_document failed', error);
+          }
+        },
+      },
+      list_documents: {
+        description:
+          'List documents tagged to a candidate, project or client contact, newest first.',
+        inputSchema: listDocumentsSchema,
+        execute: async (input: z.infer<typeof listDocumentsSchema>) => {
+          try {
+            const documents = await this.documentSharingService.listDocuments({
+              workspaceId: context.workspaceId,
+              userId: context.userId,
+              target: {
+                candidateId: input.candidateId,
+                projectId: input.projectId,
+                clientContactId: input.clientContactId,
+              },
+            });
+
+            return {
+              success: true,
+              message: `${documents.length} document(s) found.`,
+              result: documents,
+            };
+          } catch (error) {
+            return failure('list_documents failed', error);
+          }
+        },
+      },
+      record_candidate_stage: {
+        description:
+          'Record process-stage data on a candidate (screening, interview, offer, joining) as a JSON object, e.g. offer terms, signed copy, joining date.',
+        inputSchema: recordCandidateStageSchema,
+        execute: async (input: z.infer<typeof recordCandidateStageSchema>) => {
+          try {
+            const ok = await this.documentSharingService.recordCandidateStage({
+              workspaceId: context.workspaceId,
+              userId: context.userId,
+              candidateId: input.candidateId,
+              stage: input.stage,
+              data: input.data,
+            });
+
+            if (!ok) {
+              return failure('Could not record the stage data');
+            }
+
+            return {
+              success: true,
+              message: `Recorded ${input.stage} data for the candidate.`,
+              result: { candidateId: input.candidateId, stage: input.stage },
+            };
+          } catch (error) {
+            return failure('record_candidate_stage failed', error);
+          }
+        },
+      },
+      notify_recruiter: {
+        description:
+          'Send the recruiter one short WhatsApp line on the project thread (or the desk thread when no projectId is given). Use it to pre-inform about a scheduled wake-up and to report back from one.',
+        inputSchema: notifyRecruiterSchema,
+        execute: async (input: z.infer<typeof notifyRecruiterSchema>) => {
+          if (!context.userWorkspaceId) {
+            return failure('notify_recruiter needs a recruiter context');
+          }
+
+          try {
+            const result = await this.whatsappAgentService.notifyRecruiter({
+              workspaceId: context.workspaceId,
+              userWorkspaceId: context.userWorkspaceId,
+              projectId: input.projectId ?? null,
+              text: input.text,
+            });
+
+            if (!result.sent) {
+              return failure(result.reason ?? 'Could not send the message');
+            }
+
+            return {
+              success: true,
+              message: 'Sent the recruiter a WhatsApp message.',
+              result: { threadId: result.threadId },
+            };
+          } catch (error) {
+            return failure('notify_recruiter failed', error);
+          }
+        },
+      },
+      read_attachment_text: {
+        description:
+          'Extract the text of a file the recruiter sent (PDF, DOCX, TXT, MD). Use it instead of hunting for a JD parser or a browser.',
+        inputSchema: readAttachmentTextSchema,
+        execute: async (input: z.infer<typeof readAttachmentTextSchema>) => {
+          try {
+            const result = await this.documentSharingService.readAttachmentText({
+              workspaceId: context.workspaceId,
+              fileId: input.fileId,
+              fileName: input.fileName,
+            });
+
+            if (!result) {
+              return failure('File not found');
+            }
+
+            return {
+              success: true,
+              message: `Extracted ${result.text.length} characters from ${result.fileName}.`,
+              result,
+            };
+          } catch (error) {
+            return failure('read_attachment_text failed', error);
+          }
+        },
+      },
+      close_position: {
+        description:
+          'Close a position once the candidate has joined: marks the project inactive so it stops appearing as open.',
+        inputSchema: closePositionSchema,
+        execute: async (input: z.infer<typeof closePositionSchema>) => {
+          try {
+            const ok = await this.documentSharingService.closePosition({
+              workspaceId: context.workspaceId,
+              userId: context.userId,
+              projectId: input.projectId,
+            });
+
+            if (!ok) {
+              return failure('Could not close the position');
+            }
+
+            return {
+              success: true,
+              message: 'Position closed.',
+              result: { projectId: input.projectId },
+            };
+          } catch (error) {
+            return failure('close_position failed', error);
           }
         },
       },

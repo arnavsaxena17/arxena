@@ -4,6 +4,7 @@ import axios from 'axios';
 import OpenAI from 'openai';
 
 import { DEFAULT_WHATSAPP_GRAPH_VERSION } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { FileAiChatService } from 'src/engine/core-modules/file/file-ai-chat/services/file-ai-chat.service';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { type AiChatFileAttachment } from 'src/engine/metadata-modules/ai/ai-chat/types/ai-chat-file-attachment.type';
@@ -48,6 +49,17 @@ export class WhatsappAgentMediaService {
   async downloadMedia(
     mediaId: string,
   ): Promise<DownloadedWhatsappMedia | null> {
+    // The lab has no Meta media to fetch: a document sent in simulation is
+    // represented by a minimal valid PDF so the attachment pipeline still runs.
+    if (isChatSimulationEnabled()) {
+      return {
+        buffer: Buffer.from(
+          '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+        ),
+        mimeType: 'application/pdf',
+      };
+    }
+
     if (!this.isConfigured()) {
       this.logger.warn(
         'WhatsApp media download skipped: agent number is not configured',

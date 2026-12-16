@@ -29,12 +29,16 @@ describe('skill library', () => {
   it('should expose every skill that has front matter by name', () => {
     expect(listRoutedSkillNames().sort()).toEqual([
       'ai-filter-enrich',
+      'candidate-documents',
       'dashboard-building',
       'data-manipulation',
+      'documents',
       'hiring-funnel',
       'metadata-building',
+      'offer-letters',
       'org-structure-insights',
       'outreach',
+      'recruiting-lifecycle',
       'setup',
       'sourcing',
       'spreadsheet-import',
@@ -211,7 +215,14 @@ describe('skill front matter and playbooks', () => {
   });
 
   it('should auto-register playbook files with front matter', () => {
-    expect(listPlaybookNames()).toEqual(['hiring-funnel', 'validate-profiles']);
+    expect(listPlaybookNames()).toEqual([
+      'candidate-documents',
+      'documents',
+      'hiring-funnel',
+      'offer-letters',
+      'recruiting-lifecycle',
+      'validate-profiles',
+    ]);
     expect(listRoutedSkillNames()).toContain('validate-profiles');
     expect(listRoutedSkillNames()).not.toContain('find-people-by-company');
   });

@@ -49,6 +49,7 @@ const PLAYBOOK_FILES = [
   'lane-video-interview.md',
   'lane-screening-chase.md',
   'lane-reschedule.md',
+  'lane-offer.md',
 ] as const;
 
 let cachedPlaybooks: Playbook[] | null = null;

@@ -22,11 +22,11 @@ Work back from the hires to how many candidates each stage needs. The plan sets 
 
 ## When
 
-- **At intake**, once the requirement is clear enough to judge the role (title, seniority, location, industry, reporting line). A message with several requirements is several projects: one plan each, then sequence the waves by location difficulty.
+- **At intake**, once the requirement is clear enough to judge the role (title, seniority, location, industry, reporting line). Several requirements are several projects: one plan each, then sequence the waves by location difficulty.
 - **When a requirement changes**: re-plan with the new rates and say what changed.
-- **When checking progress** ("are we on track", a scheduled check): `get_hiring_plan_progress`.
+- **When checking progress** ("are we on track"): `get_hiring_plan_progress`.
 
-**Not for a stated count.** "Get me 3 engineers", "find 5 developers" is a sourcing request with its target already given: source those 3 and return them. A funnel plan and a wave proposal answer a question the recruiter did not ask, and asking "shall I start a wave?" before doing the work stalls a request that was already clear. Plan a funnel only when the recruiter asks how many to source, or when the role has no count and needs one.
+**Not for a stated count.** "Get me 3 engineers" is a sourcing request with its target already given: source those 3 and return them. Plan a funnel only when the recruiter asks how many to source, or when the role has no count and needs one.
 
 ## Flow
 
@@ -53,16 +53,16 @@ Work back from the hires to how many candidates each stage needs. The plan sets 
 
 Apply each that fits, and write it as an assumption.
 
-- **Location.** Metro or the candidate's home region: baseline. Tier-2 city: interested −5 to −10 points. Small town or remote plant site: interested **20–30%** at best, joins −10 points. Location is usually the biggest filter.
-- **Relocation needed** for most of the pool: interested −5 points; joins 65–70% (counter-offers, family).
-- **Seniority.** Head-of-function / plant head / CXO: fewer people, more careful. Approached 60–65%, shortlisted 30–40%, final rounds 30–40%.
-- **Niche industry or process** (e.g. kiln-based ceramics, specific chemistry, a regulated plant): approached 60–65%; the longlist is small, so map from adjacent industries too and say which.
-- **Wide reporting span** (several functions report in): shortlisted −5 points; few people have run all of them.
-- **Strong employer brand, or a clear step up** for the candidate: interested +5 points.
+- **Location.** Metro or home region: baseline. Tier-2 city: interested −5 to −10 points. Small town or remote plant site: interested **20–30%** at best, joins −10 points. Location is usually the biggest filter.
+- **Relocation needed** for most of the pool: interested −5 points; joins 65–70%.
+- **Seniority.** Head-of-function / plant head / CXO: approached 60–65%, shortlisted 30–40%, final rounds 30–40%.
+- **Niche industry or process** (kiln-based ceramics, specific chemistry, a regulated plant): approached 60–65%; map from adjacent industries too and say which.
+- **Wide reporting span**: shortlisted −5 points.
+- **Strong employer brand, or a clear step up**: interested +5 points.
 - **Below-market salary or a tight band**: shortlisted −10 points.
-- **Very junior or high-volume role**: interested 40–50%, shortlisted 45–55%. A headcount of 10 or more is this case: plan it as one population, not N single hires.
+- **Very junior or high-volume role**: interested 40–50%, shortlisted 45–55%. A headcount of 10 or more is one population, not N single hires.
 
-A senior plant role in a small town (for example a Head of Operations at a ceramics plant) lands near: approached ~65%, interested ~25–30%, shortlisted ~35–40%, presented ~65–70%, final rounds ~35–40%, offers ~50%, joins ~70%. For one hire `plan_hiring_funnel` gives roughly 130–220 mapped, 86–144 approached, 26–36 interested, 11–13 shortlisted, 8–9 presented, 3 in final rounds and 2 offers. The low end assumes the better rate at every stage, so plan sourcing towards the middle.
+A senior plant role in a small town lands near: approached ~65%, interested ~25–30%, shortlisted ~35–40%, presented ~65–70%, final rounds ~35–40%, offers ~50%, joins ~70%. For one hire `plan_hiring_funnel` gives roughly 130–220 mapped, 86–144 approached, 26–36 interested, 11–13 shortlisted, 8–9 presented, 3 in final rounds and 2 offers. Plan towards the middle.
 
 ## Sourcing in waves
 
@@ -74,6 +74,14 @@ Do not propose sourcing the whole longlist at once.
 4. Schedule the check as a task (`create_one_task`, due in 5–7 days, target the project) so you are woken to do it.
 
 Sourcing costs money: always ask the recruiter before a wave.
+
+## Scheduled wake-ups
+
+A task you create for yourself wakes you with a `Scheduled task:` line.
+
+- **Pre-inform** in the same turn: one line to the recruiter ("I'll check the wave at <time> — I'll report back here.").
+- **On wake: do → report → close.** Do the work, send one short report, then `update_one_task` to DONE. To run again, set a new `dueAt` instead of leaving it open.
+- **Never re-run a DONE task**, and send one message per wake. Blocked: `ask_question` and leave the task open with a note.
 
 ## Reading progress
 
@@ -100,7 +108,7 @@ The deliverable is a ranked list posted in chat: no shortlist object, no shortli
 
 ## When fitment moves
 
-The pool is not static. Candidates answer, send a CV, go quiet, decline, or turn out to be out of band. Each of those changes fitment, and the server re-scores on its own: a CV landing re-scores at the `cv` stage, a screening answer re-scores at the `conversation` stage, and a terminal status (declined, salary out of range, refuses to relocate, opted out, wrong contact) fails the candidate outright. You are told each time as a news line on the project thread.
+The pool is not static. The server re-scores on its own: a CV landing at the `cv` stage, a screening answer at the `conversation` stage, and a terminal status (declined, salary out of range, refuses to relocate, opted out, wrong contact) fails the candidate outright. You are told each time as a news line on the project thread.
 
 **What to do with a fitment change:**
 
@@ -113,6 +121,6 @@ The pool is not static. Candidates answer, send a CV, go quiet, decline, or turn
 
 ## When the requirement changes
 
-- **Looser** (wider location, higher salary, fewer must-haves): raise the affected rates, re-plan, and say which earlier rejects (e.g. "Won't Relocate", "Salary Out of Range") are worth a second look.
+- **Looser** (wider location, higher salary, fewer must-haves): raise the affected rates, re-plan, and say which earlier rejects are worth a second look.
 - **Tighter**: lower the rates, re-plan, and say how many current candidates no longer fit.
-- **Either way**, save the instruction on the project (dated line in `specificCriteria`) and re-plan with `plan_hiring_funnel` (`agreed: false`), then confirm with the recruiter.
+- **Either way**, save the instruction on the project (dated line in `specificCriteria`) and re-plan with `plan_hiring_funnel` (`agreed: false`), then confirm.

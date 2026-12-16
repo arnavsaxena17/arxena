@@ -64,6 +64,46 @@ describe('execute_tool toModelOutput', () => {
     });
   });
 
+  it('surfaces code_interpreter top-level files and stdout', async () => {
+    const tool = buildTool(jest.fn());
+    const output = {
+      success: true,
+      message: 'Code executed successfully',
+      stdout: 'done',
+      files: [
+        {
+          fileId: 'file-1',
+          filename: 'offer.pdf',
+          mimeType: 'application/pdf',
+        },
+      ],
+    };
+
+    const modelOutput = await tool.toModelOutput!({
+      output: output as never,
+    });
+
+    expect(modelOutput).toEqual({
+      type: 'content',
+      value: [
+        { type: 'text', text: 'Code executed successfully' },
+        { type: 'text', text: 'done' },
+        {
+          type: 'text',
+          text: JSON.stringify({
+            files: [
+              {
+                fileId: 'file-1',
+                filename: 'offer.pdf',
+                mimeType: 'application/pdf',
+              },
+            ],
+          }),
+        },
+      ],
+    });
+  });
+
   it('keeps the summary and result for a ToolOutput', async () => {
     const tool = buildTool(jest.fn());
     const output = {

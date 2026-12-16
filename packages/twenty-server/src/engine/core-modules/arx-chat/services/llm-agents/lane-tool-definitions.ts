@@ -11,6 +11,33 @@ export const LANE_TOOL_DEFINITIONS = {
       description: 'Share the candidate JD',
     },
   },
+  send_document: {
+    type: 'function',
+    function: {
+      name: 'send_document',
+      description:
+        'Send a document (offer letter, joining letter, etc.) to the candidate on their channel. Pass the attachmentId the recruiter gave you, or a name to find the latest matching attachment tagged to this candidate.',
+      parameters: {
+        type: 'object',
+        properties: {
+          attachmentId: {
+            type: 'string',
+            description:
+              'The attachment id the recruiter asked you to send, if given',
+          },
+          name: {
+            type: 'string',
+            description:
+              'Optional document name to match when no attachmentId is given',
+          },
+          caption: {
+            type: 'string',
+            description: 'Optional short caption to send with the document',
+          },
+        },
+      },
+    },
+  },
   update_candidate_profile: {
     type: 'function',
     function: {
@@ -203,6 +230,7 @@ export type LaneToolName = keyof typeof LANE_TOOL_DEFINITIONS;
 export const LANE_STAGE_TOOLS: Record<string, LaneToolName[]> = {
   startChat: [
     'share_jd',
+    'send_document',
     'update_candidate_profile',
     'update_answer',
     'record_screening_answer',
@@ -213,6 +241,7 @@ export const LANE_STAGE_TOOLS: Record<string, LaneToolName[]> = {
   ],
   startMeetingSchedulingChat: [
     'schedule_meeting',
+    'send_document',
     'update_answer',
     'escalate_to_recruiter',
     'share_interview_link',

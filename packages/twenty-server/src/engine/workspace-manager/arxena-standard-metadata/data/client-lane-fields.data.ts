@@ -32,7 +32,7 @@ export const PROJECT_STATUS_OPTIONS = [
   selectOption('FILLED', 'Filled', 'turquoise', 4),
 ];
 
-export const CV_SENT_CLIENT_DECISION_OPTIONS = [
+export const CLIENT_DECISION_OPTIONS = [
   selectOption('PENDING', 'Pending', 'gray', 0),
   selectOption('SHORTLISTED', 'Shortlisted', 'green', 1),
   selectOption('INTERVIEW', 'Interview', 'blue', 2),
@@ -187,7 +187,94 @@ export const getClientLaneFieldsData = (
     },
   },
 
-  // cvSent — client-facing presentation
+  // candidate — client-facing presentation, kept on the candidate row so the
+  // client lane never needs the optional Shortlist Presentation objects
+  {
+    objectName: 'candidate',
+    field: {
+      description: 'When the candidate was shared with the client',
+      icon: 'IconClock',
+      label: 'Shared At',
+      name: 'sharedAt',
+      objectMetadataId: objectsNameIdMap.candidate,
+      type: 'DATE_TIME',
+    },
+  },
+  {
+    objectName: 'candidate',
+    field: {
+      description: 'Feedback the client gave on this candidate',
+      icon: 'IconMessage',
+      label: 'Client Feedback',
+      name: 'clientFeedback',
+      objectMetadataId: objectsNameIdMap.candidate,
+      type: 'TEXT',
+    },
+  },
+  {
+    objectName: 'candidate',
+    field: {
+      description: 'What the client decided about this candidate',
+      icon: 'IconCheck',
+      label: 'Client Decision',
+      name: 'clientDecision',
+      objectMetadataId: objectsNameIdMap.candidate,
+      type: 'SELECT',
+      options: CLIENT_DECISION_OPTIONS,
+    },
+  },
+
+  // candidate — process stage data, one JSON object per stage so the lanes
+  // never have to overload otherFields
+  {
+    objectName: 'candidate',
+    field: {
+      description: 'Screening stage data: questions, answers, scores, outcome',
+      icon: 'IconClipboardCheck',
+      label: 'Screening',
+      name: 'screening',
+      objectMetadataId: objectsNameIdMap.candidate,
+      type: 'RAW_JSON',
+    },
+  },
+  {
+    objectName: 'candidate',
+    field: {
+      description:
+        'Interview stage data: rounds, panel members, slots, reminders, feedback',
+      icon: 'IconCalendarEvent',
+      label: 'Interview',
+      name: 'interview',
+      objectMetadataId: objectsNameIdMap.candidate,
+      type: 'RAW_JSON',
+    },
+  },
+  {
+    objectName: 'candidate',
+    field: {
+      description:
+        'Offer stage data: budget, negotiation, supporting documents, offer letter, signed copy, joining date',
+      icon: 'IconFileCheck',
+      label: 'Offer',
+      name: 'offer',
+      objectMetadataId: objectsNameIdMap.candidate,
+      type: 'RAW_JSON',
+    },
+  },
+  {
+    objectName: 'candidate',
+    field: {
+      description: 'Joining stage data: joining date, reminders, joined status',
+      icon: 'IconUserCheck',
+      label: 'Joining',
+      name: 'joining',
+      objectMetadataId: objectsNameIdMap.candidate,
+      type: 'RAW_JSON',
+    },
+  },
+
+  // cvSent — kept for the optional Shortlist Presentation app manifest only;
+  // filtered out of Arxena Standard
   {
     objectName: 'cvSent',
     field: {
@@ -219,8 +306,7 @@ export const getClientLaneFieldsData = (
       name: 'clientDecision',
       objectMetadataId: objectsNameIdMap.cvSent,
       type: 'SELECT',
-      options: CV_SENT_CLIENT_DECISION_OPTIONS,
+      options: CLIENT_DECISION_OPTIONS,
     },
   },
-
 ];

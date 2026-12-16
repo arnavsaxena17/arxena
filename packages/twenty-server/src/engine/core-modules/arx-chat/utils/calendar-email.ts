@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationRecorder } from 'src/engine/core-modules/arx-chat/utils/chat-simulation-recorder.util';
 import { GoogleCalendarService } from 'src/engine/core-modules/calendar-events/google-calendar.service';
 import { CalendarEventType } from 'src/engine/core-modules/calendar-events/services/calendar-data-objects-types';
 
@@ -13,6 +15,23 @@ export class CalendarEmailService {
     calendarEventData: CalendarEventType,
     apiToken: string,
   ) {
+    if (isChatSimulationEnabled()) {
+      await getChatSimulationRecorder()?.recordCalendar({
+        token: apiToken,
+        summary: calendarEventData.summary,
+        start: calendarEventData.start?.dateTime,
+        end: calendarEventData.end?.dateTime,
+        timeZone: calendarEventData.start?.timeZone,
+        attendees: (calendarEventData.attendees ?? [])
+          .map((attendee) => attendee.email)
+          .filter(Boolean),
+        location: calendarEventData.location,
+        description: calendarEventData.description,
+      });
+
+      return { status: 'success', simulated: true };
+    }
+
     try {
       const auth = await this.googleCalendarService.authorize(apiToken);
       return await this.googleCalendarService.createEvent(

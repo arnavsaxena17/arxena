@@ -38,7 +38,7 @@ describe('CandidateNewsDebounceService', () => {
     expect(messageQueueService.add).toHaveBeenCalledTimes(1);
     expect(messageQueueService.add).toHaveBeenCalledWith(
       'CandidateNewsTurnJob',
-      turn,
+      { ...turn, simulation: false, phone: null },
       { delay: 90_000 },
     );
   });
@@ -108,5 +108,37 @@ describe('CandidateNewsDebounceService', () => {
     cache.listDrain.mockRejectedValue(new Error('redis down'));
 
     await expect(service.drain('t1')).resolves.toEqual([]);
+  });
+
+  it('should compress the delay and carry the lab phone in simulation', async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalSimulation = process.env.CHAT_SIMULATION;
+
+    process.env.NODE_ENV = 'development';
+    process.env.CHAT_SIMULATION = 'true';
+
+    try {
+      const { service, messageQueueService } = buildService();
+
+      await service.enqueueTurn({ ...turn, lines: ['a'] });
+
+      expect(messageQueueService.add).toHaveBeenCalledWith(
+        'CandidateNewsTurnJob',
+        { ...turn, simulation: true, phone: null },
+        { delay: 5_000 },
+      );
+    } finally {
+      if (originalNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = originalNodeEnv;
+      }
+
+      if (originalSimulation === undefined) {
+        delete process.env.CHAT_SIMULATION;
+      } else {
+        process.env.CHAT_SIMULATION = originalSimulation;
+      }
+    }
   });
 });

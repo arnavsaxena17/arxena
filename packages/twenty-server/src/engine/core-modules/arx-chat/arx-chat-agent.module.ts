@@ -84,6 +84,7 @@ import { GraphQLExecutionModule } from '../graphql/graphql-execution.module';
 import { CandidateDataProcessorService } from './services/candidate-engagement/candidate-data-processor.service';
 import { CandidateEngagementArx } from './services/candidate-engagement/candidate-engagement';
 import { CandidateChatSimulatorService } from './services/candidate-chat-simulator.service';
+import { ChatSimulationRecorderService } from './services/chat-simulation-recorder.service';
 import { CandidateEngagementDataUpdateService } from './services/candidate-engagement/candidate-engagement-data-update.service';
 import { EngagedCandidateProcessor } from './services/candidate-engagement/engaged-candidate-processor.job';
 import { EngagedCandidateQueueService } from './services/candidate-engagement/engaged-candidate-queue.service';
@@ -183,6 +184,7 @@ import { CredentialVaultModule } from 'src/engine/core-modules/credential-vault/
     CandidateEngagementArx,
     CandidateEngagementDataUpdateService,
     CandidateChatSimulatorService,
+    ChatSimulationRecorderService,
     VoiceCallService,
     CandidateDataProcessorService,
     UpdateChat,

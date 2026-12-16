@@ -27,6 +27,16 @@ describe('lane playbooks', () => {
     expect(selected.some((body) => body.includes('Rescheduling'))).toBe(true);
   });
 
+  it('should select the offer playbook when the turn is about the offer letter', () => {
+    const selected = selectLanePlaybooks(
+      'Send the candidate the offer letter and ask for the signed copy',
+    );
+
+    expect(selected.some((body) => body.includes('Offer, signed copy'))).toBe(
+      true,
+    );
+  });
+
   it('should select nothing for an ordinary reply', () => {
     expect(selectLanePlaybooks('What is your notice period?')).toEqual([]);
   });

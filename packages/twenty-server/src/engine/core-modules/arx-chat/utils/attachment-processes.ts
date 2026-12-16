@@ -1,4 +1,6 @@
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 import axios from 'axios';
 import FormData from 'form-data';
@@ -23,6 +25,7 @@ type CreateAttachmentInput = {
   fileCategory?: string;
   targetCandidateId?: string;
   targetProjectId?: string;
+  targetClientContactId?: string;
   targetPersonId?: string;
   targetCompanyId?: string;
   targetCvSentId?: string;
@@ -54,10 +57,8 @@ const UPLOAD_FILES_FIELD_BY_UNIVERSAL_IDENTIFIER_MUTATION = `
       fieldMetadataUniversalIdentifier: $fieldMetadataUniversalIdentifier
     ) {
       id
-      name
       path
       size
-      type
       createdAt
       url
     }
@@ -230,6 +231,150 @@ export class AttachmentProcessingService {
     }
 
     return this.createAttachmentFromUploadedFile({ input }, apiToken);
+  }
+
+  // Stores a file buffer as an attachment row tagged to a candidate, project
+  // and/or client contact, so it can be retrieved later for review.
+  async createAttachmentFromBuffer(
+    {
+      buffer,
+      name,
+      fileCategory,
+      targetCandidateId,
+      targetProjectId,
+      targetClientContactId,
+      targetPersonId,
+    }: {
+      buffer: Buffer;
+      name: string;
+      fileCategory?: string;
+      targetCandidateId?: string;
+      targetProjectId?: string;
+      targetClientContactId?: string;
+      targetPersonId?: string;
+    },
+    apiToken: string,
+  ): Promise<{ id: string; name: string; fileId: string } | null> {
+    const safeName = name.replace(/[^\w.-]/g, '_') || 'attachment';
+    const tempPath = path.join(
+      os.tmpdir(),
+      `attachment-${Date.now()}-${safeName}`,
+    );
+
+    try {
+      await fs.promises.writeFile(tempPath, buffer);
+
+      const uploaded = await this.uploadAttachmentFile(
+        tempPath,
+        apiToken,
+        name,
+      );
+
+      if (!uploaded?.fileId) {
+        return null;
+      }
+
+      const response = await this.createAttachmentFromUploadedFile(
+        {
+          input: {
+            name,
+            file: [{ fileId: uploaded.fileId, label: name }],
+            fileCategory: fileCategory ?? 'OTHER',
+            ...(targetCandidateId ? { targetCandidateId } : {}),
+            ...(targetProjectId ? { targetProjectId } : {}),
+            ...(targetClientContactId ? { targetClientContactId } : {}),
+            ...(targetPersonId ? { targetPersonId } : {}),
+          },
+        },
+        apiToken,
+      );
+
+      const created = response?.data?.data?.createAttachment;
+
+      if (!created?.id) {
+        return null;
+      }
+
+      return { id: created.id, name: created.name ?? name, fileId: uploaded.fileId };
+    } catch (error) {
+      console.log('createAttachmentFromBuffer error', error);
+
+      return null;
+    } finally {
+      await fs.promises.unlink(tempPath).catch(() => undefined);
+    }
+  }
+
+  // Attachments tagged to a candidate, project or client contact, newest first.
+  async fetchAttachmentsByTarget(
+    {
+      targetCandidateId,
+      targetProjectId,
+      targetClientContactId,
+    }: {
+      targetCandidateId?: string;
+      targetProjectId?: string;
+      targetClientContactId?: string;
+    },
+    apiToken: string,
+  ): Promise<
+    Array<{
+      id: string;
+      name: string;
+      fileCategory?: string | null;
+      file?: Array<{ fileId?: string; label?: string; url?: string | null } | null> | null;
+      fullPath?: string | null;
+      targetCandidateId?: string | null;
+      targetProjectId?: string | null;
+      targetClientContactId?: string | null;
+      createdAt?: string | null;
+    }>
+  > {
+    const filter: Record<string, unknown> = {};
+
+    if (targetCandidateId) {
+      filter[getAttachmentTargetFieldIdName('candidate')] = {
+        eq: targetCandidateId,
+      };
+    }
+
+    if (targetProjectId) {
+      filter[getAttachmentTargetFieldIdName('project')] = {
+        eq: targetProjectId,
+      };
+    }
+
+    if (targetClientContactId) {
+      filter[getAttachmentTargetFieldIdName('clientContact')] = {
+        eq: targetClientContactId,
+      };
+    }
+
+    if (Object.keys(filter).length === 0) {
+      return [];
+    }
+
+    try {
+      const response = await this.staticGraphQLService.executeGraphQL(
+        findManyAttachmentsQuery,
+        {
+          filter,
+          orderBy: { createdAt: 'DescNullsFirst' },
+          limit: 50,
+        },
+        apiToken,
+      );
+
+      const edges = response?.data?.data?.attachments?.edges ?? [];
+
+      return edges
+        .map((edge: { node?: Record<string, unknown> }) => edge?.node)
+        .filter(Boolean);
+    } catch (error) {
+      console.log('fetchAttachmentsByTarget error', error);
+
+      return [];
+    }
   }
 
   async fetchAllAttachmentsByProjectId(projectId: string, apiToken: string) {

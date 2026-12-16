@@ -164,6 +164,8 @@ import { AddChatMessageDeliveryFailureReasonCommand } from 'src/database/command
 import { FoldVideoInterviewStageCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793980000000-fold-video-interview-stage.command';
 import { ResetProjectPromptsToDefaultsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793990000000-reset-project-prompts-to-defaults.command';
 import { BackfillClientContactsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794100000000-backfill-client-contacts.command';
+import { MoveClientLaneFieldsToCandidateCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794200000000-move-client-lane-fields-to-candidate.command';
+import { AddCandidateProcessStageFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794300000000-add-candidate-process-stage-fields.command';
 import { DropWhatsappWebMessagingChannelCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794000000000-drop-whatsapp-web-messaging-channel.command';
 import { SyncStandardSkillsRunSourcingQueryCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793900000000-sync-standard-skills-run-sourcing-query.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
@@ -400,6 +402,8 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     FoldVideoInterviewStageCommand,
     ResetProjectPromptsToDefaultsCommand,
     BackfillClientContactsCommand,
+    MoveClientLaneFieldsToCandidateCommand,
+    AddCandidateProcessStageFieldsCommand,
     DropWhatsappWebMessagingChannelCommand,
     AddGenerateSampleLinkedinMessageCommandMenuItemsCommand,
     AddOutreachDraftTemplatesCommand,

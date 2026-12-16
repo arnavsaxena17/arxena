@@ -1,4 +1,8 @@
-import { formatLastInboundMessage, formatMessagesExchanged } from '@/candidate-table/utils/formatMessagesExchanged';
+import {
+  formatLastInboundMessage,
+  formatMessagesExchanged,
+  isAgentInstructionMessage,
+} from '@/candidate-table/utils/formatMessagesExchanged';
 
 describe('formatMessagesExchanged', () => {
   it('formats recruiter and candidate messages in chronological order', () => {
@@ -81,13 +85,74 @@ describe('formatMessagesExchanged', () => {
     expect(formatted).toContain('Candidate: Yes, send a deck');
   });
 
+  it('labels agent instructions distinctly in the transcript', () => {
+    const formatted = formatMessagesExchanged(
+      {
+        edges: [
+          {
+            node: {
+              name: 'candidateMessage',
+              message: '[Arxena] The recruiter asked you to tell the candidate: hi',
+              createdAt: '2026-08-01T10:00:00.000Z',
+            },
+          },
+        ],
+      },
+      { outboundSenderFirstName: 'Naresh' },
+    );
+
+    expect(formatted).toContain('Agent instruction: [Arxena]');
+    expect(formatted).not.toContain('Candidate:');
+  });
+
   it('returns an empty string when there are no messages', () => {
     expect(formatMessagesExchanged({ edges: [] })).toBe('');
     expect(formatMessagesExchanged(undefined)).toBe('');
   });
 });
 
+describe('isAgentInstructionMessage', () => {
+  it('matches [Arxena] prompts and control keywords', () => {
+    expect(
+      isAgentInstructionMessage(
+        '[Arxena] The recruiter asked you to tell the candidate: hi',
+      ),
+    ).toBe(true);
+    expect(isAgentInstructionMessage('startChat')).toBe(true);
+    expect(isAgentInstructionMessage('firstInterviewReminder')).toBe(true);
+  });
+
+  it('does not match real candidate messages', () => {
+    expect(isAgentInstructionMessage('Yes, 2pm works.')).toBe(false);
+    expect(isAgentInstructionMessage('CV Received')).toBe(false);
+    expect(isAgentInstructionMessage(undefined)).toBe(false);
+  });
+});
+
 describe('formatLastInboundMessage', () => {
+  it('skips agent instructions when picking the last candidate message', () => {
+    expect(
+      formatLastInboundMessage({
+        edges: [
+          {
+            node: {
+              name: 'candidateMessage',
+              message: 'Yes, 2pm works.',
+              createdAt: '2026-08-01T10:00:00.000Z',
+            },
+          },
+          {
+            node: {
+              name: 'candidateMessage',
+              message: '[Arxena] The recruiter asked you to tell the candidate: hi',
+              createdAt: '2026-08-01T11:00:00.000Z',
+            },
+          },
+        ],
+      }),
+    ).toBe('Yes, 2pm works.');
+  });
+
   it('returns the latest candidate message only', () => {
     expect(
       formatLastInboundMessage({

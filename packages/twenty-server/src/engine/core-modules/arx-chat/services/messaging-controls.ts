@@ -18,7 +18,6 @@ import {
 } from 'src/engine/core-modules/arx-chat/utils/candidate-chat-send-outcome.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
-import { getWhatsappSimulationRunId } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { getMissingRecipientReason } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
 import {
   MessagingChannel,
@@ -90,9 +89,7 @@ export class MessagingControls {
         ...whatappUpdateMessageObj,
         id: uuidv4(),
         whatsappDeliveryStatus: 'sent',
-        externalMessageId: getWhatsappSimulationRunId()
-          ? `lab_${getWhatsappSimulationRunId()}_out_${uuidv4()}`
-          : `simulated_out_${uuidv4()}`,
+        externalMessageId: `simulated_out_${uuidv4()}`,
       };
 
       await UpdateChat.create(
@@ -768,6 +765,31 @@ export class MessagingControls {
       attachmentMessage,
     );
 
+    if (isChatSimulationEnabled()) {
+      const fileName = attachmentMessage.fileData?.fileName || 'attachment';
+      const simulatedObj: whatappUpdateMessageObjType = {
+        id: uuidv4(),
+        candidateProfile: candidate,
+        candidateFirstName: candidate?.name || '',
+        phoneNumberFrom: attachmentMessage.phoneNumberFrom,
+        phoneNumberTo: attachmentMessage.phoneNumberTo,
+        messages: [{ content: `[Attachment: ${fileName}]` }],
+        messageType: 'botMessage',
+        messageObj: [],
+        lastEngagementChatControl: chatControl?.chatControlType ?? null,
+        whatsappDeliveryStatus: 'sent',
+        externalMessageId: `simulated_attachment_${uuidv4()}`,
+        typeOfMessage: candidate?.messagingChannel || MessagingChannel.WHATSAPP_OFFICIAL,
+        whatsappMessageType: 'attachment',
+      };
+
+      return this.captureSimulatedOutboundMessage(
+        simulatedObj,
+        candidate,
+        apiToken,
+      );
+    }
+
     const { messagingChannel, whatsapp_key } =
       await this.getMessagingChannelAndWhatsappKey(candidate, apiToken);
 
@@ -874,6 +896,31 @@ export class MessagingControls {
     }
 
     const name = attachment.name || 'attachment.pdf';
+
+    if (isChatSimulationEnabled()) {
+      const simulatedObj: whatappUpdateMessageObjType = {
+        id: uuidv4(),
+        candidateProfile: candidate,
+        candidateFirstName: candidate?.name || '',
+        phoneNumberFrom: '',
+        phoneNumberTo: candidate?.people?.phones?.primaryPhoneNumber ?? '',
+        messages: [{ content: `[JD shared: ${name}]` }],
+        messageType: 'botMessage',
+        messageObj: [],
+        lastEngagementChatControl: chatControl?.chatControlType ?? null,
+        whatsappDeliveryStatus: 'sent',
+        externalMessageId: `simulated_jd_${uuidv4()}`,
+        typeOfMessage: candidate?.messagingChannel || MessagingChannel.WHATSAPP_OFFICIAL,
+        whatsappMessageType: 'document',
+      };
+
+      await this.captureSimulatedOutboundMessage(
+        simulatedObj,
+        candidate,
+        apiToken,
+      );
+      return;
+    }
     const projectIdForPath =
       (attachment as { targetProjectId?: string | null }).targetProjectId ??
       attachment.projectId ??

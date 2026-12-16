@@ -6,13 +6,14 @@ import {
   type MessageNode,
 } from 'twenty-shared/arx';
 import { Tag } from 'twenty-ui/data-display';
-import { IconInfoCircle } from 'twenty-ui/icon';
+import { IconInfoCircle, IconRobot } from 'twenty-ui/icon';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 
 import {
   formatDrawerDateTime,
   type CandidateDrawerNextStep,
 } from '@/candidate-table/utils/candidateDrawerStatus';
+import { isAgentInstructionMessage } from '@/candidate-table/utils/formatMessagesExchanged';
 import { OUTREACH_STAGE_LABELS } from '@/outreach-home/constants/outreach-stages';
 import { type CandidateOutreachJourney } from '@/outreach-home/types/outreach-journey.types';
 
@@ -87,6 +88,30 @@ const StyledSkipped = styled.div`
   padding: ${themeCssVariables.spacing[2]} ${themeCssVariables.spacing[3]};
 `;
 
+const StyledInstruction = styled.div`
+  border: 1px dashed ${themeCssVariables.border.color.medium};
+  border-radius: ${themeCssVariables.border.radius.md};
+  color: ${themeCssVariables.font.color.tertiary};
+  display: flex;
+  flex-direction: column;
+  gap: ${themeCssVariables.spacing[1]};
+  padding: ${themeCssVariables.spacing[2]} ${themeCssVariables.spacing[3]};
+`;
+
+const StyledInstructionLabel = styled.div`
+  align-items: center;
+  display: flex;
+  font-size: ${themeCssVariables.font.size.xs};
+  gap: ${themeCssVariables.spacing[1]};
+`;
+
+const StyledInstructionText = styled.div`
+  font-size: ${themeCssVariables.font.size.sm};
+  line-height: ${themeCssVariables.text.lineHeight.lg};
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+`;
+
 const StyledTags = styled.div`
   display: flex;
   flex-wrap: wrap;
@@ -159,7 +184,11 @@ export const CandidateDrawerConversationTab = ({
 
   const latestReceivedMessageId = [...messages]
     .reverse()
-    .find((message) => message.name !== 'botMessage')?.id;
+    .find(
+      (message) =>
+        message.name !== 'botMessage' &&
+        !isAgentInstructionMessage(message.message),
+    )?.id;
 
   const conversationStage = journey?.outreachConversationStage ?? 'NONE';
   const intentLabel =
@@ -199,6 +228,23 @@ export const CandidateDrawerConversationTab = ({
         <StyledEventBody>
           <StyledMeta>{formatDrawerDateTime(message.createdAt)}</StyledMeta>
           <StyledSkipped>Agent chose not to respond</StyledSkipped>
+        </StyledEventBody>
+      );
+    }
+
+    if (!isSent && isAgentInstructionMessage(message.message)) {
+      return (
+        <StyledEventBody>
+          <StyledMeta>{formatDrawerDateTime(message.createdAt)}</StyledMeta>
+          <StyledInstruction>
+            <StyledInstructionLabel>
+              <IconRobot size={14} />
+              Agent instruction
+            </StyledInstructionLabel>
+            <StyledInstructionText>
+              {message.message.replace(/^\[Arxena\]\s*/, '')}
+            </StyledInstructionText>
+          </StyledInstruction>
         </StyledEventBody>
       );
     }
@@ -311,7 +357,9 @@ export const CandidateDrawerConversationTab = ({
                 color={
                   event.message.name === 'botMessage'
                     ? themeCssVariables.color.blue
-                    : themeCssVariables.color.orange
+                    : isAgentInstructionMessage(event.message.message)
+                      ? themeCssVariables.font.color.light
+                      : themeCssVariables.color.orange
                 }
               />
               {renderMessage(event.message)}

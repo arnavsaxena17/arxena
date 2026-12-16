@@ -115,94 +115,94 @@ const allObjects: ArxenaObjectDefinition[] = [
   //     }
 
   // },
-  {
-    object: {
-      description: '',
-      icon: 'IconActivity',
-      labelPlural: 'Video Interviews',
-      labelSingular: 'Video Interview',
-      nameSingular: 'videoInterview',
-      namePlural: 'videoInterviews',
-    },
-    databaseCrudToolAccess: OBJECT_DATABASE_CRUD_TOOL_ACCESS.videoInterview,
-  },
-  {
-    object: {
-      description: '',
-      icon: 'IconPencilDown',
-      labelPlural: 'Video Interview Responses',
-      labelSingular: 'Video Interview Response',
-      nameSingular: 'videoInterviewResponse',
-      namePlural: 'videoInterviewResponses',
-    },
-    databaseCrudToolAccess:
-      OBJECT_DATABASE_CRUD_TOOL_ACCESS.videoInterviewResponse,
-  },
-  {
-    object: {
-      description: '',
-      icon: 'IconQuestionMark',
-      labelPlural: 'Video Interview Questions',
-      labelSingular: 'Video Interview Question',
-      nameSingular: 'videoInterviewQuestion',
-      namePlural: 'videoInterviewQuestions',
-    },
-    databaseCrudToolAccess:
-      OBJECT_DATABASE_CRUD_TOOL_ACCESS.videoInterviewQuestion,
-  },
-  {
-    object: {
-      description: '',
-      icon: 'IconScan',
-      labelPlural: 'Video Interview Templates',
-      labelSingular: 'Video Interview Template',
-      nameSingular: 'videoInterviewTemplate',
-      namePlural: 'videoInterviewTemplates',
-    },
-    databaseCrudToolAccess:
-      OBJECT_DATABASE_CRUD_TOOL_ACCESS.videoInterviewTemplate,
-  },
-  {
-    object: {
-      description: '',
-      icon: 'IconCode',
-      labelPlural: 'Video Interview Models',
-      labelSingular: 'Video Interview Model',
-      nameSingular: 'videoInterviewModel',
-      namePlural: 'videoInterviewModels',
-    },
-    databaseCrudToolAccess: OBJECT_DATABASE_CRUD_TOOL_ACCESS.videoInterviewModel,
-  },
-  {
-    object: {
-      description: '',
-      icon: 'IconPhone',
-      labelPlural: 'Phone Calls',
-      labelSingular: 'Phone Call',
-      nameSingular: 'phoneCall',
-      namePlural: 'phoneCalls',
-    },
-  },
-  {
-    object: {
-      description: '',
-      icon: 'IconChecklist',
-      labelPlural: 'Shortlists',
-      labelSingular: 'Shortlist',
-      nameSingular: 'shortlist',
-      namePlural: 'shortlists',
-    },
-  },
-  {
-    object: {
-      description: '',
-      icon: 'IconSend',
-      labelPlural: 'CV Sents',
-      labelSingular: 'CV Sent',
-      nameSingular: 'cvSent',
-      namePlural: 'cvSents',
-    },
-  },
+  // {
+  //   object: {
+  //     description: '',
+  //     icon: 'IconActivity',
+  //     labelPlural: 'Video Interviews',
+  //     labelSingular: 'Video Interview',
+  //     nameSingular: 'videoInterview',
+  //     namePlural: 'videoInterviews',
+  //   },
+  //   databaseCrudToolAccess: OBJECT_DATABASE_CRUD_TOOL_ACCESS.videoInterview,
+  // },
+  // {
+  //   object: {
+  //     description: '',
+  //     icon: 'IconPencilDown',
+  //     labelPlural: 'Video Interview Responses',
+  //     labelSingular: 'Video Interview Response',
+  //     nameSingular: 'videoInterviewResponse',
+  //     namePlural: 'videoInterviewResponses',
+  //   },
+  //   databaseCrudToolAccess:
+  //     OBJECT_DATABASE_CRUD_TOOL_ACCESS.videoInterviewResponse,
+  // },
+  // {
+  //   object: {
+  //     description: '',
+  //     icon: 'IconQuestionMark',
+  //     labelPlural: 'Video Interview Questions',
+  //     labelSingular: 'Video Interview Question',
+  //     nameSingular: 'videoInterviewQuestion',
+  //     namePlural: 'videoInterviewQuestions',
+  //   },
+  //   databaseCrudToolAccess:
+  //     OBJECT_DATABASE_CRUD_TOOL_ACCESS.videoInterviewQuestion,
+  // },
+  // {
+  //   object: {
+  //     description: '',
+  //     icon: 'IconScan',
+  //     labelPlural: 'Video Interview Templates',
+  //     labelSingular: 'Video Interview Template',
+  //     nameSingular: 'videoInterviewTemplate',
+  //     namePlural: 'videoInterviewTemplates',
+  //   },
+  //   databaseCrudToolAccess:
+  //     OBJECT_DATABASE_CRUD_TOOL_ACCESS.videoInterviewTemplate,
+  // },
+  // {
+  //   object: {
+  //     description: '',
+  //     icon: 'IconCode',
+  //     labelPlural: 'Video Interview Models',
+  //     labelSingular: 'Video Interview Model',
+  //     nameSingular: 'videoInterviewModel',
+  //     namePlural: 'videoInterviewModels',
+  //   },
+  //   databaseCrudToolAccess: OBJECT_DATABASE_CRUD_TOOL_ACCESS.videoInterviewModel,
+  // },
+  // {
+  //   object: {
+  //     description: '',
+  //     icon: 'IconPhone',
+  //     labelPlural: 'Phone Calls',
+  //     labelSingular: 'Phone Call',
+  //     nameSingular: 'phoneCall',
+  //     namePlural: 'phoneCalls',
+  //   },
+  // },
+  // {
+  //   object: {
+  //     description: '',
+  //     icon: 'IconChecklist',
+  //     labelPlural: 'Shortlists',
+  //     labelSingular: 'Shortlist',
+  //     nameSingular: 'shortlist',
+  //     namePlural: 'shortlists',
+  //   },
+  // },
+  // {
+  //   object: {
+  //     description: '',
+  //     icon: 'IconSend',
+  //     labelPlural: 'CV Sents',
+  //     labelSingular: 'CV Sent',
+  //     nameSingular: 'cvSent',
+  //     namePlural: 'cvSents',
+  //   },
+  // },
   // {
   //     "object": {
   //         "description": "",

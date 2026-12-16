@@ -33,6 +33,9 @@ import type { AskQuestionItem } from 'twenty-shared/ai';
 
 import { ClientAgentRouterService } from './client-agent-router.service';
 import { ClientLaneGuardService } from './services/client-lane-guard.service';
+import { WhatsappLaneIdentityService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-lane-identity.service';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 
 const REPLY_TIMEOUT_MS = 240_000;
 const POLL_INTERVAL_MS = 2_000;
@@ -82,6 +85,7 @@ export class ClientAgentService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly fileService: FileService,
+    private readonly whatsappLaneIdentityService?: WhatsappLaneIdentityService,
   ) {}
 
   async handleInbound({
@@ -119,9 +123,17 @@ export class ClientAgentService {
     fromPhone: string;
     projectId?: string | null;
   }): Promise<void> {
-    const userWorkspace = await this.userWorkspaceRepository.findOne({
-      where: { whatsappPhoneE164: phoneE164 },
-    });
+    const identity = this.whatsappLaneIdentityService
+      ? await this.whatsappLaneIdentityService.resolveClient({
+          phoneE164,
+          allowSimulation: isChatSimulationEnabled(),
+        })
+      : null;
+    const userWorkspace =
+      identity?.userWorkspace ??
+      (await this.userWorkspaceRepository.findOne({
+        where: { whatsappPhoneE164: phoneE164 },
+      }));
 
     if (!userWorkspace) {
       this.logger.warn(`Client phone ${phoneE164} has no bound user workspace`);
@@ -324,9 +336,11 @@ export class ClientAgentService {
       clientContactId: clientContact.id,
     });
 
-    await this.userWorkspaceRepository.update(userWorkspace.id, {
-      whatsappLastInboundAt: new Date(),
-    });
+    if (!identity?.simulated) {
+      await this.userWorkspaceRepository.update(userWorkspace.id, {
+        whatsappLastInboundAt: new Date(),
+      });
+    }
 
     const threadId = route.threadId;
     const startedAt = new Date();
@@ -402,6 +416,8 @@ export class ClientAgentService {
         type: 'whatsapp',
         lane: 'client',
         clientContactId: clientContact.id,
+        simulation: isChatSimulationEnabled(),
+        phone: getChatSimulationPhone(),
       },
       messageId: randomUUID(),
       fileAttachments,

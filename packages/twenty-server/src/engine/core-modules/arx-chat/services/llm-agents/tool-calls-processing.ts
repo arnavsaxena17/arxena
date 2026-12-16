@@ -80,6 +80,67 @@ export class ToolCallsProcessing {
 
     return 'Shared the JD with the candidate.';
   }
+  async sendDocumentToCandidate(
+    inputs: { attachmentId?: string; name?: string; caption?: string },
+    candidate: CandidateNode,
+    candidateJob: Project,
+    chatControl: ChatControlsObjType,
+    apiToken: string,
+  ) {
+    const candidateId = candidate?.id;
+    const projectId = candidateJob?.id;
+
+    if (!candidateId) {
+      return 'Could not send the document: candidate not found.';
+    }
+
+    const attachmentProcessing = new AttachmentProcessingService(
+      this.staticGraphQLService,
+    );
+
+    let attachment: Record<string, unknown> | undefined;
+
+    if (inputs?.attachmentId) {
+      const tagged = await attachmentProcessing.fetchAttachmentsByTarget(
+        { targetCandidateId: candidateId },
+        apiToken,
+      );
+      attachment = tagged.find((item) => item.id === inputs.attachmentId);
+    }
+
+    if (!attachment) {
+      const tagged = await attachmentProcessing.fetchAttachmentsByTarget(
+        { targetCandidateId: candidateId },
+        apiToken,
+      );
+      const wantedName = inputs?.name?.trim().toLowerCase();
+
+      attachment = wantedName
+        ? tagged.find((item) =>
+            (item.name ?? '').toLowerCase().includes(wantedName),
+          )
+        : tagged[0];
+    }
+
+    if (!attachment) {
+      return 'Could not send the document: no matching attachment is tagged to this candidate. Ask the recruiter to share the document first.';
+    }
+
+    await new MessagingControls(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+      this.workspaceMemberUnipileService,
+    ).sendJDViaWhatsapp(
+      candidate,
+      candidateJob,
+      attachment as never,
+      chatControl,
+      apiToken,
+    );
+
+    return `Sent the document "${attachment.name ?? 'document'}" to the candidate.`;
+  }
+
   async updateCandidateStatus(
     candidate: CandidateNode,
     status: string,

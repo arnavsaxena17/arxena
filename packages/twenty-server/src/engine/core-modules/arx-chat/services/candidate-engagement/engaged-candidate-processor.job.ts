@@ -3,6 +3,7 @@ import { CandidateEngagementArx } from 'src/engine/core-modules/arx-chat/service
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { ChatFlowConfigBuilder } from 'src/engine/core-modules/arx-chat/services/chat-flow-config';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
+import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import {
   MessagingChannel,
@@ -19,7 +20,8 @@ import { Process } from '../../../message-queue/decorators/process.decorator';
 import { Processor } from '../../../message-queue/decorators/processor.decorator';
 import { MessageQueue } from '../../../message-queue/message-queue.constants';
 import { WorkspaceQueryService } from '../../../workspace-modifications/workspace-modifications.service';
-import { runInWhatsappSimulation } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+import { runInChatSimulation } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 
 export interface EngagedCandidateJobData {
   candidateId: string;
@@ -36,6 +38,10 @@ export interface EngagedCandidateJobData {
   processImmediately?: boolean;
   /** The lane turn this interim prompt belongs to, so the agent can ask what became of it. */
   laneTurnId?: string;
+  // Simulator mode: the lab is the transport, so the job runs in the lab
+  // context and its outbound is captured instead of sent.
+  simulation?: boolean;
+  phone?: string | null;
 }
 
 const PROCESSING_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes timeout per candidate
@@ -50,6 +56,7 @@ export class EngagedCandidateProcessor {
     private readonly workspaceQueryService: WorkspaceQueryService,
     private readonly staticGraphQLService: StaticGraphQLService,
     private readonly workspaceMemberUnipileService: WorkspaceMemberUnipileService,
+    private readonly calendarEmailService: CalendarEmailService,
   ) {
     this.logger.log('EngagedCandidateProcessor initialized');
     this.chatFlowConfigBuilder = new ChatFlowConfigBuilder(
@@ -95,18 +102,26 @@ export class EngagedCandidateProcessor {
         );
       }
 
+      const simulation = jobData.simulation === true || isChatSimulationEnabled();
+      const run = (callback: () => Promise<void>) =>
+        simulation
+          ? runInChatSimulation(callback, { phone: jobData.phone ?? null })
+          : callback();
+
       // If this is an interim chat queue job, handle the heavy operations here
       if (interimChat && apiToken) {
         this.logger.log(
           `📝 Handling interim chat queue for candidate ${candidateId} with message: ${interimChat}`,
         );
-        await this.handleInterimChatQueue(
-          candidateId,
-          workspaceId,
-          interimChat,
-          apiToken,
-          chatControlType,
-          laneTurnId,
+        await run(() =>
+          this.handleInterimChatQueue(
+            candidateId,
+            workspaceId,
+            interimChat,
+            apiToken,
+            chatControlType,
+            laneTurnId,
+          ),
         );
         return;
       }
@@ -114,17 +129,13 @@ export class EngagedCandidateProcessor {
       this.logger.log(
         `Processing engaged candidate ${candidateId} immediately (inbound grouping uses Redis delayed flush)`,
       );
-      const processCandidate = () =>
+      await run(() =>
         this.processCandidateEngagement(
           candidateId,
           workspaceId,
           isIncomingMessage,
-        );
-      if (messageId?.startsWith('lab_in_')) {
-        await runInWhatsappSimulation(messageId.slice('lab_in_'.length), processCandidate);
-      } else {
-        await processCandidate();
-      }
+        ),
+      );
     } catch (error) {
       this.logger.error(
         `Error handling engaged candidate job for ${candidateId}:`,
@@ -176,6 +187,7 @@ export class EngagedCandidateProcessor {
         this.workspaceQueryService,
         this.staticGraphQLService,
         this.workspaceMemberUnipileService,
+        this.calendarEmailService,
       );
 
       const chatControl = {
@@ -323,8 +335,10 @@ export class EngagedCandidateProcessor {
         `Processing candidate ${candidateId} for engagement after interim chat`,
       );
 
+      // The lab runs at any hour; a silent-hours wait would stall the test
       const silentHoursEnabled =
-        process.env.ENGAGEMENT_SILENT_HOURS_ENABLED === 'true';
+        process.env.ENGAGEMENT_SILENT_HOURS_ENABLED === 'true' &&
+        !isChatSimulationEnabled();
 
       const processCandidateNow = async () => {
         const chatFlowOrder =
@@ -557,6 +571,7 @@ export class EngagedCandidateProcessor {
           this.workspaceQueryService,
           this.staticGraphQLService,
           this.workspaceMemberUnipileService,
+          this.calendarEmailService,
         );
 
         // Get the candidate's project and determine which chat controls to process
@@ -566,7 +581,8 @@ export class EngagedCandidateProcessor {
         // incoming message, delay processing until the next allowed time
         // (23:00–07:00 window in server local time).
         const silentHoursEnabled =
-          process.env.ENGAGEMENT_SILENT_HOURS_ENABLED === 'true';
+          process.env.ENGAGEMENT_SILENT_HOURS_ENABLED === 'true' &&
+          !isChatSimulationEnabled();
 
         if (silentHoursEnabled && !isIncomingMessage) {
           const now = new Date();

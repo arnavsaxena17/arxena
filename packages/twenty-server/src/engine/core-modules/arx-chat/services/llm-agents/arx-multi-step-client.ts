@@ -50,6 +50,7 @@ export class OpenAIArxMultiStepClient {
         this.staticGraphQLService,
         undefined,
         this.workspaceMemberUnipileService,
+        this.calendarEmailService,
       ).getSystemPrompt(this.candidate, candidateJob, chatControl, apiToken);
 
       if (!newSystemPrompt) {
@@ -123,12 +124,19 @@ export class OpenAIArxMultiStepClient {
         'Message text in stage 1 received based on which we will decide whether to send message or not::',
         mostRecentMessageArr.slice(-1)[0].content,
       );
+      // A model that only called send_document writes no text, so the turn
+      // would fail with "produced no message" and the lane would retry. Send
+      // the caption as the message instead.
+      const lastContent = mostRecentMessageArr.slice(-1)[0].content || '';
+      const messageText =
+        lastContent || this.getDocumentCaption(responseMessage);
+
       const stageOneOutcome = await new MessagingControls(
         this.workspaceQueryService,
         this.staticGraphQLService,
         this.workspaceMemberUnipileService,
       ).sendWhatsappMessageToCandidate(
-        mostRecentMessageArr.slice(-1)[0].content || '',
+        messageText,
         this.candidate,
         candidateJob,
         mostRecentMessageArr,
@@ -230,6 +238,34 @@ export class OpenAIArxMultiStepClient {
 
       return null;
     }
+  }
+
+  // The caption the model passed to send_document, used as the message when
+  // the model wrote no text of its own.
+  private getDocumentCaption(
+    responseMessage: ChatCompletionMessage | null | undefined,
+  ): string {
+    const toolCalls = responseMessage?.tool_calls ?? [];
+
+    for (const toolCall of toolCalls) {
+      if (toolCall.function?.name !== 'send_document') {
+        continue;
+      }
+
+      try {
+        const args = JSON.parse(toolCall.function.arguments ?? '{}');
+
+        if (typeof args?.caption === 'string' && args.caption.trim()) {
+          return args.caption.trim();
+        }
+      } catch {
+        // malformed arguments: fall through to the default caption
+      }
+    }
+
+    return toolCalls.some((toolCall) => toolCall.function?.name === 'send_document')
+      ? 'Sharing the document'
+      : '';
   }
 
   async addResponseAndToolCallsToMessageHistory(
@@ -369,7 +405,8 @@ export class OpenAIArxMultiStepClient {
             this.staticGraphQLService,
             this.workspaceMemberUnipileService,
           ).sendWhatsappMessageToCandidate(
-            response?.choices[0]?.message?.content || '',
+            response?.choices[0]?.message?.content ||
+              this.getDocumentCaption(responseMessage),
             this.candidate,
             candidateJob,
             messageArr_stage2,

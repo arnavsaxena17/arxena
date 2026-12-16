@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { FeatureFlagKey } from 'twenty-shared/types';
 
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationRecorder } from 'src/engine/core-modules/arx-chat/utils/chat-simulation-recorder.util';
 import { FeatureFlagService } from 'src/engine/core-modules/feature-flag/services/feature-flag.service';
 import { EmailComposerService } from 'src/engine/core-modules/tool/tools/email-tool/email-composer.service';
 import { EmailToolInputZodSchema } from 'src/engine/core-modules/tool/tools/email-tool/email-tool.schema';
@@ -41,6 +43,20 @@ export class SendEmailTool implements Tool {
       this.logger.log(
         `IS_OUTREACH_MOCK_UNIPILE_ENABLED: skipping real email send to ${parameters.recipients?.to ?? ''}`,
       );
+
+      // The lab transcript shows mock email next to the WhatsApp rows.
+      if (isChatSimulationEnabled()) {
+        await getChatSimulationRecorder()?.recordEmail({
+          token: '',
+          workspaceId: context.workspaceId,
+          to: parameters.recipients?.to ?? '',
+          subject: parameters.subject ?? '',
+          body: parameters.body ?? '',
+          attachments: (parameters.files ?? [])
+            .map((file) => file.name ?? '')
+            .filter(Boolean),
+        });
+      }
 
       return {
         success: true,

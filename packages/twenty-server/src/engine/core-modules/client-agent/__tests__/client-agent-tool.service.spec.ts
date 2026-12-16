@@ -3,7 +3,7 @@ import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/
 
 const buildService = ({
   projectRows = [] as Array<{ id: string; name: string | null; searchName: string | null }>,
-  cvSentRows = [] as Array<Record<string, unknown>>,
+  candidateRows = [] as Array<Record<string, unknown>>,
 } = {}) => {
   const dataSource = {
     query: jest.fn(async (query: string) => {
@@ -11,8 +11,8 @@ const buildService = ({
         return projectRows;
       }
 
-      if (query.includes('"_cvSent"')) {
-        return cvSentRows;
+      if (query.includes('"_candidate"')) {
+        return candidateRows;
       }
 
       return [];
@@ -89,7 +89,7 @@ describe('ClientAgentToolServiceImpl scoping', () => {
   it('scopes the project lookup to the client contact', async () => {
     const { service, dataSource } = buildService({
       projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
-      cvSentRows: [],
+      candidateRows: [],
     });
     const tools = service.generateClientAgentTools(context('client-1'));
 

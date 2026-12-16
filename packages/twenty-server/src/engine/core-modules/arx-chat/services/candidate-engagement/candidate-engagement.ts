@@ -31,6 +31,7 @@ import {
   ChatFlowConfigBuilder,
 } from 'src/engine/core-modules/arx-chat/services/chat-flow-config';
 import { normalizeChatControlType } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/resolve-interim-chat-control.util';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import {
   MEETING_SCHEDULING_STAGE,
   START_CHAT_STAGE,
@@ -80,12 +81,14 @@ export class CandidateEngagementArx {
     workspaceQueryService: WorkspaceQueryService,
     staticGraphQLService: StaticGraphQLService,
     workspaceMemberUnipileService?: WorkspaceMemberUnipileService,
+    calendarEmailService?: CalendarEmailService,
   ): CandidateEngagementArx {
     const instance = new CandidateEngagementArx(
       workspaceQueryService,
       staticGraphQLService,
       undefined,
       workspaceMemberUnipileService,
+      calendarEmailService,
     );
     return instance;
   }
@@ -816,7 +819,10 @@ export class CandidateEngagementArx {
             60 *
             1000;
           const cutoffTime = new Date(Date.now() - waitTime).toISOString();
-          if (new Date(candidate?.updatedAt).toISOString() > cutoffTime) {
+          if (
+            !isChatSimulationEnabled() &&
+            new Date(candidate?.updatedAt).toISOString() > cutoffTime
+          ) {
             console.log(
               `Stage transition waiting period not elapsed for candidate ${candidate?.name}, last engagement was ${getCandidateLastEngagementChatControl(candidate)}, last udpated was ${candidate?.updatedAt} and cutoff time is ${cutoffTime}`,
             );

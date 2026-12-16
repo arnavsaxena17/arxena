@@ -128,6 +128,20 @@ export class WhatsappPhoneBindingService {
     }
 
     if (this.whatsappLeadIntakeService) {
+      await this.whatsappLeadIntakeService
+        .markBound({
+          phoneE164,
+          workspaceId: userWorkspace.workspaceId,
+          userWorkspaceId,
+        })
+        .catch((error) => {
+          this.logger.error(
+            `WhatsApp lead workspace stamp failed for ${phoneE164}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        });
+
       await this.handoffCompletedIntake({
         phoneE164,
         workspaceId: userWorkspace.workspaceId,

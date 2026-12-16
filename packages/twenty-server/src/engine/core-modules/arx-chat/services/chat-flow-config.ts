@@ -2,6 +2,7 @@ import {
   isWithinCandidateSendWindow,
   resolveCandidateTimeZone,
 } from 'src/engine/core-modules/arx-chat/utils/candidate-send-window.util';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import {
   CandidateNode,
   ChatControlsObjType,
@@ -386,7 +387,10 @@ export class ChatFlowConfigBuilder {
           candidate as Parameters<typeof resolveCandidateTimeZone>[0],
         );
 
-        if (!isWithinCandidateSendWindow({ timeZone: candidateTimeZone })) {
+        if (
+          !isChatSimulationEnabled() &&
+          !isWithinCandidateSendWindow({ timeZone: candidateTimeZone })
+        ) {
           console.log(
             'Candidate::',
             candidate.name,
@@ -438,7 +442,11 @@ export class ChatFlowConfigBuilder {
           chatMessagesCount: candidate.chatMessages?.edges?.length,
         });
 
-        if (timeComparison && hasMultipleMessages) {
+        if (
+          !isChatSimulationEnabled() &&
+          timeComparison &&
+          hasMultipleMessages
+        ) {
           console.log(
             `Waiting period not elapsed for candidate ${candidate.name} for ${chatControlTypeValue}, and last chat control is ${getCandidateLastEngagementChatControl(candidate)} and waiting period is ${waitingPeriodInMinutes} minutes, last updated at ${candidate.updatedAt} and cutoff time is ${cutoffTime}`,
           );

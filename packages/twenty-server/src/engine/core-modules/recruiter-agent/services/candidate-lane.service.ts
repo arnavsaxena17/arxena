@@ -41,6 +41,11 @@ import {
   DEFAULT_START_CHAT_SPREAD_MINUTES_PER_MESSAGE,
 } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/start-chat-spread.util';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
+import {
+  capSimulationDelay,
+  isChatSimulationEnabled,
+} from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
@@ -315,7 +320,7 @@ export class CandidateLaneService
           candidate.id,
           apiToken,
           {
-            delayMs: delays[index] ?? 0,
+            delayMs: capSimulationDelay(delays[index] ?? 0),
             chatControlType: normalizedStage,
             laneTurnId: turnId,
           },
@@ -432,7 +437,7 @@ export class CandidateLaneService
       ],
     });
 
-    const delay = computeDelayMs(wakeUp.at);
+    const delay = capSimulationDelay(computeDelayMs(wakeUp.at));
     const key = scheduledWakeKey(candidateId, kind, wakeUp.at);
     const claimed = await this.cache.setIfAbsent(
       key,
@@ -447,7 +452,14 @@ export class CandidateLaneService
     try {
       await this.messageQueueService.add<CandidateWakeJobData>(
         CANDIDATE_WAKE_JOB_NAME,
-        { workspaceId, candidateId, kind, at: wakeUp.at },
+        {
+          workspaceId,
+          candidateId,
+          kind,
+          at: wakeUp.at,
+          simulation: isChatSimulationEnabled(),
+          phone: getChatSimulationPhone(),
+        },
         {
           id: buildCandidateWakeJobId(candidateId, kind, wakeUp.at),
           delay,
@@ -485,7 +497,7 @@ export class CandidateLaneService
           continue;
         }
 
-        const delay = computeDelayMs(wakeUp.at);
+        const delay = capSimulationDelay(computeDelayMs(wakeUp.at));
         const key = scheduledWakeKey(row.id, wakeUp.kind, wakeUp.at);
         const claimed = await this.cache.setIfAbsent(
           key,
@@ -505,6 +517,8 @@ export class CandidateLaneService
               candidateId: row.id,
               kind: wakeUp.kind,
               at: wakeUp.at,
+              simulation: isChatSimulationEnabled(),
+              phone: getChatSimulationPhone(),
             },
             {
               id: buildCandidateWakeJobId(row.id, wakeUp.kind, wakeUp.at),
@@ -546,8 +560,11 @@ export class CandidateLaneService
     const nightBefore = computeNightBefore(start, timeZone ?? 'UTC');
     const oneHourBefore = new Date(start.getTime() - ONE_HOUR_MS);
     const note = `Interview at ${startDateTime}${timeZone ? ` (${timeZone})` : ''}`;
+    // In the lab the interview is minutes away, so a reminder whose real time
+    // has already passed still has to fire
+    const simulation = isChatSimulationEnabled();
 
-    if (nightBefore.getTime() > Date.now()) {
+    if (simulation || nightBefore.getTime() > Date.now()) {
       await this.scheduleWakeUp({
         workspaceId,
         candidateId,
@@ -557,7 +574,7 @@ export class CandidateLaneService
       });
     }
 
-    if (oneHourBefore.getTime() > Date.now()) {
+    if (simulation || oneHourBefore.getTime() > Date.now()) {
       await this.scheduleWakeUp({
         workspaceId,
         candidateId,

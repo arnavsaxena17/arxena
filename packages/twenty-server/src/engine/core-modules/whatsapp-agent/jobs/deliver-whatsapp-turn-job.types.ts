@@ -12,4 +12,8 @@ export type DeliverWhatsappTurnJobData = {
   deadline: string;
   replyToMessageId: string | null;
   routedBy: AgentMessageRoute;
+  // Simulator mode: the lab is the transport, so the reply is captured and
+  // sent to the lab phone rather than a bound userWorkspace number.
+  simulation?: boolean;
+  phone?: string | null;
 };

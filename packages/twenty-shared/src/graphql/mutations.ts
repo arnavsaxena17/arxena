@@ -83,6 +83,7 @@ export const graphQLtoCreateOneAttachmentFromFilePath = `mutation CreateOneAttac
     }
     targetCandidateId
     targetProjectId
+    targetClientContactId
     targetPersonId
     targetCompanyId
   }
@@ -686,6 +687,21 @@ mutation DeleteOneProject($idToDelete: UUID!) {
     id
     deletedAt
     __typename
+  }
+}
+`;
+
+export const graphqlToAddNewClientContact = `mutation CreateOneClientContact($input: ClientContactCreateInput!) {
+  createClientContact(data: $input) {
+    __typename
+    id
+    name
+    personId
+    clientRole
+    userId
+    workspaceMemberId
+    companyId
+    projectId
   }
 }
 `;

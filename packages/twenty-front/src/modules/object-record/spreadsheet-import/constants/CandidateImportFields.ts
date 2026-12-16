@@ -130,12 +130,5 @@ export const getCandidateSpecificImportFields = (
       fieldType: { type: 'input' },
       fieldMetadataType: FieldMetadataType.RAW_JSON,
     }),
-    createField({
-      iconName: 'IconJson',
-      label: 'Shortlist Object',
-      key: 'shortlistObj',
-      fieldType: { type: 'input' },
-      fieldMetadataType: FieldMetadataType.RAW_JSON,
-    }),
   ];
 };

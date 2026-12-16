@@ -11,8 +11,12 @@ import {
 } from 'twenty-shared/arx';
 import { FileFolder } from 'twenty-shared/types';
 
+import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
+import { AccessTokenService } from 'src/engine/core-modules/auth/token/services/access-token.service';
 import { ClientLaneGuardService } from 'src/engine/core-modules/client-agent/services/client-lane-guard.service';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
+import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { AuthProviderEnum } from 'src/engine/core-modules/workspace/types/workspace.type';
 import { ClientNewsService } from 'src/engine/core-modules/recruiter-agent/services/client-news.service';
 import { type ClientAgentToolName } from 'src/engine/core-modules/tool-provider/constants/client-agent-tool-names.const';
 import { type ClientAgentToolService } from 'src/engine/core-modules/tool-provider/interfaces/client-agent-tool-service.interface';
@@ -91,7 +95,81 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
     private readonly fileService: FileService,
     private readonly whatsappCloudSenderService: WhatsappCloudSenderService,
     private readonly agentMessageLogService: AgentMessageLogService,
+    private readonly staticGraphQLService?: StaticGraphQLService,
+    private readonly accessTokenService?: AccessTokenService,
   ) {}
+
+  // Tags a file the client lane sends or receives to the client contact and
+  // project, so it can be retrieved later. Best-effort: a tagging failure must
+  // not block the message.
+  private async tagClientFile({
+    context,
+    fileId,
+    name,
+    fileCategory,
+    projectId,
+  }: {
+    context: ToolProviderContext;
+    fileId: string;
+    name?: string;
+    fileCategory?: string;
+    projectId?: string | null;
+  }): Promise<string | null> {
+    if (!this.staticGraphQLService || !this.accessTokenService) {
+      return null;
+    }
+
+    const clientContactId = this.resolveClientContactId(context);
+
+    if (!clientContactId) {
+      return null;
+    }
+
+    try {
+      const apiToken = context.userId
+        ? (
+            await this.accessTokenService.generateAccessToken({
+              userId: context.userId,
+              workspaceId: context.workspaceId,
+              authProvider: AuthProviderEnum.Password,
+            })
+          ).token
+        : null;
+
+      if (!apiToken) {
+        return null;
+      }
+
+      const file = await this.fileService.getFileContentById({
+        fileId,
+        workspaceId: context.workspaceId,
+        fileFolder: FileFolder.AgentChat,
+      });
+
+      if (!file) {
+        return null;
+      }
+
+      const created = await new AttachmentProcessingService(
+        this.staticGraphQLService,
+      ).createAttachmentFromBuffer(
+        {
+          buffer: file.buffer,
+          name: name?.trim() || `document-${fileId}`,
+          fileCategory: fileCategory ?? 'TEXT_DOCUMENT',
+          targetClientContactId: clientContactId,
+          targetProjectId: projectId ?? context.projectId ?? undefined,
+        },
+        apiToken,
+      );
+
+      return created?.id ?? null;
+    } catch (error) {
+      console.log('tagClientFile failed', error);
+
+      return null;
+    }
+  }
 
   generateClientAgentTools(context: ToolProviderContext): ToolSet {
     const tools = {
@@ -110,8 +188,9 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
             const rows: Array<{ decision: string | null; count: string }> =
               await this.dataSource.query(
                 `SELECT "clientDecision" AS decision, COUNT(*)::text AS count
-                 FROM "${getWorkspaceSchemaName(context.workspaceId)}"."_cvSent"
+                 FROM "${getWorkspaceSchemaName(context.workspaceId)}"."_candidate"
                  WHERE "projectId" = $1 AND "deletedAt" IS NULL
+                   AND "sharedAt" IS NOT NULL
                  GROUP BY 1`,
                 [input.projectId],
               );
@@ -132,7 +211,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
       },
       list_shortlisted_candidates: {
         description:
-          'List candidates the recruiter has shared with the client on a project. Only CV Sent rows for this client are returned.',
+          'List candidates the recruiter has shared with the client on a project. Only candidates shared with this client are returned.',
         inputSchema: listShortlistedSchema,
         execute: async (input: z.infer<typeof listShortlistedSchema>) => {
           try {
@@ -149,10 +228,11 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               decision: string | null;
               feedback: string | null;
             }> = await this.dataSource.query(
-              `SELECT cs.id, cs."candidateId", cs.name, cs."clientDecision" AS decision, cs."clientFeedback" AS feedback
-               FROM "${getWorkspaceSchemaName(context.workspaceId)}"."_cvSent" cs
-               WHERE cs."projectId" = $1 AND cs."deletedAt" IS NULL
-               ORDER BY cs."createdAt" DESC LIMIT $2`,
+              `SELECT c.id, c.id AS "candidateId", c.name, c."clientDecision" AS decision, c."clientFeedback" AS feedback
+               FROM "${getWorkspaceSchemaName(context.workspaceId)}"."_candidate" c
+               WHERE c."projectId" = $1 AND c."deletedAt" IS NULL
+                 AND c."sharedAt" IS NOT NULL
+               ORDER BY c."sharedAt" DESC LIMIT $2`,
               [input.projectId, input.limit],
             );
 
@@ -186,10 +266,25 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               decision: string | null;
               feedback: string | null;
             }> = await this.dataSource.query(
-              `SELECT cs.name, cs."currentJobTitle", cs."currentCompany", cs."yearsOfExperience",
-                      cs."clientDecision" AS decision, cs."clientFeedback" AS feedback
-               FROM "${getWorkspaceSchemaName(context.workspaceId)}"."_cvSent" cs
-               WHERE cs."projectId" = $1 AND cs."candidateId" = $2 AND cs."deletedAt" IS NULL
+              `SELECT c.name,
+                      COALESCE(
+                        NULLIF(person."jobTitle", ''),
+                        NULLIF(c."otherFields"->>'job_title', ''),
+                        NULLIF(c."otherFields"->>'linkedin_headline', '')
+                      ) AS "currentJobTitle",
+                      COALESCE(
+                        NULLIF(person."jobCompanyName", ''),
+                        NULLIF(c."otherFields"->>'job_company_name', '')
+                      ) AS "currentCompany",
+                      COALESCE(
+                        NULLIF(c."otherFields"->>'inferred_years_experience', ''),
+                        NULLIF(c."otherFields"->'experience_stats'->'totalYearsExperience'->>'years', '')
+                      ) AS "yearsOfExperience",
+                      c."clientDecision" AS decision, c."clientFeedback" AS feedback
+               FROM "${getWorkspaceSchemaName(context.workspaceId)}"."_candidate" c
+               LEFT JOIN "${getWorkspaceSchemaName(context.workspaceId)}".person person ON person.id = c."peopleId"
+               WHERE c."projectId" = $1 AND c.id = $2 AND c."deletedAt" IS NULL
+                 AND c."sharedAt" IS NOT NULL
                LIMIT 1`,
               [input.projectId, input.candidateId],
             );
@@ -248,12 +343,22 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               };
             }
 
+            const recruiterId = await this.resolveDefaultRecruiterId(
+              context.workspaceId,
+            );
+
             const created: Array<{ id: string }> = await this.dataSource.query(
               `INSERT INTO "${getWorkspaceSchemaName(context.workspaceId)}"."_project"
-                 (name, "searchName", "jobLocation", "clientRequirements", "primaryClientContactId", "isActive", "createdBySource", "updatedBySource")
-               VALUES ($1, $1, $2, $3, $4, true, 'AGENT', 'AGENT')
+                 (name, "searchName", "jobLocation", "clientRequirements", "primaryClientContactId", "recruiterId", "isActive", "createdBySource", "updatedBySource")
+               VALUES ($1, $1, $2, $3, $4, $5, true, 'AGENT', 'AGENT')
                RETURNING id`,
-              [input.title, input.location ?? null, input.requirements, clientContactId],
+              [
+                input.title,
+                input.location ?? null,
+                input.requirements,
+                clientContactId,
+                recruiterId,
+              ],
             );
 
             const projectId = created[0]?.id ?? null;
@@ -330,11 +435,22 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               return failure('Project not found for this client');
             }
 
+            const attachmentId = await this.tagClientFile({
+              context,
+              fileId: input.fileId,
+              name: 'JD',
+              fileCategory: 'TEXT_DOCUMENT',
+              projectId: input.projectId,
+            });
+
             await this.dataSource.query(
               `UPDATE "${getWorkspaceSchemaName(context.workspaceId)}"."_project"
                SET "clientBrief" = COALESCE("clientBrief", '') || $2, "updatedAt" = NOW()
                WHERE id = $1`,
-              [input.projectId, `\nJD file: ${input.fileId}`],
+              [
+                input.projectId,
+                `\nJD file: ${input.fileId}${attachmentId ? ` (attachment ${attachmentId})` : ''}`,
+              ],
             );
 
             await this.publishClientEvent({
@@ -371,11 +487,12 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
             }
 
             const updated: Array<{ id: string }> = await this.dataSource.query(
-              `UPDATE "${getWorkspaceSchemaName(context.workspaceId)}"."_cvSent"
+              `UPDATE "${getWorkspaceSchemaName(context.workspaceId)}"."_candidate"
                SET "clientFeedback" = $3,
                    "clientDecision" = COALESCE($4, "clientDecision"),
                    "updatedAt" = NOW()
-               WHERE "projectId" = $1 AND "candidateId" = $2 AND "deletedAt" IS NULL
+               WHERE "projectId" = $1 AND id = $2 AND "deletedAt" IS NULL
+                 AND "sharedAt" IS NOT NULL
                RETURNING id`,
               [input.projectId, input.candidateId, input.feedback, input.decision ?? null],
             );
@@ -496,6 +613,13 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               return failure('WhatsApp rejected the file');
             }
 
+            const attachmentId = await this.tagClientFile({
+              context,
+              fileId: input.fileId,
+              name: input.caption ?? undefined,
+              fileCategory: kind === 'image' ? 'IMAGE' : 'TEXT_DOCUMENT',
+            });
+
             await this.agentMessageLogService.log({
               workspaceId: context.workspaceId,
               direction: 'out',
@@ -517,7 +641,11 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
             return {
               success: true,
               message: 'File sent to the client.',
-              result: { fileId: input.fileId, caption: input.caption ?? null },
+              result: {
+                fileId: input.fileId,
+                attachmentId,
+                caption: input.caption ?? null,
+              },
             };
           } catch (error) {
             return failure('send_client_file failed', error);
@@ -531,6 +659,28 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
 
   private resolveClientContactId(context: ToolProviderContext): string | null {
     return context.clientContactId ?? null;
+  }
+
+  // A project created from the client lane has no recruiter in the thread
+  // context, so fall back to the workspace's phone-bound recruiter (the one
+  // the lab speaks as) and then to any non-client member.
+  private async resolveDefaultRecruiterId(
+    workspaceId: string,
+  ): Promise<string | null> {
+    const schema = getWorkspaceSchemaName(workspaceId);
+    const rows: Array<{ id: string }> = await this.dataSource.query(
+      `SELECT wm.id
+       FROM "${schema}"."workspaceMember" wm
+       LEFT JOIN core."userWorkspace" uw
+         ON uw."userId" = wm."userId" AND uw."workspaceId" = $1 AND uw."deletedAt" IS NULL
+       WHERE wm."deletedAt" IS NULL
+         AND COALESCE(wm."typeWorkspaceMember"::text, '') <> 'CLIENT_TYPE'
+       ORDER BY (uw."whatsappPhoneE164" IS NOT NULL) DESC, wm."createdAt" ASC
+       LIMIT 1`,
+      [workspaceId],
+    );
+
+    return rows[0]?.id ?? null;
   }
 
   private async resolveClientPhone(

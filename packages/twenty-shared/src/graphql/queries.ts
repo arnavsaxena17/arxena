@@ -985,6 +985,7 @@ export const findManyAttachmentsQuery = `query FindManyAttachments($filter: Atta
           }
           targetCandidateId
           targetProjectId
+          targetClientContactId
           targetPersonId
           targetCompanyId
           targetOpportunityId
@@ -3186,3 +3187,58 @@ query FindManyViews($filter: ViewFilterInput, $orderBy: [ViewOrderByInput], $las
 //     }
 //   }
 //   `;
+
+export const graphqlQueryToFindClientContacts = `query FindManyClientContacts($filter: ClientContactFilterInput, $orderBy: [ClientContactOrderByInput], $lastCursor: String, $limit: Int) {
+  clientContacts(filter: $filter, orderBy: $orderBy, first: $limit, after: $lastCursor) {
+    edges {
+      node {
+        id
+        name
+        personId
+        clientRole
+        userId
+        workspaceMemberId
+        canShareRequirements
+        canViewShortlists
+        canGiveFeedback
+        canSeeEndClient
+        otherFields
+        companyId
+        projectId
+        person {
+          id
+          name {
+            firstName
+            lastName
+          }
+          phones {
+            primaryPhoneNumber
+          }
+          emails {
+            primaryEmail
+          }
+        }
+        company {
+          id
+          name
+        }
+        project {
+          id
+          name
+        }
+        createdAt
+        updatedAt
+      }
+      cursor
+      __typename
+    }
+    pageInfo {
+      hasNextPage
+      startCursor
+      endCursor
+      __typename
+    }
+    totalCount
+    __typename
+  }
+}`;

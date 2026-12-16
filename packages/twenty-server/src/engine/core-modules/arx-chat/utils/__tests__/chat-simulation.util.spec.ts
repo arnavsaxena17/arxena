@@ -1,7 +1,14 @@
 import {
+  capSimulationDelay,
   describeChatSimulation,
   isChatSimulationEnabled,
+  SIMULATION_MAX_DELAY_MS,
 } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import {
+  getChatSimulationPhone,
+  isChatSimulationContextActive,
+  runInChatSimulation,
+} from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 
 describe('chat simulation flag', () => {
   const originalSimulation = process.env.CHAT_SIMULATION;
@@ -84,6 +91,52 @@ describe('chat simulation flag', () => {
       raw: null,
       enabled: false,
       refusedInProduction: false,
+    });
+  });
+
+  it('enables simulation inside the async-local context without the env flag', () => {
+    process.env.NODE_ENV = 'development';
+    setSimulation(undefined);
+
+    expect(isChatSimulationEnabled()).toBe(false);
+
+    runInChatSimulation(
+      () => {
+        expect(isChatSimulationContextActive()).toBe(true);
+        expect(isChatSimulationEnabled()).toBe(true);
+        expect(getChatSimulationPhone()).toBe('919876543210');
+      },
+      { phone: '+91 98765 43210' },
+    );
+
+    expect(isChatSimulationContextActive()).toBe(false);
+    expect(getChatSimulationPhone()).toBeNull();
+  });
+
+  it('leaves delays untouched when simulation is off', () => {
+    process.env.NODE_ENV = 'development';
+    setSimulation(undefined);
+
+    expect(capSimulationDelay(24 * 60 * 60 * 1000)).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it('caps delays to the simulation ceiling when simulation is on', () => {
+    process.env.NODE_ENV = 'development';
+    setSimulation('true');
+
+    expect(capSimulationDelay(24 * 60 * 60 * 1000)).toBe(
+      SIMULATION_MAX_DELAY_MS,
+    );
+    expect(capSimulationDelay(1_000)).toBe(1_000);
+    expect(capSimulationDelay(-5)).toBe(0);
+  });
+
+  it('caps delays inside the async-local context without the env flag', () => {
+    process.env.NODE_ENV = 'development';
+    setSimulation(undefined);
+
+    runInChatSimulation(() => {
+      expect(capSimulationDelay(60_000)).toBe(SIMULATION_MAX_DELAY_MS);
     });
   });
 });

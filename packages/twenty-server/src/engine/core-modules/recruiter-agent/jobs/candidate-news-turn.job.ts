@@ -8,6 +8,8 @@ import { CANDIDATE_NEWS_TURN_JOB_NAME } from 'src/engine/core-modules/recruiter-
 import { CandidateNewsDebounceService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news-debounce.service';
 import { type CandidateNewsTurnJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
 import { WhatsappAgentService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.service';
+import { runInChatSimulation } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 
 // The one turn a burst of candidate news produces. It drains the buffer and
 // sends every line as a single message, so the agent sees the batch at once and
@@ -23,22 +25,32 @@ export class CandidateNewsTurnJob {
 
   @Process(CANDIDATE_NEWS_TURN_JOB_NAME)
   async handle(data: CandidateNewsTurnJobData): Promise<void> {
-    const lines = await this.candidateNewsDebounceService.drain(data.threadId);
+    const run = async () => {
+      const lines = await this.candidateNewsDebounceService.drain(
+        data.threadId,
+      );
 
-    if (lines.length === 0) {
-      return;
-    }
+      if (lines.length === 0) {
+        return;
+      }
 
-    try {
-      await this.whatsappAgentService.runAgentTurn({
-        workspaceId: data.workspaceId,
-        userWorkspaceId: data.userWorkspaceId,
-        threadId: data.threadId,
-        text: `${CANDIDATE_NEWS_PREFIX} ${lines.join(' ')}`,
-      });
-    } finally {
-      // A line that arrived while this turn was running has no job of its own
-      await this.candidateNewsDebounceService.rescheduleIfBuffered(data);
+      try {
+        await this.whatsappAgentService.runAgentTurn({
+          workspaceId: data.workspaceId,
+          userWorkspaceId: data.userWorkspaceId,
+          threadId: data.threadId,
+          text: `${CANDIDATE_NEWS_PREFIX} ${lines.join(' ')}`,
+        });
+      } finally {
+        // A line that arrived while this turn was running has no job of its own
+        await this.candidateNewsDebounceService.rescheduleIfBuffered(data);
+      }
+    };
+
+    if (data.simulation || isChatSimulationEnabled()) {
+      await runInChatSimulation(run, { phone: data.phone ?? null });
+    } else {
+      await run();
     }
   }
 }

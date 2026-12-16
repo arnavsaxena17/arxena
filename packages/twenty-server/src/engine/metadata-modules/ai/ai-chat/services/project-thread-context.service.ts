@@ -115,8 +115,9 @@ export class ProjectThreadContextService {
       const shared: Array<{ decision: string | null; count: string }> =
         await this.dataSource.query(
           `SELECT "clientDecision" AS decision, COUNT(*)::text AS count
-           FROM "${schema}"."_cvSent"
+           FROM "${schema}"."_candidate"
            WHERE "projectId" = $1 AND "deletedAt" IS NULL
+             AND "sharedAt" IS NOT NULL
            GROUP BY 1`,
           [projectId],
         );

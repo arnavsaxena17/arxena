@@ -4,6 +4,8 @@ import { isNonEmptyString } from '@sniptt/guards';
 import { PermissionFlagType } from 'twenty-shared/constants';
 import { FeatureFlagKey } from 'twenty-shared/types';
 
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationRecorder } from 'src/engine/core-modules/arx-chat/utils/chat-simulation-recorder.util';
 import { FeatureFlagService } from 'src/engine/core-modules/feature-flag/services/feature-flag.service';
 import { CreateCalendarEventToolInputZodSchema } from 'src/engine/core-modules/tool/tools/calendar-tool/calendar-tool.schema';
 import { type CreateCalendarEventToolInput } from 'src/engine/core-modules/tool/tools/calendar-tool/types/create-calendar-event-tool-input.type';
@@ -43,6 +45,24 @@ export class CreateCalendarEventTool implements Tool {
       this.logger.log(
         `IS_OUTREACH_MOCK_UNIPILE_ENABLED: mock calendar event "${parameters.title ?? 'Meeting'}"`,
       );
+
+      // The lab transcript shows mock calendar invites next to the WhatsApp rows.
+      if (isChatSimulationEnabled()) {
+        await getChatSimulationRecorder()?.recordCalendar({
+          token: '',
+          workspaceId: context.workspaceId,
+          summary: parameters.title ?? 'Meeting',
+          start: parameters.startsAt,
+          end: parameters.endsAt,
+          timeZone: parameters.timeZone ?? null,
+          attendees: (parameters.attendees ?? '')
+            .split(',')
+            .map((email) => email.trim())
+            .filter(Boolean),
+          location: parameters.location ?? null,
+          description: parameters.description ?? null,
+        });
+      }
 
       return {
         success: true,

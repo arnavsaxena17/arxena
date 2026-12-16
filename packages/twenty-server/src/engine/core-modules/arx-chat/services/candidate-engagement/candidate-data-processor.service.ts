@@ -9,6 +9,7 @@ import {
   getResolvedOtherFields,
   graphQltoUpdateOneCandidate,
   graphqlToFetchAllCandidateDataWithFieldValues,
+  mergeOtherFields,
   questionTextToKey,
 } from 'twenty-shared';
 import { z } from 'zod';
@@ -272,8 +273,8 @@ export class CandidateDataProcessorService {
           const candidateData: CandidateExtractionData =
             JSON.parse(candidateDataString);
 
-          // Update candidate shortlist object in Twenty
-          await this.updateCandidateShortlistObj(
+          // Update candidate CV data in Twenty
+          await this.updateCandidateCvData(
             processedData.candidate_id,
             candidateData,
             apiToken,
@@ -1097,23 +1098,36 @@ export class CandidateDataProcessorService {
     `;
   }
 
-  private async updateCandidateShortlistObj(
+  // Extracted CV data lives on the candidate's otherFields under `cv`, so the
+  // candidate row is the only store and no shortlist object is needed.
+  private async updateCandidateCvData(
     candidateId: string,
     candidateData: CandidateExtractionData,
     apiToken: string,
   ): Promise<void> {
     try {
+      const response = await this.staticGraphQLService.executeGraphQL(
+        graphqlToFetchAllCandidateDataWithFieldValues,
+        { filter: { id: { eq: candidateId } }, limit: 1 },
+        apiToken,
+      );
+      const node = response?.data?.data?.candidates?.edges?.[0]?.node;
+      const mergedOtherFields = mergeOtherFields(
+        getResolvedOtherFields(node ?? {}),
+        { cv: candidateData },
+      );
+
       await this.staticGraphQLService.executeGraphQL(
         graphQltoUpdateOneCandidate,
         {
           idToUpdate: candidateId,
-          input: { shortlistObj: candidateData },
+          input: { otherFields: mergedOtherFields },
         },
         apiToken,
       );
     } catch (error) {
       console.error(
-        `Error updating candidate shortlist obj for ${candidateId}:`,
+        `Error updating candidate CV data for ${candidateId}:`,
         error,
       );
     }

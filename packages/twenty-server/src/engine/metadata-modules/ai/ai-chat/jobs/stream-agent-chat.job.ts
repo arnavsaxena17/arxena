@@ -47,6 +47,7 @@ import type { AiModelConfig } from 'src/engine/metadata-modules/ai/ai-models/typ
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
 
+import { runInChatSimulation } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { STREAM_AGENT_CHAT_JOB_NAME } from './stream-agent-chat-job-name.constant';
 import { type StreamAgentChatJobData } from './stream-agent-chat-job.types';
 
@@ -144,7 +145,22 @@ export class StreamAgentChatJob {
         );
       }
 
-      await this.executeStream(data, workspace, abortController.signal);
+      const simulation =
+        data.browsingContext?.type === 'whatsapp' &&
+        data.browsingContext.simulation === true;
+      const run = () =>
+        this.executeStream(data, workspace, abortController.signal);
+
+      if (simulation) {
+        await runInChatSimulation(run, {
+          phone:
+            data.browsingContext?.type === 'whatsapp'
+              ? data.browsingContext.phone
+              : null,
+        });
+      } else {
+        await run();
+      }
     } catch (error) {
       this.logger.error(
         `Stream ${data.streamId} failed: ${error instanceof Error ? error.message : String(error)}`,

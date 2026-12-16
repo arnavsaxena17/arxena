@@ -146,7 +146,7 @@ export class ClientPromptService {
               company.name AS "companyName"
        FROM "${schema}"."_clientContact" cc
        LEFT JOIN "${schema}".person person ON person.id = cc."personId"
-       LEFT JOIN "${schema}"."workspaceMember" wm ON wm.id = cc."workspaceMemberId"
+       LEFT JOIN "${schema}"."workspaceMember" wm ON wm.id::text = cc."workspaceMemberId"
        LEFT JOIN "${schema}".company company ON company.id = cc."companyId"
        WHERE cc.id = $1 AND cc."deletedAt" IS NULL LIMIT 1`,
       [clientContactId],

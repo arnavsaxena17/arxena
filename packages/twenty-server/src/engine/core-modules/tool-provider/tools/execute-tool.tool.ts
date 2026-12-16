@@ -27,8 +27,10 @@ type ToolOutputFile = {
 
 const collectImageFiles = (output: ToolOutput): ToolOutputFile[] => {
   const result = output.result as { files?: ToolOutputFile[] } | undefined;
+  // code_interpreter returns files at the top level, not under result
+  const topLevelFiles = (output as { files?: ToolOutputFile[] }).files ?? [];
 
-  return (result?.files ?? []).filter(
+  return [...(result?.files ?? []), ...topLevelFiles].filter(
     (file) =>
       typeof file.fileId === 'string' &&
       typeof file.mimeType === 'string' &&
@@ -180,6 +182,30 @@ export const createExecuteToolTool = (
         // a text blob. Dropping it leaves the model with only the summary line
         // and no way to act on what the tool found.
         content.push({ type: 'text', text: JSON.stringify(result) });
+      }
+
+      // code_interpreter returns stdout/stderr/files at the top level of the
+      // output, not under result; without them the model never sees the
+      // generated file's fileId.
+      const topLevel = output as {
+        stdout?: string;
+        stderr?: string;
+        files?: ToolOutputFile[];
+      };
+
+      if (topLevel.stdout) {
+        content.push({ type: 'text', text: topLevel.stdout });
+      }
+
+      if (topLevel.stderr) {
+        content.push({ type: 'text', text: topLevel.stderr });
+      }
+
+      if (topLevel.files?.length) {
+        content.push({
+          type: 'text',
+          text: JSON.stringify({ files: topLevel.files }),
+        });
       }
 
       for (const file of imageFiles) {

@@ -25,7 +25,6 @@ type CandidateRecord = {
   candConversationStatus?: string | null;
   candidateFlags?: unknown;
   otherFields?: Record<string, unknown> | null;
-  shortlistObj?: Record<string, unknown> | null;
 };
 
 export type CandidateScreeningState = {
@@ -215,22 +214,23 @@ export class CandidateScreeningService {
     return null;
   }
 
-  // The CV summary the per_candidate plan personalises from. shortlistObj is
-  // already populated by the candidate data processor; the raw CV text is the
-  // fallback when it is empty.
+  // The CV summary the per_candidate plan personalises from. The candidate
+  // data processor writes the extracted CV under otherFields.cv; the raw CV
+  // text is the fallback when it is empty.
   private buildCvSummary(candidate: CandidateRecord): string | null {
-    const shortlist = candidate.shortlistObj;
+    const cv = candidate.otherFields?.cv;
 
-    if (shortlist && typeof shortlist === 'object') {
+    if (cv && typeof cv === 'object') {
+      const record = cv as Record<string, unknown>;
       const parts = [
-        shortlist.currentJobTitle,
-        shortlist.currentCompany,
-        shortlist.yearsOfExperience
-          ? `${shortlist.yearsOfExperience} years`
+        record.currentJobTitle,
+        record.currentCompany,
+        record.yearsOfExperience
+          ? `${record.yearsOfExperience} years`
           : null,
-        shortlist.currentRoleDescription,
-        shortlist.functionsReportingTo,
-        shortlist.educationalQualifications,
+        record.currentRoleDescription,
+        record.functionsReportingTo,
+        record.educationalQualifications,
       ]
         .filter(
           (part): part is string =>
@@ -246,32 +246,15 @@ export class CandidateScreeningService {
     return null;
   }
 
-  private async hasShortlistColumn(schema: string): Promise<boolean> {
-    const rows: Array<{ exists: boolean }> = await this.dataSource.query(
-      `SELECT EXISTS (
-         SELECT 1 FROM information_schema.columns
-         WHERE table_schema = $1 AND table_name = '_candidate'
-           AND column_name = 'shortlistObj'
-       ) AS exists`,
-      [schema],
-    );
-
-    return rows[0]?.exists === true;
-  }
-
   private async findCandidate(
     workspaceId: string,
     candidateId: string,
   ): Promise<CandidateRecord | null> {
-    // shortlistObj is a workspace field, so a workspace that has not had it
-    // added yet has no such column. Selecting it unconditionally fails the
-    // whole read, which takes the lane state down with it.
     const schema = getWorkspaceSchemaName(workspaceId);
-    const hasShortlistColumn = await this.hasShortlistColumn(schema);
 
     const rows: CandidateRecord[] = await this.dataSource.query(
       `SELECT id, name, "projectId", "candConversationStatus", "candidateFlags",
-              "otherFields"${hasShortlistColumn ? ', "shortlistObj"' : ''}
+              "otherFields"
        FROM "${schema}"."_candidate"
        WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
       [candidateId],

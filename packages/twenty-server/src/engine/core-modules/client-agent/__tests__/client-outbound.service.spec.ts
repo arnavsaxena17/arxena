@@ -14,7 +14,6 @@ const buildService = ({
     | { text: string; files: unknown[] }
     | null,
   candidateRows = [] as Array<Record<string, unknown>>,
-  existingCvSent = [] as Array<{ id: string }>,
 } = {}) => {
   const dataSource = {
     query: jest.fn(async (query: string) => {
@@ -24,11 +23,7 @@ const buildService = ({
           : [];
       }
 
-      if (query.includes('"_cvSent"') && query.includes('SELECT id')) {
-        return existingCvSent;
-      }
-
-      if (query.includes('"_candidate" c')) {
+      if (query.includes('"_candidate"') && query.includes('UPDATE')) {
         return candidateRows;
       }
 
@@ -189,16 +184,9 @@ describe('ClientOutboundService', () => {
     );
   });
 
-  it('writes cvSent rows and shares the shortlist', async () => {
+  it('marks candidates as shared and shares the shortlist', async () => {
     const { service, dataSource, clientLaneGuardService } = buildService({
-      candidateRows: [
-        {
-          name: 'Priya',
-          currentJobTitle: 'Plant Head',
-          currentCompany: 'Acme',
-          yearsOfExperience: '12',
-        },
-      ],
+      candidateRows: [{ id: 'candidate-1' }],
     });
 
     const result = await service.shareShortlistToClient({
@@ -210,13 +198,8 @@ describe('ClientOutboundService', () => {
 
     expect(result).toMatchObject({ sent: true, shared: 1 });
     expect(dataSource.query).toHaveBeenCalledWith(
-      expect.stringContaining('INSERT INTO'),
-      expect.arrayContaining([
-        PROJECT_ID,
-        'candidate-1',
-        CLIENT_CONTACT_ID,
-        'Priya',
-      ]),
+      expect.stringContaining('UPDATE'),
+      expect.arrayContaining(['candidate-1', PROJECT_ID]),
     );
     expect(clientLaneGuardService.audit).toHaveBeenCalledWith(
       expect.objectContaining({

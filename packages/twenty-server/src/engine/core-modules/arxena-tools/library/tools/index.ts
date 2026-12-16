@@ -13,7 +13,6 @@ import { brightDataBusinessSearchTools } from './bright-data-business-search-too
 import { personTools } from './person-tools';
 import { resolveSurfaceTools } from './meta-tools';
 import { searchFetchTools } from './search-fetch-tools';
-import { shortlistCvsentTools } from './shortlist-cvsent-tools';
 import { unipileControllersTools } from './unipile-controllers-tools';
 import { wikidataTools } from './wikidata-tools';
 
@@ -31,7 +30,6 @@ export const publicTools: McpTool[] = [
   ...harvestSearchTools,
   ...wikidataTools,
   ...arxChatTools,
-  ...shortlistCvsentTools,
   ...unipileControllersTools,
 ];
 

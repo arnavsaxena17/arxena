@@ -12,6 +12,7 @@ import { StepStatus, WorkflowActionType } from 'twenty-shared/workflow';
 import { isDefined } from 'twenty-shared/utils';
 import { In, type ObjectLiteral } from 'typeorm';
 
+import { capSimulationDelay } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import {
   OUTREACH_CANDIDATE_PAUSED_PENDING_REASON,
   OUTREACH_PROJECT_PAUSED_PENDING_REASON,
@@ -675,7 +676,7 @@ export class OutreachCandidateJourneyService {
           await this.delayedQueue.add<OutreachDeferredResumeJobData>(
             OUTREACH_DEFERRED_RESUME_JOB_NAME,
             { workspaceId, candidateId },
-            { delay: delayMs },
+            { delay: capSimulationDelay(delayMs) },
           );
         }
 
@@ -769,7 +770,7 @@ export class OutreachCandidateJourneyService {
           await this.delayedQueue.add<OutreachDeferredResumeJobData>(
             OUTREACH_DEFERRED_RESUME_JOB_NAME,
             { workspaceId, candidateId },
-            { delay: delayMs },
+            { delay: capSimulationDelay(delayMs) },
           );
         }
 

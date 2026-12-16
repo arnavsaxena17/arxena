@@ -49,4 +49,8 @@ export type BrowsingContextType =
       // Ask-AI lane, so existing threads keep their behaviour.
       lane?: 'recruiter' | 'client';
       clientContactId?: string | null;
+      // Simulator mode: the lab is the transport, so outbound is captured and
+      // the phone is the lab contact rather than a bound userWorkspace number.
+      simulation?: boolean;
+      phone?: string | null;
     };

@@ -18,6 +18,7 @@ import { MessageQueueService } from 'src/engine/core-modules/message-queue/servi
 import { MetricsService } from 'src/engine/core-modules/metrics/metrics.service';
 import { MetricsKeys } from 'src/engine/core-modules/metrics/types/metrics-keys.type';
 import { isAgentOriginatedMessage } from 'src/engine/core-modules/recruiter-agent/constants/agent-originated-message.constants';
+import { capSimulationDelay } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { DELIVER_RESUMED_WHATSAPP_TURN_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
 import { type DeliverResumedWhatsappTurnJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
 import { type WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
@@ -567,7 +568,9 @@ export class AgentChatStreamingService {
     resumeAt: string;
     modelId?: string;
   }): Promise<void> {
-    const delay = Math.max(0, new Date(resumeAt).getTime() - Date.now());
+    const delay = capSimulationDelay(
+      Math.max(0, new Date(resumeAt).getTime() - Date.now()),
+    );
 
     // A WhatsApp turn has no client holding the stream open, so the resume job
     // has to deliver the reply itself
@@ -575,6 +578,10 @@ export class AgentChatStreamingService {
       where: { id: threadId },
       select: ['id', 'lastBrowsingContext'],
     });
+    const whatsappContext =
+      thread?.lastBrowsingContext?.type === 'whatsapp'
+        ? thread.lastBrowsingContext
+        : null;
 
     await this.messageQueueService.add<ResumeWaitingAgentRunJobData>(
       RESUME_WAITING_AGENT_RUN_JOB_NAME,
@@ -585,7 +592,9 @@ export class AgentChatStreamingService {
         toolCallId,
         resumeAt,
         modelId,
-        deliverToWhatsapp: thread?.lastBrowsingContext?.type === 'whatsapp',
+        deliverToWhatsapp: Boolean(whatsappContext),
+        simulation: whatsappContext?.simulation === true,
+        phone: whatsappContext?.phone ?? null,
       },
       { id: `resume-wait-${toolCallId}`, delay },
     );
@@ -761,7 +770,14 @@ export class AgentChatStreamingService {
       // A queued message the agent wrote itself (candidate news, a scheduled
       // task) has no caller waiting to deliver the reply: the turn that queued
       // it returned as soon as it saw `queued`. The drain delivers it instead.
-      if (isAgentOriginatedMessage(messageText)) {
+      // A WhatsApp-originated queued message has the same problem: the lane
+      // returned as soon as it saw `queued`, so the drain must deliver too.
+      const whatsappContext =
+        thread.lastBrowsingContext?.type === 'whatsapp'
+          ? thread.lastBrowsingContext
+          : null;
+
+      if (isAgentOriginatedMessage(messageText) || whatsappContext) {
         await this.messageQueueService
           .add<DeliverResumedWhatsappTurnJobData>(
             DELIVER_RESUMED_WHATSAPP_TURN_JOB_NAME,
@@ -770,6 +786,8 @@ export class AgentChatStreamingService {
               userWorkspaceId,
               threadId,
               since: new Date().toISOString(),
+              simulation: whatsappContext?.simulation === true,
+              phone: whatsappContext?.phone ?? null,
             },
             { id: `deliver-queued-${nextQueued.id}` },
           )

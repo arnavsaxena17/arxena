@@ -53,6 +53,9 @@ import {
   type WhatsappReplyFile,
 } from './utils/whatsapp-agent-reply.util';
 import { WhatsappLeadIntakeService } from './whatsapp-lead-intake.service';
+import { WhatsappLaneIdentityService } from './whatsapp-lane-identity.service';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationPhone } from './whatsapp-simulation-context';
 import {
   parseWhatsappCommand,
   type WhatsappCommand,
@@ -139,6 +142,8 @@ export class WhatsappAgentService {
     private readonly fileService: FileService,
     @Optional()
     private readonly whatsappLeadIntakeService?: WhatsappLeadIntakeService,
+    @Optional()
+    private readonly whatsappLaneIdentityService?: WhatsappLaneIdentityService,
   ) {}
 
   isAgentNumber(phoneNumberId?: string): boolean {
@@ -210,9 +215,17 @@ export class WhatsappAgentService {
     phoneE164: string;
     fromPhone: string;
   }): Promise<void> {
-    const userWorkspace = await this.userWorkspaceRepository.findOne({
-      where: { whatsappPhoneE164: phoneE164 },
-    });
+    const identity = this.whatsappLaneIdentityService
+      ? await this.whatsappLaneIdentityService.resolveRecruiter({
+          phoneE164,
+          allowSimulation: isChatSimulationEnabled(),
+        })
+      : null;
+    const userWorkspace =
+      identity?.userWorkspace ??
+      (await this.userWorkspaceRepository.findOne({
+        where: { whatsappPhoneE164: phoneE164 },
+      }));
 
     if (!userWorkspace) {
       this.debug('unknown-phone', { phoneE164 });
@@ -393,9 +406,11 @@ export class WhatsappAgentService {
       },
     });
 
-    await this.userWorkspaceRepository.update(userWorkspace.id, {
-      whatsappLastInboundAt: new Date(),
-    });
+    if (!identity?.simulated) {
+      await this.userWorkspaceRepository.update(userWorkspace.id, {
+        whatsappLastInboundAt: new Date(),
+      });
+    }
 
     if (command) {
       await this.handleCommand({
@@ -586,7 +601,11 @@ export class WhatsappAgentService {
       text: turnText,
       // Marks the transport. It is persisted on the thread and replayed on
       // resumed turns, which is what keeps replies short after an ask_question.
-      browsingContext: { type: 'whatsapp' },
+      browsingContext: {
+        type: 'whatsapp',
+        simulation: isChatSimulationEnabled(),
+        phone: getChatSimulationPhone(),
+      },
       messageId: randomUUID(),
       fileAttachments,
     });
@@ -731,6 +750,8 @@ export class WhatsappAgentService {
           deadline: new Date(Date.now() + JOB_WAIT_TIMEOUT_MS).toISOString(),
           replyToMessageId: null,
           routedBy: deliveryTarget.routedBy,
+          simulation: isChatSimulationEnabled(),
+          phone: getChatSimulationPhone(),
         },
         { id: `deliver-whatsapp-turn-${threadId}-${since.getTime()}` },
       )
@@ -1002,7 +1023,11 @@ export class WhatsappAgentService {
       userWorkspaceId,
       workspace,
       text,
-      browsingContext: { type: 'whatsapp' },
+      browsingContext: {
+        type: 'whatsapp',
+        simulation: isChatSimulationEnabled(),
+        phone: getChatSimulationPhone(),
+      },
       messageId: randomUUID(),
     });
 
@@ -1030,8 +1055,10 @@ export class WhatsappAgentService {
       timeoutMs: JOB_WAIT_TIMEOUT_MS,
     });
 
-    if (reply.kind !== 'reply') {
-      // A wait leaves the reply to the resume job
+    // A question or proposal is the reply: the turn parked on ask_question or
+    // a proposed call, and the recruiter has to see the options to answer.
+    // Only a wait (resume job owns it) or a timeout leaves nothing to send.
+    if (reply.kind !== 'reply' && reply.kind !== 'question' && reply.kind !== 'proposal') {
       return { delivered: false };
     }
 
@@ -1152,6 +1179,78 @@ export class WhatsappAgentService {
     };
   }
 
+  // A standalone line to the recruiter on the project thread (or the desk
+  // thread when no project is given). Used to pre-inform about a scheduled
+  // wake-up and to report back from one.
+  async notifyRecruiter({
+    workspaceId,
+    userWorkspaceId,
+    projectId,
+    text,
+  }: {
+    workspaceId: string;
+    userWorkspaceId: string;
+    projectId?: string | null;
+    text: string;
+  }): Promise<{ sent: boolean; threadId: string | null; reason?: string }> {
+    const [userWorkspace, workspace] = await Promise.all([
+      this.userWorkspaceRepository.findOne({ where: { id: userWorkspaceId } }),
+      this.workspaceRepository.findOne({ where: { id: workspaceId } }),
+    ]);
+
+    if (!userWorkspace || !workspace) {
+      return { sent: false, threadId: null, reason: 'Recruiter not found' };
+    }
+
+    const route = await this.whatsappAgentRouterService.routeToProject({
+      workspaceId,
+      userWorkspace,
+      projectId: projectId ?? null,
+      routedBy: 'agent',
+    });
+
+    const recipient = this.getReachablePhone(userWorkspace);
+    const boundPhone = recipient ?? this.getBoundPhone(userWorkspace);
+
+    if (!boundPhone) {
+      return {
+        sent: false,
+        threadId: route.threadId,
+        reason:
+          'The recruiter has no WhatsApp connected, or their 24-hour WhatsApp window is closed',
+      };
+    }
+
+    const sent = await this.deliverProactive({
+      userWorkspace,
+      to: boundPhone,
+      workspace,
+      recruiterId:
+        await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
+          workspaceId,
+          userWorkspace.userId,
+        ),
+      project: route.project,
+      threadId: route.threadId,
+      replyToMessageId: null,
+      routedBy: 'agent',
+      text,
+      isPlainText: true,
+      useProjectReply: false,
+    });
+
+    return {
+      sent,
+      threadId: route.threadId,
+      ...(sent
+        ? {}
+        : {
+            reason:
+              'The recruiter has no WhatsApp connected, or their 24-hour WhatsApp window is closed',
+          }),
+    };
+  }
+
   // A media message carries only a Meta id, so the bytes are fetched and
   // stored as an AgentChat file before the turn runs. That is the same file
   // shape Ask AI uploads, so the model sees it natively (PDF, image) or through
@@ -1216,14 +1315,16 @@ export class WhatsappAgentService {
   // fall back to an approved template instead of being dropped.
   private getBoundPhone(userWorkspace: UserWorkspaceEntity): string | null {
     if (
-      !isNonEmpty(userWorkspace.whatsappPhoneE164) ||
-      userWorkspace.whatsappStatus === 'PAUSED' ||
-      userWorkspace.whatsappStatus === 'BLOCKED'
+      isNonEmpty(userWorkspace.whatsappPhoneE164) &&
+      userWorkspace.whatsappStatus !== 'PAUSED' &&
+      userWorkspace.whatsappStatus !== 'BLOCKED'
     ) {
-      return null;
+      return userWorkspace.whatsappPhoneE164.replace(/\D/g, '');
     }
 
-    return userWorkspace.whatsappPhoneE164.replace(/\D/g, '');
+    // Simulator mode: a lane whose userWorkspace has no bound number still
+    // replies to the lab phone that started the turn.
+    return getChatSimulationPhone();
   }
 
   // Sends a proactive message: free-form inside the 24h window, otherwise the
@@ -1324,7 +1425,9 @@ export class WhatsappAgentService {
       userWorkspace.whatsappStatus === 'PAUSED' ||
       userWorkspace.whatsappStatus === 'BLOCKED'
     ) {
-      return null;
+      // Simulator mode: a lane whose userWorkspace has no bound number still
+      // replies to the lab phone that started the turn.
+      return getChatSimulationPhone();
     }
 
     const lastInboundAt = userWorkspace.whatsappLastInboundAt
@@ -1334,7 +1437,7 @@ export class WhatsappAgentService {
     if (Date.now() - lastInboundAt > CUSTOMER_SERVICE_WINDOW_MS) {
       this.debug('outside-24h-window', { userWorkspaceId: userWorkspace.id });
 
-      return null;
+      return getChatSimulationPhone();
     }
 
     return userWorkspace.whatsappPhoneE164.replace(/\D/g, '');
@@ -1615,16 +1718,23 @@ export class WhatsappAgentService {
       : null;
 
     if (isNonEmpty(formatted)) {
-      await this.sendAndLog({
-        to,
-        body: buildProjectReply({ formatted, project, projectUrl }),
-        workspaceId: workspace.id,
-        recruiterId,
-        project,
-        threadId,
-        replyToMessageId,
-        routedBy,
-      });
+      const body = buildProjectReply({ formatted, project, projectUrl });
+      const duplicate = await this.agentMessageLogService.hasRecentOutboundText(
+        { workspaceId: workspace.id, threadId, text: body },
+      );
+
+      if (!duplicate) {
+        await this.sendAndLog({
+          to,
+          body,
+          workspaceId: workspace.id,
+          recruiterId,
+          project,
+          threadId,
+          replyToMessageId,
+          routedBy,
+        });
+      }
     }
 
     await this.sendReplyFiles({

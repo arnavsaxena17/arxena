@@ -22,6 +22,7 @@ describe('WhatsappAgentService.deliverReply files', () => {
     };
     const agentMessageLogService = {
       log: jest.fn().mockResolvedValue('log-1'),
+      hasRecentOutboundText: jest.fn().mockResolvedValue(false),
     };
     const fileService = {
       getFileContentById: jest.fn().mockResolvedValue(fileContent),
@@ -123,6 +124,20 @@ describe('WhatsappAgentService.deliverReply files', () => {
 
     expect(whatsappCloudSenderService.sendText).not.toHaveBeenCalled();
     expect(sendMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not resend the same text on the same thread', async () => {
+    const sendMedia = jest.fn();
+    const { service, whatsappCloudSenderService, agentMessageLogService } =
+      buildService({
+        fileContent: null,
+        sendMedia,
+      });
+    agentMessageLogService.hasRecentOutboundText.mockResolvedValue(true);
+
+    await service.deliverReply({ ...target, text: 'Here is the page.' });
+
+    expect(whatsappCloudSenderService.sendText).not.toHaveBeenCalled();
   });
 
   it('skips a screenshot whose bytes cannot be loaded', async () => {

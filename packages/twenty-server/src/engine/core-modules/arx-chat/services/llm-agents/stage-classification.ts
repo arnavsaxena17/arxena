@@ -31,6 +31,31 @@ ${buildCandidateConversationStatusGlossary({ classifiableOnly: true })}
 
 Priority when several fit: CANDIDATE_OPTED_OUT > WRONG_CONTACT > CANDIDATE_DECLINED_OPPORTUNITY > CANDIDATE_SALARY_OUT_OF_RANGE > CANDIDATE_REFUSES_TO_RELOCATE > INTERVIEW_RESCHEDULE_REQUESTED > INTERVIEW_SCHEDULED > CANDIDATE_HAS_QUESTION_FOR_RECRUITER > CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT > CONVERSATION_CLOSED_TO_BE_CONTACTED > the rest.`;
 
+// The lane seeds a stage with a placeholder user message ("startChat",
+// "startMeetingSchedulingChat"). It is not something the candidate said, and
+// the classifier read it as a status change.
+const PLACEHOLDER_MESSAGES = new Set([
+  'startChat',
+  'startMeetingSchedulingChat',
+  'startVideoInterviewChat',
+]);
+
+export const buildHumanReadableConversation = (
+  messages: ChatHistoryItem[],
+): string =>
+  messages
+    .slice(2)
+    .filter(
+      (message) =>
+        !PLACEHOLDER_MESSAGES.has(String(message?.content ?? '').trim()),
+    )
+    .map((message) => {
+      const role = message.role === 'user' ? 'Candidate' : 'Recruiter';
+
+      return `${role}: ${message?.content}`;
+    })
+    .join('\n\n');
+
 export class StageWiseClassification {
   constructor(
     private readonly workspaceQueryService: WorkspaceQueryService,
@@ -69,35 +94,63 @@ export class StageWiseClassification {
       this.staticGraphQLService,
     ).getMostRecentMessageFromMessagesList(messages);
 
-    function generateHumanReadableConversation(
-      messages: ChatHistoryItem[],
-    ): string {
-      return messages
-        .slice(2)
-        .map((message) => {
-          const role = message.role === 'user' ? 'Candidate' : 'Recruiter';
-
-          return `${role}: ${message?.content}`;
-        })
-        .join('\n\n');
-    }
     const humanReadableConversation =
-      generateHumanReadableConversation(mostRecentMessageArr);
+      buildHumanReadableConversation(mostRecentMessageArr);
+
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+    // The project's own budget and requirements are the only salary band the
+    // classifier may judge against; without them it falls back to a stale
+    // hard-coded range and closes in-band candidates.
+    let projectContext = '';
+
+    if (workspaceId) {
+      try {
+        const schema =
+          this.workspaceQueryService.getDataSourceSchema(workspaceId);
+        const rows = await this.workspaceQueryService.executeWorkspaceRawQuery<
+          Array<{
+            name: string | null;
+            jobLocation: string | null;
+            clientRequirements: string | null;
+            specificCriteria: string | null;
+          }>
+        >(
+          `SELECT name, "jobLocation", "clientRequirements", "specificCriteria"
+           FROM "${schema}"."_project" WHERE id = $1 LIMIT 1`,
+          [projectId],
+          workspaceId,
+        );
+        const project = rows[0];
+
+        if (project) {
+          projectContext = `
+
+## This project (authoritative for fitment)
+Role: ${project.name ?? ''}
+Location: ${project.jobLocation ?? ''}
+Requirements: ${project.clientRequirements ?? ''}
+Instructions: ${project.specificCriteria ?? ''}
+
+Judge salary, location and experience fit ONLY against the requirements above.`;
+        }
+      } catch (error) {
+        console.error('Could not load project context for classification:', error);
+      }
+    }
 
     // mostRecentMessageArr[0] = { role: 'system', content: stagePrompt };
     const messagesToLLM: ChatCompletionMessageParam[] = [
       {
         role: 'system',
-        content: `${localStagePrompt ?? ''}${STATUS_LIST_SECTION}`,
+        content: `${localStagePrompt ?? ''}${projectContext}${STATUS_LIST_SECTION}`,
       },
       {
         role: 'user',
         content: humanReadableConversation,
       },
     ];
-
-    const workspaceId =
-      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
     const chatClient =
       await this.workspaceQueryService.getWorkspaceChatCompletionClient(
         workspaceId,

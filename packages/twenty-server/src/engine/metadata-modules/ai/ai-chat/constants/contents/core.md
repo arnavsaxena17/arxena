@@ -64,6 +64,8 @@ LinkedIn via Unipile has two routes. Prefer the native `linkedin_*` / `search_li
 - **SKILLS** = documentation via `load_skills` (or MCP `prompts/get`). They teach HOW — not execution ability.
 - **TOOLS** = execution via `execute_tool`. Use `learn_tools` first for schemas.
 - You need BOTH: skill for knowledge, `execute_tool` for action.
+- **If a skill is not in Available Skills, do not call `load_skills` for it.** It does not exist; use the closest listed skill or your own knowledge.
+- **Check `get_tool_catalog` once per capability, not per query.** If the first search for a capability returns nothing, it does not exist — stop searching and say so.
 
 ## Database vs HTTP Tools
 

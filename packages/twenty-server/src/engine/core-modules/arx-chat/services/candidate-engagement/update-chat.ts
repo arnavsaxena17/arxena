@@ -36,6 +36,8 @@ import { MessageQueueService } from 'src/engine/core-modules/message-queue/servi
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { capSimulationDelay, isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { materializeCandidateTouchWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
 import { WorkspaceMemberArxService } from '../../services/workspace-member-arx.service';
 import { CandidateEngagementDataUpdateService } from './candidate-engagement-data-update.service';
@@ -508,6 +510,8 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
           apiToken,
           chatControlType,
           isIncomingMessage,
+          simulation: isChatSimulationEnabled(),
+          phone: getChatSimulationPhone(),
           ...(slidingWindowDelayMinutes != null && {
             slidingWindowDelayMinutes,
           }),
@@ -516,7 +520,9 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
         {
           priority: 1,
           id: `engaged-candidate-interim-${candidateId}-${chatControlType}`,
-          ...(delayMs != null && delayMs > 0 ? { delay: delayMs } : {}),
+          ...(delayMs != null && delayMs > 0
+            ? { delay: capSimulationDelay(delayMs) }
+            : {}),
         },
       );
 

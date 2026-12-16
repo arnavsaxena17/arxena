@@ -15,6 +15,7 @@ import { AgentChatStreamHeartbeatService } from 'src/engine/metadata-modules/ai/
 import { RESUME_WAITING_AGENT_RUN_JOB_NAME } from 'src/engine/metadata-modules/ai/ai-chat/jobs/resume-waiting-agent-run-job-name.constant';
 import { type ResumeWaitingAgentRunJobData } from 'src/engine/metadata-modules/ai/ai-chat/jobs/resume-waiting-agent-run-job.types';
 import { DELIVER_RESUMED_WHATSAPP_TURN_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
+import { runInChatSimulation } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { type DeliverResumedWhatsappTurnJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
 import { generateId } from 'ai';
 
@@ -65,14 +66,21 @@ export class ResumeWaitingAgentRunJob {
       return;
     }
 
-    await this.agentChatStreamingService.resumeWaitingRun({
-      threadId: data.threadId,
-      userWorkspaceId: data.userWorkspaceId,
-      workspace,
-      turnId: resumed.turnId,
-      streamId,
-      modelId: data.modelId,
-    });
+    const resume = () =>
+      this.agentChatStreamingService.resumeWaitingRun({
+        threadId: data.threadId,
+        userWorkspaceId: data.userWorkspaceId,
+        workspace,
+        turnId: resumed.turnId,
+        streamId,
+        modelId: data.modelId,
+      });
+
+    if (data.simulation) {
+      await runInChatSimulation(resume, { phone: data.phone ?? null });
+    } else {
+      await resume();
+    }
 
     // A WhatsApp turn has no client holding the stream open, so the resumed
     // reply has to be sent to the recruiter explicitly
@@ -85,6 +93,8 @@ export class ResumeWaitingAgentRunJob {
             userWorkspaceId: data.userWorkspaceId,
             threadId: data.threadId,
             since: new Date().toISOString(),
+            simulation: data.simulation === true,
+            phone: data.phone ?? null,
           },
           { id: `deliver-resumed-${data.toolCallId}` },
         )

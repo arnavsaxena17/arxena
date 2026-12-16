@@ -132,7 +132,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     id: 'r1',
     persona: 'recruiting',
     query: 'Create a shortlist for this project',
-    expectedToolHints: ['create_shortlist'],
+    expectedToolHints: ['list_candidates_for_project', 'update_candidate_status'],
   },
   {
     id: 'r2',
@@ -453,7 +453,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'create_shortlist',
+      'update_candidate_status',
     ],
   },
   {
@@ -463,7 +463,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'create_shortlist',
+      'update_candidate_status',
     ],
   },
   {
@@ -473,7 +473,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'create_shortlist',
+      'update_candidate_status',
     ],
   },
   {
@@ -483,7 +483,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'create_shortlist',
+      'update_candidate_status',
     ],
   },
   {
@@ -493,7 +493,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'create_shortlist',
+      'update_candidate_status',
     ],
   },
   {
@@ -503,7 +503,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'create_shortlist',
+      'update_candidate_status',
     ],
   },
   {
@@ -513,7 +513,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'create_shortlist',
+      'update_candidate_status',
     ],
   },
   {

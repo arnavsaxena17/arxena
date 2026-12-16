@@ -7,6 +7,8 @@ import { DataSource, Repository } from 'typeorm';
 import { FileFolder } from 'twenty-shared/types';
 
 import { ClientAgentRouterService } from 'src/engine/core-modules/client-agent/client-agent-router.service';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { ClientLaneGuardService } from 'src/engine/core-modules/client-agent/services/client-lane-guard.service';
 import {
   ClientPromptService,
@@ -153,6 +155,8 @@ export class ClientOutboundService {
         type: 'whatsapp',
         lane: 'client',
         clientContactId,
+        simulation: isChatSimulationEnabled(),
+        phone: getChatSimulationPhone(),
       },
       messageId: randomUUID(),
       systemPromptOverride: prompt,
@@ -213,9 +217,85 @@ export class ClientOutboundService {
     });
   }
 
-  // Shares a shortlist with the client: writes cvSent rows for the approved
-  // candidates, then drives the shareShortlist stage so the client gets the
-  // client-safe summary and is asked for feedback.
+  // Sends a file to the client on WhatsApp through the client lane. The file
+  // is read from the AgentChat folder, which is where uploads and inbound
+  // media land.
+  async sendClientFile({
+    workspaceId,
+    projectId,
+    clientContactId,
+    fileId,
+    caption,
+  }: {
+    workspaceId: string;
+    projectId: string | null;
+    clientContactId: string;
+    fileId: string;
+    caption?: string | null;
+  }): Promise<ClientOutboundResult> {
+    const target = await this.resolveTarget({
+      workspaceId,
+      projectId,
+      clientContactId,
+    });
+
+    if (!target) {
+      return { sent: false, reason: 'Client contact has no reachable WhatsApp' };
+    }
+
+    if (
+      await this.clientLaneGuardService.isOptedOut({
+        workspaceId,
+        clientContactId,
+      })
+    ) {
+      return { sent: false, reason: 'Client has opted out of WhatsApp' };
+    }
+
+    const file = await this.fileService.getFileContentById({
+      fileId,
+      workspaceId,
+      fileFolder: FileFolder.AgentChat,
+    });
+
+    if (!file) {
+      return { sent: false, reason: 'File not found' };
+    }
+
+    const kind = file.mimeType.startsWith('image/') ? 'image' : 'document';
+    const sent = await this.whatsappCloudSenderService.sendMedia({
+      to: target.phoneDigits,
+      kind,
+      buffer: file.buffer,
+      filename: `file-${fileId}`,
+      mimeType: file.mimeType,
+      caption: caption ?? undefined,
+    });
+
+    if (!sent) {
+      return { sent: false, reason: 'WhatsApp rejected the file' };
+    }
+
+    await this.agentMessageLogService.log({
+      workspaceId,
+      direction: 'out',
+      recruiterId: null,
+      projectId,
+      phoneFrom: this.agentDisplayPhone,
+      phoneTo: `+${target.phoneDigits}`,
+      text: caption ?? `[file: ${fileId}]`,
+      externalMessageId: sent.messageId,
+      messageObj: { threadId: null, replyToMessageId: null, routedBy: 'agent' },
+      lane: 'client',
+      clientContactId,
+    });
+
+    return { sent: true, threadId: '', text: caption ?? '' };
+  }
+
+  // Shares a shortlist with the client: marks the approved candidates as
+  // shared on the candidate row, then drives the shareShortlist stage so the
+  // client gets the client-safe summary and is asked for feedback.
   async shareShortlistToClient({
     workspaceId,
     projectId,
@@ -233,60 +313,19 @@ export class ClientOutboundService {
     const shared: string[] = [];
 
     for (const candidateId of candidateIds) {
-      const existing: Array<{ id: string }> = await this.dataSource.query(
-        `SELECT id FROM "${schema}"."_cvSent"
-         WHERE "projectId" = $1 AND "candidateId" = $2 AND "deletedAt" IS NULL
-         LIMIT 1`,
-        [projectId, candidateId],
-      );
-
-      if (existing.length > 0) {
-        await this.dataSource.query(
-          `UPDATE "${schema}"."_cvSent"
-           SET "sharedAt" = COALESCE("sharedAt", NOW()),
-               "clientContactId" = COALESCE("clientContactId", $2),
-               "updatedAt" = NOW()
-           WHERE id = $1`,
-          [existing[0].id, clientContactId],
-        );
-        shared.push(candidateId);
-        continue;
-      }
-
-      const candidateRows: Array<{
-        name: string | null;
-        currentJobTitle: string | null;
-        currentCompany: string | null;
-        yearsOfExperience: string | null;
-      }> = await this.dataSource.query(
-        `SELECT c.name, c."currentJobTitle", c."currentCompany", c."yearsOfExperience"
-         FROM "${schema}"."_candidate" c
-         WHERE c.id = $1 AND c."projectId" = $2 AND c."deletedAt" IS NULL
-         LIMIT 1`,
+      const updated: Array<{ id: string }> = await this.dataSource.query(
+        `UPDATE "${schema}"."_candidate"
+         SET "sharedAt" = COALESCE("sharedAt", NOW()),
+             "clientDecision" = COALESCE("clientDecision", 'PENDING'),
+             "updatedAt" = NOW()
+         WHERE id = $1 AND "projectId" = $2 AND "deletedAt" IS NULL
+         RETURNING id`,
         [candidateId, projectId],
       );
 
-      if (candidateRows.length === 0) {
-        continue;
+      if (updated.length > 0) {
+        shared.push(candidateId);
       }
-
-      await this.dataSource.query(
-        `INSERT INTO "${schema}"."_cvSent"
-           ("projectId", "candidateId", "clientContactId", name,
-            "currentJobTitle", "currentCompany", "yearsOfExperience",
-            "sharedAt", "clientDecision", "createdBySource", "updatedBySource")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), 'PENDING', 'AGENT', 'AGENT')`,
-        [
-          projectId,
-          candidateId,
-          clientContactId,
-          candidateRows[0].name,
-          candidateRows[0].currentJobTitle,
-          candidateRows[0].currentCompany,
-          candidateRows[0].yearsOfExperience,
-        ],
-      );
-      shared.push(candidateId);
     }
 
     if (shared.length === 0) {
@@ -378,10 +417,11 @@ export class ClientOutboundService {
       decision: string | null;
       feedback: string | null;
     }> = await this.dataSource.query(
-      `SELECT "candidateId", name, "clientDecision" AS decision, "clientFeedback" AS feedback
-       FROM "${schema}"."_cvSent"
+      `SELECT id AS "candidateId", name, "clientDecision" AS decision, "clientFeedback" AS feedback
+       FROM "${schema}"."_candidate"
        WHERE "projectId" = $1 AND "deletedAt" IS NULL
-       ORDER BY "createdAt" DESC LIMIT 100`,
+         AND "sharedAt" IS NOT NULL
+       ORDER BY "sharedAt" DESC LIMIT 100`,
       [projectId],
     );
 

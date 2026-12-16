@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 
-import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
-import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
-import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
+import { IsNull, Repository } from 'typeorm';
+
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
+import { WhatsappLeadEntity } from './entities/whatsapp-lead.entity';
+import { WhatsappLeadMessageEntity } from './entities/whatsapp-lead-message.entity';
 import {
   buildWhatsappSignupUrl,
   createClientWhatsappSignupRef,
@@ -17,7 +19,6 @@ import {
   type WhatsappInboundMessage,
 } from './utils/whatsapp-agent-reply.util';
 
-const INTAKE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const DECISION_TIMEOUT_MS = 3_000;
 const MIN_CONFIDENCE = 0.6;
 const CANDIDATE = 'candidate';
@@ -46,23 +47,20 @@ const inferClearLane = (text: string): IntakeLane | null => {
 };
 
 type IntakeLane = 'candidate' | 'client';
-type IntakeState = {
-  stage: 'choose_lane' | 'candidate_cv' | 'client_details' | 'ready';
-  lane?: IntakeLane;
-  details?: string;
-  filename?: string;
-  mimeType?: string;
-  fileBase64?: string;
-  updatedAt: number;
-};
 
+// Unknown numbers run lead intake before any workspace exists, so the state
+// lives in core (whatsappLead / whatsappLeadMessage) rather than a workspace
+// schema or the cache. Once the phone is bound to a userWorkspace the lead is
+// stamped with the workspace and handed off.
 @Injectable()
 export class WhatsappLeadIntakeService {
   private readonly logger = new Logger(WhatsappLeadIntakeService.name);
 
   constructor(
-    @InjectCacheStorage(CacheStorageNamespace.EngineWhatsappIntake)
-    private readonly cache: CacheStorageService,
+    @InjectRepository(WhatsappLeadEntity)
+    private readonly leadRepository: Repository<WhatsappLeadEntity>,
+    @InjectRepository(WhatsappLeadMessageEntity)
+    private readonly leadMessageRepository: Repository<WhatsappLeadMessageEntity>,
     private readonly decisionsService: DecisionsService,
     private readonly mediaService: WhatsappAgentMediaService,
     private readonly sender: WhatsappCloudSenderService,
@@ -77,72 +75,66 @@ export class WhatsappLeadIntakeService {
     phoneE164: string;
     fromPhone: string;
   }): Promise<void> {
-    const key = this.getKey(phoneE164);
-    const state = await this.cache.get<IntakeState>(key);
+    const lead = await this.findOrCreateLead(phoneE164);
     const text = (extractText(message) ?? '').trim();
     const media = extractMedia(message);
 
-    if (state?.stage === 'ready' && state.lane) {
+    await this.logMessage({
+      leadId: lead.id,
+      direction: 'in',
+      body: text || (media ? `[${media.kind}: ${media.filename}]` : '[message]'),
+      externalMessageId: message.id ?? null,
+    });
+
+    if (lead.stage === 'ready' && lead.lane) {
       if (media && (media.kind === 'document' || media.kind === 'image')) {
-        await this.saveTemporaryMedia(key, state, media);
+        await this.saveTemporaryMedia(lead, media);
       } else if (text) {
-        state.details = [state.details, text].filter(Boolean).join('\n');
-        await this.save(key, state);
+        lead.details = [lead.details, text].filter(Boolean).join('\n');
+        await this.leadRepository.save(lead);
       }
 
       await this.sendRegistrationLink({
+        lead,
         phoneE164,
         fromPhone,
-        lane: state.lane,
-        details: state.details,
+        lane: lead.lane as IntakeLane,
+        details: lead.details ?? undefined,
       });
       return;
     }
 
-    if (!state) {
+    if (lead.stage === 'choose_lane') {
       const lane = await this.classifyLane(text);
 
       if (!lane) {
-        await this.save(key, { stage: 'choose_lane', updatedAt: Date.now() });
-        await this.sender.sendText(
+        await this.sendAndLog(
+          lead,
           fromPhone,
           'Hi! Are you looking to hire, or are you looking for a new role?',
         );
         return;
       }
 
-      await this.beginLane({ key, lane, message, text, phoneE164, fromPhone });
+      await this.beginLane({ lead, lane, message, text, phoneE164, fromPhone });
       return;
     }
 
-    if (state.stage === 'choose_lane') {
-      const lane = await this.classifyLane(text);
-
-      if (!lane) {
-        await this.sender.sendText(
-          fromPhone,
-          'Just to check, are you looking to hire or looking for a new role?',
-        );
-        return;
-      }
-
-      await this.beginLane({ key, lane, message, text, phoneE164, fromPhone });
-      return;
-    }
-
-    if (state.stage === 'candidate_cv') {
+    if (lead.stage === 'candidate_cv') {
       if (!media || (media.kind !== 'document' && media.kind !== 'image')) {
-        await this.sender.sendText(
+        await this.sendAndLog(
+          lead,
           fromPhone,
           'Please upload your CV as a PDF or document here, and I’ll send your registration link once I’ve received it.',
         );
         return;
       }
 
-      const saved = await this.saveTemporaryMedia(key, state, media);
+      const saved = await this.saveTemporaryMedia(lead, media);
 
       if (!saved) {
-        await this.sender.sendText(
+        await this.sendAndLog(
+          lead,
           fromPhone,
           'I couldn’t save that file. Please try uploading the CV again as a PDF or document.',
         );
@@ -150,31 +142,33 @@ export class WhatsappLeadIntakeService {
       }
 
       await this.sendRegistrationLink({
+        lead,
         phoneE164,
         fromPhone,
         lane: 'candidate',
-        details: state.details,
+        details: lead.details ?? undefined,
       });
       return;
     }
 
-    if (state.stage === 'client_details') {
+    if (lead.stage === 'client_details') {
       if (media && (media.kind === 'document' || media.kind === 'image')) {
-        const saved = await this.saveTemporaryMedia(key, state, media);
+        const saved = await this.saveTemporaryMedia(lead, media);
 
         if (!saved) {
-          await this.sender.sendText(
+          await this.sendAndLog(
+            lead,
             fromPhone,
             'I couldn’t save that file. Please try uploading the job description again, or describe the role here.',
           );
           return;
         }
       } else if (text) {
-        state.details = text;
-        state.updatedAt = Date.now();
-        await this.save(key, state);
+        lead.details = text;
+        await this.leadRepository.save(lead);
       } else {
-        await this.sender.sendText(
+        await this.sendAndLog(
+          lead,
           fromPhone,
           'Please upload the job description if you have one, or describe the role you’re hiring for.',
         );
@@ -182,87 +176,258 @@ export class WhatsappLeadIntakeService {
       }
 
       await this.sendRegistrationLink({
+        lead,
         phoneE164,
         fromPhone,
         lane: 'client',
-        details: state.details,
+        details: lead.details ?? undefined,
       });
     }
   }
 
   // Called after the person completes signup and their WhatsApp phone is bound.
-  // Keep the intake available for the workspace handoff, then expire it after
-  // 30 days if it has not been consumed by a downstream onboarding step.
+  // The lead row stays for the lab transcript; only the temporary file is
+  // cleared once it has been handed into the workspace.
   async getCompletedIntake(phoneE164: string): Promise<{
     lane: IntakeLane;
     details: string | null;
     file: { buffer: Buffer; filename: string; mimeType: string } | null;
   } | null> {
-    const state = await this.cache.get<IntakeState>(this.getKey(phoneE164));
+    const lead = await this.leadRepository.findOne({
+      where: { phoneE164 },
+    });
 
-    if (!state?.lane || state.stage !== 'ready') {
+    if (!lead?.lane || lead.stage !== 'ready') {
       return null;
     }
 
     return {
-      lane: state.lane,
-      details: state.details ?? null,
+      lane: lead.lane as IntakeLane,
+      details: lead.details ?? null,
       file:
-        state.fileBase64 && state.filename
+        lead.fileBase64 && lead.filename
           ? {
-              buffer: Buffer.from(state.fileBase64, 'base64'),
-              filename: state.filename,
-              mimeType: state.mimeType ?? 'application/octet-stream',
+              buffer: Buffer.from(lead.fileBase64, 'base64'),
+              filename: lead.filename,
+              mimeType: lead.mimeType ?? 'application/octet-stream',
             }
           : null,
     };
   }
 
   async clearCompletedIntake(phoneE164: string): Promise<void> {
-    await this.cache.del(this.getKey(phoneE164));
+    const lead = await this.leadRepository.findOne({
+      where: { phoneE164 },
+    });
+
+    if (!lead) {
+      return;
+    }
+
+    lead.stage = 'handed_off';
+    lead.fileBase64 = null;
+    await this.leadRepository.save(lead);
+  }
+
+  // Stamps the workspace the phone was bound to, so the lab can show which
+  // workspace an unknown number ended up in.
+  async markBound({
+    phoneE164,
+    workspaceId,
+    userWorkspaceId,
+  }: {
+    phoneE164: string;
+    workspaceId: string;
+    userWorkspaceId: string;
+  }): Promise<void> {
+    const lead = await this.leadRepository.findOne({
+      where: { phoneE164 },
+    });
+
+    if (!lead) {
+      return;
+    }
+
+    lead.workspaceId = workspaceId;
+    lead.userWorkspaceId = userWorkspaceId;
+    await this.leadRepository.save(lead);
+  }
+
+  // Unclassified numbers: leads that are not tied to a workspace yet.
+  async listUnclassifiedLeads(): Promise<
+    Array<{
+      id: string;
+      phoneE164: string;
+      lane: string | null;
+      stage: string;
+      details: string | null;
+      updatedAt: Date;
+    }>
+  > {
+    const leads = await this.leadRepository.find({
+      where: { workspaceId: IsNull() },
+      order: { updatedAt: 'DESC' },
+      take: 100,
+    });
+
+    return leads.map((lead) => ({
+      id: lead.id,
+      phoneE164: lead.phoneE164,
+      lane: lead.lane,
+      stage: lead.stage,
+      details: lead.details,
+      updatedAt: lead.updatedAt,
+    }));
+  }
+
+  async getLeadTranscript(phoneE164: string): Promise<
+    Array<{
+      id: string;
+      direction: string;
+      body: string;
+      externalMessageId: string | null;
+      createdAt: Date;
+    }>
+  > {
+    const lead = await this.findLeadByPhone(phoneE164);
+
+    if (!lead) {
+      return [];
+    }
+
+    return this.leadMessageRepository.find({
+      where: { leadId: lead.id },
+      order: { createdAt: 'ASC' },
+    });
+  }
+
+  // The lab may pass a 10-digit number while the lead is stored with its
+  // country code, so fall back to matching the last 10 digits.
+  private async findLeadByPhone(
+    phoneE164: string,
+  ): Promise<WhatsappLeadEntity | null> {
+    const exact = await this.leadRepository.findOne({
+      where: { phoneE164 },
+    });
+
+    if (exact) {
+      return exact;
+    }
+
+    const needle = phoneE164.replace(/\D/g, '').slice(-10);
+
+    if (needle.length < 10) {
+      return null;
+    }
+
+    const candidates = await this.leadRepository.find({
+      order: { updatedAt: 'DESC' },
+      take: 200,
+    });
+
+    return (
+      candidates.find((lead) =>
+        lead.phoneE164.replace(/\D/g, '').endsWith(needle),
+      ) ?? null
+    );
+  }
+
+  private async findOrCreateLead(phoneE164: string): Promise<WhatsappLeadEntity> {
+    const existing = await this.leadRepository.findOne({
+      where: { phoneE164 },
+    });
+
+    if (existing) {
+      return existing;
+    }
+
+    return this.leadRepository.save(
+      this.leadRepository.create({
+        phoneE164,
+        stage: 'choose_lane',
+      }),
+    );
+  }
+
+  private async logMessage({
+    leadId,
+    direction,
+    body,
+    externalMessageId,
+  }: {
+    leadId: string;
+    direction: 'in' | 'out';
+    body: string;
+    externalMessageId: string | null;
+  }): Promise<void> {
+    await this.leadMessageRepository.save(
+      this.leadMessageRepository.create({
+        leadId,
+        direction,
+        body,
+        externalMessageId,
+      }),
+    );
+  }
+
+  private async sendAndLog(
+    lead: WhatsappLeadEntity,
+    fromPhone: string,
+    body: string,
+  ): Promise<void> {
+    const sent = await this.sender.sendText(fromPhone, body);
+
+    for (const chunk of sent) {
+      await this.logMessage({
+        leadId: lead.id,
+        direction: 'out',
+        body: chunk.text,
+        externalMessageId: chunk.messageId,
+      });
+    }
   }
 
   private async beginLane({
-    key,
+    lead,
     lane,
     message,
     text,
     phoneE164,
     fromPhone,
   }: {
-    key: string;
+    lead: WhatsappLeadEntity;
     lane: IntakeLane;
     message: WhatsappInboundMessage;
     text: string;
     phoneE164: string;
     fromPhone: string;
   }): Promise<void> {
-    const state: IntakeState = {
-      stage: lane === 'candidate' ? 'candidate_cv' : 'client_details',
-      lane,
-      updatedAt: Date.now(),
-    };
+    lead.stage = lane === 'candidate' ? 'candidate_cv' : 'client_details';
+    lead.lane = lane;
+
     const media = extractMedia(message);
 
     if (text && (lane === 'candidate' || isSubstantiveRoleDescription(text))) {
-      state.details = text;
+      lead.details = text;
     }
-    await this.save(key, state);
+    await this.leadRepository.save(lead);
 
     if (lane === 'candidate') {
       if (media && (media.kind === 'document' || media.kind === 'image')) {
-        if (await this.saveTemporaryMedia(key, state, media)) {
+        if (await this.saveTemporaryMedia(lead, media)) {
           await this.sendRegistrationLink({
+            lead,
             phoneE164,
             fromPhone,
             lane,
-            details: state.details,
+            details: lead.details ?? undefined,
           });
           return;
         }
       }
 
-      await this.sender.sendText(
+      await this.sendAndLog(
+        lead,
         fromPhone,
         'Great — please upload your CV here as a PDF or document. I’ll confirm receipt and then send you the registration link.',
       );
@@ -270,40 +435,43 @@ export class WhatsappLeadIntakeService {
     }
 
     if (media && (media.kind === 'document' || media.kind === 'image')) {
-      if (await this.saveTemporaryMedia(key, state, media)) {
+      if (await this.saveTemporaryMedia(lead, media)) {
         await this.sendRegistrationLink({
+          lead,
           phoneE164,
           fromPhone,
           lane,
-          details: state.details,
+          details: lead.details ?? undefined,
         });
         return;
       }
     }
 
     if (text && isSubstantiveRoleDescription(text)) {
-      await this.sender.sendText(
+      await this.sendAndLog(
+        lead,
         fromPhone,
         'Thanks — I’ve noted the role details. If you have a job description, you can upload it here; otherwise I’ll send the workspace registration link now.',
       );
       await this.sendRegistrationLink({
+        lead,
         phoneE164,
         fromPhone,
         lane,
-        details: state.details,
+        details: lead.details ?? undefined,
       });
       return;
     }
 
-    await this.sender.sendText(
+    await this.sendAndLog(
+      lead,
       fromPhone,
       'Please upload the job description if you have one, or describe the role you’re hiring for.',
     );
   }
 
   private async saveTemporaryMedia(
-    key: string,
-    state: IntakeState,
+    lead: WhatsappLeadEntity,
     media: NonNullable<ReturnType<typeof extractMedia>>,
   ): Promise<boolean> {
     const downloaded = await this.mediaService.downloadMedia(media.mediaId);
@@ -312,11 +480,10 @@ export class WhatsappLeadIntakeService {
       return false;
     }
 
-    state.fileBase64 = downloaded.buffer.toString('base64');
-    state.filename = media.filename;
-    state.mimeType = downloaded.mimeType || media.mimeType;
-    state.updatedAt = Date.now();
-    await this.save(key, state);
+    lead.fileBase64 = downloaded.buffer.toString('base64');
+    lead.filename = media.filename;
+    lead.mimeType = downloaded.mimeType || media.mimeType;
+    await this.leadRepository.save(lead);
     return true;
   }
 
@@ -373,11 +540,13 @@ export class WhatsappLeadIntakeService {
   }
 
   private async sendRegistrationLink({
+    lead,
     phoneE164,
     fromPhone,
     lane,
     details,
   }: {
+    lead: WhatsappLeadEntity;
     phoneE164: string;
     fromPhone: string;
     lane: IntakeLane;
@@ -388,19 +557,15 @@ export class WhatsappLeadIntakeService {
       lane === 'client'
         ? createClientWhatsappSignupRef({ phoneE164 })
         : createWhatsappSignupRef(phoneE164);
-    const key = this.getKey(phoneE164);
-    const state = (await this.cache.get<IntakeState>(key)) ?? {
-      stage: 'ready' as const,
-      updatedAt: Date.now(),
-    };
-    state.stage = 'ready';
-    state.lane = lane;
-    if (details) state.details = details;
-    state.updatedAt = Date.now();
-    await this.save(key, state);
+
+    lead.stage = 'ready';
+    lead.lane = lane;
+    if (details) lead.details = details;
+    await this.leadRepository.save(lead);
 
     if (!frontendUrl || !signupRef) {
-      await this.sender.sendText(
+      await this.sendAndLog(
+        lead,
         fromPhone,
         'Thanks — I’ve saved your details. Arxena is invite-only right now; please ask your admin for an invite.',
       );
@@ -408,8 +573,8 @@ export class WhatsappLeadIntakeService {
     }
 
     const signupUrl = buildWhatsappSignupUrl({ frontendUrl, signupRef });
-    const receipt = state.filename
-      ? `I’ve received ${state.filename} and saved it temporarily.`
+    const receipt = lead.filename
+      ? `I’ve received ${lead.filename} and saved it temporarily.`
       : details
         ? 'I’ve noted the role details.'
         : 'Thanks for sharing that.';
@@ -417,17 +582,10 @@ export class WhatsappLeadIntakeService {
       lane === 'client'
         ? 'Create your Arxena workspace here. After you finish signup, this WhatsApp will be connected and your intake will be handed into the workspace.'
         : 'Sign up or sign in here. After you finish signup, this WhatsApp will be connected and your CV will be handed into the workspace.';
-    await this.sender.sendText(
+    await this.sendAndLog(
+      lead,
       fromPhone,
       `${receipt} ${nextStep}\n\n${signupUrl}`,
     );
-  }
-
-  private async save(key: string, state: IntakeState): Promise<void> {
-    await this.cache.set(key, state, INTAKE_TTL_MS);
-  }
-
-  private getKey(phoneE164: string): string {
-    return `wa-intake:${phoneE164.replace(/\D/g, '')}`;
   }
 }

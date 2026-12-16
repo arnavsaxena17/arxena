@@ -1,0 +1,113 @@
+#!/bin/bash
+# Shared helpers for the Conversation Lab scripts.
+# Source this file: `source scripts/lab/lib.sh`
+#
+# Env:
+#   LAB_SERVER   server base URL (default http://localhost:3000)
+#   LAB_PSQL     psql connection string (default postgres://postgres:postgres@localhost:5432/default)
+#   LAB_WORKSPACE  workspace id (default the local Arxena workspace)
+#   LAB_SCHEMA   workspace schema (derived from LAB_WORKSPACE when unset)
+
+LAB_SERVER="${LAB_SERVER:-http://localhost:3000}"
+LAB_PSQL="${LAB_PSQL:-postgres://postgres:postgres@localhost:5432/default}"
+LAB_WORKSPACE="${LAB_WORKSPACE:-91a39322-7e06-4547-89a0-dfd00c2dec21}"
+
+# uuidToBase36, same as getWorkspaceSchemaName in twenty-server
+lab_schema_for() {
+  python3 - "$1" <<'PY'
+import sys
+u = sys.argv[1].replace('-', '')
+n = int(u, 16)
+digits = '0123456789abcdefghijklmnopqrstuvwxyz'
+s = ''
+while n:
+    s = digits[n % 36] + s
+    n //= 36
+print('workspace_' + s)
+PY
+}
+
+LAB_SCHEMA="${LAB_SCHEMA:-$(lab_schema_for "$LAB_WORKSPACE")}"
+
+lab_psql() {
+  psql "$LAB_PSQL" -v ON_ERROR_STOP=1 "$@"
+}
+
+# Send a text message as a phone number (recruiter, client or candidate).
+#   lab_send <phone> <message>
+lab_send() {
+  local phone="${1//[^0-9]/}"
+  local message="$2"
+  curl -s -X POST "$LAB_SERVER/webhook/lab/inbound" \
+    -H 'Content-Type: application/json' \
+    -d "$(python3 -c 'import json,sys; print(json.dumps({"fromPhone": sys.argv[1], "message": sys.argv[2]}))' "$phone" "$message")" \
+    > /dev/null
+}
+
+# Send a document as a phone number (e.g. a signed offer letter).
+#   lab_send_document <phone> <filename> [caption] [mimeType]
+lab_send_document() {
+  local phone="${1//[^0-9]/}"
+  local filename="$2"
+  local caption="${3:-}"
+  local mime="${4:-application/pdf}"
+  curl -s -X POST "$LAB_SERVER/webhook/lab/inbound" \
+    -H 'Content-Type: application/json' \
+    -d "$(python3 -c 'import json,sys; print(json.dumps({"fromPhone": sys.argv[1], "document": {"filename": sys.argv[2], "mimeType": sys.argv[3], "caption": sys.argv[4]}}))' "$phone" "$filename" "$mime" "$caption")" \
+    > /dev/null
+}
+
+# Print the last N transcript rows for a phone number.
+#   lab_transcript <phone> [count]
+lab_transcript() {
+  local phone="${1//[^0-9]/}"
+  local count="${2:-5}"
+  curl -s "$LAB_SERVER/webhook/lab/transcript?phone=$phone" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+for m in d['messages'][-int(sys.argv[1]):]:
+    print(m['createdAt'], m['typeOfMessage'], '|', (m.get('message') or '')[:400].replace('\n', ' '))
+" "$count"
+}
+
+# Wait until the transcript for a phone has a new row after a timestamp.
+#   lab_wait_for_reply <phone> <sinceIso> [timeoutSeconds]
+lab_wait_for_reply() {
+  local phone="${1//[^0-9]/}"
+  local since="$2"
+  local timeout="${3:-180}"
+  local deadline=$(( $(date +%s) + timeout ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    local found
+    found=$(curl -s "$LAB_SERVER/webhook/lab/transcript?phone=$phone" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+since = sys.argv[1]
+rows = [m for m in d['messages'] if (m.get('createdAt') or '') > since]
+print('yes' if rows else 'no')
+" "$since")
+    if [ "$found" = "yes" ]; then
+      return 0
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+# Wait for the server to answer /healthz.
+lab_wait_for_server() {
+  local timeout="${1:-120}"
+  local deadline=$(( $(date +%s) + timeout ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    if [ "$(curl -s -o /dev/null -w '%{http_code}' "$LAB_SERVER/healthz")" = "200" ]; then
+      return 0
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+# Print the current UTC ISO timestamp (for lab_wait_for_reply).
+lab_now() {
+  date -u +%Y-%m-%dT%H:%M:%S.000Z
+}

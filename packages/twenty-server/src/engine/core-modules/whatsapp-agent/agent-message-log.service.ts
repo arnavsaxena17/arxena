@@ -133,6 +133,38 @@ export class AgentMessageLogService {
     return rows[0] ?? null;
   }
 
+  // A resumed turn and a queued turn can both deliver the same reply. The
+  // outbound log is the record of what the recruiter already saw, so the same
+  // text on the same thread inside the window is a duplicate.
+  async hasRecentOutboundText({
+    workspaceId,
+    threadId,
+    text,
+    withinSeconds = 60,
+  }: {
+    workspaceId: string;
+    threadId: string | null;
+    text: string;
+    withinSeconds?: number;
+  }): Promise<boolean> {
+    if (!threadId || !text.trim()) {
+      return false;
+    }
+
+    const rows: Array<{ id: string }> = await this.dataSource.query(
+      `SELECT id FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
+       WHERE "typeOfMessage" = $1
+         AND "message" = $2
+         AND "messageObj"->>'threadId' = $3
+         AND "createdAt" > now() - ($4 || ' seconds')::interval
+         AND "deletedAt" IS NULL
+       LIMIT 1`,
+      [AGENT_OUTBOUND_MESSAGE_TYPE, text, threadId, String(withinSeconds)],
+    );
+
+    return rows.length > 0;
+  }
+
   async findLatestForRecruiter(
     workspaceId: string,
     recruiterId: string,
