@@ -32,6 +32,7 @@ import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decora
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { EXCLUDE_AGENT_CHAT_MESSAGES_SQL } from 'src/engine/core-modules/whatsapp-agent/constants/agent-chat-message-types.constant';
+import { isWhatsappSimulationActive } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
@@ -1837,6 +1838,7 @@ export class IncomingWhatsappMessages {
         candidateJob,
       );
       const shouldBufferInbound =
+        !isWhatsappSimulationActive() &&
         Boolean(this.gtmInboundReplyWindowService) &&
         shouldQueue &&
         !replyObject.isFromMe &&

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
 import { randomUUID } from 'crypto';
@@ -52,10 +52,7 @@ import {
   type WhatsappInboundMessage,
   type WhatsappReplyFile,
 } from './utils/whatsapp-agent-reply.util';
-import {
-  buildWhatsappSignupUrl,
-  createWhatsappSignupRef,
-} from './utils/whatsapp-signup-ref.util';
+import { WhatsappLeadIntakeService } from './whatsapp-lead-intake.service';
 import {
   parseWhatsappCommand,
   type WhatsappCommand,
@@ -140,6 +137,8 @@ export class WhatsappAgentService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly fileService: FileService,
+    @Optional()
+    private readonly whatsappLeadIntakeService?: WhatsappLeadIntakeService,
   ) {}
 
   isAgentNumber(phoneNumberId?: string): boolean {
@@ -217,7 +216,18 @@ export class WhatsappAgentService {
 
     if (!userWorkspace) {
       this.debug('unknown-phone', { phoneE164 });
-      await this.sendSignupLink({ phoneE164, fromPhone });
+      if (this.whatsappLeadIntakeService) {
+        await this.whatsappLeadIntakeService.handleUnknownNumber({
+          message,
+          phoneE164,
+          fromPhone,
+        });
+      } else {
+        await this.whatsappCloudSenderService.sendText(
+          fromPhone,
+          'Hi! Are you looking to hire, or are you looking for a new role?',
+        );
+      }
 
       return;
     }
@@ -353,6 +363,9 @@ export class WhatsappAgentService {
           recruiterId,
           text: turnText,
           replyToMessageId,
+          ...(message.context?.projectId
+            ? { projectId: message.context.projectId }
+            : {}),
         });
 
     this.debug('inbound', {
@@ -1728,33 +1741,6 @@ export class WhatsappAgentService {
         messageObj: { threadId, replyToMessageId, routedBy },
       });
     }
-  }
-
-  private async sendSignupLink({
-    phoneE164,
-    fromPhone,
-  }: {
-    phoneE164: string;
-    fromPhone: string;
-  }): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL?.trim();
-    const signupRef = createWhatsappSignupRef(phoneE164);
-
-    if (!frontendUrl || !signupRef) {
-      await this.whatsappCloudSenderService.sendText(
-        fromPhone,
-        'Arxena is invite-only. Ask your admin to invite this number — they will need the email you sign in with.',
-      );
-
-      return;
-    }
-
-    const signupUrl = buildWhatsappSignupUrl({ frontendUrl, signupRef });
-
-    await this.whatsappCloudSenderService.sendText(
-      fromPhone,
-      `Hey — I don't have an Arxena account for this number yet. Sign up (or sign in) here and I'll connect this WhatsApp to your workspace:\n\n${signupUrl}`,
-    );
   }
 
   private debug(event: string, data: Record<string, unknown>): void {

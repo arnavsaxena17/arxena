@@ -73,13 +73,23 @@ export class WhatsappAgentRouterService {
     recruiterId,
     text,
     replyToMessageId,
+    projectId,
   }: {
     workspaceId: string;
     userWorkspace: UserWorkspaceEntity;
     recruiterId: string | null;
     text: string;
     replyToMessageId: string | null;
+    projectId?: string | null;
   }): Promise<WhatsappRoute> {
+    if (isNonEmpty(projectId)) {
+      return this.routeToProject({
+        workspaceId,
+        userWorkspace,
+        projectId,
+        routedBy: 'name_match',
+      });
+    }
     // 1. Swipe-reply to one of our messages: that message's project
     if (isNonEmpty(replyToMessageId)) {
       const repliedTo =

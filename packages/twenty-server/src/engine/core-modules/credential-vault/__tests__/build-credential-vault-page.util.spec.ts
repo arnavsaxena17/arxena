@@ -1,3 +1,7 @@
+import {
+  ARXENA_GABARITO_WOFF2_DATA_URI,
+  ARXENA_INTER_WOFF2_DATA_URI,
+} from '../constants/arxena-brand-fonts.const';
 import { ARXENA_ICON_DATA_URI } from '../constants/arxena-brand-icon.const';
 import {
   buildCredentialVaultFormPage,
@@ -26,6 +30,13 @@ describe('buildCredentialVaultFormPage', () => {
     expect(html).toContain(`data-expires-at="${expiresAt.getTime()}"`);
     expect(html).toContain('id="expiry"');
     expect(html).toContain('Link expires in');
+  });
+
+  it('embeds the Arxena Gabarito and Inter fonts', () => {
+    expect(html).toContain(ARXENA_GABARITO_WOFF2_DATA_URI);
+    expect(html).toContain(ARXENA_INTER_WOFF2_DATA_URI);
+    expect(html).toContain("font-family:'Arxena Gabarito'");
+    expect(html).toContain("font-family:'Arxena Inter'");
   });
 
   it('shows the service name and human-readable steps', () => {

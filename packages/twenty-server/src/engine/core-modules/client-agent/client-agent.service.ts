@@ -88,13 +88,15 @@ export class ClientAgentService {
     message,
     phoneE164,
     fromPhone,
+    projectId,
   }: {
     message: WhatsappInboundMessage;
     phoneE164: string;
     fromPhone: string;
+    projectId?: string | null;
   }): Promise<void> {
     try {
-      await this.handleClientMessage({ message, phoneE164, fromPhone });
+      await this.handleClientMessage({ message, phoneE164, fromPhone, projectId });
     } catch (error) {
       this.logger.error(
         `WhatsApp client inbound failed: ${errorMessage(error)}`,
@@ -110,10 +112,12 @@ export class ClientAgentService {
     message,
     phoneE164,
     fromPhone,
+    projectId,
   }: {
     message: WhatsappInboundMessage;
     phoneE164: string;
     fromPhone: string;
+    projectId?: string | null;
   }): Promise<void> {
     const userWorkspace = await this.userWorkspaceRepository.findOne({
       where: { whatsappPhoneE164: phoneE164 },
@@ -299,6 +303,7 @@ export class ClientAgentService {
       clientContactId: clientContact.id,
       text: turnText,
       replyToMessageId,
+      ...(projectId ? { projectId } : {}),
     });
 
     await this.agentMessageLogService.log({

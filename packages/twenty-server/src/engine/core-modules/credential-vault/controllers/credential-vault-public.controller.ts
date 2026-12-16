@@ -29,6 +29,11 @@ import { PublicEndpointGuard } from 'src/engine/guards/public-endpoint.guard';
 
 const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 
+// The vault pages embed the Arxena mark and fonts as data URIs and run the
+// expiry countdown inline, which the shared no-store policy forbids.
+const VAULT_PAGE_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
 @Controller('credential-vault/request')
 @UseGuards(PublicEndpointGuard, NoPermissionGuard)
 export class CredentialVaultPublicController {
@@ -45,7 +50,7 @@ export class CredentialVaultPublicController {
     @Req() request: Request,
     @Res() response: Response,
   ): Promise<void> {
-    this.publicTokenLinkService.applyNoStoreHeaders(response);
+    this.applyVaultPageHeaders(response);
     response.set('Content-Type', HTML_CONTENT_TYPE);
 
     try {
@@ -102,7 +107,7 @@ export class CredentialVaultPublicController {
     @Req() request: Request,
     @Res() response: Response,
   ): Promise<void> {
-    this.publicTokenLinkService.applyNoStoreHeaders(response);
+    this.applyVaultPageHeaders(response);
     response.set('Content-Type', HTML_CONTENT_TYPE);
 
     try {
@@ -206,6 +211,11 @@ export class CredentialVaultPublicController {
     }
 
     return payload;
+  }
+
+  private applyVaultPageHeaders(response: Response): void {
+    this.publicTokenLinkService.applyNoStoreHeaders(response);
+    response.set('Content-Security-Policy', VAULT_PAGE_CSP);
   }
 
   private getClientKey(request: Request): string {

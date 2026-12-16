@@ -3,11 +3,13 @@ import {
   Get,
   HttpStatus,
   Logger,
+  Optional,
   Param,
   Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 
 import { type Request, type Response } from 'express';
 
@@ -19,6 +21,8 @@ import {
 } from 'src/engine/core-modules/naukri-mfa/utils/build-naukri-mfa-page.util';
 import { PublicTokenLinkService } from 'src/engine/core-modules/public-token-link/services/public-token-link.service';
 import { hashPublicToken } from 'src/engine/core-modules/public-token-link/utils/public-token-link.util';
+import { WHATSAPP_AGENT_NAUKRI_MFA_APPROVED_EVENT } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent-automation.constants';
+import { type WhatsappAgentAutomationEvent } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent-automation.types';
 import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
 import { PublicEndpointGuard } from 'src/engine/guards/public-endpoint.guard';
 
@@ -38,6 +42,7 @@ export class NaukriMfaController {
     private readonly naukriMfaSessionService: NaukriMfaSessionService,
     private readonly naukriMfaService: NaukriMfaService,
     private readonly publicTokenLinkService: PublicTokenLinkService,
+    @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   @Get(':shareToken')
@@ -142,10 +147,22 @@ export class NaukriMfaController {
       return;
     }
 
+    const tokenHash = hashPublicToken(shareToken);
+    const wasPending = session.status === 'PENDING';
     const refreshed = await this.naukriMfaService.refreshStatus({
-      tokenHash: hashPublicToken(shareToken),
+      tokenHash,
       session,
     });
+
+    if (wasPending && refreshed.status === 'SUCCESS' && refreshed.threadId) {
+      this.eventEmitter?.emit(WHATSAPP_AGENT_NAUKRI_MFA_APPROVED_EVENT, {
+        workspaceId: refreshed.workspaceId,
+        workspaceMemberId: refreshed.workspaceMemberId,
+        threadId: refreshed.threadId,
+        eventId: `naukri-mfa-approved-${tokenHash}`,
+        reason: 'naukri_mfa_approved',
+      } satisfies WhatsappAgentAutomationEvent);
+    }
 
     response.status(HttpStatus.OK).json({
       status: refreshed.status,

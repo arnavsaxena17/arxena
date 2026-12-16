@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import axios from 'axios';
 import FormData from 'form-data';
+import { randomUUID } from 'crypto';
 
 import {
   DEFAULT_WHATSAPP_GRAPH_VERSION,
@@ -9,6 +10,7 @@ import {
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import { stripRecordReferences } from 'src/engine/core-modules/whatsapp-agent/utils/whatsapp-agent-reply.util';
+import { getWhatsappSimulationRunId } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 
 const MAX_WHATSAPP_TEXT_LENGTH = 4000;
 const MEDIA_UPLOAD_TIMEOUT_MS = 60_000;
@@ -96,6 +98,14 @@ export class WhatsappCloudSenderService {
       );
 
       return [];
+    }
+
+    const simulationRunId = getWhatsappSimulationRunId();
+    if (simulationRunId) {
+      return chunkWhatsappText(
+        stripRecordReferences(body),
+        MAX_WHATSAPP_TEXT_LENGTH,
+      ).map((text) => ({ text, messageId: `lab_${simulationRunId}_${randomUUID()}` }));
     }
 
     if (!this.isConfigured()) {
@@ -213,6 +223,11 @@ export class WhatsappCloudSenderService {
       return null;
     }
 
+    const simulationRunId = getWhatsappSimulationRunId();
+    if (simulationRunId) {
+      return { messageId: `lab_${simulationRunId}_${randomUUID()}` };
+    }
+
     if (!this.isConfigured()) {
       this.logger.warn(
         'WhatsApp template send skipped: agent number is not configured',
@@ -288,6 +303,11 @@ export class WhatsappCloudSenderService {
       );
 
       return null;
+    }
+
+    const simulationRunId = getWhatsappSimulationRunId();
+    if (simulationRunId) {
+      return { messageId: `lab_${simulationRunId}_${randomUUID()}` };
     }
 
     if (!this.isConfigured()) {

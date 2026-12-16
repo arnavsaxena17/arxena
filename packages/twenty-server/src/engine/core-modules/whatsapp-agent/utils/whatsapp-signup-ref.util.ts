@@ -55,7 +55,7 @@ export type WhatsappSignupRefPayload = {
 type ClientRefPayload = {
   p: string;
   r: 'client';
-  w: string;
+  w?: string;
   c?: string;
   m?: string;
 };
@@ -106,7 +106,7 @@ export const createClientWhatsappSignupRef = ({
   projectId,
 }: {
   phoneE164: string;
-  workspaceId: string;
+  workspaceId?: string | null;
   companyId?: string | null;
   projectId?: string | null;
 }): WhatsappSignupRef | null => {
@@ -115,7 +115,7 @@ export const createClientWhatsappSignupRef = ({
   if (
     digits.length < MIN_PHONE_DIGITS ||
     digits.length > MAX_PHONE_DIGITS ||
-    !UUID_PATTERN.test(workspaceId)
+    (workspaceId != null && !UUID_PATTERN.test(workspaceId))
   ) {
     return null;
   }
@@ -123,7 +123,7 @@ export const createClientWhatsappSignupRef = ({
   const payload: ClientRefPayload = {
     p: digits,
     r: 'client',
-    w: workspaceId,
+    ...(workspaceId ? { w: workspaceId } : {}),
     ...(companyId && UUID_PATTERN.test(companyId) ? { c: companyId } : {}),
     ...(projectId && UUID_PATTERN.test(projectId) ? { m: projectId } : {}),
   };
@@ -172,8 +172,8 @@ const parseClientRef = (ref: string): ClientRefPayload | null => {
       parsed.p.length < MIN_PHONE_DIGITS ||
       parsed.p.length > MAX_PHONE_DIGITS ||
       parsed.r !== 'client' ||
-      typeof parsed.w !== 'string' ||
-      !UUID_PATTERN.test(parsed.w)
+      (parsed.w !== undefined &&
+        (typeof parsed.w !== 'string' || !UUID_PATTERN.test(parsed.w)))
     ) {
       return null;
     }
@@ -221,7 +221,7 @@ export const verifyWhatsappSignupRefPayload = ({
     return {
       phoneE164: `+${payload.p}`,
       role: 'client',
-      workspaceId: payload.w,
+      workspaceId: payload.w ?? null,
       companyId: payload.c ?? null,
       projectId: payload.m ?? null,
     };

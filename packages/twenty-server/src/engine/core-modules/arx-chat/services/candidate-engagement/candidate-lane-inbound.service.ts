@@ -78,9 +78,13 @@ export class CandidateLaneInboundService {
   async isEngagedCandidatePhone({
     phoneNumber,
     phoneNumberId,
+    projectId,
+    workspaceId,
   }: {
     phoneNumber?: string | null;
     phoneNumberId?: string | null;
+    projectId?: string | null;
+    workspaceId?: string | null;
   }): Promise<boolean> {
     const digits = (phoneNumber ?? '').replace(/\D/g, '');
 
@@ -90,8 +94,9 @@ export class CandidateLaneInboundService {
 
     const needle = digits.slice(-PHONE_MATCH_DIGITS);
 
-    const workspaceIds =
-      await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
+    const workspaceIds = workspaceId
+      ? [workspaceId]
+      : await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
         phoneNumberId,
         phoneNumber,
       });
@@ -112,12 +117,13 @@ export class CandidateLaneInboundService {
              WHERE c."deletedAt" IS NULL
                AND p."deletedAt" IS NULL
                AND p."isActive" IS TRUE
+               AND ($2::uuid IS NULL OR p."id" = $2)
                AND (
                  person."phonesPrimaryPhoneNumber" ILIKE $1
                  OR person."phonesAdditionalPhones"::text ILIKE $1
                )
              LIMIT 50`,
-              [`%${needle}%`],
+              [`%${needle}%`, projectId ?? null],
               workspaceId,
             )) as CandidateRow[];
 
@@ -145,25 +151,33 @@ export class CandidateLaneInboundService {
     phoneNumber,
     phoneNumberId,
     text,
+    projectId,
+    workspaceId,
   }: {
     phoneNumber?: string | null;
     phoneNumberId?: string | null;
     text?: string | null;
+    projectId?: string | null;
+    workspaceId?: string | null;
   }): Promise<InboundLane> {
     const isEngagedCandidate = await this.isEngagedCandidatePhone({
       phoneNumber,
       phoneNumberId,
+      projectId,
+      workspaceId,
     });
     const isClient = await this.clientLaneInboundService.isClientPhone({
       phoneNumber,
       phoneNumberId,
+      projectId,
+      workspaceId,
     });
 
     if (!isEngagedCandidate && !isClient) {
       return 'recruiter';
     }
 
-    const isBoundRecruiter = await this.isBoundRecruiterPhone(phoneNumber);
+    const isBoundRecruiter = await this.isBoundRecruiterPhone(phoneNumber, workspaceId);
 
     if (!isBoundRecruiter) {
       return isEngagedCandidate ? 'candidate' : 'client';
@@ -227,6 +241,7 @@ export class CandidateLaneInboundService {
 
   private async isBoundRecruiterPhone(
     phoneNumber?: string | null,
+    workspaceId?: string | null,
   ): Promise<boolean> {
     const digits = (phoneNumber ?? '').replace(/\D/g, '');
 
@@ -237,7 +252,7 @@ export class CandidateLaneInboundService {
     const phoneE164 = `+${digits}`;
 
     const userWorkspace = await this.userWorkspaceRepository.findOne({
-      where: { whatsappPhoneE164: phoneE164 },
+      where: { whatsappPhoneE164: phoneE164, ...(workspaceId ? { workspaceId } : {}) },
       select: { id: true },
     });
 

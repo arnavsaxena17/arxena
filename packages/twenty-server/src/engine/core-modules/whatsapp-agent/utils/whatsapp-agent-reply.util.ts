@@ -24,7 +24,7 @@ export type WhatsappInboundMessage = {
   from?: string;
   type?: string;
   // Set when the recruiter swipe-replies to one of our messages
-  context?: { id?: string; from?: string };
+  context?: { id?: string; from?: string; projectId?: string };
   text?: { body?: string };
   button?: { text?: string; payload?: string };
   interactive?: {

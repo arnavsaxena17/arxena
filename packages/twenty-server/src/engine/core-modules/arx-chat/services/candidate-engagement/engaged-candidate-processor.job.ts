@@ -19,6 +19,7 @@ import { Process } from '../../../message-queue/decorators/process.decorator';
 import { Processor } from '../../../message-queue/decorators/processor.decorator';
 import { MessageQueue } from '../../../message-queue/message-queue.constants';
 import { WorkspaceQueryService } from '../../../workspace-modifications/workspace-modifications.service';
+import { runInWhatsappSimulation } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 
 export interface EngagedCandidateJobData {
   candidateId: string;
@@ -63,6 +64,7 @@ export class EngagedCandidateProcessor {
       candidateId,
       workspaceId,
       timestamp,
+      messageId,
       interimChat,
       apiToken,
       chatControlType,
@@ -112,11 +114,17 @@ export class EngagedCandidateProcessor {
       this.logger.log(
         `Processing engaged candidate ${candidateId} immediately (inbound grouping uses Redis delayed flush)`,
       );
-      await this.processCandidateEngagement(
-        candidateId,
-        workspaceId,
-        isIncomingMessage,
-      );
+      const processCandidate = () =>
+        this.processCandidateEngagement(
+          candidateId,
+          workspaceId,
+          isIncomingMessage,
+        );
+      if (messageId?.startsWith('lab_in_')) {
+        await runInWhatsappSimulation(messageId.slice('lab_in_'.length), processCandidate);
+      } else {
+        await processCandidate();
+      }
     } catch (error) {
       this.logger.error(
         `Error handling engaged candidate job for ${candidateId}:`,

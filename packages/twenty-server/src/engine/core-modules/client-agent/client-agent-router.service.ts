@@ -53,13 +53,24 @@ export class ClientAgentRouterService {
     clientContactId,
     text,
     replyToMessageId,
+    projectId,
   }: {
     workspaceId: string;
     userWorkspaceId: string;
     clientContactId: string;
     text: string;
     replyToMessageId: string | null;
+    projectId?: string | null;
   }): Promise<ClientRoute> {
+    if (isNonEmpty(projectId)) {
+      return this.routeToProject({
+        workspaceId,
+        userWorkspaceId,
+        clientContactId,
+        projectId,
+        routedBy: 'name_match',
+      });
+    }
     if (isNonEmpty(replyToMessageId)) {
       const repliedTo =
         await this.agentMessageLogService.findOutboundClientByExternalMessageId(

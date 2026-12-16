@@ -63,6 +63,12 @@ const OutreachTodayPage = lazy(() =>
   })),
 );
 
+const ConversationLabPage = lazy(() =>
+  import('@/conversation-lab/ConversationLabPage').then((module) => ({
+    default: module.ConversationLabPage,
+  })),
+);
+
 const ClientCandidateSearchPage = lazy(() =>
   import('@/candidate-search/Search').then((module) => ({
     default: module.Search,
@@ -341,6 +347,16 @@ const createWorkspaceAppRouter = (
                   <LazyRoute>
                     <Suspense fallback={null}>
                       <OutreachTodayPage />
+                    </Suspense>
+                  </LazyRoute>
+                }
+              />
+              <Route
+                path={AppPath.ConversationLab}
+                element={
+                  <LazyRoute>
+                    <Suspense fallback={null}>
+                      <ConversationLabPage />
                     </Suspense>
                   </LazyRoute>
                 }

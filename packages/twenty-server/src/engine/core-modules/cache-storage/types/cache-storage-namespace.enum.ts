@@ -25,5 +25,6 @@ export enum CacheStorageNamespace {
   EnginePublicTokenLink = 'engine:public-token-link',
   EngineNaukriMfa = 'engine:naukri-mfa',
   EngineClientLane = 'engine:client-lane',
+  EngineWhatsappIntake = 'engine:whatsapp-intake',
   IntegrationTests = 'integration-tests',
 }

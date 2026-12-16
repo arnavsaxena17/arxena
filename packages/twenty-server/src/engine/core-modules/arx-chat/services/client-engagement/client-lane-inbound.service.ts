@@ -39,9 +39,13 @@ export class ClientLaneInboundService {
   async isClientPhone({
     phoneNumber,
     phoneNumberId,
+    projectId,
+    workspaceId,
   }: {
     phoneNumber?: string | null;
     phoneNumberId?: string | null;
+    projectId?: string | null;
+    workspaceId?: string | null;
   }): Promise<boolean> {
     const digits = (phoneNumber ?? '').replace(/\D/g, '');
 
@@ -51,8 +55,9 @@ export class ClientLaneInboundService {
 
     const needle = digits.slice(-PHONE_MATCH_DIGITS);
 
-    const workspaceIds =
-      await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
+    const workspaceIds = workspaceId
+      ? [workspaceId]
+      : await this.workspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers({
         phoneNumberId,
         phoneNumber,
       });
@@ -70,12 +75,16 @@ export class ClientLaneInboundService {
              FROM ${dataSourceSchema}."_clientContact" cc
              JOIN ${dataSourceSchema}.person person ON person."id" = cc."personId"
              WHERE cc."deletedAt" IS NULL
+               AND ($2::uuid IS NULL OR cc."projectId" = $2 OR EXISTS (
+                 SELECT 1 FROM ${dataSourceSchema}."_project" p
+                 WHERE p."id" = $2 AND p."primaryClientContactId" = cc."id"
+               ))
                AND (
                  person."phonesPrimaryPhoneNumber" ILIKE $1
                  OR person."phonesAdditionalPhones"::text ILIKE $1
                )
              LIMIT 50`,
-              [`%${needle}%`],
+              [`%${needle}%`, projectId ?? null],
               workspaceId,
             )) as ClientContactRow[];
 

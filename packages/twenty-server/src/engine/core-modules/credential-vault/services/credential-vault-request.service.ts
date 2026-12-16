@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 
 import { IsNull, Repository } from 'typeorm';
@@ -26,6 +27,8 @@ import {
 import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
+import { WHATSAPP_AGENT_CREDENTIAL_SAVED_EVENT } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent-automation.constants';
+import { type WhatsappAgentAutomationEvent } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent-automation.types';
 
 export type CreateCredentialVaultRequestInput = {
   workspaceId: string;
@@ -71,6 +74,8 @@ export class CredentialVaultRequestService {
     private readonly requestTokenRepository: Repository<CredentialVaultRequestEntity>,
     @Optional()
     private readonly eventLogEmitterService?: EventLogEmitterService,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   async createRequest(
@@ -212,6 +217,18 @@ export class CredentialVaultRequestService {
       this.logger.log(
         `Credential vault request submitted workspaceId=${request.workspaceId} requestId=${request.id} service=${request.service}`,
       );
+
+      if (request.threadId) {
+        this.eventEmitter?.emit(WHATSAPP_AGENT_CREDENTIAL_SAVED_EVENT, {
+          workspaceId: request.workspaceId,
+          workspaceMemberId: request.workspaceMemberId,
+          threadId: request.threadId,
+          eventId: `credential-saved-${request.id}`,
+          service: request.service,
+          credentialId: entry.id,
+          reason: 'credential_saved',
+        } satisfies WhatsappAgentAutomationEvent);
+      }
 
       return { credentialId: entry.id };
     } catch (error) {

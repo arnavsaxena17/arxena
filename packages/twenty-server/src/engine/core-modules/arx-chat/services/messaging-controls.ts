@@ -18,6 +18,7 @@ import {
 } from 'src/engine/core-modules/arx-chat/utils/candidate-chat-send-outcome.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { getWhatsappSimulationRunId } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { getMissingRecipientReason } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
 import {
   MessagingChannel,
@@ -89,7 +90,9 @@ export class MessagingControls {
         ...whatappUpdateMessageObj,
         id: uuidv4(),
         whatsappDeliveryStatus: 'sent',
-        externalMessageId: `simulated_out_${uuidv4()}`,
+        externalMessageId: getWhatsappSimulationRunId()
+          ? `lab_${getWhatsappSimulationRunId()}_out_${uuidv4()}`
+          : `simulated_out_${uuidv4()}`,
       };
 
       await UpdateChat.create(

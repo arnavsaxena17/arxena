@@ -1,14 +1,18 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
+import { type ExtendedUIMessage } from 'twenty-shared/ai';
 import { DataSource, Repository } from 'typeorm';
 
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
+import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
+import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
+import { WhatsappLeadIntakeService } from './whatsapp-lead-intake.service';
 import {
   verifyWhatsappSignupRefPayload,
   type WhatsappSignupRefPayload,
@@ -38,6 +42,12 @@ export class WhatsappPhoneBindingService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
+    @Optional()
+    private readonly whatsappLeadIntakeService?: WhatsappLeadIntakeService,
+    @Optional()
+    private readonly whatsappAgentMediaService?: WhatsappAgentMediaService,
+    @Optional()
+    private readonly agentChatService?: AgentChatService,
   ) {}
 
   async bindPhoneToUserWorkspace({
@@ -117,6 +127,14 @@ export class WhatsappPhoneBindingService {
       });
     }
 
+    if (this.whatsappLeadIntakeService) {
+      await this.handoffCompletedIntake({
+        phoneE164,
+        workspaceId: userWorkspace.workspaceId,
+        userWorkspaceId,
+      });
+    }
+
     // Confirmation is best-effort: a failed send must never undo the binding.
     await this.whatsappCloudSenderService
       .sendText(
@@ -146,11 +164,11 @@ export class WhatsappPhoneBindingService {
     workspaceId: string;
     userId: string;
   }): Promise<void> {
-    if (payload.role !== 'client' || !payload.workspaceId) {
+    if (payload.role !== 'client') {
       return;
     }
 
-    if (payload.workspaceId !== workspaceId) {
+    if (payload.workspaceId && payload.workspaceId !== workspaceId) {
       this.logger.warn(
         `Client signup ref workspace ${payload.workspaceId} does not match bound workspace ${workspaceId}`,
       );
@@ -184,7 +202,10 @@ export class WhatsappPhoneBindingService {
         });
 
         workspaceMemberId = inserted.identifiers[0]?.id ?? null;
-      } else {
+      } else if (payload.workspaceId) {
+        // A client joining an existing workspace uses the client member type.
+        // Someone creating a new workspace keeps the owner/admin member type
+        // while receiving a client contact record for lane routing.
         await workspaceMemberRepository.update(
           { id: workspaceMemberId },
           { typeWorkspaceMember: 'CLIENT_TYPE' },
@@ -243,5 +264,79 @@ export class WhatsappPhoneBindingService {
         ],
       );
     }, authContext);
+  }
+
+  private async handoffCompletedIntake({
+    phoneE164,
+    workspaceId,
+    userWorkspaceId,
+  }: {
+    phoneE164: string;
+    workspaceId: string;
+    userWorkspaceId: string;
+  }): Promise<void> {
+    if (
+      !this.whatsappLeadIntakeService ||
+      !this.whatsappAgentMediaService ||
+      !this.agentChatService
+    ) {
+      return;
+    }
+
+    const intake =
+      await this.whatsappLeadIntakeService.getCompletedIntake(phoneE164);
+
+    if (!intake) return;
+
+    try {
+      const fileAttachment = intake.file
+        ? await this.whatsappAgentMediaService.storeAsAgentChatFile({
+            buffer: intake.file.buffer,
+            filename: intake.file.filename,
+            workspaceId,
+          })
+        : null;
+      const thread = await this.agentChatService.createThread({
+        userWorkspaceId,
+        workspaceId,
+        title:
+          intake.lane === 'client'
+            ? 'WhatsApp hiring enquiry'
+            : 'WhatsApp candidate registration',
+        lane: intake.lane === 'client' ? 'client' : 'recruiter',
+      });
+      const parts: ExtendedUIMessage['parts'] = [
+        {
+          type: 'text',
+          text:
+            intake.details ??
+            (intake.lane === 'client'
+              ? 'New client enquiry received over WhatsApp.'
+              : 'Candidate CV received over WhatsApp.'),
+        },
+        ...(fileAttachment
+          ? [
+              {
+                type: 'file' as const,
+                mediaType: intake.file?.mimeType ?? 'application/octet-stream',
+                filename: fileAttachment.filename,
+                url: '',
+                fileId: fileAttachment.id,
+              },
+            ]
+          : []),
+      ];
+
+      await this.agentChatService.addMessage({
+        threadId: thread.id,
+        workspaceId,
+        uiMessage: { role: 'user', parts },
+      });
+      await this.whatsappLeadIntakeService.clearCompletedIntake(phoneE164);
+    } catch (error) {
+      this.logger.error(
+        `WhatsApp signup intake handoff failed for ${phoneE164}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }

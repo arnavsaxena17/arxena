@@ -36,9 +36,11 @@ const buildController = ({
     {} as never,
     workflowFormWhatsappDecisionService as never,
     whatsappAgentService as never,
+    {} as never,
     whatsappReadReceiptService as never,
     {} as never,
     candidateLaneInboundService as never,
+    {} as never,
     {} as never,
     {} as never,
   );

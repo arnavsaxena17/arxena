@@ -46,6 +46,7 @@ export enum AppPath {
   Assistant = 'assistant',
   OutreachHome = 'outreach-home',
   OutreachToday = 'outreach-today',
+  ConversationLab = 'conversation-lab',
   ClientCandidateSearch = 'candidate-search',
   VideoInterview = 'video-interview',
   VideoInterviewReview = 'video-interview-review',

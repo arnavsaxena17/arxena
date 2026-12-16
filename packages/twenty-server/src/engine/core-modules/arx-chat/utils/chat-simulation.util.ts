@@ -16,12 +16,14 @@
 //
 // Read at call time (not cached at boot) so flipping the env var and restarting
 // pm2 is enough.
+import { isWhatsappSimulationActive } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 
 const TRUTHY = new Set(['true', '1', 'on', 'yes']);
 
 export const isChatSimulationEnabled = (): boolean =>
   process.env.NODE_ENV !== 'production' &&
-  TRUTHY.has((process.env.CHAT_SIMULATION ?? '').trim().toLowerCase());
+  (isWhatsappSimulationActive() ||
+    TRUTHY.has((process.env.CHAT_SIMULATION ?? '').trim().toLowerCase()));
 
 // For the health readout: what the flag currently resolves to, and why.
 export const describeChatSimulation = () => {

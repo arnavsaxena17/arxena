@@ -1,4 +1,8 @@
-import { Controller, Get, Logger, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpException, HttpStatus, Logger, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
 
 import { WorkflowFormWhatsappDecisionService } from 'src/engine/core-modules/arx-chat/services/workflow-approval/workflow-form-whatsapp-decision.service';
 import { VoiceCallService } from 'src/engine/core-modules/arx-chat/services/voice-call/voice-call.service';
@@ -19,6 +23,15 @@ import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-me
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { WhatsappAgentService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.service';
 import { ClientAgentService } from 'src/engine/core-modules/client-agent/client-agent.service';
+import {
+  isWhatsappSimulationActive,
+  runInWhatsappSimulation,
+} from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
+import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
+import { WorkspaceAuthGuard } from 'src/engine/guards/workspace-auth.guard';
+import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
+import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 @Controller('webhook')
 export class WhatsappWebhook {
@@ -35,6 +48,9 @@ export class WhatsappWebhook {
     private readonly whatsappReadReceiptService: WhatsappReadReceiptService,
     private readonly whatsappReengagementService: WhatsappReengagementService,
     private readonly candidateLaneInboundService: CandidateLaneInboundService,
+    @InjectDataSource() private readonly dataSource: DataSource,
+    @InjectRepository(UserWorkspaceEntity)
+    private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
     @InjectMessageQueue(MessageQueue.engagedCandidateProcessingQueue)
     private readonly messageQueueService?: MessageQueueService,
     private readonly gtmInboundReplyWindowService?: OutreachInboundReplyWindowService,
@@ -225,7 +241,7 @@ export class WhatsappWebhook {
     // Blue ticks before any processing starts. Dispatched, not awaited: the
     // receipt is bounded and best-effort, so it must never delay the webhook
     // ack or the message handling below.
-    if (hasMessages) {
+    if (hasMessages && !isWhatsappSimulationActive()) {
       void markInboundAsRead();
     }
 
@@ -244,6 +260,12 @@ export class WhatsappWebhook {
     const inboundText = hasMessages
       ? (value?.messages?.[0]?.text?.body as string | undefined)
       : undefined;
+    const inboundProjectId = hasMessages
+      ? (value?.messages?.[0] as { context?: { projectId?: string } } | undefined)?.context?.projectId
+      : undefined;
+    const labWorkspaceId = isWhatsappSimulationActive()
+      ? (value?.metadata?.lab_workspace_id as string | undefined)
+      : undefined;
 
     const inboundLane =
       isAgentNumber && hasMessages
@@ -252,6 +274,8 @@ export class WhatsappWebhook {
               phoneNumber: inboundSenderPhone,
               phoneNumberId,
               text: inboundText,
+              ...(inboundProjectId ? { projectId: inboundProjectId } : {}),
+              ...(labWorkspaceId ? { workspaceId: labWorkspaceId } : {}),
             })
             .catch((error) => {
               // A lookup failure must not drop the message: fall back to the
@@ -293,9 +317,10 @@ export class WhatsappWebhook {
       inboundLane === 'recruiter'
     ) {
       response.sendStatus(200);
-      void this.whatsappAgentService.handleInbound(value).catch((error) => {
+      const processing = this.whatsappAgentService.handleInbound(value).catch((error) => {
         this.logger.error('WhatsApp agent inbound failed', error as Error);
       });
+      if (isWhatsappSimulationActive()) await processing;
 
       return;
     }
@@ -312,12 +337,14 @@ export class WhatsappWebhook {
       const message = value?.messages?.[0];
       const fromPhone = message?.from ?? '';
       const phoneE164 = `+${fromPhone.replace(/\D/g, '')}`;
+      const projectId = (message as { context?: { projectId?: string } } | undefined)?.context?.projectId ?? null;
 
-      void this.clientAgentService
-        .handleInbound({ message, phoneE164, fromPhone })
+      const processing = this.clientAgentService
+        .handleInbound({ message, phoneE164, fromPhone, projectId })
         .catch((error) => {
           this.logger.error('WhatsApp client inbound failed', error as Error);
         });
+      if (isWhatsappSimulationActive()) await processing;
 
       return;
     }
@@ -377,5 +404,135 @@ export class WhatsappWebhook {
     }
     console.log('Response 200 sent to whatsapp webhook for message:');
     response.sendStatus(200);
+  }
+
+  @Post('simulate-inbound')
+  @UseGuards(JwtAuthGuard, WorkspaceAuthGuard, NoPermissionGuard)
+  async simulateInbound(
+    @Req() request: any,
+    @Body() body: { projectId?: unknown; fromPhone?: unknown; message?: unknown },
+  ) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new HttpException('Not found', HttpStatus.NOT_FOUND);
+    }
+
+    const fromPhone = typeof body?.fromPhone === 'string' ? body.fromPhone.replace(/\D/g, '') : '';
+    const message = typeof body?.message === 'string' ? body.message.trim() : '';
+    const projectId = typeof body?.projectId === 'string' ? body.projectId.trim() : '';
+    const workspaceId = request.workspaceId;
+    if (fromPhone.length < 10 || !message || !projectId || !workspaceId) {
+      throw new HttpException('projectId, fromPhone and message are required', HttpStatus.BAD_REQUEST);
+    }
+
+    await this.assertLabSender({ workspaceId, projectId, fromPhone, userWorkspaceId: request.userWorkspaceId });
+
+    const phoneNumberId = this.whatsappAgentService.getAgentPhoneNumberId();
+    if (!phoneNumberId) {
+      throw new HttpException('WhatsApp agent number is not configured', HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    const runId = randomUUID();
+    const messageId = `lab_in_${runId}`;
+    const payload = {
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [{ field: 'messages', value: {
+        messaging_product: 'whatsapp',
+        metadata: { display_phone_number: '', phone_number_id: phoneNumberId, lab_workspace_id: workspaceId },
+        contacts: [{ profile: { name: 'Conversation Lab' }, wa_id: fromPhone }],
+        messages: [{ from: fromPhone, id: messageId, timestamp: `${Math.floor(Date.now() / 1000)}`, type: 'text', text: { body: message }, context: { projectId } }],
+      } }] }],
+    };
+    let statusCode = HttpStatus.OK;
+    const fakeResponse = {
+      sendStatus: (status: number) => { statusCode = status; return fakeResponse; },
+      status: (status: number) => { statusCode = status; return fakeResponse; },
+      json: () => fakeResponse,
+      send: () => fakeResponse,
+    };
+
+    await runInWhatsappSimulation(runId, async () => {
+      await this.create({ body: payload, headers: request.headers }, fakeResponse);
+    });
+
+    if (statusCode >= 400) {
+      throw new HttpException('WhatsApp inbound simulation failed', statusCode);
+    }
+
+    return { runId, messageId, status: 'accepted' };
+  }
+
+  @Get('simulate-inbound/:runId')
+  @UseGuards(JwtAuthGuard, WorkspaceAuthGuard, NoPermissionGuard)
+  async getSimulationMessages(@Req() request: any) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new HttpException('Not found', HttpStatus.NOT_FOUND);
+    }
+    const runId = String(request.params?.runId ?? '').replace(/[^a-f0-9-]/gi, '');
+    const workspaceId = request.workspaceId;
+    if (!runId || !workspaceId) throw new HttpException('Invalid run id', HttpStatus.BAD_REQUEST);
+    const schema = getWorkspaceSchemaName(workspaceId);
+    const messages = await this.dataSource.query(
+      `SELECT id, message, name, "typeOfMessage", "externalMessageId", "createdAt"
+       FROM "${schema}"."_chatMessage"
+       WHERE "deletedAt" IS NULL
+         AND ("externalMessageId" = $1 OR "externalMessageId" LIKE $2)
+       ORDER BY "createdAt" ASC`,
+      [`lab_in_${runId}`, `lab_${runId}_%`],
+    );
+    return { messages };
+  }
+
+  private async assertLabSender({
+    workspaceId,
+    projectId,
+    fromPhone,
+    userWorkspaceId,
+  }: {
+    workspaceId: string;
+    projectId: string;
+    fromPhone: string;
+    userWorkspaceId?: string;
+  }) {
+    const schema = getWorkspaceSchemaName(workspaceId);
+    const needle = fromPhone.slice(-10);
+    const projectRows = await this.dataSource.query(
+      `SELECT p.id FROM "${schema}"."_project" p
+       WHERE p.id = $1 AND p."deletedAt" IS NULL`,
+      [projectId],
+    );
+    if (!projectRows.length) throw new HttpException('Project is outside this workspace', HttpStatus.NOT_FOUND);
+
+    const contacts = await this.dataSource.query(
+      `SELECT person."phonesPrimaryPhoneNumber" AS phone,
+              person."phonesAdditionalPhones"::text AS additional
+       FROM "${schema}"."_candidate" c
+       JOIN "${schema}".person person ON person.id = c."peopleId"
+       WHERE c."projectId" = $1 AND c."deletedAt" IS NULL
+       UNION ALL
+       SELECT person."phonesPrimaryPhoneNumber" AS phone,
+              person."phonesAdditionalPhones"::text AS additional
+       FROM "${schema}"."_clientContact" cc
+       JOIN "${schema}".person person ON person.id = cc."personId"
+       WHERE cc."deletedAt" IS NULL AND (
+         cc."projectId" = $1 OR EXISTS (
+           SELECT 1 FROM "${schema}"."_project" p
+           WHERE p.id = $1 AND p."primaryClientContactId" = cc.id
+         )
+       )`,
+      [projectId],
+    );
+    const matchesProjectContact = contacts.some((contact: { phone?: string; additional?: string }) =>
+      `${contact.phone ?? ''} ${contact.additional ?? ''}`.replace(/\D/g, '').includes(needle),
+    );
+    if (matchesProjectContact) return;
+
+    if (userWorkspaceId) {
+      const userWorkspace = await this.userWorkspaceRepository.findOne({
+        where: { id: userWorkspaceId, workspaceId },
+        select: { id: true, whatsappPhoneE164: true },
+      });
+      if (userWorkspace?.whatsappPhoneE164?.replace(/\D/g, '').endsWith(needle)) return;
+    }
+    throw new HttpException('Sender is not a contact on this project or the signed-in recruiter', HttpStatus.FORBIDDEN);
   }
 }

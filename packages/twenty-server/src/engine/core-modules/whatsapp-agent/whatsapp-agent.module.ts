@@ -16,12 +16,15 @@ import { AiModelsModule } from 'src/engine/metadata-modules/ai/ai-models/ai-mode
 import { AgentMessageLogService } from './agent-message-log.service';
 import { WhatsappAgentController } from './whatsapp-agent.controller';
 import { DeliverWhatsappTurnJob } from './jobs/deliver-whatsapp-turn.job';
+import { ResumeWhatsappAgentAutomationJob } from './jobs/resume-whatsapp-agent-automation.job';
 import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
+import { WhatsappAgentAutomationListener } from './whatsapp-agent-automation.listener';
 import { WhatsappAgentRouterService } from './whatsapp-agent-router.service';
 import { WhatsappAgentService } from './whatsapp-agent.service';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
 import { WhatsappPhoneBindingResolver } from './whatsapp-phone-binding.resolver';
 import { WhatsappPhoneBindingService } from './whatsapp-phone-binding.service';
+import { WhatsappLeadIntakeService } from './whatsapp-lead-intake.service';
 
 @Module({
   imports: [
@@ -43,8 +46,11 @@ import { WhatsappPhoneBindingService } from './whatsapp-phone-binding.service';
     WhatsappAgentRouterService,
     WhatsappAgentService,
     WhatsappPhoneBindingService,
+    WhatsappLeadIntakeService,
     WhatsappPhoneBindingResolver,
     DeliverWhatsappTurnJob,
+    WhatsappAgentAutomationListener,
+    ResumeWhatsappAgentAutomationJob,
   ],
   controllers: [WhatsappAgentController],
   exports: [
