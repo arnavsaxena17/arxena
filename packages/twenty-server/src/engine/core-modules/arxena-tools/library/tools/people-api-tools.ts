@@ -1,5 +1,6 @@
 import {
   CLASSIFY_TAXONOMY_PROFILE_INPUT_DESCRIPTOR,
+  EXPAND_JOB_TITLE_KEYWORDS_INPUT_DESCRIPTOR,
   LIST_TAXONOMY_INPUT_DESCRIPTOR,
   LIST_TAXONOMY_SLICE_INPUT_DESCRIPTOR,
   SEARCH_PEOPLE_API_INPUT_DESCRIPTOR,
@@ -288,6 +289,36 @@ export const peopleApiTools: McpTool[] = [
         'people-api',
         'taxonomy/classify-llm',
         body,
+      );
+    },
+  },
+  {
+    definition: {
+      name: 'expand_job_title_keywords',
+      title: 'Expand job title keywords',
+      description:
+        'Resolve a job title to its taxonomy function and grade, then return the function and grade keyword groups and a ready boolean query from the Python taxonomy service. Use before writing a boolean search string: the groups give the function synonyms and the seniority words to OR together.',
+      annotations: { readOnlyHint: true },
+      inputSchema: descriptorToInputSchema(
+        EXPAND_JOB_TITLE_KEYWORDS_INPUT_DESCRIPTOR,
+      ),
+    },
+    handler: async (args, config) => {
+      if (!hasNonEmptyString(args.jobTitle)) {
+        throw new Error('jobTitle is required.');
+      }
+
+      return callRestAPIGet(
+        config.baseUrl,
+        config.apiToken,
+        'people-api',
+        'titles/expand',
+        {
+          job_title: args.jobTitle.trim(),
+          ...(hasNonEmptyString(args.companyName) && {
+            company_name: args.companyName.trim(),
+          }),
+        },
       );
     },
   },

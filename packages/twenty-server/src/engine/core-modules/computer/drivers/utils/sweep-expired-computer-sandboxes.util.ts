@@ -30,8 +30,9 @@ export const sweepExpiredComputerSandboxes = async (
   const expiredSandboxes = sandboxes.filter(
     (sandbox) =>
       isDefined(sandbox.metadata?.[COMPUTER_SESSION_METADATA_KEY]) &&
-      // startedAt is typed as Date but comes back as an ISO string at runtime.
-      new Date(sandbox.startedAt).getTime() < expiredBefore,
+      // endAt is the sandbox's expiry/pause time, so a session extended with
+      // setTimeout survives the sweep. It comes back as an ISO string at runtime.
+      new Date(sandbox.endAt).getTime() < expiredBefore,
   );
 
   await Promise.all(

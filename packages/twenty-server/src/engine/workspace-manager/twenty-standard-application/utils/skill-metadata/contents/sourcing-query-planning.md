@@ -20,6 +20,22 @@ Break the request into queries before the first search, then measure before you 
 4. **Variants.** Write two or three versions of the main query that differ by one word or phrase (a synonym, the industry term, with or without a skill word). One word can change the yield a lot, so do not assume.
 5. **Exhaustive: record the plan.** Write the queries you will run into the brief (`get_sourcing_ledger` `brief.queries`: source, query, slice, entity) before the first search. Run every one. The ledger's `coverage.frontier.unattempted` is the stop condition, not the target; a query counts only once its rows are on the project tab.
 
+### Boolean strings
+
+Goal: the largest pool of possibly relevant profiles in the fewest characters and queries — a missed person is a lost hire. Build from four word families: abbreviations, spelling/wording variants, function words, and hierarchy words. Use the shared title taxonomy / Boolean generator where available, inspect its samples for missing synonyms, and factor repeated words into compact groups instead of listing every full title separately. The factored groups must still cover each meaningful function × seniority combination; add standalone equivalent titles as a separate branch.
+
+- **Quote every multi-word phrase.** `"plant head"` is the phrase; `plant head` matches both words anywhere — how `plant HR head` and `plant EHS head` get in.
+- **Factor for character limits, then fence every branch:** place synonyms for the role's function in one OR group and synonyms for seniority/authority in a second OR group, AND the groups, and OR any standalone equivalent titles in a separately parenthesized branch. Wrap the whole title expression before ANDing the mandatory industry/skill fence: `(((function terms) AND (seniority terms)) OR (standalone title terms)) AND (required domain terms)`. This compactly covers the cross-product without repeating the hierarchy word in every phrase. Keep applicable equivalents; remove duplicates and irrelevant terms. Never let an ungrouped `OR` bypass the title or domain conditions.
+- **Budget characters deliberately:** prefer the factored expression to a long list of quoted title phrases; quote only phrases that need exact-phrase matching. After drafting, check character/term length and operator grouping. If over the source limit, split one family across queries while preserving the domain fence in every query; do not truncate the string or drop a whole role family silently.
+- **`NOT` cuts the noise tail.** A broad word pulls a large irrelevant set (`"CEO"` also finds `assistant to CEO`); exclude the noise term, not the word that finds the right people.
+- **Think before you query.** Write the four word families down, draft 2–3 variants, read the count after each, then iterate.
+- **Get the function and grade words from the taxonomy service.** `expand_job_title_keywords` (jobTitle, optional companyName) resolves the title to `stdFunction`/`stdGrade` and returns `keywordGroups` (a function group and a grade group, each with `terms` and a `clause`) plus a ready `booleanQuery` like `(procurement OR purchasing OR buyer OR sourcing) AND (head OR director OR vp OR "vice president")`. Use its terms as the function and hierarchy word families, then add your own abbreviations, typos and the fence. It is a starting point, not the final string: drop terms that are too broad for the source, and never let its leadership reading of "executive" stand (`people` → Job title rules).
+- **Syntax differs by source — check the count after each change:**
+  - **LinkedIn** (Recruiter, Sales Navigator, main search): `AND`, `OR`, `NOT` **must be uppercase** — lowercase is read as a search word. `" "` exact phrase; `( )` grouping. Precedence: quotes → parentheses → NOT → AND → OR. No wildcards or `+`/`-`. Sales Navigator caps 15 operators; Recruiter has none.
+  - **Google**: `" "` exact phrase, `-term` to exclude (no space), `OR` uppercase, `( )` grouping; no `NOT`.
+  - **Naukri Resdex**: operators are **case-insensitive**; `" "` exact phrase, `( )` grouping, `AND` implicit between adjacent terms. `NOT (...)` works; `AND NOT (...)` is a validation error. Also has `+ Add Exclude Keywords`. **Designation** has its own Boolean toggle and takes the same string; **Company** ignores a boolean expression.
+  - **Bright Data / Harvest**: plain words per entry, not boolean.
+
 ### Dipstick
 
 Use when the request is ambiguous and the full run is expensive (the intake gate). It is process, not knowledge: the model will not do it by default.
@@ -47,10 +63,6 @@ About 1,000 rows or more. One query will not reach it, and rows keep arriving wh
 4. Score each batch at the snapshot stage as it lands, with one column. Fetch profiles only for rows that passed or are unknown, and only as many as the target needs.
 5. After each round report one line per slice: rows, the pass-or-unknown share, duplicates, spend. Drop a slice whose share is far below the others and give its budget to the best one.
 6. If the probe says 5,000 is not reachable, say so before the full spend and offer the choices.
-
-### Keep the aggregate clean
-
-Every query appends to the project tab. Duplicates drop on merge; `export_or_dedupe_project_tab` `dedupe` against the CRM before counting. Score each batch as it lands, so the count toward the target is always current.
 
 ### Evidence
 

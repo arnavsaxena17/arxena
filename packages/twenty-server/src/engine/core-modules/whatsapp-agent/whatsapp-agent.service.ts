@@ -54,6 +54,7 @@ import {
 } from './utils/whatsapp-agent-reply.util';
 import { WhatsappLeadIntakeService } from './whatsapp-lead-intake.service';
 import { WhatsappLaneIdentityService } from './whatsapp-lane-identity.service';
+import { type WhatsappAgentAutomationEvent } from './whatsapp-agent-automation.types';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { getChatSimulationPhone } from './whatsapp-simulation-context';
 import {
@@ -994,6 +995,45 @@ export class WhatsappAgentService {
     return { delivered: true };
   }
 
+  // A credential save or Naukri MFA approval happens outside the chat, after
+  // the turn that asked for it has already replied. Re-enter the thread with a
+  // note so the agent can pick the task back up and tell the recruiter.
+  async resumeAfterAutomationEvent(
+    event: WhatsappAgentAutomationEvent,
+  ): Promise<{ delivered: boolean }> {
+    if (!isNonEmpty(event.threadId)) {
+      return { delivered: false };
+    }
+
+    const rows: Array<{ userWorkspaceId: string }> =
+      await this.dataSource.query(
+        `SELECT "userWorkspaceId" FROM core."agentChatThread"
+         WHERE id = $1 AND "workspaceId" = $2 AND "deletedAt" IS NULL LIMIT 1`,
+        [event.threadId, event.workspaceId],
+      );
+    const userWorkspaceId = rows[0]?.userWorkspaceId;
+
+    if (!userWorkspaceId) {
+      this.logger.warn(
+        `Skipped automation resume for missing thread ${event.threadId}`,
+      );
+
+      return { delivered: false };
+    }
+
+    const text =
+      event.reason === 'naukri_mfa_approved'
+        ? 'Naukri MFA was approved. The recruiter portal login is complete; continue the task you were doing.'
+        : `The ${event.service ?? 'requested'} credential was saved to the vault. Continue the task you were doing.`;
+
+    return this.runAgentTurn({
+      workspaceId: event.workspaceId,
+      userWorkspaceId,
+      threadId: event.threadId,
+      text,
+    });
+  }
+
   // Starts a turn the recruiter did not trigger (a scheduled task, candidate
   // news) and sends the reply to their WhatsApp when it can (C3, D4)
   async runAgentTurn({
@@ -1770,8 +1810,31 @@ export class WhatsappAgentService {
     replyToMessageId: string | null;
     routedBy: AgentMessageRoute;
   }): Promise<void> {
+    const seenFileIds = new Set<string>();
+
     for (const file of files) {
+      if (seenFileIds.has(file.fileId)) {
+        continue;
+      }
+
+      seenFileIds.add(file.fileId);
+
       try {
+        // A reply can be delivered more than once (delivery job + webhook
+        // handler). Text is deduped in deliverReply; images need the same
+        // guard or the recruiter gets the same screenshot several times.
+        const duplicate = await this.agentMessageLogService.hasRecentOutboundText(
+          {
+            workspaceId,
+            threadId,
+            text: `[image: ${file.filename}]`,
+          },
+        );
+
+        if (duplicate) {
+          continue;
+        }
+
         const content = await this.fileService.getFileContentById({
           fileId: file.fileId,
           workspaceId,

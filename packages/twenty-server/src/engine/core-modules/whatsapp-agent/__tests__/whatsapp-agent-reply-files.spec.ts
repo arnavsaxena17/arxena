@@ -162,4 +162,48 @@ describe('WhatsappAgentService.deliverReply files', () => {
     expect(whatsappCloudSenderService.sendText).toHaveBeenCalledTimes(1);
     expect(sendMedia).not.toHaveBeenCalled();
   });
+
+  it('does not resend a screenshot already sent on the same thread', async () => {
+    const sendMedia = jest.fn();
+    const { service, agentMessageLogService } = buildService({
+      fileContent: { buffer: Buffer.from('png'), mimeType: 'image/png' },
+      sendMedia,
+    });
+    agentMessageLogService.hasRecentOutboundText.mockImplementation(
+      async ({ text }: { text: string }) => text === '[image: screen-1.png]',
+    );
+
+    await service.deliverReply({
+      ...target,
+      text: 'Here is the page.',
+      files: [
+        {
+          fileId: 'file-1',
+          filename: 'screen-1.png',
+          mimeType: 'image/png',
+        },
+      ],
+    });
+
+    expect(sendMedia).not.toHaveBeenCalled();
+  });
+
+  it('sends the same screenshot only once when it appears twice in one reply', async () => {
+    const sendMedia = jest.fn().mockResolvedValue({ messageId: 'wamid.image' });
+    const { service } = buildService({
+      fileContent: { buffer: Buffer.from('png'), mimeType: 'image/png' },
+      sendMedia,
+    });
+
+    await service.deliverReply({
+      ...target,
+      text: 'Here is the page.',
+      files: [
+        { fileId: 'file-1', filename: 'screen-1.png', mimeType: 'image/png' },
+        { fileId: 'file-1', filename: 'screen-1.png', mimeType: 'image/png' },
+      ],
+    });
+
+    expect(sendMedia).toHaveBeenCalledTimes(1);
+  });
 });

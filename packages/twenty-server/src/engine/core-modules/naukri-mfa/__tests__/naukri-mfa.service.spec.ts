@@ -26,6 +26,7 @@ const buildService = () => {
     })),
   };
   const computerService = {
+    extendMemberDesktop: jest.fn(async () => undefined),
     execute: jest.fn(
       async (_request: { command?: string }): Promise<{
         summary: string;
@@ -292,14 +293,18 @@ describe('NaukriMfaService', () => {
 
     const result = await service.openLoginUrlInSandbox({
       workspaceId: 'workspace-1',
-      threadId: 'thread-1',
+      workspaceMemberId: 'member-1',
       loginUrl: 'https://recruit.naukri.com/',
     });
 
     expect(result.opened).toBe(true);
     expect(computerService.execute).toHaveBeenCalledWith(
       { action: 'open', url: 'https://recruit.naukri.com/' },
-      { sessionId: 'workspace-1:thread-1' },
+      { sessionId: 'workspace-1:member-1' },
+    );
+    expect(computerService.extendMemberDesktop).toHaveBeenCalledWith(
+      'workspace-1',
+      'member-1',
     );
   });
 });

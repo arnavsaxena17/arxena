@@ -1281,6 +1281,23 @@ export const LIST_TAXONOMY_SLICE_INPUT_DESCRIPTOR: readonly McpInputFieldDescrip
     },
   ] as const;
 
+export const EXPAND_JOB_TITLE_KEYWORDS_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
+  [
+    {
+      key: 'jobTitle',
+      type: 'string',
+      description:
+        'Job title to resolve, e.g. "Head of Procurement" or "Plant Manager"',
+      required: true,
+    },
+    {
+      key: 'companyName',
+      type: 'string',
+      description: 'Optional company name to bias the keyword set',
+      required: false,
+    },
+  ] as const;
+
 export const CLASSIFY_TAXONOMY_PROFILE_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
   [
     {

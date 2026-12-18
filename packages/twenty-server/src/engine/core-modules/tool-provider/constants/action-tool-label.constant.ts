@@ -28,6 +28,7 @@ export const ACTION_TOOL_IDS = [
   'find_people_by_company',
   'run_sourcing_query',
   'fetch_profiles',
+  'save_naukri_profile',
   'get_project_costs',
   'get_sourcing_ledger',
   'preview_sample_message_column',
@@ -123,6 +124,9 @@ export const ACTION_TOOL_LABELS: Record<ActionToolId, ActionToolLabel> = {
   },
   fetch_profiles: {
     label: i18nLabel(msg`Fetch Profiles`),
+  },
+  save_naukri_profile: {
+    label: i18nLabel(msg`Save Naukri Profile`),
   },
   preview_ai_column: {
     label: i18nLabel(msg`Preview AI Column`),

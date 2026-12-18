@@ -1,6 +1,9 @@
 import { v5 as uuidv5 } from 'uuid';
 
-import { type WorkflowActionTriggerSettings } from 'twenty-shared/application';
+import {
+  type ToolTriggerSettings,
+  type WorkflowActionTriggerSettings,
+} from 'twenty-shared/application';
 
 import { getOutreachNativeLogicFunctionHandler } from 'src/engine/core-modules/outreach-command/constants/outreach-logic-function-native-handlers.const';
 import {
@@ -145,6 +148,8 @@ const OUTREACH_PERSON_CURRENT_POSITIONS_OUTPUT = {
 export type PrefilledOutreachLogicFunctionDefinition =
   PrefilledWorkflowCodeStepLogicFunctionDefinition & {
     workflowActionTriggerSettings: WorkflowActionTriggerSettings;
+    // Exposes the function as an AI tool (app_<name>) for the sourcing subagent
+    toolTriggerSettings?: ToolTriggerSettings;
   };
 
 export const getOutreachLogicFunctionIds = (workspaceId: string) => ({
@@ -1840,6 +1845,33 @@ export const getOutreachLogicFunctionDefinitions = (
       sourceHandlerCode: getOutreachNativeLogicFunctionHandler(
         OUTREACH_PLAN_LOCAL_BUSINESS_CITY_COVERAGE_LOGIC_FUNCTION_NAME,
       ),
+      toolTriggerSettings: {
+        inputSchema: {
+          type: 'object',
+          properties: {
+            city: { type: 'string', description: 'City name, e.g. mumbai' },
+            keywords: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Search keywords, e.g. ["qsr", "restaurant"]',
+            },
+            gridSpacingDeg: { type: 'number' },
+            zoom_level: { type: 'number' },
+            country: { type: 'string' },
+            minLat: { type: 'number' },
+            maxLat: { type: 'number' },
+            minLng: { type: 'number' },
+            maxLng: { type: 'number' },
+            sample: {
+              type: 'boolean',
+              description: 'Run a paid sample for hit-rate and cost',
+            },
+            expectedHitsPerCell: { type: 'number' },
+          },
+          required: ['keywords'],
+          additionalProperties: false,
+        },
+      },
       workflowActionTriggerSettings: {
         label: 'Plan local business city coverage',
         icon: 'IconMapSearch',
@@ -1913,6 +1945,38 @@ export const getOutreachLogicFunctionDefinitions = (
       sourceHandlerCode: getOutreachNativeLogicFunctionHandler(
         OUTREACH_FETCH_AND_UPSERT_LOCAL_BUSINESSES_LOGIC_FUNCTION_NAME,
       ),
+      toolTriggerSettings: {
+        inputSchema: {
+          type: 'object',
+          properties: {
+            projectId: OUTREACH_PROJECT_RECORD_INPUT,
+            cells: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  lat: { type: 'number' },
+                  lng: { type: 'number' },
+                },
+              },
+              description: 'Grid cells from plan-local-business-city-coverage',
+            },
+            keywords: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Search keywords',
+            },
+            zoom_level: { type: 'number' },
+            country: { type: 'string' },
+            maxRecords: {
+              type: 'number',
+              description: 'Hard stop on gross records delivered',
+            },
+          },
+          required: ['projectId', 'cells', 'keywords', 'maxRecords'],
+          additionalProperties: false,
+        },
+      },
       workflowActionTriggerSettings: {
         label: 'Fetch and upsert local businesses',
         icon: 'IconBuildingStore',

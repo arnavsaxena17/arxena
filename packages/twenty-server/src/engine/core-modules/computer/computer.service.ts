@@ -63,11 +63,18 @@ export class ComputerService {
     return this.getDriver().execute(request, context);
   }
 
-  async releaseThreadDesktop(
+  async extendMemberDesktop(
     workspaceId: string,
-    threadId: string,
+    workspaceMemberId: string,
   ): Promise<void> {
-    await this.getDriver().releaseSession?.(`${workspaceId}:${threadId}`);
+    const timeoutMs = this.twentyConfigService.get(
+      'COMPUTER_LOGGED_IN_TIMEOUT_MS',
+    );
+
+    await this.getDriver().extendSession?.(
+      `${workspaceId}:${workspaceMemberId}`,
+      timeoutMs,
+    );
   }
 
   async sweepExpiredDesktops(): Promise<number> {

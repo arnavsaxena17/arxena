@@ -171,17 +171,17 @@ export class NaukriMfaService {
     username: string;
     password: string;
   }): Promise<StartNaukriMfaLoginResult> {
-    if (!threadId) {
+    if (!workspaceMemberId) {
       return {
         outcome: 'FAILED',
         message:
-          'Naukri login needs the conversation desktop, but this turn has no thread.',
+          'Naukri login needs the user desktop, but this turn has no workspace member.',
       };
     }
 
     const identity = await this.readDeviceIdentity({
       workspaceId,
-      threadId,
+      workspaceMemberId,
     });
 
     if (!identity.macAddress) {
@@ -199,6 +199,11 @@ export class NaukriMfaService {
     });
 
     if (login.outcome === 'LOGGED_IN') {
+      await this.computerService.extendMemberDesktop(
+        workspaceId,
+        workspaceMemberId,
+      );
+
       return { outcome: 'LOGGED_IN', loginUrl: login.loginUrl };
     }
 
@@ -310,25 +315,30 @@ export class NaukriMfaService {
   // launcher's google-chrome wrapper uses.
   async openLoginUrlInSandbox({
     workspaceId,
-    threadId,
+    workspaceMemberId,
     loginUrl,
   }: {
     workspaceId: string;
-    threadId: string | null;
+    workspaceMemberId: string | null;
     loginUrl: string;
   }): Promise<{ opened: boolean; error?: string }> {
-    if (!threadId) {
-      return { opened: false, error: 'No conversation thread for the desktop' };
+    if (!workspaceMemberId) {
+      return { opened: false, error: 'No workspace member for the desktop' };
     }
 
     const result = await this.computerService.execute(
       { action: 'open', url: loginUrl },
-      { sessionId: `${workspaceId}:${threadId}` },
+      { sessionId: `${workspaceId}:${workspaceMemberId}` },
     );
 
     if (result.error) {
       return { opened: false, error: result.error };
     }
+
+    await this.computerService.extendMemberDesktop(
+      workspaceId,
+      workspaceMemberId,
+    );
 
     return { opened: true };
   }
@@ -492,10 +502,10 @@ export class NaukriMfaService {
 
   private async readDeviceIdentity({
     workspaceId,
-    threadId,
+    workspaceMemberId,
   }: {
     workspaceId: string;
-    threadId: string | null;
+    workspaceMemberId: string | null;
   }): Promise<NaukriDeviceIdentity> {
     const fallback: NaukriDeviceIdentity = {
       loginAppId: '',
@@ -505,7 +515,7 @@ export class NaukriMfaService {
       systemUserName: '',
     };
 
-    if (!threadId) {
+    if (!workspaceMemberId) {
       return fallback;
     }
 
@@ -515,7 +525,7 @@ export class NaukriMfaService {
       systemUserName?: string;
     }>({
       workspaceId,
-      threadId,
+      workspaceMemberId,
       script: DEVICE_FACTS_SCRIPT,
     });
 
@@ -529,7 +539,7 @@ export class NaukriMfaService {
 
     const stored = await this.runSandboxJson<{ loginAppId?: string }>({
       workspaceId,
-      threadId,
+      workspaceMemberId,
       script: READ_LOGIN_APP_ID_SCRIPT,
     });
 
@@ -548,7 +558,7 @@ export class NaukriMfaService {
 
     await this.runSandboxJson({
       workspaceId,
-      threadId,
+      workspaceMemberId,
       script: WRITE_LOGIN_APP_ID_SCRIPT.replace(
         '__LOGIN_APP_ID__',
         registered,
@@ -578,11 +588,11 @@ export class NaukriMfaService {
 
   private async runSandboxJson<TResult>({
     workspaceId,
-    threadId,
+    workspaceMemberId,
     script,
   }: {
     workspaceId: string;
-    threadId: string;
+    workspaceMemberId: string;
     script: string;
   }): Promise<TResult | null> {
     const encoded = Buffer.from(script, 'utf8').toString('base64');
@@ -592,7 +602,7 @@ export class NaukriMfaService {
         action: 'exec',
         command: `echo ${encoded} | base64 -d | python3 -`,
       },
-      { sessionId: `${workspaceId}:${threadId}` },
+      { sessionId: `${workspaceId}:${workspaceMemberId}` },
     );
 
     if (result.error || !result.text) {

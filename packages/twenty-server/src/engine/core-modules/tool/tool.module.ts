@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ApplicationModule } from 'src/engine/core-modules/application/application.module';
 import { UnipilePoolModule } from 'src/engine/core-modules/arx-chat/unipile-pool.module';
 import { BrightDataModule } from 'src/engine/core-modules/bright-data/bright-data.module';
+import { CandidateDataSourcesModule } from 'src/engine/core-modules/candidate-data-sources/candidate-data-sources.module';
 import { CredentialVaultModule } from 'src/engine/core-modules/credential-vault/credential-vault.module';
 import { NaukriMfaModule } from 'src/engine/core-modules/naukri-mfa/naukri-mfa.module';
 import { FeatureFlagModule } from 'src/engine/core-modules/feature-flag/feature-flag.module';
@@ -66,6 +67,7 @@ import {
 import { OutreachSampleMessageService } from 'src/engine/core-modules/tool/tools/outreach-sample-message-tool/outreach-sample-message.service';
 import { PreviewSampleMessageColumnTool } from 'src/engine/core-modules/tool/tools/outreach-sample-message-tool/preview-sample-message-column-tool';
 import { SaveCompaniesToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-companies-to-crm-tool/save-companies-to-crm-tool';
+import { SaveNaukriProfileTool } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/save-naukri-profile-tool';
 import {
   ImportOutreachSpreadsheetTool,
   InspectOutreachSpreadsheetTool,
@@ -124,6 +126,7 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     WorkspaceManyOrAllFlatEntityMapsCacheModule,
     UnipilePoolModule,
     BrightDataModule,
+    CandidateDataSourcesModule,
     CredentialVaultModule,
     NaukriMfaModule,
     // SourcingJudgeService for find_people_by_company and fetch_profiles
@@ -178,6 +181,7 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     InspectOutreachSpreadsheetTool,
     ImportOutreachSpreadsheetTool,
     SaveCompaniesToCrmTool,
+    SaveNaukriProfileTool,
     StartOutreachTool,
     FindPeopleByCompanyTool,
     FetchProfilesService,
@@ -254,6 +258,7 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     InspectOutreachSpreadsheetTool,
     ImportOutreachSpreadsheetTool,
     SaveCompaniesToCrmTool,
+    SaveNaukriProfileTool,
     StartOutreachTool,
     FindPeopleByCompanyTool,
     FetchProfilesTool,

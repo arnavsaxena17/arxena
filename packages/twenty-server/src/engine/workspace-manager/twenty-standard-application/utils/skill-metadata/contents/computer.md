@@ -45,7 +45,7 @@ For text entry, click the field first so it has focus, then `type`. Use `key` wi
 
 ## The desktop persists
 
-The same desktop stays alive across calls in a conversation, so a login or a filled form survives between calls. Do not repeat a login on every call, and do not reopen a page you are already on — read the text first to see where you are.
+The same desktop stays alive across calls and conversations for the same user, so a login or a filled form survives a context reset. Do not repeat a login on every call, and do not reopen a page you are already on — read the text first to see where you are.
 
 Do not type credentials, card numbers, or one-time codes you were given only for this session unless the user asked you to. If a site asks for a CAPTCHA or a login only the user can complete, stop and ask them.
 
@@ -54,3 +54,7 @@ Do not type credentials, card numbers, or one-time codes you were given only for
 Report what you actually saw in the page text. Quote the figure or the field you found, and say which page it came from. If the page did not show what was asked, say that instead of filling the gap from memory.
 
 Flights, fares, and similar live prices change constantly: give the price the page showed and note when you read it.
+
+## Sharing screenshots
+
+Share what you are doing as you go, but **never send the same screenshot twice** — one per distinct screen state. If asked to see it again, say you already sent it and describe what it showed.

@@ -166,6 +166,7 @@ import { ResetProjectPromptsToDefaultsCommand } from 'src/database/commands/upgr
 import { BackfillClientContactsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794100000000-backfill-client-contacts.command';
 import { MoveClientLaneFieldsToCandidateCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794200000000-move-client-lane-fields-to-candidate.command';
 import { AddCandidateProcessStageFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794300000000-add-candidate-process-stage-fields.command';
+import { ExposeLocalBusinessLogicFunctionsAsToolsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794400000000-expose-local-business-logic-functions-as-tools.command';
 import { DropWhatsappWebMessagingChannelCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794000000000-drop-whatsapp-web-messaging-channel.command';
 import { SyncStandardSkillsRunSourcingQueryCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793900000000-sync-standard-skills-run-sourcing-query.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
@@ -404,6 +405,7 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     BackfillClientContactsCommand,
     MoveClientLaneFieldsToCandidateCommand,
     AddCandidateProcessStageFieldsCommand,
+    ExposeLocalBusinessLogicFunctionsAsToolsCommand,
     DropWhatsappWebMessagingChannelCommand,
     AddGenerateSampleLinkedinMessageCommandMenuItemsCommand,
     AddOutreachDraftTemplatesCommand,

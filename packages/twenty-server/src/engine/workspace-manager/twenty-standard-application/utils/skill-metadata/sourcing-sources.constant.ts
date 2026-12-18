@@ -311,7 +311,7 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
     },
     companies: {
       tools:
-        '`plan-local-business-city-coverage`, `fetch-and-upsert-local-businesses`',
+        '`app_plan_local_business_city_coverage`, `app_fetch_and_upsert_local_businesses`',
       bestFor:
         'Outlets you can walk into across a city (hotels, restaurants, clinics, stores); Bright Data Google Maps, about {{fact: google-maps.costPerThousand}} per 1,000 records. See "Places on a map" in `companies`',
       requires: '`BRIGHT_DATA_API_KEY` set',
@@ -335,7 +335,7 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
     profile: {
       name: 'Naukri',
       strongFor: 'Mid-level and plant-level roles',
-      blindSpots: 'Only what the extension has read',
+      blindSpots: 'Only what the browser has read',
       limit: {
         standing: 'unknown',
         text: 'compare with LinkedIn on a probe, report the share',

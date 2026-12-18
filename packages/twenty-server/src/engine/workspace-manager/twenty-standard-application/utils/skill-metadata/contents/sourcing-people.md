@@ -26,8 +26,6 @@ A population is this section: a title, a skill, an industry or a city; do not lo
 
 ### learn_tools (people)
 
-Do not `create_candidate` on Find. Saving a person to the CRM always means Person + Candidate together: use `upload_profiles_to_crm`, never `create_one_person` or `create_many_people`. Write and Save to CRM follow **Result lists** and **Write contract** in the skill head.
-
 {{sources: learn-tools people}}
 
 <!-- search-find-candidate-internal-learn-tools-line:start -->
@@ -39,7 +37,7 @@ The server dedupes on one key per row: public LinkedIn URL (never Sales Navigato
 ### People constraints
 
 - Present results with name, title, company, location and source; note when Recruiter hides public identifiers.
-- Save to CRM: `upload_profiles_to_crm` with `projectId` and the selected rows as `candidates` — it writes the Person and the Candidate together, so the person is immediately messageable and enrollable. Never save a Person alone (`create_one_person`, `create_many_people`): a Person without a Candidate has no candidate thread. Start outreach only after, and only when asked: `load_skills(["outreach"])`.
+- Start outreach only after Save to CRM, and only when asked: `load_skills(["outreach"])`.
 
 ### Job title search
 
@@ -59,21 +57,12 @@ Use only the sources the user picked for this run.
 
 ### Education, alumni and years of experience
 
-No source filters on a school, a degree or exact years of experience. Both are on the **full profile** (`education`, and the dates in `experience`), so they are a profile-stage criterion, not a query filter.
-
-- **Never stop at "no source can do this".** Say it is not a filter, then get it from the profile.
-- **Write it as a criterion, not a filter.** Put "studied at IIT Kharagpur" and "5-10 years" in the rubric (`scoring`) as must-haves and score them at `stage: "profile"` after `fetch_profiles`.
-- **Search the population, not the school.** Query the title and the city, fetch profiles for the undecided rows, then score. A school in `query.keywords` or `query.text` matches the headline and about text only, so it misses the people who did not write it there.
-- **A school named in the request is a must-have.** A profile that does not show it is `unknown`, not a pass: report it as unconfirmed, never count it toward the target.
-- **Years of experience** is the span from the first role to now, or from the graduation year when shown. No dates is unknown.
+No source filters on a school, a degree or exact years of experience: put them in the rubric (`scoring`) as must-haves and score them at `stage: "profile"` after `fetch_profiles`. A school named in the request is a must-have; a profile that does not show it is `unknown`, not a pass.
 
 ### Job title rules
 
 {{include: title-seniority}}
 
-- **Vary the carrier; never trust one combination.** Harvest ANDs every parameter, so one unmet word returns nothing. Run several searches — title + company, title alone, keywords alone, a facet browse — and union them. Facets are labels a profile may skip, so a facet-only search loses people a direct title search finds.
-- **Expand titles in the user's words** with the synonym ladders above. Never drop a title the user named, and never add a lower level they did not ask for. `find_people_by_company` applies the taxonomy itself.
-- **Write each title the way the source expects:** boolean for Sales Navigator and Recruiter, plain words for Bright Data, one per entry for Harvest. Classic takes no boolean.
 - **"Executive" is a grade word, not a role.** "Customer Service Executive", "Sales Executive", "Accounts Executive" are individual-contributor titles in India, not leadership. Search the function with the entry/mid grade words (executive, officer, associate, representative, agent) and never let the taxonomy's leadership reading of "executive" stand. The same holds for "Engineer", "Analyst" and "Consultant".
 - **A title at named companies** is `find_people_by_company`, not a title search.
 

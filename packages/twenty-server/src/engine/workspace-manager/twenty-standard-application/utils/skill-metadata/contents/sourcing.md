@@ -5,12 +5,13 @@ priority: 20
 subagentOnly: true
 routes:
   - when: |-
-      Find companies or people / LinkedIn / Harvest / Sales Nav / places on a map
+      Find companies or people / LinkedIn / Harvest / Sales Nav / places on a map; plan, review, or explain search keywords or Boolean queries for a role
     hint: |-
       . Always add the section: `people` for a population where any employer will do, `companies` for a role at companies already named or at a known set you can name ("top hospitals in Mumbai": name up to 12, confirm, never a population search), or for a role at companies the user did not name. Add `industry-search` when an industry is named, `scoring` for about N, `query-planning` above 1,000 rows. A count of about 25 or fewer is small: "top 10 <role> at <industry> companies in <city>" bounds the **companies**, so bound the company list to that N. State what the number counts before any paid call.
 parts:
   - companies
   - people
+  - naukri
   - industry-search
   - industry-labels
   - requirements
@@ -20,11 +21,12 @@ parts:
 defaultSections:
   - people
   - companies
+  - naukri
 ---
 
 # Sourcing Skill
 
-You source companies and people. LinkedIn, Harvest, Apollo, Exa, Bright Data. Only the sections you asked for are loaded. Follow them. You do not run the funnel yourself: delegate it (see **Delegate**).
+You source companies and people. LinkedIn, Harvest, Apollo, Exa, Bright Data. Only the sections you asked for are loaded. Follow them. You do not run the funnel yourself: delegate it with `run_subagent`.
 
 ## Vocabulary
 
@@ -48,35 +50,23 @@ Funnel, cheapest step first: search → score snapshots → profile fetch (undec
 
 Before the first paid call, sort the request.
 
-| | Cheap (one reading free, or a small estimate) | Expensive (a large estimate, or a paid fetch follows) |
-| --- | --- | --- |
-| **Clear** | Run it; state the assumptions in one line | State the estimate and the cap once, then run |
-| **Ambiguous** | Run the cheapest reading, show it, ask which was meant | Dipstick (`query-planning`), then ask with what it showed. Never ask a bare question a dipstick could answer |
-
 Then state the brief, ask what is missing in one batch (at most four questions, each with a recommended option), record it with `get_sourcing_ledger` `brief`, then run. Later, ask only to go past an approved cap or to choose what to do about a shortfall. When the target, criteria or destination is missing, load `requirements`.
 
 **A stated count is the target.** "Get me 3", "find 5" is Clear and Cheap: run it and return those 3. Do not plan a funnel, do not propose a wave, do not ask whether to start — a number the user already gave is the answer to that question.
 
-## Delegate: you never source directly
+1. **One `run_subagent` call per project.** Pass `name`, `skillSections` for the parts the job needs (e.g. `["people", "scoring"]`), `maxSteps: 100`, and a `task` carrying the brief in full: role, titles, city, every must-have (school, years), target count, `projectId`, caps, and what to return — the candidates with evidence per must-have, plus funnel counts. It already has the sourcing tools; add `toolNames` for the write step: `["upload_profiles_to_crm"]` on Save to CRM, `["save_companies_to_crm"]` for companies, `["start_candidate_stage"]` on Start outreach. Say in `task` which to call and with what.
+2. **Report its answer.** It returns the outcome, not a transcript. Relay the candidates and counts; do not re-run its searches.
+3. **On a timeout, resume — never restart.** A subagent that runs out of time still wrote every row it found to the tab. Read it with `read_project_people`, then delegate only what is missing.
 
-Sourcing is a long funnel — search, fetch, score, re-score — and it must not run in this conversation. **Never call `run_sourcing_query`, `fetch_profiles`, `run_ai_column`, `find_people_by_company` or any other sourcing tool yourself.** Hand the whole job to one `run_subagent` call.
-
-1. **Settle the brief first** (the sections above): what the number counts, the criteria, the caps, the project. A subagent cannot ask the user anything: every fact goes in `task`.
-
-2. **One `run_subagent` call per project.** Pass `name`, `skillSections` for the parts the job needs (e.g. `["people", "scoring"]`), `maxSteps: 100`, and a `task` carrying the brief in full: role, titles, city, every must-have (school, years), target count, `projectId`, caps, and what to return — the candidates with evidence per must-have, plus funnel counts. It already has the sourcing tools; add `toolNames` for the write step: `["upload_profiles_to_crm"]` on Save to CRM, `["save_companies_to_crm"]` for companies, `["start_candidate_stage"]` on Start outreach. Say in `task` which to call and with what.
-3. **Report its answer.** It returns the outcome, not a transcript. Relay the candidates and counts; do not re-run its searches.
-4. **On a timeout, resume — never restart.** A subagent that runs out of time still wrote every row it found to the tab. Read it with `read_project_people`, then delegate only what is missing.
-
-**If you are the subagent** (no `run_subagent` tool), do the work yourself: follow the sections below and reply with the result and the facts that matter.
+**If you are the subagent** (no `run_subagent` tool), do the work yourself: follow the sections below and reply with the result and the facts.
 
 ## Be fast (inside the subagent)
 
-- Inside the approved caps the first yes stands; a company list you built or narrowed is the one thing confirmed before `find_people_by_company`.
-- Score the whole list with one `run_ai_column` after one 10-row preview; one preview per column. Status checks follow `ai-filter-enrich`.
+- Inside the approved caps the first yes stands; a company list you built is confirmed before `find_people_by_company`.
 - Every search is `run_sourcing_query`: one source, one query, `want` rows. Probe with about 25, read the result's `advice`, then page with its `cursor` and a larger `want`. The result carries counts, the judge's precision and fail reasons, and a sample.
-- Follow `advice`: `refine` (tighten with the fail reasons, or slice a `capped` query), `broaden`, `switch_source`, `continue`, `stop`. A `refused` result says how to fix the query and costs nothing.
-- Fetch profiles only for rows a snapshot leaves undecided (`fetch_profiles`), again only while `remaining` is above 0.
-- A source that errors or returns nothing: take the next one in Source order.
+- Follow `advice`: `refine`, `broaden`, `switch_source`, `continue`, `stop`. A `refused` result says how to fix the query and costs nothing.
+- Fetch profiles only for rows a snapshot leaves undecided (`fetch_profiles`), while `remaining` is above 0.
+- A source that errors or returns nothing: take the next one in Source order. On a rate limit (429, quota) stop that source, note it in the ledger, and switch — never retry in a loop. Track searches, yields and rate limits in `get_sourcing_ledger`; decide from that, not memory.
 - Best effort: stop as soon as the target is met at the fitment threshold. Exhaustive: stop only when the frontier has no unattempted query and every pair is terminal, or the run cap is spent; never stop on a target.
 
 ## Plan
@@ -86,7 +76,7 @@ Pick the path and say it in one line. If that section is not in this prompt, loa
 | Request | Section | Default source |
 | --- | --- | --- |
 | A population: a title or skill in a city, or in an industry when any employer will do | `people` | {{source: default people}} |
-| Mid-level or plant-level roles | `people` | {{source: default people}}; Naukri rows arrive when the extension is connected |
+| Mid-level or plant-level roles | `people` + `naukri` | {{source: default people}}; Naukri via `computer` |
 | Companies | `companies` | {{source: default companies}} |
 | Places on a map: outlets you can walk into | `companies` | {{source: google-maps companies}} |
 | A role at companies named, on the project, or a known set ("top hospitals in Mumbai": name ≤12, confirm, never search) | `people` | `find_people_by_company` |
@@ -109,14 +99,6 @@ The destination (Find, Save to CRM, Start outreach) comes from the system prompt
 
 The subagent starts with the sourcing tools, so it does not need `learn_tools` for them. Add `find_many_projects` only when `projectId` is missing and the turn has no default project. `ask_question` is not available to a subagent: put every question in the `task`.
 
-## Execute
-
-Follow the loaded section, then these rules.
-
-### Provider
-
-Use the Plan table's default source unless the user names another provider (Apollo, LinkedIn / Sales Navigator, Harvest, Exa, a pasted Sales Nav or LinkedIn search URL) or the request needs a feature only that provider has (a named Sales Nav list, facet ids). Bright Data takes two modes: ludicrous for a described set, instant for a website or LinkedIn URL lookup or a quick probe. Fall back only if the default errors or returns nothing, and say so.
-
 ### Source order
 
 A source whose tool is not in the catalog is switched off: skip it and say so. The order is a preference, not a list to try in turn: use the first source with the fields the request needs; go later only when the user names it, an earlier one fails or returns nothing, or only a later one has the field.
@@ -127,5 +109,7 @@ A source whose tool is not in the catalog is switched off: skip it and say so. T
 ### Results and write contract
 
 Search results never come back as rows: every search writes the tab and returns counts plus a `nextStep`. **Report `newRows`, never the tab total.** Search tools fill `projectId` from the page the user is on; pass it only to write to another project. With no project context (the WhatsApp desk thread, or an Ask AI chat outside a project), the workspace's `Desk` project is supplied. Never guess a project, never skip the write.
+
+**Two stores, two jobs.** The **People tab** is the ephemeral list (Redis): every search row lands there unfiltered. The **CRM** (Person + Candidate) is the durable list: only rows that clear the fitment threshold go there.
 
 On Save to CRM, split by entity. **Companies:** `save_companies_to_crm` with `projectId` (omit `companyIds` to save the whole tab). **People:** `upload_profiles_to_crm` with `projectId` and the selected rows as `candidates` — it creates the Person and the Candidate together, so the person is immediately messageable. Never save a Person alone (`create_one_person`, `create_many_people`): without a Candidate it has no thread.

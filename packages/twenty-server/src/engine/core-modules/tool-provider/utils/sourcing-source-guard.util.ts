@@ -64,9 +64,7 @@ export const SOURCE_GUARD_EXEMPT_TOOLS: Record<string, string> = {
   fetch_contacts_from_lusha: 'Lusha contact reveal',
   fetch_email: 'contact waterfall, email only',
   fetch_phone: 'contact waterfall, phone only',
-  search_local_businesses: 'Google Maps places, not a people or company pick',
-  search_local_businesses_nearby:
-    'Google Maps places, not a people or company pick',
+  local_businesses: 'Google Maps places, not a people or company pick',
 };
 
 // search_people_by_job_title is an alias of search_people_api

@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
 import { isDefined } from 'twenty-shared/utils';
-import { type WorkflowActionTriggerSettings } from 'twenty-shared/application';
+import {
+  type ToolTriggerSettings,
+  type WorkflowActionTriggerSettings,
+} from 'twenty-shared/application';
 
 import { OUTREACH_NATIVE_LOGIC_FUNCTION_NAMES } from 'src/engine/core-modules/outreach-command/constants/outreach-logic-function-names.const';
 import { WorkspaceManyOrAllFlatEntityMapsCacheService } from 'src/engine/metadata-modules/flat-entity/services/workspace-many-or-all-flat-entity-maps-cache.service';
@@ -16,6 +19,14 @@ const getWorkflowActionTriggerSettings = (
   'workflowActionTriggerSettings' in definition
     ? (definition as PrefilledOutreachLogicFunctionDefinition)
         .workflowActionTriggerSettings
+    : undefined;
+
+const getToolTriggerSettings = (
+  definition: PrefilledWorkflowCodeStepLogicFunctionDefinition,
+): ToolTriggerSettings | undefined =>
+  'toolTriggerSettings' in definition
+    ? (definition as PrefilledOutreachLogicFunctionDefinition)
+        .toolTriggerSettings
     : undefined;
 
 @Injectable()
@@ -48,6 +59,7 @@ export class PrefillLogicFunctionService {
 
       const workflowActionTriggerSettings =
         getWorkflowActionTriggerSettings(definition);
+      const toolTriggerSettings = getToolTriggerSettings(definition);
 
       if (isDefined(existingLogicFunction)) {
         if (OUTREACH_NATIVE_LOGIC_FUNCTION_NAMES.has(definition.name)) {
@@ -62,6 +74,9 @@ export class PrefillLogicFunctionService {
                 description: definition.description,
                 sourceHandlerCode: definition.sourceHandlerCode,
                 workflowActionTriggerSettings,
+                ...(isDefined(toolTriggerSettings)
+                  ? { toolTriggerSettings }
+                  : {}),
               },
             },
           });
@@ -77,6 +92,7 @@ export class PrefillLogicFunctionService {
           name: definition.name,
           description: definition.description,
           workflowActionTriggerSettings,
+          ...(isDefined(toolTriggerSettings) ? { toolTriggerSettings } : {}),
           source: {
             sourceHandlerCode: definition.sourceHandlerCode,
             handlerName: 'main',

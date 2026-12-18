@@ -13,10 +13,13 @@ import { AGENT_CONFIG } from 'src/engine/metadata-modules/ai/ai-agent/constants/
 import { repairToolCall } from 'src/engine/metadata-modules/ai/ai-agent/utils/repair-tool-call.util';
 import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
 import { convertDollarsToBillingCredits } from 'src/engine/metadata-modules/ai/ai-billing/utils/convert-dollars-to-billing-credits.util';
+import { countNativeWebSearchCallsFromSteps } from 'src/engine/metadata-modules/ai/ai-billing/utils/count-native-web-search-calls-from-steps.util';
 import { extractCacheCreationTokensFromSteps } from 'src/engine/metadata-modules/ai/ai-billing/utils/extract-cache-creation-tokens.util';
 import { AI_TELEMETRY_CONFIG } from 'src/engine/metadata-modules/ai/ai-models/constants/ai-telemetry.const';
 import { type RegisteredAiModel } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
+import { type NativeToolBinder } from 'src/engine/metadata-modules/ai/ai-models/services/native-tool-binder.interface';
 import { type ModelId } from 'src/engine/metadata-modules/ai/ai-models/types/model-id.type';
+import { getNativeModelCapabilities } from 'src/engine/metadata-modules/ai/ai-models/utils/get-native-model-capabilities.util';
 import { type SkillService } from 'src/engine/metadata-modules/skill/skill.service';
 import { selectSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/select-skill-sections.util';
 import { resolveSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
@@ -28,8 +31,24 @@ export const RUN_SUBAGENT_TOOL_NAME = 'run_subagent';
 // sections) and the search, fetch, scoring and tab-read tools.
 export const SUBAGENT_DEFAULT_SKILL_NAMES: readonly string[] = ['sourcing'];
 
+// Sourcing tools switched off for the subagent for now. They stay in
+// SOURCING_TOOL_NAMES so the main agent still cannot call them directly.
+const SUBAGENT_DISABLED_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'find_candidate_in_arxena_internal',
+  'search_people_index',
+  'search_wikidata_companies',
+  'search_apollo_people',
+  'search_apollo_companies',
+  'search_bright_data_business',
+]);
+
 export const SUBAGENT_DEFAULT_TOOL_NAMES: readonly string[] = [
-  ...SOURCING_TOOL_NAMES,
+  ...SOURCING_TOOL_NAMES.filter(
+    (toolName) => !SUBAGENT_DISABLED_TOOL_NAMES.has(toolName),
+  ),
+  // Naukri (hiring/resdex) and LinkedIn job posting run through the sandboxed
+  // desktop browser.
+  'computer',
 ];
 
 // A delegated answer is a summary the parent re-reads in its own context, so a
@@ -96,6 +115,7 @@ type CreateRunSubagentToolArgs = {
     'findFlatSkillsByNames' | 'findAllFlatSkills'
   >;
   aiBillingService: AiBillingService;
+  nativeToolBinder: NativeToolBinder;
   resolveModel: (modelId?: string) => Promise<RegisteredAiModel>;
   getProviderOptions: (model: RegisteredAiModel) => ProviderOptions | undefined;
   excludeTools?: Set<string>;
@@ -108,6 +128,7 @@ export const createRunSubagentTool = ({
   toolContext,
   skillService,
   aiBillingService,
+  nativeToolBinder,
   resolveModel,
   getProviderOptions,
   excludeTools,
@@ -178,19 +199,28 @@ export const createRunSubagentTool = ({
         ...new Set([...SUBAGENT_DEFAULT_TOOL_NAMES, ...(toolNames ?? [])]),
       ];
 
+      const nativeCapabilities = getNativeModelCapabilities(model.sdkPackage);
+      const nativeTools = nativeToolBinder.bind(model, {
+        webSearch: nativeCapabilities?.webSearch === true,
+      });
+
       const tools: ToolSet = {
         ...buildCoreToolSet({
           toolRegistry,
           toolContext,
           skillService,
           workspaceId,
-          excludeTools: excludeTools ?? new Set<string>(),
+          excludeTools: new Set([
+            ...(excludeTools ?? []),
+            ...SUBAGENT_DISABLED_TOOL_NAMES,
+          ]),
           outputOptions: { compactOutput: true, spillLargeOutput: true },
         }),
         ...(await toolRegistry.getToolsByName(grantedToolNames, toolContext, {
           compactOutput: true,
           spillLargeOutput: true,
         })),
+        ...nativeTools,
       };
 
       let hasNoMoreAvailableCredits = false;
@@ -260,6 +290,7 @@ export const createRunSubagentTool = ({
 
       const steps: StepResult<ToolSet>[] = response.steps;
       const cacheCreationTokens = extractCacheCreationTokensFromSteps(steps);
+      const nativeWebSearchCalls = countNativeWebSearchCallsFromSteps(steps);
       const totalTokens =
         (response.usage.inputTokens ?? 0) +
         (response.usage.outputTokens ?? 0) +
@@ -283,6 +314,13 @@ export const createRunSubagentTool = ({
           ...(isDefined(threadId) ? { threadId } : {}),
           ...(isDefined(turnId) ? { turnId } : {}),
         },
+      );
+
+      void aiBillingService.billNativeWebSearchUsage(
+        nativeWebSearchCalls,
+        workspaceId,
+        model.modelId as ModelId,
+        userWorkspaceId,
       );
 
       const toolNamesCalled = [

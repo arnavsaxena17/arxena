@@ -21,6 +21,8 @@ export class DisabledComputerDriver implements ComputerDriver {
 
   async releaseSession(): Promise<void> {}
 
+  async extendSession(): Promise<void> {}
+
   async sweepExpiredSessions(): Promise<number> {
     return 0;
   }

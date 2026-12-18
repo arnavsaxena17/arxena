@@ -137,7 +137,7 @@ describe('CheckNaukriMfaLoginTool', () => {
     expect(output.success).toBe(true);
     expect(naukriMfaService.openLoginUrlInSandbox).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
-      threadId: 'thread-1',
+      workspaceMemberId: 'member-1',
       loginUrl: 'https://recruit.naukri.com/',
     });
   });

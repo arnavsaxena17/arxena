@@ -24,15 +24,6 @@ Search, then the steps above, for about N rows that must clear a rubric. Approve
 
 {{include: worthiness-gates}}
 
-### What needs a yes
-
-| Effect | Approval |
-| --- | --- |
-| Reads, searches, profile fetches and enrichment inside the caps approved once | None |
-| Going past a cap | Ask |
-| Sending a CV, profile or shortlist outside the project | Ask, every time |
-| Messaging, enrolling, saving to the CRM, deleting | Ask |
-
 ### Evidence
 
 {{include: evidence-ladder}}

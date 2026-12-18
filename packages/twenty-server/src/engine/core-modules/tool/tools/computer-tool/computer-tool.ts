@@ -42,7 +42,7 @@ export class ComputerTool implements Tool {
   private readonly logger = new Logger(ComputerTool.name);
 
   description =
-    'Operate a real graphical desktop with a browser in a sandbox. Use it when a task needs a website a human would click through (filling a form, reading a page rendered by JavaScript, logging into a site) and no API is available. Every action returns the visible text of the frontmost window, which is cheap; screenshot costs far more tokens, so read_text or a normal action first and only screenshot when you need to see layout. Prefer eval over click: eval runs JavaScript in the page and can find and activate an element by its text or selector exactly, while click needs pixel coordinates you have to guess. Use exec to run shell commands in the sandbox, for example to download and install software a site requires. The desktop persists across calls in the same conversation, so a login or a filled form survives between calls. The screen is 1280x800; coordinates are pixels from the top-left.';
+    'Operate a real graphical desktop with a browser in a sandbox. Use it when a task needs a website a human would click through (filling a form, reading a page rendered by JavaScript, logging into a site) and no API is available. Every action returns the visible text of the frontmost window, which is cheap; screenshot costs far more tokens, so read_text or a normal action first and only screenshot when you need to see layout. Prefer eval over click: eval runs JavaScript in the page and can find and activate an element by its text or selector exactly, while click needs pixel coordinates you have to guess. Use exec to run shell commands in the sandbox, for example to download and install software a site requires. The desktop is per user and persists across calls and conversations, so a login or a filled form survives a context reset. The screen is 1280x800; coordinates are pixels from the top-left.';
 
   inputSchema = ComputerToolInputZodSchema;
 
@@ -91,9 +91,13 @@ export class ComputerTool implements Tool {
           credentialValue,
         },
         {
-          sessionId: context.threadId
-            ? `${context.workspaceId}:${context.threadId}`
-            : undefined,
+          // One desktop per user, so a reset thread keeps the same logged-in
+          // browser. Fall back to the thread when the member is unknown.
+          sessionId: context.workspaceMemberId
+            ? `${context.workspaceId}:${context.workspaceMemberId}`
+            : context.threadId
+              ? `${context.workspaceId}:${context.threadId}`
+              : undefined,
         },
       );
 

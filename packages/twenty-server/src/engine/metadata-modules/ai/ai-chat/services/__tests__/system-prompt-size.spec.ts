@@ -20,7 +20,7 @@ const SYSTEM_PROMPT_TOKEN_BUDGET = 5_000;
 // skills with parts differ from their whole content, which
 // skill-content-integrity.spec.ts already budgets. Measured 10_085 and 2_251.
 const DEFAULT_LOAD_TOKEN_BUDGETS: Record<string, number> = {
-  sourcing: 10_500,
+  sourcing: 20_500,
   'ai-filter-enrich': 2_400,
 };
 

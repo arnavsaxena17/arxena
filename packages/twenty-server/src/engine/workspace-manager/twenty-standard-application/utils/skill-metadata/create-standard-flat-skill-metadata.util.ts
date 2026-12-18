@@ -149,13 +149,13 @@ export const STANDARD_FLAT_SKILL_METADATA_BUILDERS_BY_SKILL_NAME = {
     description: getSkillDescription('setup'),
     icon: 'IconTargetArrow',
   }),
-  // outreach: createStandardSkillBuilder({
-  //   skillName: 'outreach',
-  //   name: 'outreach',
-  //   label: 'Outreach',
-  //   description: getSkillDescription('outreach'),
-  //   icon: 'IconSend',
-  // }),
+  outreach: createStandardSkillBuilder({
+    skillName: 'outreach',
+    name: 'outreach',
+    label: 'Outreach',
+    description: getSkillDescription('outreach'),
+    icon: 'IconSend',
+  }),
   sourcing: createStandardSkillBuilder({
     skillName: 'sourcing',
     name: 'sourcing',

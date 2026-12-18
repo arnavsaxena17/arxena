@@ -104,7 +104,11 @@ export class OutreachPeopleCacheService {
     // The cache is the single write boundary for the People tab: every writer
     // (tools, spreadsheet import, the client PUT) passes through here, so a
     // duplicate must not survive it whatever the caller sent.
+<<<<<<< Updated upstream
     const dedupedPeople = stampAddedAt(compactPeople(people));
+=======
+    const dedupedPeople = compactPeople(people);
+>>>>>>> Stashed changes
     const limitedPeople =
       dedupedPeople.length > MAX_PEOPLE_PER_PROJECT
         ? dedupedPeople.slice(0, MAX_PEOPLE_PER_PROJECT)

@@ -41,10 +41,6 @@ Ask once, at the start, with `ask_question` (the parent asks; a subagent gets th
 
 Record the answer as `brief.sources` with the keys. It binds the run: a search tool for a source not picked refuses, and `find_people_by_company` skips it. Harvest, when picked, runs last in the cascade (after Bright Data and Google found nobody at the plan confidence). Ask again only when the brief changes or the picked sources clearly cannot cover it; say what is missing.
 
-### Match the words to a filter
-
-Write the plan questions only from the "What each source can filter on" table in the source section you will use (`people` or `companies`): it lists the filters each source really has. Never offer a filter a source does not have. Add `allowFreeText: true` so the user can give the number, range or label in their own words.
-
 ### By kind of request
 
 | Kind | Example | Defaults | Ask only |
@@ -60,10 +56,6 @@ Write the plan questions only from the "What each source can filter on" table in
 | Scored list of about N | "60 multi-store Indian brands that run digital marketing" | Stated attributes are must-haves; the server's fitment threshold | Thresholds not stated and the evidence each is read from ("20 or more stores" from what); the caps, once; the count |
 | Look-alikes of seeds | "more like these" | The industry, size band and geography the seeds share | Which attributes, only if the seeds differ on them |
 | Expand or refresh a list | "find more" | The earlier brief from `get_sourcing_ledger`; skip everyone already in the list or the CRM | How many more |
-
-### Ambiguous terms
-
-Settle them with the intake gate above.
 
 ### A title that is not the job
 

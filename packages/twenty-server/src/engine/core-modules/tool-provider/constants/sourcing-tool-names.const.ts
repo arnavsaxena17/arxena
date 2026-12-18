@@ -6,6 +6,7 @@
 export const SOURCING_TOOL_NAMES: readonly string[] = [
   // Search
   'run_sourcing_query',
+  'expand_job_title_keywords',
   'find_people_by_company',
   'search_apollo_people',
   'search_apollo_companies',
@@ -13,13 +14,14 @@ export const SOURCING_TOOL_NAMES: readonly string[] = [
   'search_companies_index',
   'search_wikidata_companies',
   'search_bright_data_business',
-  'search_local_businesses',
-  'search_local_businesses_nearby',
-  'get_local_business_details',
-  'autocomplete_local_businesses',
+  'local_businesses',
+  // Native logic functions exposed as AI tools (app_<name>) for city coverage
+  'app_plan_local_business_city_coverage',
+  'app_fetch_and_upsert_local_businesses',
   'find_candidate_in_arxena_internal',
   // Profile fetch and identity
   'fetch_profiles',
+  'save_naukri_profile',
   'resolve_linkedin_url',
   'write_linkedin_url',
   'resolve_company_from_raw_name',

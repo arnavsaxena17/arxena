@@ -531,6 +531,7 @@ export class ChatExecutionService {
             toolContext,
             skillService: this.skillService,
             aiBillingService: this.aiBillingService,
+            nativeToolBinder: this.nativeToolBinder,
             resolveModel: async (requestedModelId) =>
               isDefined(requestedModelId)
                 ? this.aiModelRegistryService.resolveModelForAgentInWorkspace(

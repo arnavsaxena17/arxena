@@ -51,7 +51,15 @@ const SKILL_TOKEN_BUDGETS: Record<string, number> = {
   // toolNames, maxSteps, and a task carrying the whole brief) to hand it over.
   // Offset by folding Results into the write contract, dropping the duplicated
   // "ask once" bullet and the plan-line bullet the core prompt already states.
-  sourcing: 18_100,
+  // Raised to 19_100 for the Naukri section (computer + save_naukri_profile).
+  // Raised from 19_100 for the Resdex search form and collapsible sections
+  // (Employment, Education, Diversity, Additional Details), the Hiring Naukri
+  // Excel-download flow, and the Resdex query-design notes in sourcing-naukri.
+  // Raised to 21_700 for the Boolean strings section in query-planning (quotes,
+  // the four-block shape, NOT, and per-source operator syntax) and the matching
+  // Resdex notes in sourcing-naukri; offset by folding the duplicate "Naukri
+  // first" paragraph into the preference line.
+  sourcing: 21_700,
   outreach: 4_700,
   'workflow-building': 4_500,
   'ai-filter-enrich': 3_200,
@@ -131,7 +139,11 @@ const GENERATED_TOOL_PATTERN =
 
 // Logic-function tools of installable apps (app_ + function name); a skill
 // may name one, and it is catalogued only where the app is installed
-const APP_TOOL_NAMES = [SEARCH_EXA_APP_TOOL_NAME];
+const APP_TOOL_NAMES = [
+  SEARCH_EXA_APP_TOOL_NAME,
+  'app_plan_local_business_city_coverage',
+  'app_fetch_and_upsert_local_businesses',
+];
 
 // Backticked names that look like tools but are not tool names
 const NON_TOOL_NAMES: Record<string, string> = {

@@ -24,7 +24,7 @@ const USER_WORKSPACE_ID = 'user-workspace-1';
 const buildModel = (modelId = 'openai/gpt-4.1'): RegisteredAiModel =>
   ({
     modelId,
-    sdkPackage: 'openai',
+    sdkPackage: '@ai-sdk/openai',
     model: { modelId },
   }) as unknown as RegisteredAiModel;
 
@@ -47,7 +47,9 @@ const buildTool = ({
       .mockResolvedValue({ hasNoMoreAvailableCredits: false }),
     calculateCost: jest.fn().mockReturnValue(0.1),
     emitAiTokenUsageEvent: jest.fn().mockResolvedValue(undefined),
+    billNativeWebSearchUsage: jest.fn().mockResolvedValue(undefined),
   } as unknown as AiBillingService,
+  nativeToolBinder = { bind: jest.fn().mockReturnValue({}) },
   resolveModel = jest.fn().mockResolvedValue(buildModel()),
   onToolProgress = jest.fn(),
 }: {
@@ -57,6 +59,7 @@ const buildTool = ({
     'findFlatSkillsByNames' | 'findAllFlatSkills'
   >;
   aiBillingService?: AiBillingService;
+  nativeToolBinder?: { bind: jest.Mock };
   resolveModel?: jest.Mock;
   onToolProgress?: jest.Mock;
 } = {}) =>
@@ -69,6 +72,7 @@ const buildTool = ({
     } as unknown as ToolContext,
     skillService,
     aiBillingService,
+    nativeToolBinder,
     resolveModel,
     getProviderOptions: () => undefined,
   });
@@ -124,10 +128,36 @@ describe('run_subagent tool', () => {
       'FIND PEOPLE RULES',
     );
     expect(getToolsByName).toHaveBeenCalledWith(
-      expect.arrayContaining(['run_sourcing_query', 'fetch_profiles']),
+      expect.arrayContaining(['run_sourcing_query', 'fetch_profiles', 'computer']),
       expect.anything(),
       expect.objectContaining({ spillLargeOutput: true }),
     );
+  });
+
+  it('does not grant the disabled sourcing tools to the subagent', async () => {
+    const getToolsByName = jest.fn().mockResolvedValue({});
+
+    generateText.mockResolvedValue({
+      text: 'done',
+      usage: { inputTokens: 1, outputTokens: 1 },
+      steps: [],
+    });
+
+    await execute(
+      buildTool({
+        toolRegistry: { getToolsByName } as unknown as ToolRegistryService,
+      }),
+      { name: 'people-sourcer', task: 'Find people' },
+    );
+
+    const grantedNames: string[] = getToolsByName.mock.calls[0][0];
+
+    expect(grantedNames).not.toContain('find_candidate_in_arxena_internal');
+    expect(grantedNames).not.toContain('search_people_index');
+    expect(grantedNames).not.toContain('search_wikidata_companies');
+    expect(grantedNames).not.toContain('search_apollo_people');
+    expect(grantedNames).not.toContain('search_apollo_companies');
+    expect(grantedNames).not.toContain('search_bright_data_business');
   });
 
   it('puts the caller system prompt and loaded skills into the subagent system prompt', async () => {
@@ -233,6 +263,47 @@ describe('run_subagent tool', () => {
     expect(generateText.mock.calls[0][0].model).toEqual({
       modelId: 'parent/model',
     });
+  });
+
+  it('binds native web search when the model supports it and bills the calls', async () => {
+    const webSearchTool = { description: 'web search', execute: jest.fn() };
+    const nativeToolBinder = {
+      bind: jest.fn().mockReturnValue({ web_search: webSearchTool }),
+    };
+    const billNativeWebSearchUsage = jest.fn().mockResolvedValue(undefined);
+
+    generateText.mockResolvedValue({
+      text: 'done',
+      usage: { inputTokens: 1, outputTokens: 1 },
+      steps: [{ toolCalls: [{ toolName: 'web_search' }] }],
+    });
+
+    await execute(
+      buildTool({
+        nativeToolBinder,
+        aiBillingService: {
+          decrementAndCheckAvailableCredits: jest
+            .fn()
+            .mockResolvedValue({ hasNoMoreAvailableCredits: false }),
+          calculateCost: jest.fn().mockReturnValue(0.1),
+          emitAiTokenUsageEvent: jest.fn().mockResolvedValue(undefined),
+          billNativeWebSearchUsage,
+        } as unknown as AiBillingService,
+      }),
+      { name: 'people-sourcer', task: 'Find people' },
+    );
+
+    expect(nativeToolBinder.bind).toHaveBeenCalledWith(
+      expect.objectContaining({ sdkPackage: '@ai-sdk/openai' }),
+      { webSearch: true },
+    );
+    expect(generateText.mock.calls[0][0].tools).toHaveProperty('web_search');
+    expect(billNativeWebSearchUsage).toHaveBeenCalledWith(
+      1,
+      WORKSPACE_ID,
+      'openai/gpt-4.1',
+      USER_WORKSPACE_ID,
+    );
   });
 
   it('degrades to a failed tool output instead of throwing', async () => {

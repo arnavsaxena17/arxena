@@ -19,6 +19,14 @@ describe('CHAT_SYSTEM_PROMPTS.CORE', () => {
     expect(core).toContain('skillSections');
     expect(core).not.toContain('load_skills(["sourcing"])');
   });
+
+  it('should route keyword and Boolean query planning to run_subagent', () => {
+    const core = CHAT_SYSTEM_PROMPTS.CORE;
+
+    expect(core).toContain('planning, reviewing or explaining search keywords');
+    expect(core).toContain('`naukri`');
+    expect(core).toContain('`query-planning`');
+  });
 });
 
 describe('CHAT_SYSTEM_PROMPTS chat-only sections', () => {

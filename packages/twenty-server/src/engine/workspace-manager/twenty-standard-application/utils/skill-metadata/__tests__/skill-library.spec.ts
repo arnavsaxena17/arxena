@@ -126,7 +126,7 @@ describe('selectSkillSections', () => {
     expect(content).not.toContain('## Companies');
     expect(content).not.toContain('## Places on a map');
     expect(content).toContain(
-      'Not loaded: companies, industry-search, industry-labels, requirements, scoring, rubrics, query-planning',
+      'Not loaded: companies, naukri, industry-search, industry-labels, requirements, scoring, rubrics, query-planning',
     );
     expect(content.length).toBeLessThan(searchContent.length);
   });
@@ -172,7 +172,11 @@ describe('sourcing skill section sizes', () => {
   });
 
   it('should load the default sections when none are requested', () => {
-    expect(resolveSkillSections('sourcing')).toEqual(['people', 'companies']);
+    expect(resolveSkillSections('sourcing')).toEqual([
+      'people',
+      'companies',
+      'naukri',
+    ]);
   });
 
   it('should load the old name of the skill', () => {

@@ -87,6 +87,7 @@ export const extractImageFilesFromToolOutput = (
     ?.result;
   const files = Array.isArray(result?.files) ? result.files : [];
   const images: WhatsappReplyFile[] = [];
+  const seenFileIds = new Set<string>();
 
   for (const file of files) {
     if (typeof file !== 'object' || file === null) {
@@ -102,6 +103,12 @@ export const extractImageFilesFromToolOutput = (
     if (!mimeType.startsWith('image/')) {
       continue;
     }
+
+    if (seenFileIds.has(fileId)) {
+      continue;
+    }
+
+    seenFileIds.add(fileId);
 
     images.push({
       fileId,

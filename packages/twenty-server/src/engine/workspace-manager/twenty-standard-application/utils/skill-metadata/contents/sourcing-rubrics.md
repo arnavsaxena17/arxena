@@ -11,7 +11,3 @@ A rubric is 3 to 6 criteria. Pick the archetype that fits the request, say which
 | `candidate-led` | The person must be movable and attractive to the client | title, employer type | movability signals: tenure, company stage, recent exits |
 
 A candidate-led request makes movability a nice-to-have, never a must-have, and you do not claim the pool will move. A skill is on the full profile, so "Salesforce specifically" stays a must-have; rows without it fail, and that is the intended result.
-
-### Rank by scope, not title
-
-Score what the profile shows the person ran (team size, budget, entities, reports), not the title. A VP of a two-person function ranks below a plant Manager. Scope not on the profile is unknown, never inferred from the title.

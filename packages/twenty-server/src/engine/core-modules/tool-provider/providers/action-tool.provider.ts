@@ -56,6 +56,7 @@ import {
 } from 'src/engine/core-modules/tool/tools/outreach-ai-column-tool/outreach-ai-column-tools';
 import { PreviewSampleMessageColumnTool } from 'src/engine/core-modules/tool/tools/outreach-sample-message-tool/preview-sample-message-column-tool';
 import { SaveCompaniesToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-companies-to-crm-tool/save-companies-to-crm-tool';
+import { SaveNaukriProfileTool } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/save-naukri-profile-tool';
 import { StartOutreachTool } from 'src/engine/core-modules/tool/tools/outreach-start-tool/start-outreach-tool';
 import { GetProjectCostsTool } from 'src/engine/core-modules/tool/tools/project-costs-tool/get-project-costs-tool';
 import { ResolveLinkedinUrlTool } from 'src/engine/core-modules/tool/tools/resolve-linkedin-url-tool/resolve-linkedin-url-tool';
@@ -90,6 +91,7 @@ export class ActionToolProvider implements ToolProvider {
     private readonly inspectOutreachSpreadsheetTool: InspectOutreachSpreadsheetTool,
     private readonly importOutreachSpreadsheetTool: ImportOutreachSpreadsheetTool,
     private readonly saveCompaniesToCrmTool: SaveCompaniesToCrmTool,
+    private readonly saveNaukriProfileTool: SaveNaukriProfileTool,
     private readonly startOutreachTool: StartOutreachTool,
     private readonly findPeopleByCompanyTool: FindPeopleByCompanyTool,
     private readonly twentyConfigService: TwentyConfigService,
@@ -136,6 +138,7 @@ export class ActionToolProvider implements ToolProvider {
       ['inspect_outreach_spreadsheet', this.inspectOutreachSpreadsheetTool],
       ['import_outreach_spreadsheet', this.importOutreachSpreadsheetTool],
       ['save_companies_to_crm', this.saveCompaniesToCrmTool],
+      ['save_naukri_profile', this.saveNaukriProfileTool],
       ['start_outreach', this.startOutreachTool],
       ['find_people_by_company', this.findPeopleByCompanyTool],
       ['fetch_profiles', this.fetchProfilesTool],
@@ -366,6 +369,15 @@ export class ActionToolProvider implements ToolProvider {
       this.buildDescriptor(
         'fetch_profiles',
         this.fetchProfilesTool,
+        includeSchemas,
+        context.locale,
+      ),
+    );
+
+    descriptors.push(
+      this.buildDescriptor(
+        'save_naukri_profile',
+        this.saveNaukriProfileTool,
         includeSchemas,
         context.locale,
       ),

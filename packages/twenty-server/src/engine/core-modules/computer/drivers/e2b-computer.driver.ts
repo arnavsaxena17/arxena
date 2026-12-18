@@ -84,6 +84,9 @@ export class E2BComputerDriver implements ComputerDriver {
               {
                 apiKey,
                 timeoutMs: aliveTimeoutMs,
+                // Pause instead of kill on idle expiry so a logged-in desktop
+                // survives and resumes on the next connect.
+                lifecycle: { onTimeout: 'pause', autoResume: true },
                 resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
                 metadata: {
                   [COMPUTER_SESSION_METADATA_KEY]: sandboxSessionId,
@@ -772,6 +775,35 @@ except Exception as error:
 
   async releaseSession(sessionId: string): Promise<void> {
     await releaseComputerSandboxes(Sandbox, this.options.apiKey, sessionId);
+  }
+
+  async extendSession(sessionId: string, timeoutMs: number): Promise<void> {
+    const paginator = Sandbox.list({
+      apiKey: this.options.apiKey,
+      query: {
+        state: ['running', 'paused'],
+        metadata: { [COMPUTER_SESSION_METADATA_KEY]: sessionId },
+      },
+    });
+
+    const sandboxes: Awaited<ReturnType<typeof paginator.nextItems>> = [];
+
+    while (paginator.hasNext) {
+      sandboxes.push(...(await paginator.nextItems()));
+    }
+
+    await Promise.all(
+      sandboxes
+        .filter(
+          (sandbox) =>
+            sandbox.metadata?.[COMPUTER_SESSION_METADATA_KEY] === sessionId,
+        )
+        .map((sandbox) =>
+          Sandbox.setTimeout(sandbox.sandboxId, timeoutMs, {
+            apiKey: this.options.apiKey,
+          }).catch(() => undefined),
+        ),
+    );
   }
 
   async sweepExpiredSessions(maxAgeMs: number): Promise<number> {

@@ -86,14 +86,14 @@ export const buildFitmentColumnFields = (
 // full evidence, so an unknown must-have there is a fail, not a fetch.
 const STAGE_TEXT: Record<FitmentStage, string> = {
   snapshot:
-    'You are shown a snapshot: a partial profile with only the fields a search previews. Skills, full job history, education and the about text are usually missing. A criterion these fields cannot answer is unknown, never fail.',
+    'You are shown a snapshot: a partial profile with only the fields a search previews. Skills, full job history, education and the about text are usually missing. A criterion these fields cannot answer is unknown, never fail. But when the fields shown clearly show the person is NOT the role (a different function, a different level), answer fail — do not hide a clear mismatch behind unknown.',
   profile:
-    'You are shown the full profile. Answer unknown only when even the full profile does not say.',
-  cv: "You are shown the candidate's CV. Answer unknown only when even the CV does not say.",
+    'You are shown the full profile. Answer unknown only when even the full profile does not say. When the profile clearly shows a different function or level, answer fail.',
+  cv: "You are shown the candidate's CV. Answer unknown only when even the CV does not say. When the CV clearly shows a different function or level, answer fail.",
   conversation:
-    'You are shown the chat conversation with the candidate. Answer unknown only when the conversation does not say.',
+    'You are shown the chat conversation with the candidate. Answer unknown only when the conversation does not say. When the conversation clearly shows a different function or level, answer fail.',
   client_feedback:
-    "You are shown the client's feedback on the candidate. Answer unknown only when the feedback does not say.",
+    "You are shown the client's feedback on the candidate. Answer unknown only when the feedback does not say. When the feedback clearly shows a different function or level, answer fail.",
 };
 
 export const buildFitmentPrompt = ({
@@ -119,7 +119,7 @@ export const buildFitmentPrompt = ({
             : ` Answer with one of: ${valuesOf(criterion).join(', ')}.`
         }`,
     ),
-    'A title, company or place the person used to hold is not current. Weigh scope as well as the label: the same title means different seniority in different industries and regions. Never turn unknown into fail.',
+    'A title, company or place the person used to hold is not current. Weigh scope as well as the label: the same title means different seniority in different industries and regions. Never turn unknown into fail — but a clear mismatch is a fail, not unknown and a different function is a fail even when the title shares a word.',
   ]
     .filter((line): line is string => line !== null)
     .join('\n');

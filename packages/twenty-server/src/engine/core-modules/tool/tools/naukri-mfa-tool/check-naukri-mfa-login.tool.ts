@@ -78,7 +78,7 @@ export class CheckNaukriMfaLoginTool implements Tool {
 
         const opened = await this.naukriMfaService.openLoginUrlInSandbox({
           workspaceId: context.workspaceId,
-          threadId: context.threadId ?? null,
+          workspaceMemberId: context.workspaceMemberId ?? null,
           loginUrl,
         });
 

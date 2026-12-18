@@ -1,1 +1,13 @@
-Boolean title strings ("(VP OR Head) AND Sales NOT assistant") are supported in the user's request for ludicrous: pass them as written in `query`. Do not strip the operators; they are compiled for the engine.
+Boolean title strings are supported by sources that accept them. Preserve the user's Boolean operators when passing a query; do not flatten an expression into plain words.
+
+When building a title query for any role, expand the role into independent concept families before writing the Boolean expression:
+
+- **Function / domain**: the role's core function, standard taxonomy terms, common synonyms, abbreviations, spelling variants, and common alternate word orderings.
+- **Seniority / authority**: every applicable level and common form, including full words, abbreviations, and executive variants (for example, head, chief, director, general manager, vice president, and their common abbreviations). Do not assume one title level or one exact phrase.
+- **Role wording**: common ways employers express the same responsibility, including operational, functional, or organizational variants where relevant.
+
+Use the title taxonomy / Boolean query generator when available to seed the function and seniority families, then add role-specific variants it omits. Inspect its sample expressions as patterns for broadening and grouping, not as a substitute for domain judgment. Prefer **factoring** over enumerating every full title phrase: put interchangeable function words in one OR group and interchangeable seniority/authority words in another, then AND those groups. That compact structure covers their meaningful combinations without repeating the shared word in every phrase. Add genuine standalone titles (for example, a role acronym that does not take the same hierarchy word) as a separate OR branch. Do not invent unrelated titles just to increase term count.
+
+Use an explicit expression shape such as `(((FUNCTION_A OR FUNCTION_B) AND (LEVEL_A OR LEVEL_B)) OR (STANDALONE_TITLE_A OR STANDALONE_TITLE_B)) AND (REQUIRED_DOMAIN_A OR REQUIRED_DOMAIN_B)`. The outer grouping is essential: every title branch must still satisfy the domain fence. Keep phrases quoted only when phrase matching is needed; avoid repeating equivalent full titles when factoring already covers them. Apply exclusions only to clear noise, not plausible candidates.
+
+For sources with character or term limits, optimize **coverage per character**: factor repeated terms first, remove duplicate spellings, and keep only role-relevant variants. Check the final expression length and grouping against the source's syntax. If it still exceeds a hard limit, split the function or seniority groups into multiple queries; do not silently drop a relevant family or leave an OR branch outside the mandatory fence. State the compact query families before running a multi-query search.

@@ -11,7 +11,7 @@ describe('loadStandardSkillContent', () => {
     expect(content).toContain('## People');
     expect(content).toContain('## People by company');
     expect(content).toContain('## Places on a map');
-    expect(content).toContain('plan-local-business-city-coverage');
+    expect(content).toContain('app_plan_local_business_city_coverage');
     expect(content).toContain('resolve_company_from_raw_name');
     expect(content).toBe(getSkillContent('sourcing'));
     expect(loadStandardSkillContent('search')).toBe(content);

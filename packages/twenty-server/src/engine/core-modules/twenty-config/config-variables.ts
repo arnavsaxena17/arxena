@@ -835,6 +835,16 @@ export class ConfigVariables {
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.COMPUTER_CONFIG,
     description:
+      'Timeout in milliseconds applied to a desktop after a successful Naukri login so the session survives for continued searching (default: 3600000, one hour; E2B caps continuous runtime at 1h on Hobby and 24h on Pro)',
+    type: ConfigVariableType.NUMBER,
+  })
+  @IsOptional()
+  @CastToPositiveNumber()
+  COMPUTER_LOGGED_IN_TIMEOUT_MS = 3_600_000;
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.COMPUTER_CONFIG,
+    description:
       'Comma-separated Chrome Web Store extension IDs force-installed into the desktop browser before it launches (default: the Arxena extension)',
     type: ConfigVariableType.ARRAY,
   })

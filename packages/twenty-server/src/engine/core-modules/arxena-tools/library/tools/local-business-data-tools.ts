@@ -10,58 +10,159 @@ const toOptionalNumber = (value: unknown): number | undefined =>
 const toOptionalBoolean = (value: unknown): boolean | undefined =>
   typeof value === 'boolean' ? value : undefined;
 
+const LOCAL_BUSINESS_ACTIONS = [
+  'search',
+  'nearby',
+  'details',
+  'autocomplete',
+] as const;
+
+type LocalBusinessAction = (typeof LOCAL_BUSINESS_ACTIONS)[number];
+
 export const localBusinessDataTools: McpTool[] = [
   {
     definition: {
-      name: 'search_local_businesses',
-      title: 'Search local businesses',
+      name: 'local_businesses',
+      title: 'Local businesses',
       description:
-        'Search Google Maps local businesses / POIs (OpenWeb Ninja Local Business Data). Use for plumbers, hotels, restaurants, clinics, etc. Credits are charged per business returned.',
+        'Google Maps local businesses / POIs (OpenWeb Ninja Local Business Data). Pick action: search (query text, e.g. "Hotels in San Francisco, USA"), nearby (query + lat/lng), details (businessIds, up to 20), autocomplete (partial place/business/query text). Credits are charged per business returned; extractEmailsAndContacts adds extra credits.',
       annotations: { readOnlyHint: true },
       inputSchema: {
         type: 'object',
         properties: {
+          action: {
+            type: 'string',
+            enum: [...LOCAL_BUSINESS_ACTIONS],
+            description:
+              'search: query text; nearby: query + lat/lng; details: businessIds; autocomplete: partial query text',
+          },
           query: {
             type: 'string',
             description:
-              'Google Maps style query, e.g. "Hotels in San Francisco, USA"',
+              'Search query (search/nearby/autocomplete), e.g. "Hotels in San Francisco, USA" or "coffee shops"',
+          },
+          lat: { type: 'number', description: 'nearby: center latitude' },
+          lng: { type: 'number', description: 'nearby: center longitude' },
+          zoom: {
+            type: 'number',
+            description: 'search: optional map zoom level',
           },
           limit: {
             type: 'number',
-            description: 'Max businesses to return (1-500, default 20)',
+            description:
+              'search/nearby: max businesses to return (1-500, default 20)',
           },
-          lat: { type: 'number', description: 'Optional latitude bias' },
-          lng: { type: 'number', description: 'Optional longitude bias' },
-          zoom: { type: 'number', description: 'Optional map zoom level' },
+          businessIds: {
+            type: 'array',
+            description: 'details: array of business ids (max 20)',
+            items: { type: 'string' },
+          },
+          extractEmailsAndContacts: {
+            type: 'boolean',
+            description:
+              'search/nearby/details: scrape emails/socials (extra credit per business with a website; details default true)',
+          },
+          extractShareLink: {
+            type: 'boolean',
+            description: 'details: extract share link when true',
+          },
+          verified: {
+            type: 'boolean',
+            description: 'search: only verified businesses when true',
+          },
+          businessStatus: {
+            type: 'string',
+            description:
+              'search: comma-separated OPEN,CLOSED_TEMPORARILY,CLOSED',
+          },
+          subtypes: {
+            type: 'string',
+            description: 'search: optional subtype filter',
+          },
           language: {
             type: 'string',
             description: 'Language code (default en)',
           },
           region: { type: 'string', description: 'Region code (default us)' },
-          extractEmailsAndContacts: {
-            type: 'boolean',
-            description:
-              'If true, scrape emails/socials (extra credit per business with a website)',
-          },
-          verified: {
-            type: 'boolean',
-            description: 'Only verified businesses when true',
-          },
-          businessStatus: {
-            type: 'string',
-            description: 'Comma-separated OPEN,CLOSED_TEMPORARILY,CLOSED',
-          },
-          subtypes: {
-            type: 'string',
-            description: 'Optional subtype filter',
-          },
         },
-        required: ['query'],
+        required: ['action'],
       },
     },
     handler: async (args, config) => {
+      const action = args.action as LocalBusinessAction;
+
+      if (!LOCAL_BUSINESS_ACTIONS.includes(action)) {
+        throw new Error(
+          `action must be one of ${LOCAL_BUSINESS_ACTIONS.join(', ')}`,
+        );
+      }
+
+      const language = hasNonEmptyString(args.language)
+        ? args.language
+        : undefined;
+      const region = hasNonEmptyString(args.region) ? args.region : undefined;
+
+      if (action === 'details') {
+        const businessIds = Array.isArray(args.businessIds)
+          ? args.businessIds.filter(hasNonEmptyString)
+          : [];
+
+        if (businessIds.length === 0) {
+          throw new Error('businessIds must be a non-empty array of strings');
+        }
+
+        return callRestAPI(
+          config.baseUrl,
+          config.apiToken,
+          'local-business-data',
+          'business-details',
+          {
+            businessIds: businessIds.slice(0, 20),
+            extractEmailsAndContacts:
+              toOptionalBoolean(args.extractEmailsAndContacts) ?? true,
+            extractShareLink: toOptionalBoolean(args.extractShareLink),
+            language,
+            region,
+          },
+        );
+      }
+
       if (!hasNonEmptyString(args.query)) {
         throw new Error('query is required');
+      }
+
+      if (action === 'autocomplete') {
+        return callRestAPI(
+          config.baseUrl,
+          config.apiToken,
+          'local-business-data',
+          'autocomplete',
+          { query: args.query, language, region },
+        );
+      }
+
+      if (action === 'nearby') {
+        if (typeof args.lat !== 'number' || typeof args.lng !== 'number') {
+          throw new Error('lat and lng are required numbers');
+        }
+
+        return callRestAPI(
+          config.baseUrl,
+          config.apiToken,
+          'local-business-data',
+          'search-nearby',
+          {
+            query: args.query,
+            lat: args.lat,
+            lng: args.lng,
+            limit: toOptionalNumber(args.limit),
+            language,
+            region,
+            extractEmailsAndContacts: toOptionalBoolean(
+              args.extractEmailsAndContacts,
+            ),
+          },
+        );
       }
 
       return callRestAPI(
@@ -75,10 +176,8 @@ export const localBusinessDataTools: McpTool[] = [
           lat: toOptionalNumber(args.lat),
           lng: toOptionalNumber(args.lng),
           zoom: toOptionalNumber(args.zoom),
-          language: hasNonEmptyString(args.language)
-            ? args.language
-            : undefined,
-          region: hasNonEmptyString(args.region) ? args.region : undefined,
+          language,
+          region,
           extractEmailsAndContacts: toOptionalBoolean(
             args.extractEmailsAndContacts,
           ),
@@ -89,170 +188,6 @@ export const localBusinessDataTools: McpTool[] = [
           subtypes: hasNonEmptyString(args.subtypes)
             ? args.subtypes
             : undefined,
-        },
-      );
-    },
-  },
-  {
-    definition: {
-      name: 'search_local_businesses_nearby',
-      title: 'Search local businesses nearby',
-      description:
-        'Search Google Maps businesses near a lat/lng coordinate (Search nearby). Requires query, lat, and lng.',
-      annotations: { readOnlyHint: true },
-      inputSchema: {
-        type: 'object',
-        properties: {
-          query: {
-            type: 'string',
-            description: 'Nearby search query, e.g. "coffee shops"',
-          },
-          lat: { type: 'number', description: 'Center latitude' },
-          lng: { type: 'number', description: 'Center longitude' },
-          limit: {
-            type: 'number',
-            description: 'Max businesses to return (1-500, default 20)',
-          },
-          language: {
-            type: 'string',
-            description: 'Language code (default en)',
-          },
-          region: { type: 'string', description: 'Region code (default us)' },
-          extractEmailsAndContacts: {
-            type: 'boolean',
-            description: 'If true, scrape emails/socials (extra credits)',
-          },
-        },
-        required: ['query', 'lat', 'lng'],
-      },
-    },
-    handler: async (args, config) => {
-      if (!hasNonEmptyString(args.query)) {
-        throw new Error('query is required');
-      }
-      if (typeof args.lat !== 'number' || typeof args.lng !== 'number') {
-        throw new Error('lat and lng are required numbers');
-      }
-
-      return callRestAPI(
-        config.baseUrl,
-        config.apiToken,
-        'local-business-data',
-        'search-nearby',
-        {
-          query: args.query,
-          lat: args.lat,
-          lng: args.lng,
-          limit: toOptionalNumber(args.limit),
-          language: hasNonEmptyString(args.language)
-            ? args.language
-            : undefined,
-          region: hasNonEmptyString(args.region) ? args.region : undefined,
-          extractEmailsAndContacts: toOptionalBoolean(
-            args.extractEmailsAndContacts,
-          ),
-        },
-      );
-    },
-  },
-  {
-    definition: {
-      name: 'get_local_business_details',
-      title: 'Get local business details',
-      description:
-        'Fetch full business details by business_id / google_id / place_id. Supports up to 20 ids. Set extractEmailsAndContacts for emails and social profiles.',
-      annotations: { readOnlyHint: true },
-      inputSchema: {
-        type: 'object',
-        properties: {
-          businessIds: {
-            type: 'array',
-            description: 'Array of business ids (max 20)',
-            items: { type: 'string' },
-          },
-          extractEmailsAndContacts: {
-            type: 'boolean',
-            description: 'Extract emails and social contacts (default true)',
-          },
-          extractShareLink: {
-            type: 'boolean',
-            description: 'Extract share link when true',
-          },
-          language: {
-            type: 'string',
-            description: 'Language code (default en)',
-          },
-          region: { type: 'string', description: 'Region code (default us)' },
-        },
-        required: ['businessIds'],
-      },
-    },
-    handler: async (args, config) => {
-      const businessIds = Array.isArray(args.businessIds)
-        ? args.businessIds.filter(hasNonEmptyString)
-        : [];
-
-      if (businessIds.length === 0) {
-        throw new Error('businessIds must be a non-empty array of strings');
-      }
-
-      return callRestAPI(
-        config.baseUrl,
-        config.apiToken,
-        'local-business-data',
-        'business-details',
-        {
-          businessIds: businessIds.slice(0, 20),
-          extractEmailsAndContacts:
-            toOptionalBoolean(args.extractEmailsAndContacts) ?? true,
-          extractShareLink: toOptionalBoolean(args.extractShareLink),
-          language: hasNonEmptyString(args.language)
-            ? args.language
-            : undefined,
-          region: hasNonEmptyString(args.region) ? args.region : undefined,
-        },
-      );
-    },
-  },
-  {
-    definition: {
-      name: 'autocomplete_local_businesses',
-      title: 'Autocomplete local businesses',
-      description:
-        'Google Maps style place/business/query autocomplete for geographic text. Prefer GeoMap/Google Places for CRM address fields; use this for local-business query suggestions.',
-      annotations: { readOnlyHint: true },
-      inputSchema: {
-        type: 'object',
-        properties: {
-          query: {
-            type: 'string',
-            description: 'Partial place / business / query text',
-          },
-          language: {
-            type: 'string',
-            description: 'Language code (default en)',
-          },
-          region: { type: 'string', description: 'Region code (default us)' },
-        },
-        required: ['query'],
-      },
-    },
-    handler: async (args, config) => {
-      if (!hasNonEmptyString(args.query)) {
-        throw new Error('query is required');
-      }
-
-      return callRestAPI(
-        config.baseUrl,
-        config.apiToken,
-        'local-business-data',
-        'autocomplete',
-        {
-          query: args.query,
-          language: hasNonEmptyString(args.language)
-            ? args.language
-            : undefined,
-          region: hasNonEmptyString(args.region) ? args.region : undefined,
         },
       );
     },

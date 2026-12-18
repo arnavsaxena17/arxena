@@ -63,5 +63,6 @@ export interface ComputerDriver {
     context?: ComputerExecutionContext,
   ): Promise<ComputerExecutionResult>;
   releaseSession?(sessionId: string): Promise<void>;
+  extendSession?(sessionId: string, timeoutMs: number): Promise<void>;
   sweepExpiredSessions?(maxAgeMs: number): Promise<number>;
 }

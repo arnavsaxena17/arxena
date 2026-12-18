@@ -99,8 +99,10 @@ export const template = Template()
 
 async function main() {
   await Template.build(template, 'arxena-desktop', {
-    cpuCount: 8,
-    memoryMB: 8192,
+    // Chrome + the Electron launcher + XFCE fit in 4/4; 8/8 doubled the
+    // per-second cost for no benefit.
+    cpuCount: 4,
+    memoryMB: 4096,
     onBuildLogs: defaultBuildLogger(),
   });
 }
