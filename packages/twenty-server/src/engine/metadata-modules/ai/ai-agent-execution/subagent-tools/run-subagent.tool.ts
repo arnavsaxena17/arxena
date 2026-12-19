@@ -1,14 +1,21 @@
 import { type ProviderOptions } from '@ai-sdk/provider-utils';
-import { generateText, stepCountIs, type StepResult, type ToolSet } from 'ai';
+import {
+  generateText,
+  stepCountIs,
+  type ModelMessage,
+  type StepResult,
+  type ToolSet,
+} from 'ai';
 import { isDefined } from 'twenty-shared/utils';
+import { v4 } from 'uuid';
 import { z } from 'zod';
 
-import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
 import { SOURCING_TOOL_NAMES } from 'src/engine/core-modules/tool-provider/constants/sourcing-tool-names.const';
 import { type ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import { buildCoreToolSet } from 'src/engine/core-modules/tool-provider/tools/build-core-tool-set.util';
 import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/tool-context.type';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
+import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
 import { AGENT_CONFIG } from 'src/engine/metadata-modules/ai/ai-agent/constants/agent-config.const';
 import { repairToolCall } from 'src/engine/metadata-modules/ai/ai-agent/utils/repair-tool-call.util';
 import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
@@ -21,6 +28,11 @@ import { type NativeToolBinder } from 'src/engine/metadata-modules/ai/ai-models/
 import { type ModelId } from 'src/engine/metadata-modules/ai/ai-models/types/model-id.type';
 import { getNativeModelCapabilities } from 'src/engine/metadata-modules/ai/ai-models/utils/get-native-model-capabilities.util';
 import { type SkillService } from 'src/engine/metadata-modules/skill/skill.service';
+import {
+  type SubagentRun,
+  type SubagentRunStore,
+} from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/subagent-run-store.service';
+import { compactSubagentMessages } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/utils/compact-subagent-messages.util';
 import { selectSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/select-skill-sections.util';
 import { resolveSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 
@@ -28,8 +40,17 @@ export const RUN_SUBAGENT_TOOL_NAME = 'run_subagent';
 
 // The main agent cannot load the sourcing skills or call the sourcing tools
 // itself, so a subagent starts with them: the sourcing skill (its default
-// sections) and the search, fetch, scoring and tab-read tools.
-export const SUBAGENT_DEFAULT_SKILL_NAMES: readonly string[] = ['sourcing'];
+// sections), the computer skill (screen reading, eval, tabs, Naukri MFA) and
+// the search, fetch, scoring and tab-read tools.
+export const SUBAGENT_DEFAULT_SKILL_NAMES: readonly string[] = [
+  'sourcing',
+  'computer',
+];
+
+// Vision-capable model for the sourcing subagent's computer use (screenshots).
+// Falls back to the parent turn's model when OpenRouter is not configured.
+export const SUBAGENT_DEFAULT_MODEL_ID =
+  'openrouter/deepseek/deepseek-v4.1-flash-1214';
 
 // Sourcing tools switched off for the subagent for now. They stay in
 // SOURCING_TOOL_NAMES so the main agent still cannot call them directly.
@@ -49,6 +70,9 @@ export const SUBAGENT_DEFAULT_TOOL_NAMES: readonly string[] = [
   // Naukri (hiring/resdex) and LinkedIn job posting run through the sandboxed
   // desktop browser.
   'computer',
+  // Let the subagent keep the recruiter posted while it works.
+  'notify_recruiter',
+  'send_whatsapp_file',
 ];
 
 // A delegated answer is a summary the parent re-reads in its own context, so a
@@ -65,7 +89,13 @@ const runSubagentInputSchema = z.object({
   task: z
     .string()
     .describe(
-      'Self-contained instructions for the subagent. It cannot see this conversation and cannot ask the user questions, so include every fact and constraint it needs.',
+      'Self-contained instructions for the subagent. It cannot see this conversation and cannot ask the user questions, so include every fact and constraint it needs. When resuming, the follow-up only: the subagent still has its earlier task and work.',
+    ),
+  resumeRunId: z
+    .string()
+    .optional()
+    .describe(
+      'The `runId` an earlier run_subagent call in this conversation returned. Resumes that subagent with its own history (searches, tool results, reasoning it wrote down) and sends `task` as the follow-up. Use it when the user asks why it made a choice, for a detail its answer left out, or to continue or refine the same job. Omit for a new job. Runs expire after 24 hours.',
     ),
   systemPrompt: z
     .string()
@@ -92,13 +122,19 @@ const runSubagentInputSchema = z.object({
   modelId: z
     .string()
     .optional()
-    .describe('Omit to run the subagent on the model this turn already uses.'),
+    .describe(
+      `Omit to run the subagent on ${SUBAGENT_DEFAULT_MODEL_ID} (falls back to the model this turn uses when unavailable).`,
+    ),
   maxSteps: z.number().int().min(1).max(100).optional(),
 });
 
 export type RunSubagentInput = z.infer<typeof runSubagentInputSchema>;
 
 type RunSubagentResult = {
+  // Pass back as resumeRunId to continue this subagent. Absent when the run
+  // could not be saved (no chat thread, or no store).
+  runId?: string;
+  resumed: boolean;
   name: string;
   text: string;
   modelId: string;
@@ -119,6 +155,105 @@ type CreateRunSubagentToolArgs = {
   resolveModel: (modelId?: string) => Promise<RegisteredAiModel>;
   getProviderOptions: (model: RegisteredAiModel) => ProviderOptions | undefined;
   excludeTools?: Set<string>;
+  subagentRunStore?: SubagentRunStore;
+};
+
+const buildSubagentSystemPrompt = async ({
+  name,
+  systemPrompt,
+  skillNames,
+  skillSections,
+  skillService,
+  workspaceId,
+}: {
+  name: string;
+  systemPrompt?: string;
+  skillNames?: string[];
+  skillSections?: string[];
+  skillService: CreateRunSubagentToolArgs['skillService'];
+  workspaceId: string;
+}): Promise<string> => {
+  const requestedSkillNames = isDefined(skillNames)
+    ? skillNames
+    : [...SUBAGENT_DEFAULT_SKILL_NAMES];
+  const skills = await skillService.findFlatSkillsByNames(
+    requestedSkillNames,
+    workspaceId,
+  );
+  const skillsWithSections = skills.map((skill) => ({
+    skill,
+    content: selectSkillSections(
+      skill.content,
+      resolveSkillSections(skill.name, skillSections),
+    ).content,
+  }));
+
+  return [
+    `You are "${name}", a subagent delegated one task by another agent.`,
+    'Work only on that task. You cannot ask the user questions and you cannot hand off to another agent, so finish the job and reply with the result.',
+    'The other agent may come back with follow-ups about the same job. Answer them from the work above first (your searches, tool results and notes); re-run a tool only when the follow-up needs something you did not fetch or the page may have changed.',
+    'You can send the recruiter short progress lines with `notify_recruiter` and screenshots with `send_whatsapp_file` (use the `fileId` from the computer result). Do so before major steps and when a screenshot shows a key state; do not spam.',
+    'Reply with the outcome and the facts that matter, not a transcript of your steps. Include what a follow-up would need: the queries you ran, the counts at each stage, and why candidates were left out.',
+    isDefined(systemPrompt) ? systemPrompt : '',
+    ...skillsWithSections.map(
+      ({ skill, content }) => `## ${skill.label}\n\n${content}`,
+    ),
+  ]
+    .filter((part) => part !== '')
+    .join('\n\n');
+};
+
+// Saving is best effort: a run that answered is still a success when Redis is
+// down; it just cannot be resumed.
+const saveRun = async ({
+  subagentRunStore,
+  storedRun,
+  runIdForNewRun,
+  name,
+  workspaceId,
+  threadId,
+  modelId,
+  systemPrompt,
+  grantedToolNames,
+  messages,
+}: {
+  subagentRunStore?: SubagentRunStore;
+  storedRun?: SubagentRun;
+  runIdForNewRun: string;
+  name: string;
+  workspaceId: string;
+  threadId?: string;
+  modelId: string;
+  systemPrompt: string;
+  grantedToolNames: string[];
+  messages: ModelMessage[];
+}): Promise<string | undefined> => {
+  if (!isDefined(subagentRunStore) || !isDefined(threadId)) {
+    return undefined;
+  }
+
+  const now = new Date().toISOString();
+  const run: SubagentRun = {
+    runId: storedRun?.runId ?? runIdForNewRun,
+    name,
+    workspaceId,
+    threadId,
+    modelId,
+    systemPrompt,
+    grantedToolNames,
+    messages: compactSubagentMessages(messages),
+    resumeCount: isDefined(storedRun) ? storedRun.resumeCount + 1 : 0,
+    createdAt: storedRun?.createdAt ?? now,
+    updatedAt: now,
+  };
+
+  try {
+    await subagentRunStore.save(run);
+
+    return run.runId;
+  } catch {
+    return undefined;
+  }
 };
 
 // A subagent is a tool whose body runs a second tool loop. It is not a registry
@@ -132,9 +267,10 @@ export const createRunSubagentTool = ({
   resolveModel,
   getProviderOptions,
   excludeTools,
+  subagentRunStore,
 }: CreateRunSubagentToolArgs) => ({
   description:
-    'Delegate a self-contained job to a focused subagent that runs its own tool loop and returns only its final answer. Use it to keep long or narrow work (multi-step sourcing, bulk data work, focused research) out of this conversation, and to run independent jobs side by side. The subagent cannot ask the user questions, so put every needed fact in `task`; ask the user first if anything is unclear. A subagent starts with the sourcing skill and the sourcing tools; pass `skillSections` to narrow the skill and `toolNames` for anything else it needs.',
+    'Delegate a self-contained job to a focused subagent that runs its own tool loop and returns only its final answer. Use it to keep long or narrow work (multi-step sourcing, bulk data work, focused research) out of this conversation, and to run independent jobs side by side. The subagent cannot ask the user questions, so put every needed fact in `task`; ask the user first if anything is unclear. It can send the recruiter short progress lines and screenshots directly with `notify_recruiter` and `send_whatsapp_file`. The result carries a `runId`: pass it as `resumeRunId` to send a follow-up to the same subagent instead of starting over. A subagent starts with the sourcing skill and the sourcing tools; pass `skillSections` to narrow the skill and `toolNames` for anything else it needs.',
   inputSchema: runSubagentInputSchema,
   execute: async (
     parameters: RunSubagentInput,
@@ -142,14 +278,38 @@ export const createRunSubagentTool = ({
   ): Promise<ToolOutput<RunSubagentResult>> => {
     const { workspaceId, userWorkspaceId, threadId, turnId } = toolContext;
     const {
-      name,
+      name: requestedName,
       task,
+      resumeRunId,
       systemPrompt,
       skillNames,
       skillSections,
       toolNames,
       maxSteps,
     } = parameters;
+    let storedRun: SubagentRun | undefined;
+
+    if (isDefined(resumeRunId)) {
+      storedRun =
+        isDefined(subagentRunStore) && isDefined(threadId)
+          ? await subagentRunStore.get({
+              workspaceId,
+              threadId,
+              runId: resumeRunId,
+            })
+          : undefined;
+
+      if (!isDefined(storedRun)) {
+        return {
+          success: false,
+          message: `Subagent run ${resumeRunId} cannot be resumed`,
+          error:
+            'No saved subagent run with that runId in this conversation. It may have expired (runs are kept 24 hours) or come from another chat. Start a new run_subagent call with the full brief instead.',
+        };
+      }
+    }
+
+    const name = storedRun?.name ?? requestedName;
     const progressId =
       callOptions?.toolCallId ?? `${RUN_SUBAGENT_TOOL_NAME}-${name}`;
 
@@ -167,38 +327,32 @@ export const createRunSubagentTool = ({
     };
 
     try {
-      const model = await resolveModel(parameters.modelId);
-      const requestedSkillNames = isDefined(skillNames)
-        ? skillNames
-        : [...SUBAGENT_DEFAULT_SKILL_NAMES];
-      const skills = await skillService.findFlatSkillsByNames(
-        requestedSkillNames,
-        workspaceId,
-      );
-      const skillsWithSections = skills.map((skill) => ({
-        skill,
-        content: selectSkillSections(
-          skill.content,
-          resolveSkillSections(skill.name, skillSections),
-        ).content,
-      }));
+      const model = await resolveModel(
+        parameters.modelId ?? storedRun?.modelId ?? SUBAGENT_DEFAULT_MODEL_ID,
+      ).catch((error) => {
+        if (isDefined(parameters.modelId)) {
+          throw error;
+        }
 
-      const subagentSystemPrompt = [
-        `You are "${name}", a subagent delegated one task by another agent.`,
-        'Work only on that task. You cannot talk to the user and you cannot hand off to another agent, so finish the job and reply with the result.',
-        'Reply with the outcome and the facts that matter, not a transcript of your steps.',
-        isDefined(systemPrompt) ? systemPrompt : '',
-        ...skillsWithSections.map(
-          ({ skill, content }) => `## ${skill.label}\n\n${content}`,
-        ),
-      ]
-        .filter((part) => part !== '')
-        .join('\n\n');
+        return resolveModel(undefined);
+      });
+      const subagentSystemPrompt =
+        storedRun?.systemPrompt ??
+        (await buildSubagentSystemPrompt({
+          name,
+          systemPrompt,
+          skillNames,
+          skillSections,
+          skillService,
+          workspaceId,
+        }));
 
       const grantedToolNames = [
-        ...new Set([...SUBAGENT_DEFAULT_TOOL_NAMES, ...(toolNames ?? [])]),
+        ...new Set([
+          ...(storedRun?.grantedToolNames ?? SUBAGENT_DEFAULT_TOOL_NAMES),
+          ...(toolNames ?? []),
+        ]),
       ];
-
       const nativeCapabilities = getNativeModelCapabilities(model.sdkPackage);
       const nativeTools = nativeToolBinder.bind(model, {
         webSearch: nativeCapabilities?.webSearch === true,
@@ -225,12 +379,20 @@ export const createRunSubagentTool = ({
 
       let hasNoMoreAvailableCredits = false;
 
-      reportProgress('running', `${name} started`);
+      reportProgress(
+        'running',
+        isDefined(storedRun) ? `${name} resumed` : `${name} started`,
+      );
+
+      const inputMessages: ModelMessage[] = [
+        ...(storedRun?.messages ?? []),
+        { role: 'user', content: task },
+      ];
 
       const response = await generateText({
         model: model.model,
         system: subagentSystemPrompt,
-        prompt: task,
+        messages: inputMessages,
         tools,
         abortSignal: callOptions?.abortSignal,
         stopWhen: (step) =>
@@ -334,12 +496,29 @@ export const createRunSubagentTool = ({
         ? `${response.text.slice(0, SUBAGENT_MAX_RESULT_CHARS)}\n\n[truncated: subagent answer exceeded ${SUBAGENT_MAX_RESULT_CHARS} characters]`
         : response.text;
 
+      const runId = await saveRun({
+        subagentRunStore,
+        storedRun,
+        runIdForNewRun: v4(),
+        name,
+        workspaceId,
+        threadId,
+        modelId: model.modelId,
+        systemPrompt: subagentSystemPrompt,
+        grantedToolNames,
+        messages: isDefined(subagentRunStore)
+          ? [...inputMessages, ...response.response.messages]
+          : [],
+      });
+
       reportProgress('completed', `${name} finished`);
 
       return {
         success: true,
         message: `Subagent "${name}" finished after ${steps.length} step${steps.length === 1 ? '' : 's'}.`,
         result: {
+          ...(isDefined(runId) ? { runId } : {}),
+          resumed: isDefined(storedRun),
           name,
           text,
           modelId: model.modelId,
@@ -350,7 +529,9 @@ export const createRunSubagentTool = ({
         ...(isTruncated
           ? {
               warnings: [
-                'The subagent answer was truncated; ask it to summarise if a detail is missing.',
+                isDefined(runId)
+                  ? 'The subagent answer was truncated; resume it with resumeRunId and ask for the missing detail.'
+                  : 'The subagent answer was truncated; re-run it and ask for a shorter answer.',
               ],
             }
           : {}),

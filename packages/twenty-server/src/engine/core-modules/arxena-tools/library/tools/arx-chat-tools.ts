@@ -163,7 +163,7 @@ export const arxChatTools: McpTool[] = [
     definition: {
       name: 'send_whatsapp_file',
       description:
-        'Send a file the recruiter sent back to them on WhatsApp. Use the fileId from the "[Attached file: ... fileId=...]" line.',
+        'Send an AgentChat file (e.g. a computer screenshot) to the recruiter on WhatsApp. Use the fileId from the "[Attached file: ... fileId=...]" or "[screenshot ... fileId=...]" line.',
       inputSchema: descriptorToInputSchema(SEND_WHATSAPP_FILE_INPUT_DESCRIPTOR),
     },
     handler: async (args, config) => {

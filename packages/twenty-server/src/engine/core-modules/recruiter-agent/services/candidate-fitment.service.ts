@@ -10,7 +10,6 @@ import {
   normalizeFitmentScore,
   parseCandidateFlags,
   scoreScreeningAnswers,
-  toFitmentPercent,
   type ScreeningPlan,
   type ScreeningResult,
 } from 'twenty-shared/arx';
@@ -18,6 +17,7 @@ import { isDefined } from 'twenty-shared/utils';
 import { DataSource } from 'typeorm';
 
 import { CandidateDataService } from 'src/engine/core-modules/candidate-sourcing/services/candidate-data.service';
+import { buildFitmentKeys } from 'src/engine/core-modules/judge/fitment-keys.util';
 import { type FitmentResult } from 'src/engine/core-modules/judge/fitment-score.util';
 import { JudgeService } from 'src/engine/core-modules/judge/judge.service';
 import { OutreachTabService } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
@@ -25,16 +25,6 @@ import { ProjectFitmentRubricService } from 'src/engine/core-modules/recruiter-a
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { ScreeningPlanService } from 'src/engine/core-modules/recruiter-agent/services/screening-plan.service';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
-
-// The keys a re-score writes. fitmentStage and fitmentScoredAt let a reader
-// tell a snapshot score from a conversation score, and
-// fitmentPreviousOutcome lets the news line say what moved.
-export const FITMENT_STAGE_KEY = 'fitmentStage';
-export const FITMENT_SCORED_AT_KEY = 'fitmentScoredAt';
-export const FITMENT_PREVIOUS_OUTCOME_KEY = 'fitmentPreviousOutcome';
-// Which evidence produced the score: the sourcing profile, or the candidate's
-// own screening answers. The shortlist says which one it ranked on.
-export const FITMENT_BASIS_KEY = 'fitmentBasis';
 
 type CandidateRecord = {
   id: string;
@@ -437,18 +427,13 @@ export class CandidateFitmentService {
       valuesByRowId: new Map([
         [
           candidateId,
-          {
-            fitmentOutcome: result.outcome,
-            fitmentScore: toFitmentPercent(result.score),
-            fitmentReason: result.reason,
-            [FITMENT_STAGE_KEY]: stage,
-            [FITMENT_BASIS_KEY]:
-              stage === 'conversation' ? 'screening' : 'sourcing',
-            [FITMENT_SCORED_AT_KEY]: new Date().toISOString(),
-            ...(isDefined(previous) && {
-              [FITMENT_PREVIOUS_OUTCOME_KEY]: previous.outcome,
-            }),
-          },
+          buildFitmentKeys({
+            result,
+            stage,
+            reason: result.reason,
+            basis: stage === 'conversation' ? 'screening' : 'sourcing',
+            ...(isDefined(previous) && { previousOutcome: previous.outcome }),
+          }),
         ],
       ]),
     });

@@ -528,6 +528,34 @@ export class AiModelRegistryService {
     return this.providerModelDefCache.get(modelId)?.providerName;
   }
 
+  async isModelAvailableInWorkspace(
+    modelId: string,
+    workspaceId: string,
+  ): Promise<boolean> {
+    this.ensureFresh();
+
+    const providerDef = this.providerModelDefCache.get(modelId);
+
+    if (!providerDef) {
+      return false;
+    }
+
+    const providerConfig = this.resolvedProvidersCache?.[providerDef.providerName];
+
+    if (!providerConfig) {
+      return false;
+    }
+
+    if (isProviderConfigured(providerConfig)) {
+      return true;
+    }
+
+    return this.aiProviderCredentialsService.hasApiKeyConfigured(
+      workspaceId,
+      providerDef.providerName,
+    );
+  }
+
   // Legacy chat-completions call sites (candidate chat, classifiers) need a
   // plain OpenAI SDK client. Resolve the workspace's configured model to the
   // provider that serves it, so those call sites use the same credentials as

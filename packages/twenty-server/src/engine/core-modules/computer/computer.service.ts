@@ -46,6 +46,9 @@ export class ComputerService {
       chromeExtensionIds: this.twentyConfigService.get(
         'COMPUTER_CHROME_EXTENSION_IDS',
       ),
+      chromeExtensionZipPath: this.twentyConfigService.get(
+        'COMPUTER_CHROME_EXTENSION_ZIP_PATH',
+      ),
       template: this.twentyConfigService.get('COMPUTER_E2B_TEMPLATE'),
     });
 

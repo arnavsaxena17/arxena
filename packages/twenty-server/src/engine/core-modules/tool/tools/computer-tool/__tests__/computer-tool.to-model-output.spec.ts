@@ -65,6 +65,10 @@ describe('ComputerTool.toModelOutput', () => {
     expect(content).toEqual(
       expect.arrayContaining([
         {
+          type: 'text',
+          text: '[screenshot screen.png fileId=file-1]',
+        },
+        {
           type: 'image',
           data: pngBytes.toString('base64'),
           mediaType: 'image/png',
@@ -155,7 +159,10 @@ describe('ComputerTool.toModelOutput', () => {
 
     expect(content).toEqual(
       expect.arrayContaining([
-        { type: 'text', text: '[file: report.pdf (application/pdf)]' },
+        {
+          type: 'text',
+          text: '[file: report.pdf (application/pdf) fileId=file-2]',
+        },
       ]),
     );
   });

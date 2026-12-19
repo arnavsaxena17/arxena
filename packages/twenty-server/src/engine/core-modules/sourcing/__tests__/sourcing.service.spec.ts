@@ -119,6 +119,7 @@ const buildService = (events: SourcingLedgerEvent[] = [brief]) => {
     }),
   );
   const source = { key: 'linkedin', fetchPage };
+  const rubric = { save: jest.fn(async () => null) };
   const service = new SourcingService(
     ledger as never,
     writeService as never,
@@ -126,9 +127,23 @@ const buildService = (events: SourcingLedgerEvent[] = [brief]) => {
     dedupe as never,
     judge as never,
     source as never,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    rubric as never,
   );
 
-  return { service, ledger, writeService, dedupe, judge, fetchPage, events };
+  return {
+    service,
+    ledger,
+    writeService,
+    dedupe,
+    judge,
+    fetchPage,
+    rubric,
+    events,
+  };
 };
 
 const run = (
@@ -183,6 +198,22 @@ describe('SourcingService.runQuery', () => {
     expect(rows[0].otherFields?.fitmentOutcome).toBe('pass');
     expect(rows[4].otherFields?.fitmentOutcome).toBe('fail');
     expect(rows[4].otherFields?.inCrm).toBe(true);
+  });
+
+  it('should persist the spec-derived rubric onto the project', async () => {
+    const { service, rubric } = buildService();
+
+    await run(service);
+
+    expect(rubric.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: 'workspace-1',
+        projectId: 'project-1',
+        criteria: expect.arrayContaining([
+          expect.objectContaining({ key: 'hard_0_title', mustHave: true }),
+        ]),
+      }),
+    );
   });
 
   it('should record the query on the ledger with its fingerprint', async () => {

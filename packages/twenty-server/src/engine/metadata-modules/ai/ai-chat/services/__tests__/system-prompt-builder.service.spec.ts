@@ -165,6 +165,36 @@ describe('SystemPromptBuilderService', () => {
       expect(prompt).not.toContain('prospecting');
     });
 
+    it('inlines the computer skill and drops it from the catalog when the computer tool is preloaded', () => {
+      const service = buildService();
+      const skillCatalog = [
+        {
+          name: 'computer',
+          label: 'Computer',
+          description: 'Operate a desktop',
+          content: '# Computer Skill\n\nReading extension storage',
+        },
+        {
+          name: 'documents',
+          label: 'Documents',
+          description: 'Generate documents',
+          content: '# Documents',
+        },
+      ] as never;
+
+      const withComputer = service.buildFullPrompt([], skillCatalog, [
+        'computer',
+      ]);
+      const withoutComputer = service.buildFullPrompt([], skillCatalog, []);
+
+      expect(withComputer).toContain('## Skill already loaded: computer');
+      expect(withComputer).toContain('Reading extension storage');
+      expect(withComputer).not.toContain('- `computer`:');
+      expect(withComputer).toContain('- `documents`:');
+      expect(withoutComputer).not.toContain('## Skill already loaded');
+      expect(withoutComputer).toContain('- `computer`:');
+    });
+
     it('adds the WhatsApp brevity rules only when the channel is whatsapp', () => {
       const service = buildService();
 

@@ -25,8 +25,24 @@ import { introLead } from 'src/engine/metadata-modules/ai/ai-chat/constants/camp
 import { CHAT_SYSTEM_PROMPTS } from 'src/engine/metadata-modules/ai/ai-chat/constants/chat-system-prompts.const';
 import { type FlatSkill } from 'src/engine/metadata-modules/flat-skill/types/flat-skill.type';
 import { SkillService } from 'src/engine/metadata-modules/skill/skill.service';
-import { isSubagentOnlySkill } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
+import { selectSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/select-skill-sections.util';
+import {
+  isSubagentOnlySkill,
+  resolveSkillSections,
+} from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 import { ToolCategory } from 'twenty-shared/ai';
+
+// A skill whose tool is preloaded is inlined too: a model that holds the tool
+// but not its skill improvises (it guessed the extension bridge's reply shape
+// for seven steps before loading `computer`).
+const SKILLS_PRELOADED_WITH_TOOL: Readonly<Record<string, string>> = {
+  computer: 'computer',
+};
+
+export const getPreloadedSkillNames = (preloadedTools: string[]): string[] =>
+  Object.entries(SKILLS_PRELOADED_WITH_TOOL)
+    .filter(([toolName]) => preloadedTools.includes(toolName))
+    .map(([, skillName]) => skillName);
 
 export type SystemPromptSection = {
   title: string;
@@ -211,13 +227,26 @@ export class SystemPromptBuilderService {
       `[SYSTEM_PROMPT_BUILDER] toolCatalogSection\n${toolCatalogSection}`,
     );
 
-    const skillCatalogSection = this.buildSkillCatalogSection(skillCatalog);
+    const preloadedSkillNames = getPreloadedSkillNames(preloadedTools);
+    const skillCatalogSection = this.buildSkillCatalogSection(
+      skillCatalog,
+      preloadedSkillNames,
+    );
     this.logger.log(
       `[SYSTEM_PROMPT_BUILDER] skillCatalogSection\n${skillCatalogSection}`,
     );
 
     parts.push(toolCatalogSection);
     parts.push(skillCatalogSection);
+
+    const preloadedSkillsSection = this.buildPreloadedSkillsSection(
+      skillCatalog,
+      preloadedSkillNames,
+    );
+
+    if (preloadedSkillsSection) {
+      parts.push(preloadedSkillsSection);
+    }
 
     if (storedFiles && storedFiles.length > 0) {
       const uploadedFilesSection = this.buildUploadedFilesSection(storedFiles);
@@ -455,11 +484,38 @@ export class SystemPromptBuilderService {
     In your Python code, access files at \`/home/user/{filename}\`.`;
   }
 
-  buildSkillCatalogSection(skillCatalog: FlatSkill[]): string {
+  buildPreloadedSkillsSection(
+    skillCatalog: FlatSkill[],
+    preloadedSkillNames: string[],
+  ): string {
+    const sections = skillCatalog
+      .filter(
+        (skill) =>
+          preloadedSkillNames.includes(skill.name) &&
+          isNonEmptyString(skill.content),
+      )
+      .map(
+        (skill) =>
+          `## Skill already loaded: ${skill.name}\n\n${
+            selectSkillSections(skill.content, resolveSkillSections(skill.name))
+              .content
+          }`,
+      );
+
+    return sections.join('\n\n');
+  }
+
+  buildSkillCatalogSection(
+    skillCatalog: FlatSkill[],
+    preloadedSkillNames: string[] = [],
+  ): string {
     // Sourcing skills belong to the sourcing subagent; the main agent
-    // delegates instead of loading them
+    // delegates instead of loading them. Preloaded skills are already in the
+    // prompt, so listing them again would invite a redundant load_skills call.
     const loadableSkills = skillCatalog.filter(
-      (skill) => !isSubagentOnlySkill(skill.name),
+      (skill) =>
+        !isSubagentOnlySkill(skill.name) &&
+        !preloadedSkillNames.includes(skill.name),
     );
 
     if (loadableSkills.length === 0) {

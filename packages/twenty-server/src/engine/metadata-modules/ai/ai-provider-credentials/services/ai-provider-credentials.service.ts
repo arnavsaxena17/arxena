@@ -93,7 +93,7 @@ export class AiProviderCredentialsService {
     providerName: string,
   ): Promise<boolean> {
     const credential = await this.findOne(workspaceId, providerName);
-    return credential?.encryptedApiKey !== '';
+    return (credential?.encryptedApiKey ?? '') !== '';
   }
 }
 

@@ -182,10 +182,16 @@ export class ComputerTool implements Tool {
       if (!file.mimeType.startsWith('image/')) {
         content.push({
           type: 'text',
-          text: `[file: ${file.filename} (${file.mimeType})]`,
+          text: `[file: ${file.filename} (${file.mimeType}) fileId=${file.fileId}]`,
         });
         continue;
       }
+
+      // The model needs the fileId to hand the screenshot to send_whatsapp_file.
+      content.push({
+        type: 'text',
+        text: `[screenshot ${file.filename} fileId=${file.fileId}]`,
+      });
 
       try {
         const fileContent = await this.fileService.getFileContentById({

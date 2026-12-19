@@ -107,6 +107,13 @@ export class ToolOutputSpillService {
 
       const hint = `Output too large to inline (${formatBytes(sizeBytes)}). "preview" is a truncated sample (first items, all keys). To analyze or export CSV/Excel from the full JSON, call code_interpreter with files:[{fileId: outputRef.fileId, filename}] and parse /home/user/{filename} — never paste the JSON into the code string. For path peeks only, use extract_json_paths; for text/regex grep use search_output (requires pattern; not for CSV export). Learn those tools via learn_tools then execute_tool. These are registry tools, not directly callable.`;
 
+      // Media files (screenshots) are small and are read by fileId downstream
+      // (WhatsApp delivery, model image parts). The preview truncates them, so
+      // carry the originals on the envelope.
+      const resultFiles = (output.result as { files?: unknown } | undefined)
+        ?.files;
+      const topLevelFiles = (output as { files?: unknown }).files;
+
       return {
         success: output.success,
         message: output.message,
@@ -118,8 +125,14 @@ export class ToolOutputSpillService {
           },
           preview,
           hint,
+          ...(Array.isArray(resultFiles) && resultFiles.length > 0
+            ? { files: resultFiles }
+            : {}),
         },
-      };
+        ...(Array.isArray(topLevelFiles) && topLevelFiles.length > 0
+          ? { files: topLevelFiles }
+          : {}),
+      } as ToolOutput;
     } catch (error) {
       this.logger.warn(
         `Failed to spill large output for "${options.toolName}"; returning truncated output inline.`,

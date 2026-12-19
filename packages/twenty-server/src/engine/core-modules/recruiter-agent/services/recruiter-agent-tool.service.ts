@@ -1069,7 +1069,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       notify_recruiter: {
         description:
-          'Send the recruiter one short WhatsApp line on the project thread (or the desk thread when no projectId is given). Use it to pre-inform about a scheduled wake-up and to report back from one.',
+          'Send the recruiter one short WhatsApp line on the project thread (or the desk thread when no projectId is given). Use it to pre-inform about a scheduled wake-up, report back from one, or send a short progress update (what you are about to do or what you found).',
         inputSchema: notifyRecruiterSchema,
         execute: async (input: z.infer<typeof notifyRecruiterSchema>) => {
           if (!context.userWorkspaceId) {

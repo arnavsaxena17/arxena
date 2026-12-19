@@ -77,11 +77,8 @@ export type OutreachCachePersonRow = {
   email: string;
   connectionDegree?: number;
   personaPriorityScore?: number;
-<<<<<<< Updated upstream
   // When the row first landed on the tab; a later write never overwrites it
   createdAt?: string;
-=======
->>>>>>> Stashed changes
   otherFields?: Record<string, unknown>;
 };
 

@@ -13,5 +13,5 @@ export const AGENT_CONFIG = {
   SUBAGENT_MAX_STEPS: 100,
   // Matches the parent loop: the parent is blocked on the subagent anyway, so
   // the parent's own abortSignal is the real ceiling.
-  SUBAGENT_TOOL_LOOP_TIMEOUT_MS: 600_000,
+  SUBAGENT_TOOL_LOOP_TIMEOUT_MS: 1_800_000,
 };

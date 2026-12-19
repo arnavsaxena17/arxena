@@ -856,6 +856,15 @@ export class ConfigVariables {
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.COMPUTER_CONFIG,
     description:
+      'Path or http(s) URL to a built Chrome extension zip (e.g. arx-crx/dist.zip or https://arxena.com/org-chart-data/arx-crx/dist.zip) to load unpacked in developer mode instead of force-installing COMPUTER_CHROME_EXTENSION_IDS from the Web Store',
+    type: ConfigVariableType.STRING,
+  })
+  @IsOptional()
+  COMPUTER_CHROME_EXTENSION_ZIP_PATH?: string;
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.COMPUTER_CONFIG,
+    description:
       'E2B template used for the desktop sandbox. The arxena-desktop template includes the Arxena Chrome extension and the Naukri Launcher (default: arxena-desktop)',
     type: ConfigVariableType.STRING,
   })

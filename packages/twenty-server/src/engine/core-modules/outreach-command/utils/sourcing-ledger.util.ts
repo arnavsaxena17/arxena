@@ -529,16 +529,6 @@ export type SourcingLedgerEvent =
       pairs: SourcingPairFunnel;
     };
 
-export type SourcingJudgeOutcome =
-  | 'qualified'
-  | 'unknown'
-  | 'to_confirm'
-  | 'fail';
-
-// Rows a sourcing run judged carry this key in otherFields. Read-only here, so
-// an older judged row still reports; the judgment itself is not this module's
-const JUDGE_OUTCOME_KEY = 'judgeOutcome';
-
 export type SourcingFunnel = {
   rows: number;
   withLinkedinUrl: number;
@@ -546,34 +536,11 @@ export type SourcingFunnel = {
   withProfile: { brightData: number; harvest: number };
   notScored: number;
   outcomes: { pass: number; unknown: number; fail: number };
-  // Count toward the target: the judge's qualified rows, or for a row the
-  // judge has not seen, a pass on the full profile
+  // Count toward the target: a pass that is contactable
   qualified: number;
-  // The judge's to_confirm rows: every open flag needs the candidate. The stop
-  // rules count them with qualified; the report shows them apart.
-  toConfirm: number;
   // Passed or unknown on the snapshot and still without a profile
   awaitingProfile: number;
-  // Rows by judge outcome, for rows a sourcing run judged
-  judged: Record<SourcingJudgeOutcome, number>;
   stages: SourcingStageCounts;
-};
-
-const JUDGE_OUTCOMES: readonly SourcingJudgeOutcome[] = [
-  'qualified',
-  'unknown',
-  'to_confirm',
-  'fail',
-];
-
-const judgeOutcomeOf = (
-  row: OutreachTabRow,
-): SourcingJudgeOutcome | undefined => {
-  const value = row.otherFields[JUDGE_OUTCOME_KEY];
-
-  return JUDGE_OUTCOMES.includes(value as SourcingJudgeOutcome)
-    ? (value as SourcingJudgeOutcome)
-    : undefined;
 };
 
 const outcomeOf = (
@@ -587,6 +554,21 @@ const outcomeOf = (
     : undefined;
 };
 
+// A row counts toward the target only when it can be reached: a LinkedIn URL,
+// a phone or an email. Naukri Resdex snapshots carry none until the profile
+// page is opened.
+const isContactable = (row: OutreachTabRow): boolean => {
+  const text = (value: unknown): string =>
+    typeof value === 'string' ? value.trim() : '';
+
+  return (
+    text(row.linkedinUrl) !== '' ||
+    text(row.otherFields.phoneNumber) !== '' ||
+    text(row.otherFields.email) !== '' ||
+    text(row.otherFields.emailAddress) !== ''
+  );
+};
+
 export const computeSourcingFunnel = (
   rows: OutreachTabRow[],
 ): SourcingFunnel => {
@@ -598,9 +580,7 @@ export const computeSourcingFunnel = (
     notScored: 0,
     outcomes: { pass: 0, unknown: 0, fail: 0 },
     qualified: 0,
-    toConfirm: 0,
     awaitingProfile: 0,
-    judged: { qualified: 0, unknown: 0, to_confirm: 0, fail: 0 },
     stages: countSourcingStages(rows),
   };
 
@@ -608,11 +588,6 @@ export const computeSourcingFunnel = (
     const hasUrl = (row.linkedinUrl ?? '').trim() !== '';
     const profile = readRowProfile(row.otherFields);
     const outcome = outcomeOf(row);
-    const judgeOutcome = judgeOutcomeOf(row);
-
-    if (judgeOutcome !== undefined) {
-      funnel.judged[judgeOutcome] += 1;
-    }
 
     if (hasUrl) {
       funnel.withLinkedinUrl += 1;
@@ -626,28 +601,15 @@ export const computeSourcingFunnel = (
       funnel.withProfile.harvest += 1;
     }
 
-    // The judge is the one definition of qualified for the rows it saw
-    if (judgeOutcome === 'qualified') {
-      funnel.qualified += 1;
-    } else if (judgeOutcome === 'to_confirm') {
-      funnel.toConfirm += 1;
-    }
-
     if (outcome === undefined) {
-      if (judgeOutcome === undefined) {
-        funnel.notScored += 1;
-      }
+      funnel.notScored += 1;
 
       continue;
     }
 
     funnel.outcomes[outcome] += 1;
 
-    if (
-      judgeOutcome === undefined &&
-      outcome === 'pass' &&
-      profile !== undefined
-    ) {
+    if (outcome === 'pass' && isContactable(row)) {
       funnel.qualified += 1;
     }
 

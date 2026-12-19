@@ -7,19 +7,20 @@ const CHROME_UPDATE_URL = 'https://clients2.google.com/service/update2/crx';
 // Chrome 137+ ignores --load-extension on branded builds, so the only reliable
 // way to install an extension is the enterprise force-install policy. The
 // policy is read at browser start, so it must be written before Chrome launches.
+// An empty list clears any policy baked into the template.
 export const ensureChromeExtensionPolicy = async (
   sandbox: Sandbox,
   extensionIds: string[],
 ): Promise<void> => {
-  if (extensionIds.length === 0) {
-    return;
-  }
-
-  const policy = JSON.stringify({
-    ExtensionInstallForcelist: extensionIds.map(
-      (extensionId) => `${extensionId};${CHROME_UPDATE_URL}`,
-    ),
-  });
+  const policy = JSON.stringify(
+    extensionIds.length === 0
+      ? {}
+      : {
+          ExtensionInstallForcelist: extensionIds.map(
+            (extensionId) => `${extensionId};${CHROME_UPDATE_URL}`,
+          ),
+        },
+  );
   const encodedPolicy = Buffer.from(policy, 'utf8').toString('base64');
 
   await sandbox.commands.run(

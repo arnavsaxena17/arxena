@@ -46,6 +46,8 @@ import { MessagePruningService } from './services/message-pruning.service';
 import { ProjectThreadContextService } from './services/project-thread-context.service';
 import { SystemPromptBuilderService } from './services/system-prompt-builder.service';
 
+import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/subagent-run-store.service';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -89,6 +91,7 @@ import { SystemPromptBuilderService } from './services/system-prompt-builder.ser
     ProjectThreadContextService,
     ResumeWaitingAgentRunJob,
     StreamAgentChatJob,
+    SubagentRunStoreService,
     SystemPromptBuilderService,
     AiGraphqlApiExceptionInterceptor,
     provideWorkspaceScopedRepository(AgentChatThreadEntity),

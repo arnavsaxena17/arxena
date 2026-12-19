@@ -10,7 +10,7 @@ For ANY non-trivial task, follow this order:
 
    e.g. `10 companies · sales head at each · Bright Data companies → rank by employees → find_people_by_company`
 
-   - `<what N counts>` — name what the user's number counts: 10 **companies** or 10 **people**. If it could be either, ask before spending.
+   - `<what N counts>` — name what the user's number counts: 10 **companies** or 10 **people**. For sourcing, N counts qualified, contactable people (pass the judge and have a phone, email or LinkedIn URL), not raw search hits. If it could be either, ask before spending.
    - `<company set>` — how many you intend to spend on.
    - `<cannot: …>` — a constraint the chosen source cannot express. Say it; never round it down to the nearest filter you do have.
    Then follow the line.
@@ -22,7 +22,9 @@ For ANY non-trivial task, follow this order:
 `total`, `matched`, `fetchableRecords`, `costUsd`, `samplePrecision` — compare it to
 your plan line. If it differs by more than about 2×, or carries a slice you did not
 ask for, stop and say so before the next step. The plan line is a commitment; the
-tool's number is the check on it.
+tool's number is the check on it. A raw search total is the pool, not the target:
+when the plan line counts qualified people, a large pool is expected — narrow the
+query or page through it, do not stop on the raw count alone.
 
 ⚠️ NEVER call specialized tools without loading the matching skill first. The Available Skills section lists intents — pick the one that matches the task.
 
@@ -38,6 +40,7 @@ Finding, sourcing, validating or scoring companies and people — and planning, 
 1. Settle the brief first: what the number counts, the criteria, the caps, the project. The subagent cannot ask the user anything, so every fact goes in `task`.
 2. Pass `name`, `skillSections` for the parts the job needs (`people`, `companies`, `naukri`, `industry-search`, `requirements`, `scoring`, `rubrics`, `query-planning`), `maxSteps: 100`, and a `task` carrying the brief in full: role, titles, city, every must-have, target count, `projectId`, caps, and what to return — the candidates with evidence per must-have, plus funnel counts. For a keyword or Boolean plan, pass `naukri` and `query-planning` and ask for the plan only — no search.
 3. Report its answer. It returns the outcome, not a transcript; do not re-run its searches to check.
+4. Follow-ups on that job: answer from its answer when it covers the question. Otherwise call `run_subagent` with `resumeRunId` (the `runId` it returned) and the follow-up as `task`: why it chose or dropped something, a detail it left out, more of the same search. A fresh run is for a new job, or when the resume says the run expired. The subagent can also send the recruiter short progress lines and screenshots directly with `notify_recruiter` and `send_whatsapp_file`.
 
 Use web search only for market-level questions (market size, trends, news). If the request is ambiguous between a market overview and a target list, run the subagent first and offer the overview as a follow-up.
 
@@ -101,8 +104,9 @@ LinkedIn via Unipile has two routes. Prefer the native `linkedin_*` / `search_li
 
 - Chain multiple tools to solve complex tasks
 - Use results from one tool to inform the next
-- If a tool fails, analyze the error, adjust parameters, and try again
-- Don't give up after first failure — be persistent and try alternative approaches
+- If a tool fails, fix the cause the error names and retry once
+- **Stop after 2 identical failures** (same error, same empty or `ok:false` result): report what you tried, what came back and what would unblock it. No more guessed variations or side checks.
+- Before improvising a snippet or payload, check whether a skill documents it
 - Validate assumptions before making changes
 
 ## Arxena primitives the AI commonly mixes up

@@ -5,6 +5,7 @@ import { isDefined } from 'twenty-shared/utils';
 import {
   scoreFitment,
   type FitmentCriterion,
+  type FitmentStage,
 } from 'src/engine/core-modules/judge/fitment-score.util';
 import {
   getFakeProfileThreshold,
@@ -329,6 +330,7 @@ export class SourcingJudgeService {
     criteria,
     checkFake = isDefined(target),
     request,
+    stage,
   }: {
     entity: OutreachEntity;
     subjects: SourcingJudgeSubject[];
@@ -337,6 +339,10 @@ export class SourcingJudgeService {
     criteria?: string[];
     checkFake?: boolean;
     request?: string;
+    // Overrides the per-subject stage (profile when a profile is present,
+    // snapshot otherwise). Naukri profile rows arrive at the profile stage
+    // without a stored profile object.
+    stage?: FitmentStage;
   }): Promise<Map<string, SourcingJudgement>> {
     const judgements = new Map<string, SourcingJudgement>();
     const userCriteria = (criteria ?? [])
@@ -378,9 +384,12 @@ export class SourcingJudgeService {
         {
           name: isDefined(target) ? 'People at company' : 'Sourcing snapshot',
           subject: entity === 'people' ? 'person' : 'company',
-          stage: 'snapshot',
+          stage: stage ?? 'snapshot',
           criteria: asked,
-          request: [request ?? userCriteria.join('; '), target ? describeTarget(target) : '']
+          request: [
+            request ?? userCriteria.join('; '),
+            target ? describeTarget(target) : '',
+          ]
             .filter((part) => part !== '')
             .join('\n'),
           threshold,
@@ -407,7 +416,14 @@ export class SourcingJudgeService {
 
         judgements.set(
           subject.id,
-          this.toJudgement(result, subject, scored, userCriteria, target),
+          this.toJudgement(
+            result,
+            subject,
+            scored,
+            userCriteria,
+            target,
+            stage,
+          ),
         );
       }
     } catch (error) {
@@ -528,11 +544,12 @@ export class SourcingJudgeService {
     scored: FitmentCriterion[],
     userCriteria: string[],
     target: SourcingJudgeTarget | undefined,
+    stage?: FitmentStage,
   ): SourcingJudgement {
     const fitment = scoreFitment({
       criteria: scored,
       verdicts: result.verdicts,
-      stage: isDefined(subject.profile) ? 'profile' : 'snapshot',
+      stage: stage ?? (isDefined(subject.profile) ? 'profile' : 'snapshot'),
       threshold: getFitmentThreshold(),
     });
     const criterionVerdicts: CriterionVerdict[] = userCriteria.map(

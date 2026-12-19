@@ -19,6 +19,11 @@ import {
   waitForChromeExtensions,
 } from 'src/engine/core-modules/computer/drivers/utils/ensure-chrome-extension-policy.util';
 import { getOrCreateComputerSandbox } from 'src/engine/core-modules/computer/drivers/utils/get-or-create-computer-sandbox.util';
+import {
+  loadUnpackedChromeExtension,
+  UNPACKED_CHROME_EXTENSION_DIR,
+  uploadChromeExtensionZip,
+} from 'src/engine/core-modules/computer/drivers/utils/load-unpacked-chrome-extension.util';
 import { prepareComputerDesktop } from 'src/engine/core-modules/computer/drivers/utils/prepare-computer-desktop.util';
 import {
   isLauncherWindowActive,
@@ -33,6 +38,9 @@ export type E2BComputerDriverOptions = {
   timeoutMs: number;
   idleTimeoutMs: number;
   chromeExtensionIds?: string[];
+  // Local path or http(s) URL to a built extension zip; when set, it is loaded
+  // unpacked (developer mode) instead of force-installing from the Web Store.
+  chromeExtensionZipPath?: string;
   template?: string;
 };
 
@@ -153,7 +161,10 @@ export class E2BComputerDriver implements ComputerDriver {
           )
           .catch(() => undefined);
 
-        const extensionIds = this.options.chromeExtensionIds ?? [];
+        const extensionZipPath = this.options.chromeExtensionZipPath;
+        const extensionIds = extensionZipPath
+          ? []
+          : (this.options.chromeExtensionIds ?? []);
 
         // The policy is only read when Chrome starts, so write it before the
         // first launch. A desktop reused from an older build may already have
@@ -191,12 +202,42 @@ export class E2BComputerDriver implements ComputerDriver {
 
         await this.waitForCdp(sandbox);
 
-        if (extensionIds.length > 0) {
-          await waitForChromeExtensions(
+        if (extensionZipPath) {
+          const unpackedReady = await sandbox.commands
+            .run(
+              `test -f ${UNPACKED_CHROME_EXTENSION_DIR}/manifest.json && echo ready`,
+              { timeoutMs: 10_000 },
+            )
+            .then((execution) => (execution.stdout ?? '').includes('ready'))
+            .catch(() => false);
+
+          if (!unpackedReady) {
+            await uploadChromeExtensionZip(sandbox, extensionZipPath).catch(
+              (error: unknown) =>
+                this.logger.warn(
+                  `Could not upload Chrome extension zip: ${error instanceof Error ? error.message : String(error)}`,
+                ),
+            );
+          }
+
+          const loadedId = await loadUnpackedChromeExtension(
             sandbox,
-            extensionIds,
             CHROME_CDP_PORT,
           );
+
+          if (loadedId) {
+            await waitForChromeExtensions(sandbox, [loadedId], CHROME_CDP_PORT);
+          } else {
+            this.logger.warn(
+              'Could not load the unpacked Chrome extension over CDP',
+            );
+          }
+
+          if (launchedChrome) {
+            await sandbox.wait(4_000);
+          }
+        } else if (extensionIds.length > 0) {
+          await waitForChromeExtensions(sandbox, extensionIds, CHROME_CDP_PORT);
 
           // On first install the extension opens its own bootstrap tabs a few
           // seconds after its service worker appears. Let them settle so they

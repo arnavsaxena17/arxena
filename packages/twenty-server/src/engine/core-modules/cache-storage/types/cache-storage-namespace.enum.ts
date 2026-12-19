@@ -26,5 +26,6 @@ export enum CacheStorageNamespace {
   EngineNaukriMfa = 'engine:naukri-mfa',
   EngineClientLane = 'engine:client-lane',
   EngineWhatsappIntake = 'engine:whatsapp-intake',
+  EngineSubagentRuns = 'engine:subagent-runs',
   IntegrationTests = 'integration-tests',
 }

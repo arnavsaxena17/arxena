@@ -2,6 +2,12 @@ import { toFitmentPercent } from 'twenty-shared/arx';
 
 import { type FilterFieldSpec } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-contract';
 import {
+  FITMENT_OUTCOME_KEY,
+  FITMENT_REASON_KEY,
+  FITMENT_SCORE_KEY,
+  FITMENT_STAGE_KEY,
+} from 'src/engine/core-modules/judge/fitment-keys.util';
+import {
   describeFitment,
   scoreFitment,
   toFitmentVerdict,
@@ -10,9 +16,12 @@ import {
   type FitmentStage,
 } from 'src/engine/core-modules/judge/fitment-score.util';
 
-export const FITMENT_SCORE_KEY = 'fitmentScore';
-export const FITMENT_OUTCOME_KEY = 'fitmentOutcome';
-export const FITMENT_REASON_KEY = 'fitmentReason';
+export {
+  FITMENT_OUTCOME_KEY,
+  FITMENT_REASON_KEY,
+  FITMENT_SCORE_KEY,
+  FITMENT_STAGE_KEY,
+} from 'src/engine/core-modules/judge/fitment-keys.util';
 // Optional model field: a line naming the evidence. Not a column.
 export const FITMENT_EVIDENCE_KEY = 'evidence';
 
@@ -158,6 +167,7 @@ export const computeFitmentColumns = ({
       [FITMENT_SCORE_KEY]: toFitmentPercent(result.score),
       [FITMENT_REASON_KEY]:
         evidence === '' ? description : `${description}. ${evidence}`,
+      [FITMENT_STAGE_KEY]: setup.stage,
     },
   };
 };

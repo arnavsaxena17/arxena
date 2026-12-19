@@ -30,13 +30,20 @@ describe('ensureChromeExtensionPolicy', () => {
     expect(command).toContain('/etc/opt/chrome/policies/managed/arxena.json');
   });
 
-  it('does nothing when no extension ids are configured', async () => {
-    const run = jest.fn();
+  it('clears the policy when no extension ids are configured', async () => {
+    const run = jest.fn().mockResolvedValue({ exitCode: 0, stdout: '' });
     const sandbox = buildSandbox(run);
 
     await ensureChromeExtensionPolicy(sandbox, []);
 
-    expect(run).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+    const command = run.mock.calls[0][0] as string;
+    const encodedPolicy = command.match(/echo (\S+) \| base64 -d/)?.[1];
+    const policy = JSON.parse(
+      Buffer.from(encodedPolicy ?? '', 'base64').toString('utf8'),
+    );
+
+    expect(policy).toEqual({});
   });
 });
 

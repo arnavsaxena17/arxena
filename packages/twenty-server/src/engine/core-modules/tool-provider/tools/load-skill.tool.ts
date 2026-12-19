@@ -1,5 +1,8 @@
 import { selectSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/select-skill-sections.util';
-import { resolveSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
+import {
+  isSubagentOnlySkill,
+  resolveSkillSections,
+} from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 import { z } from 'zod';
 
 import { type FlatSkill } from 'src/engine/metadata-modules/flat-skill/types/flat-skill.type';
@@ -63,6 +66,24 @@ export const createLinkedinChannelSkillNote = (
   };
 };
 
+// The main agent sees only loadable skills, but a user can still name a
+// subagent-only one ("check the sourcing naukri skill"). Say where it runs so
+// the model delegates instead of retrying load_skills.
+const buildSubagentOnlyNote = (
+  requestedNames: string[],
+  loadedNames: string[],
+): string => {
+  const subagentOnlyNames = requestedNames.filter(
+    (name) => !loadedNames.includes(name) && isSubagentOnlySkill(name),
+  );
+
+  if (subagentOnlyNames.length === 0) {
+    return '';
+  }
+
+  return ` ${subagentOnlyNames.join(', ')} only loads inside a subagent: call \`run_subagent\` (pass \`skillSections\` to pick sections) instead of load_skills.`;
+};
+
 export const createLoadSkillTool = (
   loadSkills: LoadSkillFunction,
   listAvailableSkillNames: ListAvailableSkillNamesFunction,
@@ -86,7 +107,9 @@ export const createLoadSkillTool = (
 
       return {
         skills: [],
-        message: `No skills found with names: ${skillNames.join(', ')}. ${availableMessage}`,
+        message:
+          `No skills found with names: ${skillNames.join(', ')}. ${availableMessage}` +
+          buildSubagentOnlyNote(skillNames, []),
       };
     }
 
@@ -124,7 +147,11 @@ export const createLoadSkillTool = (
         `Loaded ${skills.map((skill) => skill.label).join(', ')}.` +
         (unknownSections.length > 0
           ? ` Unknown sections: ${unknownSections.join(', ')}.`
-          : ''),
+          : '') +
+        buildSubagentOnlyNote(
+          skillNames,
+          skills.map((skill) => skill.name),
+        ),
     };
   },
 });

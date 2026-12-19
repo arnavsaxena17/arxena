@@ -59,7 +59,13 @@ const SKILL_TOKEN_BUDGETS: Record<string, number> = {
   // the four-block shape, NOT, and per-source operator syntax) and the matching
   // Resdex notes in sourcing-naukri; offset by folding the duplicate "Naukri
   // first" paragraph into the preference line.
-  sourcing: 21_700,
+  // Raised to 22_000 for the Resdex navigation notes (wait for /v3/search,
+  // new-tab handling, regex-only eval, location chip check, skip MFA when
+  // logged in, skip expand_job_title_keywords for industry queries, ledger
+  // count note). Raised to 22_100 for the ARX::GET_STORAGE extension bridge
+  // note in sourcing-naukri. Raised to 22_300 for the want: 160 paging note
+  // and the Naukri snapshot -> profile re-score loop.
+  sourcing: 22_300,
   outreach: 4_700,
   'workflow-building': 4_500,
   'ai-filter-enrich': 3_200,
@@ -68,7 +74,10 @@ const SKILL_TOKEN_BUDGETS: Record<string, number> = {
   'data-manipulation': 3_000,
   'org-structure-insights': 3_000,
   'code-interpreter': 2_000,
-  computer: 1_200,
+  // Raised to 1_600 for the ARX::GET_STORAGE page-to-extension bridge section.
+  // Raised for the sandbox-cannot-reach-localhost, silent-bridge and
+  // no-resubmit notes; the skill is inlined whenever the computer tool is.
+  computer: 1_750,
   setup: 800,
   'view-building': 1_500,
   'view-filters-and-sorts': 1_500,

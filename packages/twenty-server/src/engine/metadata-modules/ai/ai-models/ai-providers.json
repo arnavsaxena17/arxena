@@ -178,6 +178,26 @@
         "modalities": ["image", "pdf"]
       },
       {
+        "name": "gpt-6.3-astra",
+        "label": "GPT-6.3 Astra",
+        "modelFamily": "GPT",
+        "inputCostPerMillionTokens": 8,
+        "outputCostPerMillionTokens": 40,
+        "cachedInputCostPerMillionTokens": 0.4,
+        "cacheCreationCostPerMillionTokens": 10,
+        "longContextCost": {
+          "inputCostPerMillionTokens": 16,
+          "outputCostPerMillionTokens": 60,
+          "thresholdTokens": 200000,
+          "cachedInputCostPerMillionTokens": 0.8,
+          "cacheCreationCostPerMillionTokens": 20
+        },
+        "contextWindowTokens": 1050000,
+        "maxOutputTokens": 128000,
+        "modalities": ["image", "pdf", "audio"],
+        "supportsReasoning": true
+      },
+      {
         "name": "gpt-5",
         "label": "GPT-5",
         "modelFamily": "GPT",

@@ -7,6 +7,7 @@ import {
   FITMENT_OUTCOME_KEY,
   FITMENT_REASON_KEY,
   FITMENT_SCORE_KEY,
+  FITMENT_STAGE_KEY,
 } from 'src/engine/core-modules/judge/judge-prompt';
 import { type FitmentCriterion } from 'src/engine/core-modules/judge/fitment-score.util';
 
@@ -89,5 +90,14 @@ describe('judge prompt', () => {
     });
 
     expect(values[FITMENT_OUTCOME_KEY]).toBe('unknown');
+  });
+
+  it('should stamp the stage alongside the score', () => {
+    const { values } = computeFitmentColumns({
+      answers: { isCeo: 'pass', inFintech: 'pass' },
+      setup: { stage: 'profile', criteria, threshold: 0.5 },
+    });
+
+    expect(values[FITMENT_STAGE_KEY]).toBe('profile');
   });
 });

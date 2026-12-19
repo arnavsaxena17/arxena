@@ -14,7 +14,9 @@ const CHARACTERS_PER_TOKEN = 4;
 
 // Rebuilt and re-sent on every turn and step. Measured 4_745 with every standard
 // skill listed and no tool categories; raise it only by cutting elsewhere.
-const SYSTEM_PROMPT_TOKEN_BUDGET = 5_000;
+// Raised to 5_200 for the stop-after-2-failures rule and the subagent
+// resume routing in core.md.
+const SYSTEM_PROMPT_TOKEN_BUDGET = 5_200;
 
 // What load_skills returns when the model names a skill and no sections. Only
 // skills with parts differ from their whole content, which

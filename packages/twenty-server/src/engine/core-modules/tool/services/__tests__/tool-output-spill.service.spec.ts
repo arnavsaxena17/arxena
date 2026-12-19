@@ -110,6 +110,37 @@ describe('ToolOutputSpillService', () => {
     expect(envelope.hint).toContain('never paste');
   });
 
+  it('keeps media files on the envelope when a screenshot output spills', async () => {
+    const files = [
+      {
+        fileId: 'screen-file-1',
+        filename: 'screen-1.png',
+        url: 'http://localhost:3000/file/agent-chat/screen-file-1',
+        mimeType: 'image/png',
+      },
+    ];
+    const output: ToolOutput = {
+      success: true,
+      message: 'Took a screenshot',
+      result: {
+        action: 'screenshot',
+        text: 'x'.repeat(MAX_INLINE_TOOL_OUTPUT_BYTES + 100),
+        files,
+      },
+    };
+
+    const result = await service.spillIfTooLarge(
+      output,
+      { workspaceId: WORKSPACE_ID },
+      { toolName: 'computer' },
+    );
+
+    const envelope = result.result as Record<string, unknown>;
+
+    expect(envelope.spilled).toBe(true);
+    expect(envelope.files).toEqual(files);
+  });
+
   it.each(['extract_json_paths', 'search_output'])(
     'returns %s navigation output under the byte budget unchanged',
     async (toolName) => {

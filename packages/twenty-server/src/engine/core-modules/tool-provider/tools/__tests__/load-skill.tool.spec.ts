@@ -25,6 +25,30 @@ const buildTool = () =>
   );
 
 describe('load_skills', () => {
+  it('should point a subagent-only skill at run_subagent when the main agent cannot load it', async () => {
+    const tool = createLoadSkillTool(
+      async () => [],
+      async () => ['computer'],
+    );
+
+    const result = await tool.execute({
+      skillNames: ['sourcing'],
+      sections: ['naukri'],
+    });
+
+    expect(result.skills).toEqual([]);
+    expect(result.message).toContain('Available skills: computer.');
+    expect(result.message).toContain(
+      'sourcing only loads inside a subagent: call `run_subagent`',
+    );
+  });
+
+  it('should not add the subagent note when the skill loads', async () => {
+    const result = await buildTool().execute({ skillNames: ['sourcing'] });
+
+    expect(result.message).not.toContain('run_subagent');
+  });
+
   it('should load the default sections when no sections are requested', async () => {
     const result = await buildTool().execute({ skillNames: ['search'] });
 

@@ -4,7 +4,7 @@ Settle the brief before the first search, with as few questions as the request a
 
 ### The brief
 
-- **Type** of request (one of the six below) and the **target** count. A role plus an industry and country is `company_list`, not a new type. A company-first run has no row target: its size is the company list, so leave `target` null and confirm the companies instead.
+- **Type** of request (one of the six below) and the **target** count. The target counts qualified, contactable people (pass the judge and have a phone, email or LinkedIn URL), not raw search hits. A role plus an industry and country is `company_list`, not a new type. A company-first run has no row target: its size is the company list, so leave `target` null and confirm the companies instead.
 - **Who or what**, in the user's words, and the **criteria**: must-have (a stated attribute) or nice-to-have ("preferably", "ideally").
 - **Geography** and **exclusions**.
 - **Caps** in USD (fetch, enrichment and run), once. An exhaustive run needs `capsUsd.run`: the total it may spend.

@@ -4,6 +4,8 @@ You have a real desktop with a browser in a sandbox, driven by the `computer` to
 
 The browser comes with the Arxena Chrome extension preinstalled. On first launch the extension opens its own bootstrap tabs (LinkedIn login and the Arxena welcome page); leave them open and work in the tab you opened.
 
+The sandbox is a separate machine on the public internet. It cannot reach the recruiter's own Arxena app or anything on `localhost` / `*.localhost`, so do not open CRM record URLs in it; read CRM data with the CRM tools instead.
+
 The desktop also has the Naukri Launcher preinstalled. Naukri's recruiter portal requires it for employer login: the browser login page only shows "Login with Naukri Launcher". The launcher is a separate window with its own login form. While the launcher window is in front, `read_text` and `eval` read the launcher window, not the browser tab.
 
 ### Naukri login (MFA QR)
@@ -43,9 +45,34 @@ The screen is 1280x800. `click` and `move` take pixels from the top-left of that
 
 For text entry, click the field first so it has focus, then `type`. Use `key` with `['ctrl', 'l']` to focus the address bar, or `['enter']` to submit. Scroll with a negative `amount` to go down.
 
+## Reading extension storage from the page
+
+`eval` runs in the page's main world, so it cannot call `chrome.storage.local` or `chrome.runtime.sendMessage` directly. The Arxena extension content script bridges `window.postMessage` to the background:
+
+1. On a Naukri page, page `eval` posts `{ type: 'ARX::GET_STORAGE', requestId, keys: ['naukri_url_data'] }` with `window.postMessage(msg, window.location.origin)`.
+2. The content script reads only `naukri_url_data` from `chrome.storage.local` and posts `{ type: 'ARX::GET_STORAGE_RESULT', requestId, ok, items, error }` back to the page.
+
+```js
+await new Promise((resolve) => {
+  const requestId = 'req-' + Date.now();
+  const onMessage = (event) => {
+    if (event.source !== window) return;
+    if (event.data?.type !== 'ARX::GET_STORAGE_RESULT' || event.data.requestId !== requestId) return;
+    window.removeEventListener('message', onMessage);
+    resolve(event.data);
+  };
+  window.addEventListener('message', onMessage);
+  window.postMessage({ type: 'ARX::GET_STORAGE', requestId, keys: ['naukri_url_data'] }, window.location.origin);
+});
+```
+
+The page bridge is limited to Naukri hosts and the `naukri_url_data` key; do not request all keys. `items` is the result from `chrome.storage.local.get`; `ok` is false with `error` when the read fails. If `ok` is false with no `error` and no `items`, the extension's background did not answer: retry once, then report it to the user. It cannot be fixed from the page, so do not probe the DOM, `window.chrome` or other tabs for the cause. Return only the fields you need from `eval` — the driver appends the full page text to every `eval` result.
+
 ## The desktop persists
 
 The same desktop stays alive across calls and conversations for the same user, so a login or a filled form survives a context reset. Do not repeat a login on every call, and do not reopen a page you are already on — read the text first to see where you are.
+
+The same goes for searches. If the tab already shows the results of the search the user means (the URL and the result count match), work from that page: do not go back to the search form, refill it and submit it again. Rerun a search only when the user changes the query or asks for a fresh run.
 
 Do not type credentials, card numbers, or one-time codes you were given only for this session unless the user asked you to. If a site asks for a CAPTCHA or a login only the user can complete, stop and ask them.
 
@@ -57,4 +84,4 @@ Flights, fares, and similar live prices change constantly: give the price the pa
 
 ## Sharing screenshots
 
-Share what you are doing as you go, but **never send the same screenshot twice** — one per distinct screen state. If asked to see it again, say you already sent it and describe what it showed.
+Share what you are doing as you go: send a screenshot to the recruiter with `send_whatsapp_file` (`fileId` from the computer result), but **never send the same screenshot twice** — one per distinct screen state. If asked again, say you sent it and describe what it showed.

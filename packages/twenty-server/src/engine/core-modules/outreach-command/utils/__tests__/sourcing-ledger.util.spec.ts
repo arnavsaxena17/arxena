@@ -27,7 +27,7 @@ const row = (
 });
 
 describe('computeSourcingFunnel', () => {
-  it('should count only people who passed on a full profile as qualified', () => {
+  it('should count a pass as qualified only when it is contactable', () => {
     const funnel = computeSourcingFunnel([
       row('a', 'u1', {
         fitmentOutcome: 'pass',
@@ -47,35 +47,7 @@ describe('computeSourcingFunnel', () => {
       withProfile: { brightData: 1, harvest: 1 },
       notScored: 1,
       outcomes: { pass: 3, unknown: 1, fail: 1 },
-      qualified: 1,
-    });
-  });
-
-  it('should take qualified from the judge for the rows it judged', () => {
-    const funnel = computeSourcingFunnel([
-      // Judged on the snapshot: qualified without a profile fetch
-      row('a', 'u1', { judgeOutcome: 'qualified', sourcingStage: 'verified' }),
-      row('b', 'u2', { judgeOutcome: 'to_confirm' }),
-      // The judge's fail wins over an old fitment pass
-      row('c', 'u3', {
-        judgeOutcome: 'fail',
-        fitmentOutcome: 'pass',
-        profile: profile('harvest'),
-        sourcingStage: 'rejected',
-      }),
-      row('d', 'u4', { fitmentOutcome: 'pass', profile: profile('harvest') }),
-    ]);
-
-    expect(funnel).toMatchObject({
       qualified: 2,
-      toConfirm: 1,
-      notScored: 0,
-      judged: { qualified: 1, unknown: 0, to_confirm: 1, fail: 1 },
-      stages: expect.objectContaining({
-        verified: 1,
-        rejected: 1,
-        unstaged: 2,
-      }),
     });
   });
 
@@ -101,6 +73,23 @@ describe('computeSourcingFunnel', () => {
     ]);
 
     expect(funnel.qualified).toBe(1);
+  });
+
+  it('should count a qualified row only when it is contactable', () => {
+    const funnel = computeSourcingFunnel([
+      // A Naukri Resdex snapshot: judged pass, no phone, email or URL
+      row('a', undefined, { fitmentOutcome: 'pass' }),
+      row('b', undefined, {
+        fitmentOutcome: 'pass',
+        phoneNumber: '+919876543210',
+      }),
+      row('c', undefined, {
+        fitmentOutcome: 'pass',
+        email: 'asha@example.com',
+      }),
+    ]);
+
+    expect(funnel.qualified).toBe(2);
   });
 });
 

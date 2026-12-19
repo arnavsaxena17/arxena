@@ -136,6 +136,8 @@ import {
   AiExceptionCode,
 } from 'src/engine/metadata-modules/ai/ai.exception';
 import { SkillService } from 'src/engine/metadata-modules/skill/skill.service';
+import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/subagent-run-store.service';
+import { isSubagentOnlySkill } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 
 const CLIENT_AGENT_TOOL_NAME_SET = new Set<string>(CLIENT_AGENT_TOOL_NAMES);
 
@@ -183,6 +185,7 @@ export class ChatExecutionService {
     private readonly fileService: FileService,
     private readonly twentyConfigService: TwentyConfigService,
     private readonly projectThreadContextService: ProjectThreadContextService,
+    private readonly subagentRunStoreService: SubagentRunStoreService,
   ) {}
 
   async streamChat({
@@ -340,7 +343,10 @@ export class ChatExecutionService {
       `[AI_CHAT] catalogs tools=${toolCatalog.length} skills=${skillCatalog.length} ` +
         `schemas_preloaded=${preloadedToolNameList.length} ` +
         `arxena=${arxenaCount} external_mcp=${externalMcpCount} ` +
-        `skillNames=[${skillCatalog.map((skill) => skill.name).join(', ')}]`,
+        `skillNames=[${skillCatalog
+          .filter((skill) => !isSubagentOnlySkill(skill.name))
+          .map((skill) => skill.name)
+          .join(', ')}]`,
       `toolNames=[${toolCatalog.map((tool) => tool.name).join(', ')}]`,
     );
 
@@ -527,18 +533,35 @@ export class ChatExecutionService {
           // A delegated subagent runs its own tool loop and hands back one answer,
           // so a long narrow job does not spend this conversation's context
           [RUN_SUBAGENT_TOOL_NAME]: createRunSubagentTool({
+            subagentRunStore: this.subagentRunStoreService,
             toolRegistry: this.toolRegistry,
             toolContext,
             skillService: this.skillService,
             aiBillingService: this.aiBillingService,
             nativeToolBinder: this.nativeToolBinder,
-            resolveModel: async (requestedModelId) =>
-              isDefined(requestedModelId)
-                ? this.aiModelRegistryService.resolveModelForAgentInWorkspace(
-                    { modelId: requestedModelId },
-                    workspace.id,
-                  )
-                : registeredModel,
+            resolveModel: async (requestedModelId) => {
+              if (!isDefined(requestedModelId)) {
+                return registeredModel;
+              }
+
+              const isAvailable =
+                await this.aiModelRegistryService.isModelAvailableInWorkspace(
+                  requestedModelId,
+                  workspace.id,
+                );
+
+              if (!isAvailable) {
+                throw new AiException(
+                  `Model ${requestedModelId} is not available in this workspace.`,
+                  AiExceptionCode.AGENT_EXECUTION_FAILED,
+                );
+              }
+
+              return this.aiModelRegistryService.resolveModelForAgentInWorkspace(
+                { modelId: requestedModelId },
+                workspace.id,
+              );
+            },
             getProviderOptions: (model) =>
               getCallLevelProviderOptions({
                 sdkPackage: model.sdkPackage,

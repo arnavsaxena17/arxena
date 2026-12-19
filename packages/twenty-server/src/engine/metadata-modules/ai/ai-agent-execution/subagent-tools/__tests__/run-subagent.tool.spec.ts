@@ -8,6 +8,10 @@ import {
   createRunSubagentTool,
   type RunSubagentInput,
 } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/run-subagent.tool';
+import {
+  type SubagentRun,
+  type SubagentRunStore,
+} from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/subagent-run-store.service';
 
 jest.mock('ai', () => ({
   ...jest.requireActual('ai'),
@@ -52,6 +56,8 @@ const buildTool = ({
   nativeToolBinder = { bind: jest.fn().mockReturnValue({}) },
   resolveModel = jest.fn().mockResolvedValue(buildModel()),
   onToolProgress = jest.fn(),
+  subagentRunStore,
+  threadId,
 }: {
   toolRegistry?: ToolRegistryService;
   skillService?: Pick<
@@ -62,12 +68,15 @@ const buildTool = ({
   nativeToolBinder?: { bind: jest.Mock };
   resolveModel?: jest.Mock;
   onToolProgress?: jest.Mock;
+  subagentRunStore?: SubagentRunStore;
+  threadId?: string;
 } = {}) =>
   createRunSubagentTool({
     toolRegistry,
     toolContext: {
       workspaceId: WORKSPACE_ID,
       userWorkspaceId: USER_WORKSPACE_ID,
+      threadId,
       onToolProgress,
     } as unknown as ToolContext,
     skillService,
@@ -75,6 +84,7 @@ const buildTool = ({
     nativeToolBinder,
     resolveModel,
     getProviderOptions: () => undefined,
+    subagentRunStore,
   });
 
 const execute = (
@@ -100,9 +110,11 @@ describe('run_subagent tool', () => {
 
   it('starts with the sourcing skill and the sourcing tools by default', async () => {
     const getToolsByName = jest.fn().mockResolvedValue({});
-    const findFlatSkillsByNames = jest.fn().mockResolvedValue([
-      { name: 'sourcing', label: 'Sourcing', content: 'FIND PEOPLE RULES' },
-    ]);
+    const findFlatSkillsByNames = jest
+      .fn()
+      .mockResolvedValue([
+        { name: 'sourcing', label: 'Sourcing', content: 'FIND PEOPLE RULES' },
+      ]);
 
     generateText.mockResolvedValue({
       text: 'done',
@@ -121,16 +133,24 @@ describe('run_subagent tool', () => {
     });
 
     expect(findFlatSkillsByNames).toHaveBeenCalledWith(
-      ['sourcing'],
+      ['sourcing', 'computer'],
       WORKSPACE_ID,
     );
-    expect(generateText.mock.calls[0][0].system).toContain(
-      'FIND PEOPLE RULES',
-    );
+    expect(generateText.mock.calls[0][0].system).toContain('FIND PEOPLE RULES');
     expect(getToolsByName).toHaveBeenCalledWith(
-      expect.arrayContaining(['run_sourcing_query', 'fetch_profiles', 'computer']),
+      expect.arrayContaining([
+        'run_sourcing_query',
+        'fetch_profiles',
+        'computer',
+        'notify_recruiter',
+        'send_whatsapp_file',
+      ]),
       expect.anything(),
       expect.objectContaining({ spillLargeOutput: true }),
+    );
+    expect(generateText.mock.calls[0][0].system).toContain('notify_recruiter');
+    expect(generateText.mock.calls[0][0].system).toContain(
+      'send_whatsapp_file',
     );
   });
 
@@ -170,7 +190,11 @@ describe('run_subagent tool', () => {
     const tool = buildTool({
       skillService: buildSkillService(
         jest.fn().mockResolvedValue([
-          { name: 'sourcing', label: 'Sourcing', content: 'FIND PEOPLE RULES' },
+          {
+            name: 'sourcing',
+            label: 'Sourcing',
+            content: 'FIND PEOPLE RULES',
+          },
         ]),
       ),
     });
@@ -182,11 +206,13 @@ describe('run_subagent tool', () => {
       skillNames: ['sourcing'],
     });
 
-    const { system, prompt } = generateText.mock.calls[0][0];
+    const { system, messages } = generateText.mock.calls[0][0];
 
     expect(system).toContain('Be terse.');
     expect(system).toContain('FIND PEOPLE RULES');
-    expect(prompt).toBe('Find CTOs at fintechs in India');
+    expect(messages).toEqual([
+      { role: 'user', content: 'Find CTOs at fintechs in India' },
+    ]);
   });
 
   it('adds requested tool names on top of the sourcing tools', async () => {
@@ -225,7 +251,12 @@ describe('run_subagent tool', () => {
       usage: { inputTokens: 10, outputTokens: 5 },
       steps: [
         { toolCalls: [{ toolName: 'execute_tool' }] },
-        { toolCalls: [{ toolName: 'execute_tool' }, { toolName: 'learn_tools' }] },
+        {
+          toolCalls: [
+            { toolName: 'execute_tool' },
+            { toolName: 'learn_tools' },
+          ],
+        },
       ],
     });
 
@@ -245,21 +276,54 @@ describe('run_subagent tool', () => {
     });
   });
 
-  it('inherits the parent model when no modelId is given', async () => {
+  it('defaults to DeepSeek V4.1 Flash via OpenRouter when no modelId is given', async () => {
     generateText.mockResolvedValue({
       text: 'done',
       usage: { inputTokens: 1, outputTokens: 1 },
       steps: [],
     });
 
-    const resolveModel = jest.fn().mockResolvedValue(buildModel('parent/model'));
+    const resolveModel = jest
+      .fn()
+      .mockResolvedValue(
+        buildModel('openrouter/deepseek/deepseek-v4.1-flash-1214'),
+      );
 
     await execute(buildTool({ resolveModel }), {
       name: 'helper',
       task: 'Do it',
     });
 
-    expect(resolveModel).toHaveBeenCalledWith(undefined);
+    expect(resolveModel).toHaveBeenCalledWith(
+      'openrouter/deepseek/deepseek-v4.1-flash-1214',
+    );
+    expect(generateText.mock.calls[0][0].model).toEqual({
+      modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
+    });
+  });
+
+  it('falls back to the parent model when the default model is unavailable', async () => {
+    generateText.mockResolvedValue({
+      text: 'done',
+      usage: { inputTokens: 1, outputTokens: 1 },
+      steps: [],
+    });
+
+    const resolveModel = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('Model not found in registry.'))
+      .mockResolvedValueOnce(buildModel('parent/model'));
+
+    await execute(buildTool({ resolveModel }), {
+      name: 'helper',
+      task: 'Do it',
+    });
+
+    expect(resolveModel).toHaveBeenNthCalledWith(
+      1,
+      'openrouter/deepseek/deepseek-v4.1-flash-1214',
+    );
+    expect(resolveModel).toHaveBeenNthCalledWith(2, undefined);
     expect(generateText.mock.calls[0][0].model).toEqual({
       modelId: 'parent/model',
     });
@@ -318,6 +382,168 @@ describe('run_subagent tool', () => {
       success: false,
       message: 'Subagent "helper" failed',
       error: 'provider exploded',
+    });
+  });
+
+  describe('resumable runs', () => {
+    const THREAD_ID = 'thread-1';
+
+    const buildStore = (storedRun?: SubagentRun) => {
+      const get = jest.fn().mockResolvedValue(storedRun);
+      const save = jest.fn().mockResolvedValue(undefined);
+
+      return { store: { get, save } as SubagentRunStore, get, save };
+    };
+
+    const responseMessages = [
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Found 12, dropped 3 for location' }],
+      },
+    ];
+
+    it('saves a new run and returns its runId', async () => {
+      const { store, save } = buildStore();
+
+      generateText.mockResolvedValue({
+        text: 'Found 12',
+        usage: { inputTokens: 1, outputTokens: 1 },
+        steps: [],
+        response: { messages: responseMessages },
+      });
+
+      const result = (await execute(
+        buildTool({ subagentRunStore: store, threadId: THREAD_ID }),
+        { name: 'naukri-sourcer', task: 'Find ops heads' },
+      )) as { result: { runId: string; resumed: boolean } };
+
+      expect(result.result.runId).toEqual(expect.any(String));
+      expect(result.result.resumed).toBe(false);
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runId: result.result.runId,
+          name: 'naukri-sourcer',
+          workspaceId: WORKSPACE_ID,
+          threadId: THREAD_ID,
+          resumeCount: 0,
+          messages: [
+            { role: 'user', content: 'Find ops heads' },
+            ...responseMessages,
+          ],
+        }),
+      );
+    });
+
+    it('does not return a runId outside a chat thread', async () => {
+      const { store, save } = buildStore();
+
+      generateText.mockResolvedValue({
+        text: 'done',
+        usage: { inputTokens: 1, outputTokens: 1 },
+        steps: [],
+        response: { messages: [] },
+      });
+
+      const result = (await execute(buildTool({ subagentRunStore: store }), {
+        name: 'sourcer',
+        task: 'Find people',
+      })) as { result: { runId?: string } };
+
+      expect(result.result.runId).toBeUndefined();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('resumes a saved run with its own history, prompt and model', async () => {
+      const storedRun: SubagentRun = {
+        runId: 'run-1',
+        name: 'naukri-sourcer',
+        workspaceId: WORKSPACE_ID,
+        threadId: THREAD_ID,
+        modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
+        systemPrompt: 'STORED SYSTEM PROMPT',
+        grantedToolNames: ['computer'],
+        messages: [
+          { role: 'user', content: 'Find ops heads' },
+          {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Found 12, dropped 3' }],
+          },
+        ],
+        resumeCount: 0,
+        createdAt: '2026-12-19T00:00:00.000Z',
+        updatedAt: '2026-12-19T00:00:00.000Z',
+      };
+      const { store, get, save } = buildStore(storedRun);
+      const findFlatSkillsByNames = jest.fn().mockResolvedValue([]);
+      const resolveModel = jest
+        .fn()
+        .mockResolvedValue(buildModel(storedRun.modelId));
+
+      generateText.mockResolvedValue({
+        text: 'The 3 were outside Gujarat',
+        usage: { inputTokens: 1, outputTokens: 1 },
+        steps: [],
+        response: { messages: responseMessages },
+      });
+
+      const result = (await execute(
+        buildTool({
+          subagentRunStore: store,
+          threadId: THREAD_ID,
+          resolveModel,
+          skillService: buildSkillService(findFlatSkillsByNames),
+        }),
+        {
+          name: 'ignored-name',
+          task: 'Why did you drop 3?',
+          resumeRunId: 'run-1',
+        },
+      )) as { success: boolean; result: { runId: string; resumed: boolean } };
+
+      expect(get).toHaveBeenCalledWith({
+        workspaceId: WORKSPACE_ID,
+        threadId: THREAD_ID,
+        runId: 'run-1',
+      });
+      expect(findFlatSkillsByNames).not.toHaveBeenCalled();
+      expect(resolveModel).toHaveBeenCalledWith(storedRun.modelId);
+      expect(generateText).toHaveBeenCalledWith(
+        expect.objectContaining({
+          system: 'STORED SYSTEM PROMPT',
+          messages: [
+            ...storedRun.messages,
+            { role: 'user', content: 'Why did you drop 3?' },
+          ],
+        }),
+      );
+      expect(result.success).toBe(true);
+      expect(result.result).toEqual(
+        expect.objectContaining({
+          runId: 'run-1',
+          resumed: true,
+          name: 'naukri-sourcer',
+        }),
+      );
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runId: 'run-1',
+          resumeCount: 1,
+          createdAt: storedRun.createdAt,
+        }),
+      );
+    });
+
+    it('refuses to resume an unknown or expired run without running anything', async () => {
+      const { store } = buildStore(undefined);
+
+      const result = (await execute(
+        buildTool({ subagentRunStore: store, threadId: THREAD_ID }),
+        { name: 'sourcer', task: 'Why?', resumeRunId: 'gone' },
+      )) as { success: boolean; error: string };
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('expired');
+      expect(generateText).not.toHaveBeenCalled();
     });
   });
 });

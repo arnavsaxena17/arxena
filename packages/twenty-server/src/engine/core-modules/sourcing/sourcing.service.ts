@@ -2,14 +2,16 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { isNonEmptyString } from '@sniptt/guards';
 import { v4 } from 'uuid';
-import { toFitmentPercent } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 
+import { buildFitmentKeys } from 'src/engine/core-modules/judge/fitment-keys.util';
 import {
   SourcingJudgeService,
   buildSnapshotCriteriaFromSpec,
 } from 'src/engine/core-modules/judge/sourcing-judge.service';
 import { type JudgementOutcome } from 'src/engine/core-modules/judge/judge.service';
+import { getFitmentThreshold } from 'src/engine/core-modules/judge/fitment-threshold.util';
+import { ProjectFitmentRubricService } from 'src/engine/core-modules/recruiter-agent/services/project-fitment-rubric.service';
 import {
   type OutreachEntity,
   type OutreachRow,
@@ -114,23 +116,6 @@ const TOP_FAIL_REASONS = 3;
 const isSearchEvent = (event: SourcingLedgerEvent): event is SearchEvent =>
   event.kind === 'search';
 
-// The funnel's own vocabulary (sourcing-ledger.util.ts). A pass is qualified, a
-// fail is out, and an unknown is either still waiting for a profile or needs a
-// person to confirm it.
-const judgeOutcomeOf = (
-  verdict: JudgementOutcome,
-): 'qualified' | 'unknown' | 'to_confirm' | 'fail' => {
-  if (verdict.outcome === 'pass') {
-    return 'qualified';
-  }
-
-  if (verdict.outcome === 'fail') {
-    return 'fail';
-  }
-
-  return verdict.unknownKeys.length > 0 ? 'to_confirm' : 'unknown';
-};
-
 const countVerdicts = (
   rows: OutreachRow[],
   verdicts: Map<string, JudgementOutcome>,
@@ -173,6 +158,8 @@ export class SourcingService {
     serpSource?: SerpSource,
     @Optional()
     webLlmSource?: WebLlmSource,
+    @Optional()
+    private readonly projectFitmentRubricService?: ProjectFitmentRubricService,
   ) {
     this.sources = new Map(
       [
@@ -565,6 +552,27 @@ export class SourcingService {
         ? await this.judgeRows(normalized, uniqueRows, options)
         : new Map<string, JudgementOutcome>();
 
+    // The rubric that scored this search is the one a later CV or conversation
+    // re-score must use, so it is copied onto the project before the ledger
+    // (a 30-day cache) can expire
+    if (isDefined(options.spec) && verdicts.size > 0) {
+      await this.projectFitmentRubricService
+        ?.save({
+          workspaceId,
+          projectId,
+          criteria: buildSnapshotCriteriaFromSpec(
+            options.spec,
+            normalized.entity,
+          ),
+          threshold: getFitmentThreshold(),
+        })
+        .catch((error: unknown) => {
+          this.logger.warn(
+            `Could not save the fitment rubric: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+    }
+
     const stamped = rows.map((row) => this.stampRow(row, crmKeys, verdicts));
     const tab = await this.writeSearchRowsToProjectTabService.write({
       projectId,
@@ -789,14 +797,11 @@ export class SourcingService {
         ...(row.otherFields ?? {}),
         ...(inCrm && { inCrm: true }),
         ...(isDefined(verdict) && {
-          fitmentOutcome: verdict.outcome,
-          fitmentScore: toFitmentPercent(verdict.score),
-          fitmentReason: verdict.reason,
-          fitmentStage: 'snapshot',
-          fitmentScoredAt: new Date().toISOString(),
-          // The funnel reads judgeOutcome for qualified / to_confirm; without
-          // it every judged row counted as unscored
-          judgeOutcome: judgeOutcomeOf(verdict),
+          ...buildFitmentKeys({
+            result: verdict,
+            stage: 'snapshot',
+            reason: verdict.reason,
+          }),
           // A must-have fail leaves the run; the row stays with its reason so
           // includeRejected can show it
           ...(verdict.outcome === 'fail' && {
