@@ -539,6 +539,7 @@ export class ToolRegistryService {
       projectId: context.projectId,
       clientContactId: context.clientContactId,
       lane: context.lane,
+      channel: context.channel,
       locale: context.locale,
       onCodeExecutionUpdate: context.onCodeExecutionUpdate,
       onToolProgress: context.onToolProgress,

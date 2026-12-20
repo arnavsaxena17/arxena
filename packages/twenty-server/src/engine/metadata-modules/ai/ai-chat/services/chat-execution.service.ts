@@ -236,8 +236,7 @@ export class ChatExecutionService {
         : null;
 
     const isClientLane =
-      browsingContext?.type === 'whatsapp' &&
-      browsingContext.lane === 'client';
+      browsingContext?.type === 'whatsapp' && browsingContext.lane === 'client';
     const clientContactId = isClientLane
       ? (browsingContext.clientContactId ??
         (isDefined(threadId)
@@ -284,6 +283,10 @@ export class ChatExecutionService {
       projectId: threadProjectId ?? deskProjectId ?? undefined,
       clientContactId,
       lane: isClientLane ? ('client' as const) : ('recruiter' as const),
+      channel:
+        browsingContext?.type === 'whatsapp'
+          ? ('whatsapp' as const)
+          : ('web' as const),
       locale,
       onCodeExecutionUpdate,
       onToolProgress,

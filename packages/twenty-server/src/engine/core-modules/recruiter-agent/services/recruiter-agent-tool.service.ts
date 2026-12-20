@@ -120,7 +120,9 @@ const readAttachmentTextSchema = z.object({
   fileId: z
     .string()
     .min(1)
-    .describe('The AgentChat fileId from the "[Attached file: ... fileId=...]" line'),
+    .describe(
+      'The AgentChat fileId from the "[Attached file: ... fileId=...]" line',
+    ),
   fileName: z
     .string()
     .optional()
@@ -136,6 +138,12 @@ const focusProjectSchema = z.object({
     .string()
     .uuid()
     .describe('The project to move the conversation to'),
+  handover: z
+    .string()
+    .optional()
+    .describe(
+      "What the project thread needs to carry on, since it does not see this conversation: the recruiter's request in their own words, anything agreed (numbers, must-haves, exclusions, budget), open questions, and the next step you would have taken. Give it whenever work continues on the project; the project thread runs that next step and replies to the recruiter.",
+    ),
 });
 
 const interviewSlotSchema = z.object({
@@ -347,7 +355,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     const tools = {
       focus_project: {
         description:
-          'Desk thread only: move the WhatsApp conversation to one project. Sends "Now on: <project>" to the recruiter; their next messages go to that project\'s thread. Call it once the conversation is about one project, and after creating a project from a new requirement.',
+          'Desk thread only: move the WhatsApp conversation to one project. Sends "Now on: <project>" to the recruiter; their next messages go to that project\'s thread. Call it once the conversation is about one project, and after creating a project from a new requirement. With a handover, the project thread takes over at once and runs the next step itself.',
         inputSchema: focusProjectSchema,
         execute: async (input: z.infer<typeof focusProjectSchema>) => {
           if (!context.userWorkspaceId) {
@@ -359,6 +367,10 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
               workspaceId: context.workspaceId,
               userWorkspaceId: context.userWorkspaceId,
               projectId: input.projectId,
+              // A web turn has no WhatsApp chat to continue, so the project
+              // thread must not start replying on the recruiter's phone
+              handover:
+                context.channel === 'whatsapp' ? input.handover : undefined,
             });
 
             if (!result.project) {
@@ -367,13 +379,16 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             return {
               success: true,
-              message: result.sent
-                ? `Now on ${result.project.label}. The recruiter's next WhatsApp messages go to its thread.`
-                : `Project thread ready for ${result.project.label}, but no WhatsApp message was sent: ${result.reason}`,
+              message: result.handedOver
+                ? `Handed over to ${result.project.label}. Its thread runs the next step from your handover and replies to the recruiter. Stop here: no more tool calls and no reply text in this thread.`
+                : result.sent
+                  ? `Now on ${result.project.label}. The recruiter's next WhatsApp messages go to its thread.`
+                  : `Project thread ready for ${result.project.label}, but no WhatsApp message was sent: ${result.reason}`,
               result: {
                 projectId: result.project.id,
                 threadId: result.threadId,
                 sent: result.sent,
+                handedOver: result.handedOver,
               },
             };
           } catch (error) {
@@ -957,7 +972,9 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             if (input.sendTo === 'candidate') {
               if (!input.candidateId) {
-                return failure('candidateId is required to send to a candidate');
+                return failure(
+                  'candidateId is required to send to a candidate',
+                );
               }
 
               const { turnId } =
@@ -979,7 +996,9 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             if (input.sendTo === 'client') {
               if (!input.clientContactId) {
-                return failure('clientContactId is required to send to a client');
+                return failure(
+                  'clientContactId is required to send to a client',
+                );
               }
 
               const result =
@@ -1104,11 +1123,13 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
         inputSchema: readAttachmentTextSchema,
         execute: async (input: z.infer<typeof readAttachmentTextSchema>) => {
           try {
-            const result = await this.documentSharingService.readAttachmentText({
-              workspaceId: context.workspaceId,
-              fileId: input.fileId,
-              fileName: input.fileName,
-            });
+            const result = await this.documentSharingService.readAttachmentText(
+              {
+                workspaceId: context.workspaceId,
+                fileId: input.fileId,
+                fileName: input.fileName,
+              },
+            );
 
             if (!result) {
               return failure('File not found');
@@ -1154,9 +1175,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
         description:
           "Read a project's client-facing state: shared candidates by decision, the client's requirements, the last client message, and whether the client opted out. Never returns the recruiter pipeline or fitment internals.",
         inputSchema: getClientProjectStateSchema,
-        execute: async (
-          input: z.infer<typeof getClientProjectStateSchema>,
-        ) => {
+        execute: async (input: z.infer<typeof getClientProjectStateSchema>) => {
           try {
             const state =
               await this.clientOutboundService.getClientProjectState({

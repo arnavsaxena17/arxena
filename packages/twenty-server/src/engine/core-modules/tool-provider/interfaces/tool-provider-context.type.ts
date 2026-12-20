@@ -23,6 +23,8 @@ export type ToolProviderContext = {
   // Client lane: the client contact this turn belongs to, from the thread
   clientContactId?: string | null;
   lane?: 'recruiter' | 'client';
+  // Where the turn came from, for tools that message the recruiter's phone
+  channel?: 'whatsapp' | 'web';
   locale?: keyof typeof APP_LOCALES;
   onCodeExecutionUpdate?: CodeExecutionStreamEmitter;
   onToolProgress?: ToolProgressStreamEmitter;

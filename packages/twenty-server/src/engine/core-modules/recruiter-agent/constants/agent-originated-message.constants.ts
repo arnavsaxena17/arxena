@@ -4,10 +4,12 @@
 // message runs in a stream job that has no delivery attached.
 export const CANDIDATE_NEWS_PREFIX = 'Candidate update:';
 export const SCHEDULED_TASK_PREFIX = 'Scheduled task:';
+export const PROJECT_HANDOVER_PREFIX = 'Handover from desk:';
 
 const AGENT_ORIGINATED_PREFIXES = [
   CANDIDATE_NEWS_PREFIX,
   SCHEDULED_TASK_PREFIX,
+  PROJECT_HANDOVER_PREFIX,
 ];
 
 export const isAgentOriginatedMessage = (text: string): boolean =>

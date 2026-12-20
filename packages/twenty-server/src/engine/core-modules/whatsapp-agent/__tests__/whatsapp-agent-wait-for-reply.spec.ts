@@ -219,4 +219,74 @@ describe('WhatsappAgentService.waitForReply', () => {
     expect(outcome.text).toContain('Start a candidate chat with Rohit Ner.');
     expect(outcome.text).toContain('1) Approve');
   });
+
+  // After focus_project hands the desk conversation to a project thread, the
+  // desk turn ends with no text. Without this outcome the poller waited out
+  // the timeout and sent "Still working on this" for a turn that was over.
+  it('returns handed_over when the desk turn ended after a handover', async () => {
+    const service = buildService(
+      queryFor({
+        activeStreamId: null,
+        pendingToolCallId: null,
+        parts: [
+          {
+            type: 'tool-focus_project',
+            textContent: null,
+            toolOutput: {
+              success: true,
+              result: { projectId: 'project-1', handedOver: true },
+            },
+          },
+        ],
+      }),
+    );
+
+    const outcome = await runPoller(service);
+
+    expect(outcome).toEqual({ kind: 'handed_over' });
+  });
+
+  it('returns handed_over when focus_project ran through execute_tool', async () => {
+    const service = buildService(
+      queryFor({
+        activeStreamId: null,
+        pendingToolCallId: null,
+        parts: [
+          {
+            type: 'tool-execute_tool',
+            textContent: null,
+            toolOutput: {
+              success: true,
+              result: { projectId: 'project-1', handedOver: true },
+            },
+          },
+        ],
+      }),
+    );
+
+    const outcome = await runPoller(service);
+
+    expect(outcome).toEqual({ kind: 'handed_over' });
+  });
+
+  it('still returns the text when the desk turn wrote a line after a handover', async () => {
+    const service = buildService(
+      queryFor({
+        activeStreamId: null,
+        pendingToolCallId: null,
+        parts: [
+          {
+            type: 'tool-focus_project',
+            textContent: null,
+            toolOutput: { success: true, result: { handedOver: true } },
+          },
+          { type: 'text', textContent: 'Moved to Backend Engineer.' },
+        ],
+      }),
+    );
+
+    const outcome = await runPoller(service);
+
+    expect(outcome.kind).toBe('reply');
+  });
 });

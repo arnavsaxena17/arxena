@@ -28,6 +28,8 @@ import {
 } from './agent-message-log.service';
 import { DELIVER_WHATSAPP_TURN_JOB_NAME } from './jobs/deliver-whatsapp-turn-job-name.constant';
 import { type DeliverWhatsappTurnJobData } from './jobs/deliver-whatsapp-turn-job.types';
+import { PROJECT_HANDOVER_TURN_JOB_NAME } from './jobs/project-handover-turn-job-name.constant';
+import { type ProjectHandoverTurnJobData } from './jobs/project-handover-turn-job.types';
 import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
 import {
@@ -91,7 +93,8 @@ export type WhatsappStatusChangeValue = {
 type StoredToolOutput = { result?: { question?: AskQuestionItem } } | null;
 
 // What the poller found: a finished reply, a question the turn parked on, a
-// deliberate pause, or a timeout
+// deliberate pause, a desk turn that handed over to a project thread, or a
+// timeout
 type ReplyOutcome =
   | { kind: 'reply'; text: string; files: WhatsappReplyFile[] }
   // text is the rendered question, ready to send as plain text
@@ -105,9 +108,16 @@ type ReplyOutcome =
       text: string | null;
       files: WhatsappReplyFile[];
     }
+  // The turn ended silently after focus_project handed the conversation to a
+  // project thread, which sends its own reply
+  | { kind: 'handed_over' }
   | { kind: 'timeout' };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const isHandedOverOutput = (toolOutput: unknown): boolean =>
+  (toolOutput as { result?: { handedOver?: unknown } } | null)?.result
+    ?.handedOver === true;
 
 @Injectable()
 export class WhatsappAgentService {
@@ -644,6 +654,10 @@ export class WhatsappAgentService {
       return;
     }
 
+    if (reply.kind === 'handed_over') {
+      return;
+    }
+
     if (reply.kind === 'timeout') {
       // The turn is still running. Hand it to the delivery job instead of
       // dropping it: the recruiter gets an acknowledgement now and the real
@@ -817,6 +831,10 @@ export class WhatsappAgentService {
       since,
       timeoutMs: remainingMs,
     });
+
+    if (reply.kind === 'handed_over') {
+      return { delivered: false };
+    }
 
     if (reply.kind === 'timeout') {
       // The turn outlived even the delivery window. Say so once, so the
@@ -1098,7 +1116,11 @@ export class WhatsappAgentService {
     // A question or proposal is the reply: the turn parked on ask_question or
     // a proposed call, and the recruiter has to see the options to answer.
     // Only a wait (resume job owns it) or a timeout leaves nothing to send.
-    if (reply.kind !== 'reply' && reply.kind !== 'question' && reply.kind !== 'proposal') {
+    if (
+      reply.kind !== 'reply' &&
+      reply.kind !== 'question' &&
+      reply.kind !== 'proposal'
+    ) {
       return { delivered: false };
     }
 
@@ -1133,12 +1155,15 @@ export class WhatsappAgentService {
     workspaceId,
     userWorkspaceId,
     projectId,
+    handover,
   }: {
     workspaceId: string;
     userWorkspaceId: string;
     projectId: string;
+    handover?: string | null;
   }): Promise<{
     sent: boolean;
+    handedOver: boolean;
     project: ProjectSummary | null;
     threadId: string | null;
     reason?: string;
@@ -1151,6 +1176,7 @@ export class WhatsappAgentService {
     if (!userWorkspace || !workspace) {
       return {
         sent: false,
+        handedOver: false,
         project: null,
         threadId: null,
         reason: 'Recruiter not found',
@@ -1167,6 +1193,7 @@ export class WhatsappAgentService {
     if (!route.project) {
       return {
         sent: false,
+        handedOver: false,
         project: null,
         threadId: null,
         reason: 'Project not found',
@@ -1179,6 +1206,7 @@ export class WhatsappAgentService {
     if (!boundPhone) {
       return {
         sent: false,
+        handedOver: false,
         project: route.project,
         threadId: route.threadId,
         reason:
@@ -1206,8 +1234,28 @@ export class WhatsappAgentService {
       useProjectReply: false,
     });
 
+    // Only on a delivered handover: the project thread's reply goes to the
+    // recruiter's WhatsApp, and the desk turn stops once this returns
+    const trimmedHandover = handover?.trim() ?? '';
+    const handedOver = sent && trimmedHandover.length > 0;
+
+    if (handedOver) {
+      await this.messageQueueService.add<ProjectHandoverTurnJobData>(
+        PROJECT_HANDOVER_TURN_JOB_NAME,
+        {
+          workspaceId,
+          userWorkspaceId,
+          threadId: route.threadId,
+          handover: trimmedHandover,
+          simulation: isChatSimulationEnabled(),
+          phone: getChatSimulationPhone(),
+        },
+      );
+    }
+
     return {
       sent,
+      handedOver,
       project: route.project,
       threadId: route.threadId,
       ...(sent
@@ -1707,6 +1755,19 @@ export class WhatsappAgentService {
         return { kind: 'reply', text: text ?? '', files };
       }
 
+      // Without this the chat would sit on a textless turn until the timeout
+      // and then send "Still working on this" for a turn that is over
+      if (
+        streamDone &&
+        parts.some(
+          (part) =>
+            part.type.startsWith('tool-') &&
+            isHandedOverOutput(part.toolOutput),
+        )
+      ) {
+        return { kind: 'handed_over' };
+      }
+
       // The turn paused on a wait. If the model wrote a line alongside the
       // call, that is the acknowledgement; otherwise the chat stays silent
       // until the resume job sends the real reply.
@@ -1823,13 +1884,12 @@ export class WhatsappAgentService {
         // A reply can be delivered more than once (delivery job + webhook
         // handler). Text is deduped in deliverReply; images need the same
         // guard or the recruiter gets the same screenshot several times.
-        const duplicate = await this.agentMessageLogService.hasRecentOutboundText(
-          {
+        const duplicate =
+          await this.agentMessageLogService.hasRecentOutboundText({
             workspaceId,
             threadId,
             text: `[image: ${file.filename}]`,
-          },
-        );
+          });
 
         if (duplicate) {
           continue;

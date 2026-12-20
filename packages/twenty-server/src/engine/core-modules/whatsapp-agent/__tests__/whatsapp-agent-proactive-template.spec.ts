@@ -45,6 +45,9 @@ describe('WhatsappAgentService proactive template fallback', () => {
     const workspaceRepository = {
       findOne: jest.fn().mockResolvedValue({ id: workspaceId }),
     };
+    const messageQueueService = {
+      add: jest.fn().mockResolvedValue(undefined),
+    };
 
     const service = new WhatsappAgentService(
       {} as never,
@@ -56,7 +59,7 @@ describe('WhatsappAgentService proactive template fallback', () => {
       {} as never,
       agentMessageLogService as never,
       whatsappAgentRouterService as never,
-      {} as never,
+      messageQueueService as never,
       userWorkspaceRepository as never,
       workspaceRepository as never,
       {} as never,
@@ -66,13 +69,19 @@ describe('WhatsappAgentService proactive template fallback', () => {
         workspaceId: string;
         userWorkspaceId: string;
         projectId: string;
-      }) => Promise<{ sent: boolean }>;
+        handover?: string | null;
+      }) => Promise<{ sent: boolean; handedOver: boolean }>;
       deliverReply: jest.Mock;
     };
 
     service.deliverReply = jest.fn().mockResolvedValue(undefined);
 
-    return { service, agentMessageLogService, whatsappCloudSenderService };
+    return {
+      service,
+      agentMessageLogService,
+      whatsappCloudSenderService,
+      messageQueueService,
+    };
   };
 
   it('should send the recruiter utility template when the 24h window is closed', async () => {
@@ -141,5 +150,64 @@ describe('WhatsappAgentService proactive template fallback', () => {
     });
 
     expect(result.sent).toBe(false);
+  });
+
+  it('should queue the project thread turn when a handover is given', async () => {
+    const { service, messageQueueService } = buildService({
+      lastInboundAt: new Date(),
+      sendTemplate: jest.fn(),
+    });
+
+    const result = await service.sendProjectFocus({
+      workspaceId,
+      userWorkspaceId,
+      projectId: 'project-1',
+      handover: '  Recruiter wants 5 backend engineers in Pune. ',
+    });
+
+    expect(result.handedOver).toBe(true);
+    expect(messageQueueService.add).toHaveBeenCalledWith(
+      'ProjectHandoverTurnJob',
+      expect.objectContaining({
+        workspaceId,
+        userWorkspaceId,
+        threadId,
+        handover: 'Recruiter wants 5 backend engineers in Pune.',
+      }),
+    );
+  });
+
+  it('should not hand over when the focus message was not sent', async () => {
+    const { service, messageQueueService } = buildService({
+      lastInboundAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+      sendTemplate: jest.fn().mockResolvedValue(null),
+    });
+
+    const result = await service.sendProjectFocus({
+      workspaceId,
+      userWorkspaceId,
+      projectId: 'project-1',
+      handover: 'Recruiter wants 5 backend engineers in Pune.',
+    });
+
+    expect(result.handedOver).toBe(false);
+    expect(messageQueueService.add).not.toHaveBeenCalled();
+  });
+
+  it('should not hand over without a handover', async () => {
+    const { service, messageQueueService } = buildService({
+      lastInboundAt: new Date(),
+      sendTemplate: jest.fn(),
+    });
+
+    const result = await service.sendProjectFocus({
+      workspaceId,
+      userWorkspaceId,
+      projectId: 'project-1',
+      handover: '   ',
+    });
+
+    expect(result.handedOver).toBe(false);
+    expect(messageQueueService.add).not.toHaveBeenCalled();
   });
 });

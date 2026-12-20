@@ -18,6 +18,7 @@ import { WhatsappLeadEntity } from './entities/whatsapp-lead.entity';
 import { WhatsappLeadMessageEntity } from './entities/whatsapp-lead-message.entity';
 import { WhatsappAgentController } from './whatsapp-agent.controller';
 import { DeliverWhatsappTurnJob } from './jobs/deliver-whatsapp-turn.job';
+import { ProjectHandoverTurnJob } from './jobs/project-handover-turn.job';
 import { ResumeWhatsappAgentAutomationJob } from './jobs/resume-whatsapp-agent-automation.job';
 import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
 import { WhatsappAgentAutomationListener } from './whatsapp-agent-automation.listener';
@@ -58,6 +59,7 @@ import { WhatsappLaneIdentityService } from './whatsapp-lane-identity.service';
     WhatsappLaneIdentityService,
     WhatsappPhoneBindingResolver,
     DeliverWhatsappTurnJob,
+    ProjectHandoverTurnJob,
     WhatsappAgentAutomationListener,
     ResumeWhatsappAgentAutomationJob,
   ],
