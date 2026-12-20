@@ -10,6 +10,11 @@ import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/typ
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
+import { readFitmentOutcome } from 'src/engine/core-modules/outreach-command/utils/outreach-selection-enrollment.util';
+import {
+  SOURCING_ENRICH_PASSES_JOB_NAME,
+  type SourcingEnrichPassesJobData,
+} from 'src/engine/core-modules/sourcing/enrich/sourcing-enrich-passes.constants';
 import {
   type OutreachAiColumnFilter,
   type OutreachAiColumnRowResult,
@@ -116,6 +121,9 @@ export class OutreachAiColumnRunService {
     // RecruiterAgentModule is @Global, so this needs no import here
     @Optional()
     private readonly projectFitmentRubricService?: ProjectFitmentRubricService,
+    @Optional()
+    @InjectMessageQueue(MessageQueue.contactEnrichmentQueue)
+    private readonly contactEnrichmentQueueService?: MessageQueueService,
   ) {}
 
   async startSampleLinkedinMessageForSelection({
@@ -679,6 +687,33 @@ export class OutreachAiColumnRunService {
         tab: state.tab,
       });
       const { outcomes } = computeSourcingFunnel(rows);
+      // A row that passes only on a re-score (profile, CV) is saved to the
+      // CRM and enriched like one that passed at search time; rows already
+      // done are skipped by the job
+      const passKeys =
+        state.tab === 'people'
+          ? rows
+              .filter(
+                (row) =>
+                  row.source === 'ephemeral' &&
+                  readFitmentOutcome(row.otherFields ?? {}) === 'pass',
+              )
+              .map((row) => row.id)
+          : [];
+
+      if (passKeys.length > 0) {
+        await this.contactEnrichmentQueueService
+          ?.add<SourcingEnrichPassesJobData>(
+            SOURCING_ENRICH_PASSES_JOB_NAME,
+            {
+              workspaceId: state.workspaceId,
+              projectId: state.projectId,
+              rowKeys: passKeys,
+            },
+            { retryLimit: 1 },
+          )
+          .catch(() => undefined);
+      }
 
       await this.sourcingLedgerService.append(
         state.workspaceId,

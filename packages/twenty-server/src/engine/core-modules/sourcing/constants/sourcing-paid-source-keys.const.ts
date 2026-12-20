@@ -24,7 +24,7 @@ export const SOURCING_COST_PER_RECORD_USD: Readonly<Record<string, number>> = {
 // The most rows one query can return, past which it has to be sliced
 export const SOURCING_MAX_ROWS_PER_QUERY: Readonly<Record<string, number>> = {
   linkedin: 1000,
-  harvest: 2500,
+  harvest: 1000,
   'bright-data': 1100,
   serp: 100,
 };

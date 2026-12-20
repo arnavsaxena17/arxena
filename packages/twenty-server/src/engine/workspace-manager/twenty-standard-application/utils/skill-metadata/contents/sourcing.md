@@ -25,9 +25,11 @@ Look up the project and prior user context. Infer routine choices; ask in one ba
 ## Work and report
 
 - Inside the approved caps the first yes stands; a company list you built is confirmed before `find_people_by_company`.
-- Every search is `run_sourcing_query`: one source, one query, `want` rows. Probe with about 25, read the result's `advice`, then page with its `cursor` and a larger `want` (up to 200; use 160 on a large pool). The result carries counts, the judge's precision and fail reasons, a sample, and `progress.remainingToTarget` — keep paging while it is above 0.
+- Every search is `run_sourcing_query`: one source, one query. `want` is rows per page (Naukri is always 160). The server pages for you by the judge: it reads the next page while the last one had at least one pass (or unknown), and stops at the first page with none (`no_pass_on_page`), when the target is met (`target_met`), at 1,000 rows for the query (`row_cap`), when the source runs out (`exhausted`), at the per-call limit (`call_limit`), on the spend cap (`budget`), or with no brief to judge by (`unjudged`, one page).
+- Report from every result: `fetchedTotal` (rows over the whole query), `judgedPassTotal`, `pagesFetched`, `pagesLeft` and `stopReason`, plus `newRows`, `qualifiedNew` and `progress.remainingToTarget`. Never the tab total.
+- Queries are saved on the ledger with their cursor. On `call_limit`, a stale tab or a later session, call again with `resumeQueryId` (the result's `queryId`; `get_sourcing_ledger` lists them) instead of re-running the query. On `no_pass_on_page` or `row_cap`, refine or slice the query instead of resuming it.
 - Follow `advice`: `refine`, `broaden`, `switch_source`, `continue`, `stop`. A `refused` result says how to fix the query and costs nothing.
-- Fetch profiles only for rows a snapshot leaves undecided (`fetch_profiles`), while `remaining` is above 0.
+- Fetch profiles only for rows a snapshot leaves undecided (`fetch_linkedin_profiles`), while `remaining` is above 0.
 - A source that errors or returns nothing: take the next one in Source order. On a rate limit (429, quota) stop that source, note it in the ledger, and switch — never retry in a loop. Track searches, yields and rate limits in `get_sourcing_ledger`; decide from that, not memory.
 - Best effort: stop as soon as the target is met — that many qualified, contactable profiles (pass the judge and have a phone, email or LinkedIn URL). Exhaustive: stop only when the frontier has no unattempted query and every pair is terminal, or the run cap is spent; never stop on a target.
 
@@ -50,7 +52,9 @@ Search results never come back as rows: every search writes the tab and returns 
 
 **Two stores, two jobs.** The **People tab** is the ephemeral list (Redis): every search row lands there unfiltered. The **CRM** (Person + Candidate) is the durable list: only rows that clear the fitment threshold go there.
 
-On Save to CRM, split by entity. **Companies:** `save_companies_to_crm` with `projectId` (omit `companyIds` to save the whole tab). **People:** `save_people_to_crm` with `projectId` (and `rowIds` for chosen rows; by default it saves rows the judge passed or could not judge, never the ones it failed). It creates the Person and the Candidate together, for every source, and keeps each row's source (`resdex_naukri`, `linkedin_search`, …), fields and fitment. Never re-send tab rows through `upload_profiles_to_crm`, `post_candidates` or `create_candidate`. Never save a Person alone (`create_one_person`, `create_many_people`): without a Candidate it has no thread.
+On Save to CRM, split by entity. **Companies:** `save_companies_to_crm` with `projectId` (omit `companyIds` to save the whole tab). **People:** `save_people_to_crm` with `projectId` (and `rowIds` for chosen rows; by default it saves rows the judge passed or could not judge, never the ones it failed). It creates the Person and the Candidate together, for every source, and keeps each row's source (`resdex_naukri`, `linkedin_search`, …), fields and fitment. Never re-send tab rows through `upload_profiles_to_crm` or `create_candidate`. Never save a Person alone (`create_one_person`, `create_many_people`): without a Candidate it has no thread.
+
+**Passes are saved and enriched for you.** Every row the judge passes is queued in the background, while paging goes on: it is saved to the CRM through `save_people_to_crm`'s upload path (deduped, Person + Candidate), then its full profile is fetched — LinkedIn rows from a Unipile pool account (no profile-view notification), Naukri rows by the arx-crx extension in the recruiter's sandbox browser (phone, email and CV land on the same Candidate). A row that passes only on a re-score is queued the same way. Do not call `save_people_to_crm` for passes again; use it for rows the user picks by hand. The ledger's `enrich` events show what was saved, fetched and what is `pending`.
 
 ## Sources
 
@@ -63,21 +67,21 @@ A disabled source is unavailable; skip it. Source order is a preference: use the
 ### Naukri
 
 
-Naukri is the source for mid-senior level roles in India. It has no API tool: you drive the recruiter portal in the sandbox browser with `computer`, then save what you read with `save_naukri_profile`.
+Naukri is the source for mid-senior level roles in India. You log in and open the search (Resdex) or the job's applies list (Hiring) in the sandbox browser with `computer`; then `run_sourcing_query` with `source: "naukri"` and `variant: "resdex"` or `"hiring"` reads it page by page.
 
 **Prefer Naukri for Indian mid and small companies.** Their profiles carry phone numbers and CVs, so they can be reached directly and read in full. Naukri is the primary source; Bright Data is a supplement.
 
-**Track your searches and rate limits.** Record the brief and any rate limit in `get_sourcing_ledger` so the next step is decided from data, not memory. `save_naukri_profile` appends one search event per page it saves (rows read, new, judged); searches you only looked at are not recorded, so put their counts in `briefText`.
+**Track your searches and rate limits.** Record the brief and any rate limit in `get_sourcing_ledger` so the next step is decided from data, not memory. Every page `run_sourcing_query` reads is a search event with its cursor; searches you only looked at are not recorded, so put their counts in `briefText`. When the brief uses Resdex, ask how many full profiles may be opened and record `naukriProfileCredits` (default 50): each opened Resdex profile costs a Naukri credit.
 
-**Page size is 160 — always.** Resdex and Hiring Naukri both show 40 results per page by default. 160 is the maximum and reaches the pool in a quarter of the page turns. Never page through at 40: on Resdex, `save_naukri_profile` with `fromOpenSearch` sets it for you and stops if it cannot; on Hiring, set it with the `Show` dropdown before the first Excel download.
+**Page size is 160 — always.** Resdex and Hiring Naukri both show 40 results per page by default. 160 is the maximum and reaches the pool in a quarter of the page turns. `run_sourcing_query` sets 160 itself, checks it on every page (a relogin resets it) and refuses to page at 40.
 
-**Saving an open Resdex search** (the user says "save the results on this page", "save this search", "save N pages"):
+**Reading an open search** (the user says "save the results on this page", "save this search", "save N pages"):
 
-1. `get_sourcing_ledger` with a `brief` (role, location, experience band, must-haves, `projectId`) so the judge has a spec. Without one the rows are saved unjudged and the result says `judgeSkipped`.
-2. `save_naukri_profile` with `projectId`, `dataSource: "resdex_naukri"` and `fromOpenSearch`: `{ pages: 1 }` for "this page", a number for "N pages", `"all"` for the whole search. It sets 160 per page, loads each page in the computer browser, saves the raw listing rows to the People tab, judges them at the snapshot stage and records each page in the ledger. Pass `tabUrlContains` (for example the tab's `sid`) only when the result says several Resdex tabs are open and the wrong one was read.
-3. Report `pagesFetched`, `newRows`, `judged` and `qualifiedNew`, and what is left (`nextPage` of `totalResumes`). To continue, call again with `fromOpenSearch: { startPage: <nextPage>, pages: ... }`.
+1. `get_sourcing_ledger` with a `brief` (role, location, experience band, must-haves, `projectId`, and `naukriProfileCredits` for Resdex) so the judge has a spec. Without one the result says `unjudged` and only one page is read.
+2. `run_sourcing_query` with `source: "naukri"`, `entity: "people"`, `variant: "resdex"` (the open Resdex search) or `"hiring"` (the open applies list). Pass `query.url` (the tab URL or its `sid`) only when several Naukri tabs are open and the wrong one was read.
+3. Report `fetchedTotal`, `judgedPassTotal`, `pagesFetched`, `pagesLeft` and `stopReason`. To continue, `resumeQueryId`. A logged-out result means log in again (MFA QR), reopen the search, then resume.
 
-Do not read rows off the page with `eval`, do not pass page-scraped fields as `profiles`, and do not save Resdex rows with `create_candidate`, `post_candidates` or `upload_profiles_to_crm`; the CRM step is `save_people_to_crm`.
+Do not read rows off the page with `eval`, do not pass page-scraped fields as `profiles`, and do not save Naukri rows with `create_candidate` or `upload_profiles_to_crm`.
 
 ### Login
 
@@ -135,11 +139,11 @@ Open `https://resdex.naukri.com/v3` (the advanced search form). The form is a Re
 ### Reading Resdex results
 
 - The result header reads `AI found N profiles for <query>, <min>-<max> yrs` — read `N` from the page text, not from memory. **Return only the regex match from `eval`** (`document.body.innerText.match(/AI found[^\n]+/)`), not the whole page text: the driver appends the full page text to every `eval` result, which spills to a file at ~40 KB.
-- **Save results with `save_naukri_profile` `fromOpenSearch`** (see *Saving an open Resdex search* above). It sets 160 per page and reads the portal's own listing response (`tuples`, `totalResumes`, `sid`) page by page; the rows never pass through you. Do not scrape `.tuple` elements, and do not use the extension's `naukri_url_data`: it appends every listing response from every Naukri tab into one array, so it mixes searches and repeats rows.
+- **Read results with `run_sourcing_query` `source: "naukri"`, `variant: "resdex"`** (see *Reading an open search* above). It sets 160 per page and reads the portal's own listing response (`tuples`, `totalResumes`, `sid`) page by page with real (trusted) clicks; the rows never pass through you. Do not scrape `.tuple` elements, and do not use the extension's `naukri_url_data`: it appends every listing response from every Naukri tab into one array, so it mixes searches and repeats rows.
 - Two tabs running the same search get different `sid`s; the search's identity is `sidGroupId` (and the same `totalResumes`).
 - Pagination: `Page 1 of N` in `.top-filters` / `.bottom-filters`; `Show` sets `resPerPage` (40 default, 160 max). Click the next-page control or change `pageNo` in the URL.
 - A profile preview link is `/v3/preview?tabKey=profile&...&uniqId=...`; the raw object carries `dynamicEncryptedUniqueId` and `jsUserName`.
-- **Listing rows are snapshots, not full profiles.** The listing JSON has no phone, email or CV. Contact details come from opening the profile page (`/v3/preview?...`), which spends credits. Save listing rows with `resdex_naukri` — `save_naukri_profile` judges them at the snapshot stage and stamps `fitmentOutcome`; then list the pass/unknown rows with `read_project_people` (`filter: { fitmentOutcome: { contains: "pass" } }` or `summarize: ["fitmentOutcome"]`), open the profile page only for those, save it with `profile_data_naukri` (merges into the same row), and re-score at `stage: "profile"`.
+- **Listing rows are snapshots, not full profiles.** The listing JSON has no phone, email or CV; they are judged at the snapshot stage. Passes are opened for you (one credit each, up to `naukriProfileCredits`) and their phone, email and CV land on the Candidate. When the cap is reached the ledger's `enrich` note says so: ask the user before raising it. Re-score at `stage: "profile"` once full profiles are in.
 - **Do not get into the reset subuser paths.** That is a dead end. go to resdex.naukri.com or hiring.naukri.com as required
 
 
@@ -155,35 +159,33 @@ Open `https://resdex.naukri.com/v3` (the advanced search form). The form is a Re
 - **Run the tiers in order and report counts per tier.** Start with the most relevant industry (smallest pool), then the adjacent ones. A tier with thousands of profiles is a broad net — read the first pages, score, and only page deeper if the shortlist is short.
 - **Read the count before paging.** `AI found N profiles` is the pool size, not the target: it tells you whether the query is too broad or too narrow. A pool far above the target is normal — page through it, judge snapshots, open passing rows, and count only qualified, contactable profiles.
 - **Add a company-name tier.** Industry keywords match profiles that mention the industry word; many people at the client's peers never write it. Search the known peer companies in the Company field (`employeesInclude`) as an extra tier — it catches the people the keyword query misses.
-- **Page through, don't stop at page 1.** Always change to 160/page, read the count and page until the target is met — that many qualified, contactable profiles (pass the judge and have a phone, email or LinkedIn URL) — or the count is exhausted.
+- **Page through, don't stop at page 1.** `run_sourcing_query` keeps paging while pages yield passes, up to the target or 1,000 rows; a page with no pass means the query has drifted — tighten it or start the next tier rather than resuming it.
 
 ### Hiring Naukri (active applicants)
 
 Open `hiring.naukri.com`, go to the job's applies list. **The applicant rows in the UI do not show email or phone — the Excel download does.** The Excel file for a page of active candidates carries the contact details (email, phone) and the profile link for every row; that is the only place they are visible.
 
-1. Set the page size to **160 per page** before anything else: click the `Show` dropdown (`.show-count-selected`, it reads `40`) and pick `160` (the third option in `.show-count-options`), with a real click. Check the control now reads `160` and the list grew past 40 rows before downloading the Excel. Never download page after page at 40.
-2. Click **Download Excel** for the page. The file lands in the sandbox downloads folder.
-3. Read the Excel (parse it with `computer` `exec` or `code_interpreter`) — take name, email, phone, experience, current company/designation, and the profile link for each row.
-4. Go to the **next page** and repeat: download Excel, read it, next page — until every page of results is downloaded.
-5. For each candidate, open the **full profile** from the link in the Excel row and download the CV from the profile page.
-6. `save_naukri_profile` with `dataSource: "hiring_naukri"` and the raw rows (the Excel/profile objects), so the People tab gets the contact details and CV link.
+1. Open the job's applies list in the sandbox browser.
+2. `run_sourcing_query` with `source: "naukri"`, `variant: "hiring"`. For each page it sets 160 per page, selects all rows, downloads the page's Excel, reads it and writes the rows (with email, phone and the application link) to the People tab, judged at the profile stage.
+3. Columns other than the standard ones are the job's screening questions: each becomes its own `Q: <question>` column on the tab and is evidence for the judge.
+4. Passes get their CV and full profile opened by the extension; Hiring profiles cost no credits.
 
 Do not stop at the first page and do not try to read contact details off the UI — they are not there.
 
 ### Save and score
 
-For an open Resdex search, use `fromOpenSearch` (above). For other portals, `save_naukri_profile` with `projectId`, `dataSource` and `profiles` (the raw array). It runs the same transformer the extension upload uses, so the row lands in the People tab with name, title, company, email, phone, experience, education, skills, notice period and profile links. It dedupes against the tab, judges the rows against the brief (`resdex_naukri`/`rms_naukri` at the snapshot stage, `hiring_naukri`/`profile_data_naukri` at the profile stage), records the search in the ledger, and returns `newRows`, `alreadyOnTab`, `skipped`, `judged`, `qualifiedNew` and a sample.
+Searches go through `run_sourcing_query` (above). `save_naukri_profile` is only for a raw payload you already hold (one `profile_data_naukri` page, `rms_naukri` rows): `projectId`, `dataSource` and `profiles` (the raw array). It runs the Naukri transformer, dedupes, judges (`resdex_naukri`/`rms_naukri` at the snapshot stage, `hiring_naukri`/`profile_data_naukri` at the profile stage) and returns the same result as `run_sourcing_query` (`newRows`, `fetchedTotal`, `judgedPassTotal`, `judged`, `qualifiedNew`, a sample). Its `fromOpenSearch` option is deprecated and runs `run_sourcing_query` for you.
 
 `dataSource` must match the portal: `hiring_naukri` (hiring.naukri.com applies), `resdex_naukri` (resdex listing snapshots), `rms_naukri` (rms.naukri.com), `profile_data_naukri` (one full profile page opened with credits). A payload in the wrong shape transforms to nothing and the tool says so.
 
 ### Rules
 
-- Never call `upload_profiles_to_crm`, `post_candidates` or `create_candidate` to save Naukri rows: `save_naukri_profile` is the write path, it judges the rows, and it keeps the Naukri fields the CRM save would drop.
-- If `save_naukri_profile` returns `judgeSkipped`, record a brief with `get_sourcing_ledger` and re-score the tab; do not report unjudged rows as a shortlist.
-- `hiring_naukri` Excel rows and `profile_data_naukri` full-profile rows arrive at the profile evidence level: `save_naukri_profile` judges them at `stage: "profile"`, never re-fetch them with `fetch_profiles`. `resdex_naukri` listing rows are snapshots: judged at `stage: "snapshot"` first; re-score the pass/unknown rows at `stage: "profile"` after opening the profile page.
-- Report `newRows`, never the tab total. Save to CRM later with `save_people_to_crm` only when the user asks.
-- **The tab is ephemeral; the CRM is the shortlist.** `save_naukri_profile` writes every profile you read to the People tab (Redis), unfiltered. Only rows that clear the fitment threshold and are worth reaching out to go to the CRM via `save_people_to_crm` (Person + Candidate together, source kept). A profile counts toward the target only when it passes the judge and is contactable (phone, email or LinkedIn URL); keep saving and scoring until that count reaches the target or a cap is hit.
-- The extension tools (`resdex_crawl`, `hiring_naukri_crawl`, …) need the recruiter's own browser and socket room; they do not fire in the sandbox. Use `computer` instead.
+- Never call `upload_profiles_to_crm`, `create_candidate` or `create_one_person` to save Naukri rows: the tab write and the background CRM save of passes are the only write paths.
+- If a result says `judgeSkipped` or `unjudged`, record a brief with `get_sourcing_ledger` and re-score the tab; do not report unjudged rows as a shortlist.
+- `hiring_naukri` Excel rows and `profile_data_naukri` full-profile rows arrive at the profile evidence level, never re-fetch them with `fetch_linkedin_profiles`. `resdex_naukri` listing rows are snapshots.
+- Report `newRows` and `judgedPassTotal`, never the tab total.
+- **The tab is ephemeral; the CRM is the shortlist.** Every row read lands on the People tab (Redis), unfiltered; only passes reach the CRM. A profile counts toward the target only when it passes the judge and is contactable (phone, email or LinkedIn URL).
+- The extension tools (`resdex_crawl`, `hiring_naukri_crawl`, …) act in the recruiter's own Chrome, not the sandbox. The sandbox's copy of the extension runs in agent mode: it never uploads on its own and only opens the profiles the server sends it. Never drive it by hand.
 - **Keep the recruiter posted.** Before each major step (search, page, judge, open profile), send one short `notify_recruiter` line. After a key screenshot, send it with `send_whatsapp_file` using the `fileId` from the computer result. Never repeat one.
 
 ## Scoring

@@ -11,14 +11,16 @@ import {
 } from 'src/engine/core-modules/sourcing/sourcing.service';
 import { SourcingQueryRefusedError } from 'src/engine/core-modules/sourcing/sources/sourcing-source.type';
 
-const linkedinItems = Array.from({ length: 5 }, (_, index) => ({
-  id: `member-${index}`,
-  name: `Person ${index}`,
-  headline: `CEO at Company ${index}`,
-  location: 'Mumbai',
-  public_profile_url: `https://www.linkedin.com/in/person-${index}`,
-  current_positions: [{ role: 'CEO', company: `Company ${index}` }],
-}));
+// Five distinct people per page
+const linkedinItems = (page: number) =>
+  Array.from({ length: 5 }, (_, index) => ({
+    id: `member-${page}-${index}`,
+    name: `Person ${page}-${index}`,
+    headline: `CEO at Company ${page}-${index}`,
+    location: 'Mumbai',
+    public_profile_url: `https://www.linkedin.com/in/person-${page}-${index}`,
+    current_positions: [{ role: 'CEO', company: `Company ${page}-${index}` }],
+  }));
 
 const brief: SourcingLedgerEvent = {
   kind: 'brief',
@@ -39,6 +41,16 @@ const brief: SourcingLedgerEvent = {
   },
 };
 
+// Page 1 qualifies 2 new rows, which meets this target: one page per call
+const withTarget = (count: number) =>
+  ({
+    ...brief,
+    target: count,
+    spec: { ...(brief as { spec: object }).spec, target: { count } },
+  }) as SourcingLedgerEvent;
+
+const smallBrief = withTarget(2);
+
 const outcome = (
   value: JudgementOutcome['outcome'],
   failed: string[] = [],
@@ -52,7 +64,16 @@ const outcome = (
   reason: value === 'pass' ? 'CEO' : 'not a CEO',
 });
 
-const buildService = (events: SourcingLedgerEvent[] = [brief]) => {
+const buildService = (
+  events: SourcingLedgerEvent[] = [smallBrief],
+  {
+    passOnPage = (page: number) => page === 1,
+    lastPage = Number.POSITIVE_INFINITY,
+  }: {
+    passOnPage?: (page: number) => boolean;
+    lastPage?: number;
+  } = {},
+) => {
   const ledger = {
     read: jest.fn(async () => [...events]),
     append: jest.fn(
@@ -87,36 +108,47 @@ const buildService = (events: SourcingLedgerEvent[] = [brief]) => {
       async ({ rows }: { rows: OutreachRow[] }) => new Set([rows[4].key]),
     ),
   };
+  let judgedPages = 0;
+  // On a passing page the first 3 rows pass; on any other page none do
   const judgeRows = jest.fn(async ({ rows }: { rows: OutreachRow[] }) => {
+    judgedPages += 1;
+    const passing = passOnPage(judgedPages);
     const results = new Map<string, JudgementOutcome>();
 
     rows.forEach((row, index) =>
       results.set(
         row.key,
-        index < 3 ? outcome('pass') : outcome('fail', ['hard_0_title']),
+        passing && index < 3
+          ? outcome('pass')
+          : outcome('fail', ['hard_0_title']),
       ),
     );
 
     return results;
   });
   const judge = { judgeRows };
-  // A fake LinkedIn source over the real LinkedIn normaliser: page 1 has a
-  // next page, page 2 is the last
+  // A fake LinkedIn source over the real LinkedIn normaliser; pages run
+  // page-2, page-3 … until lastPage
   const fetchPage = jest.fn(
-    async ({ pageToken }: { pageToken?: string | number }) => ({
-      normalized: normalizeToolOutputToTabRows(
-        'search_linkedin_people',
-        { keywords: 'ceo' },
-        {
-          items: linkedinItems,
-          config: { params: { category: 'people', keywords: 'ceo' } },
-        },
-      ) as NormalizedToolOutput,
-      providerTotal: 1805,
-      ...(pageToken === undefined && { nextPageToken: 'page-2' }),
-      costUsd: 0,
-      variant: 'classic',
-    }),
+    async ({ pageToken }: { pageToken?: string | number }) => {
+      const page =
+        pageToken === undefined ? 1 : Number(String(pageToken).slice(5));
+
+      return {
+        normalized: normalizeToolOutputToTabRows(
+          'search_linkedin_people',
+          { keywords: 'ceo' },
+          {
+            items: linkedinItems(page),
+            config: { params: { category: 'people', keywords: 'ceo' } },
+          },
+        ) as NormalizedToolOutput,
+        providerTotal: 1805,
+        ...(page < lastPage && { nextPageToken: `page-${page + 1}` }),
+        costUsd: 0,
+        variant: 'classic',
+      };
+    },
   );
   const source = { key: 'linkedin', fetchPage };
   const rubric = { save: jest.fn(async () => null) };
@@ -178,13 +210,17 @@ describe('SourcingService.runQuery', () => {
     expect(result.qualifiedNew).toBe(2);
     expect(result.precision).toBeCloseTo(0.6);
     expect(result.progress).toEqual({
-      target: 10,
+      target: 2,
       qualified: 2,
-      remainingToTarget: 8,
+      remainingToTarget: 0,
     });
     expect(result.topFailReasons).toEqual(['title: CEO (2 rows)']);
-    // 1,805 matches on a source that returns 1,000: slice the query
-    expect(result.advice).toEqual(expect.objectContaining({ next: 'refine' }));
+    expect(result).toMatchObject({
+      pagesFetched: 1,
+      fetchedTotal: 5,
+      judgedPassTotal: 3,
+      stopReason: 'target_met',
+    });
     expect(JSON.stringify(result)).not.toContain('linkedin.com/in');
   });
 
@@ -239,6 +275,9 @@ describe('SourcingService.runQuery', () => {
       }),
     );
     expect(typeof event.fingerprint).toBe('string');
+    // Saved so the query can be restarted later
+    expect(typeof event.cursor).toBe('string');
+    expect(event.pagesLeft).toBeGreaterThan(0);
   });
 
   it('should not run or spend on a repeat of the same query and page', async () => {
@@ -279,6 +318,9 @@ describe('SourcingService.runQuery', () => {
 
     expect(judge.judgeRows).not.toHaveBeenCalled();
     expect(result.judged).toBeUndefined();
+    // No verdicts to follow: one page, and the result says why
+    expect(result.stopReason).toBe('unjudged');
+    expect(result.pagesFetched).toBe(1);
     expect(result.progress).toEqual({
       target: null,
       qualified: 0,
@@ -302,15 +344,15 @@ describe('SourcingService.runQuery', () => {
       qualifiedNew: 10,
       threadId: 'thread-0',
     };
-    const { service } = buildService([brief, earlierThreadSearch]);
+    const { service } = buildService([smallBrief, earlierThreadSearch]);
 
     const result = await run(service);
 
-    // The target is 10 and this thread has qualified 2, not 12
+    // This thread has qualified 2, not 12
     expect(result.progress).toEqual({
-      target: 10,
+      target: 2,
       qualified: 2,
-      remainingToTarget: 8,
+      remainingToTarget: 0,
     });
   });
 
@@ -328,15 +370,72 @@ describe('SourcingService.runQuery', () => {
     expect(result.variant).toBe('classic');
   });
 
-  it('should page until want rows arrive', async () => {
-    const { service, fetchPage } = buildService();
+  it('should keep paging while a page has a pass and stop on the first page without one', async () => {
+    const { service, fetchPage } = buildService([brief]);
 
-    const result = await run(service, { want: 8 });
+    const result = await run(service);
 
     expect(fetchPage).toHaveBeenCalledTimes(2);
-    expect(result.fetched).toBe(10);
+    expect(result).toMatchObject({
+      pagesFetched: 2,
+      fetchedTotal: 10,
+      judgedPassTotal: 3,
+      stopReason: 'no_pass_on_page',
+    });
+    expect(typeof result.cursor).toBe('string');
+    expect(result.pagesLeft).toBeGreaterThan(0);
+  });
+
+  it('should stop when the source has no next page', async () => {
+    const { service } = buildService([brief], {
+      passOnPage: () => true,
+      lastPage: 2,
+    });
+
+    const result = await run(service);
+
+    expect(result.stopReason).toBe('exhausted');
+    expect(result.pagesFetched).toBe(2);
     expect(result.cursor).toBeUndefined();
-    expect(result.fetchableRemaining).toBe(0);
+  });
+
+  it('should stop at the per-call page limit and hand back a cursor', async () => {
+    const { service } = buildService([withTarget(900)], {
+      passOnPage: () => true,
+    });
+
+    const result = await run(service);
+
+    expect(result.stopReason).toBe('call_limit');
+    expect(typeof result.cursor).toBe('string');
+  });
+
+  it('should resume a saved query by its id', async () => {
+    const { service, fetchPage } = buildService();
+
+    const first = await run(service);
+    const resumed = await service.runQuery({
+      resumeQueryId: first.queryId as string,
+      context: {
+        workspaceId: 'workspace-1',
+        projectId: 'project-1',
+        threadId: 'thread-1',
+      },
+    });
+
+    expect(resumed.error).toBeUndefined();
+    expect(fetchPage.mock.calls[1][0].pageToken).toBe('page-2');
+  });
+
+  it('should explain a resume id it does not know', async () => {
+    const { service } = buildService();
+
+    const result = await service.runQuery({
+      resumeQueryId: 'missing',
+      context: { workspaceId: 'workspace-1', projectId: 'project-1' },
+    });
+
+    expect(result.error).toEqual(expect.stringContaining('missing'));
   });
 
   it('should return a fixable refusal from the source', async () => {

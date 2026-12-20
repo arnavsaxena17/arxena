@@ -8,8 +8,34 @@ import { type SourcingLedgerEvent } from 'src/engine/core-modules/outreach-comma
 
 // Paid sources keep a list 30 days; the ledger that explains it lives as long
 const LEDGER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-// Room for a run's checkpoints next to the brief and the scoring events
-const MAX_EVENTS = 200;
+// Room for a run's checkpoints next to the brief and the scoring events.
+// run_sourcing_query records one search event per page, so the oldest
+// searches are dropped first: a brief or a score must never age out.
+const MAX_EVENTS = 500;
+
+export const trimLedgerEvents = (
+  events: SourcingLedgerEvent[],
+  max: number = MAX_EVENTS,
+): SourcingLedgerEvent[] => {
+  let excess = events.length - max;
+
+  if (excess <= 0) {
+    return events;
+  }
+
+  const kept = events.filter((event) => {
+    if (excess > 0 && event.kind === 'search') {
+      excess -= 1;
+
+      return false;
+    }
+
+    return true;
+  });
+
+  // Only searches are dropped first; past that, the oldest of the rest go
+  return kept.slice(-max);
+};
 
 @Injectable()
 export class SourcingLedgerService {
@@ -71,7 +97,7 @@ export class SourcingLedgerService {
       .catch(() => undefined)
       .then(async () => {
         const events = await this.read(workspaceId, projectId);
-        const updated = [...events, event].slice(-MAX_EVENTS);
+        const updated = trimLedgerEvents([...events, event]);
 
         await this.cache.set(key, updated, LEDGER_TTL_MS);
         await this.backupService?.write(

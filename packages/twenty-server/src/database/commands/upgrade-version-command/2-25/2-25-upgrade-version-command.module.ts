@@ -169,6 +169,7 @@ import { AddCandidateProcessStageFieldsCommand } from 'src/database/commands/upg
 import { ExposeLocalBusinessLogicFunctionsAsToolsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794400000000-expose-local-business-logic-functions-as-tools.command';
 import { DropWhatsappWebMessagingChannelCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794000000000-drop-whatsapp-web-messaging-channel.command';
 import { SyncStandardSkillsRunSourcingQueryCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793900000000-sync-standard-skills-run-sourcing-query.command';
+import { SyncStandardSkillsNaukriSourceJudgePagingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794500000000-sync-standard-skills-naukri-source-judge-paging.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
 import { SyncSearchPeopleForCompanyIcpDescriptionCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000185-sync-search-people-for-company-icp-description.command';
 import { AddCompanyGoogleMapsLinkCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000186-add-company-google-maps-link.command';
@@ -394,6 +395,7 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     StandardSkillSyncService,
     SyncStandardSkillsCommand,
     SyncStandardSkillsRunSourcingQueryCommand,
+    SyncStandardSkillsNaukriSourceJudgePagingCommand,
     SyncCandidateConversationStatusesCommand,
     SyncStandardSkillsHiringFunnelCommand,
     SyncStandardSkillsSaveCompaniesToCrmCommand,

@@ -21,7 +21,6 @@ import {
   GET_CANDIDATE_DETAILS_INPUT_DESCRIPTOR,
   GET_CANDIDATES_BY_JOB_ID_INPUT_DESCRIPTOR,
   LIST_CANDIDATES_FOR_JOB_INPUT_DESCRIPTOR,
-  POST_CANDIDATES_INPUT_DESCRIPTOR,
   PROCESS_AI_FILTERS_INPUT_DESCRIPTOR,
   PROCESS_FILTER_DESCRIPTION_INPUT_DESCRIPTOR,
   REFRESH_TABLE_DATA_INPUT_DESCRIPTOR,
@@ -492,41 +491,6 @@ export const candidateTools: McpTool[] = [
         config.apiToken,
         'candidate-sourcing',
         'upload-profiles-to-crm',
-        body,
-      );
-    },
-  },
-
-  {
-    definition: {
-      name: 'post_candidates',
-      description:
-        'Upload a batch of candidate profiles for processing and saving to a job. Use after fetching from a source; processing is queued and table updates when done.',
-      inputSchema: (() => {
-        const baseSchema = descriptorToInputSchema(
-          POST_CANDIDATES_INPUT_DESCRIPTOR,
-        );
-        return {
-          ...baseSchema,
-          properties: {
-            ...baseSchema.properties,
-            data: {
-              type: 'array',
-              items: { type: 'object' },
-              description:
-                'Array of candidate profile objects (PersonCandidateDraft shape)',
-            },
-          },
-        };
-      })(),
-    },
-    handler: async (args, config) => {
-      const body = args as Record<string, unknown>;
-      return callRestAPI(
-        config.baseUrl,
-        config.apiToken,
-        'candidate-sourcing',
-        'post-candidates',
         body,
       );
     },

@@ -28,7 +28,7 @@ export const ACTION_TOOL_IDS = [
   'read_project_companies',
   'find_people_by_company',
   'run_sourcing_query',
-  'fetch_profiles',
+  'fetch_linkedin_profiles',
   'save_naukri_profile',
   'get_project_costs',
   'get_sourcing_ledger',
@@ -126,8 +126,8 @@ export const ACTION_TOOL_LABELS: Record<ActionToolId, ActionToolLabel> = {
   get_sourcing_ledger: {
     label: i18nLabel(msg`Get Sourcing Ledger`),
   },
-  fetch_profiles: {
-    label: i18nLabel(msg`Fetch Profiles`),
+  fetch_linkedin_profiles: {
+    label: i18nLabel(msg`Fetch LinkedIn Profiles`),
   },
   save_naukri_profile: {
     label: i18nLabel(msg`Save Naukri Profile`),

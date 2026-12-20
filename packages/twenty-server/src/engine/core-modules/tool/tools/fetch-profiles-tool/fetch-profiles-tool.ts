@@ -45,7 +45,7 @@ export const FetchProfilesInputZodSchema = z.object({
 
 @Injectable()
 export class FetchProfilesTool implements Tool {
-  description = `Profile fetch for the whole People tab in one call: takes the LinkedIn URL of each person and stores the full profile (headline, about, experience, education, followers, connections, photo) on the row, in the "profile" column with its source and the parts the source returned. Bright Data Business Search by LinkedIn URL first (about 2 seconds for many profiles in parallel), then the slower Bright Data profile scrape for the people Business Search does not know. People with no LinkedIn URL are searched by name and company in Business Search, then in Google for the ones it misses, and a URL Google finds goes back through Business Search (resolvedLinkedinUrls counts both); Harvest for the ones Bright Data does not return (omit Harvest with sources: ["bright_data"]). Paid per profile, so pass rowLimit and fetch only people who passed or are unknown at the snapshot stage (the default). Takes up to about a minute and is resumable: people who already have a profile are skipped, so when remaining is above 0 call again. People without a LinkedIn URL are counted in skipped.noLinkedinUrl. Afterwards score again with preview_ai_column fitment stage "profile".`;
+  description = `Profile fetch for the whole People tab in one call: takes the LinkedIn URL of each person and stores the full profile (headline, about, experience, education, followers, connections, photo) on the row, in the "profile" column with its source and the parts the source returned. Bright Data Business Search by LinkedIn URL first (about 2 seconds for many profiles in parallel), then the slower Bright Data profile scrape for the people Business Search does not know. People with no LinkedIn URL are searched by name and company in Business Search, then in Google for the ones it misses, and a URL Google finds goes back through Business Search (resolvedLinkedinUrls counts both); Harvest for the ones Bright Data does not return (omit Harvest with sources: ["bright_data"]). Paid per profile, so pass rowLimit and fetch only people who passed or are unknown at the snapshot stage (the default). Takes up to about a minute and is resumable: people who already have a profile are skipped, so when remaining is above 0 call again. People without a LinkedIn URL are counted in skipped.noLinkedinUrl. Naukri rows (resdex_naukri, hiring_naukri, ...) are never fetched here, even with rowIds: they get their full profile from Naukri; they are counted in skipped.naukri. Afterwards score again with preview_ai_column fitment stage "profile".`;
 
   inputSchema = FetchProfilesInputZodSchema;
 
@@ -60,7 +60,7 @@ export class FetchProfilesTool implements Tool {
     if (!parsed.success) {
       return {
         success: false,
-        message: 'Invalid fetch_profiles input',
+        message: 'Invalid fetch_linkedin_profiles input',
         error: parsed.error.message,
       };
     }
@@ -81,7 +81,7 @@ export class FetchProfilesTool implements Tool {
     const emit = (state: 'running' | 'completed' | 'error', message: string) =>
       context.onToolProgress?.({
         progressId,
-        toolName: 'fetch_profiles',
+        toolName: 'fetch_linkedin_profiles',
         state,
         message,
         current: latest.fetched,
@@ -166,7 +166,7 @@ export class FetchProfilesTool implements Tool {
 
       return {
         success: false,
-        message: 'fetch_profiles failed',
+        message: 'fetch_linkedin_profiles failed',
         error: error instanceof Error ? error.message : String(error),
       };
     } finally {

@@ -135,7 +135,7 @@ export type CompanyOutcome = {
     // The full profile, when the source returned one: stored on the row so the
     // profile fetch skips this person
     profile?: RowProfile;
-    // Raw Bright Data person document — same fields written as fetch_profiles
+    // Raw Bright Data person document — same fields written as fetch_linkedin_profiles
     rawProfile?: Record<string, unknown>;
     rungUsed: FindPeopleRung;
     confidence: SourcingConfidence;

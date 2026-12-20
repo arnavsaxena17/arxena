@@ -97,6 +97,9 @@ export type SourcingBrief = {
   sources?: string[];
   // A confidential project neither reads nor writes the workspace cache
   confidential?: boolean;
+  // Resdex full profiles (phone, email, CV) the run may open; each costs a
+  // Naukri credit. Default NAUKRI_PROFILE_CREDITS_DEFAULT.
+  naukriProfileCredits?: number;
   // The typed requirement (hard, soft, exclusions, target, budget) the loop
   // plans, judges and stops against; read it through resolveSourcingSpec
   spec?: SourcingSpecDraft;
@@ -484,6 +487,11 @@ export type SourcingLedgerEvent =
       judged?: { pass: number; unknown: number; fail: number };
       // Judged pass among the rows new to the tab
       qualifiedNew?: number;
+      // The cursor for the page after this one, so the query can be resumed
+      // later by queryId; absent when the query is exhausted or capped
+      cursor?: string;
+      // Provider pages left after this one, when the provider says its total
+      pagesLeft?: number | null;
       // The chat that ran the search. Progress toward a target is counted per
       // thread, so a new chat in a project with earlier rows does not start
       // already at its target. Absent on events written before it.
@@ -520,6 +528,20 @@ export type SourcingLedgerEvent =
       target: number | null;
       qualified: number;
       because: string;
+    }
+  // Passing rows saved to the CRM and their full profiles fetched (or
+  // requested from the sandbox extension). Keys are People-tab row keys.
+  | {
+      kind: 'enrich';
+      at: string;
+      savedToCrm: string[];
+      linkedinFetched: string[];
+      naukriOpened: string[];
+      // Resdex opens spend a credit each, counted when the tab is opened
+      resdexCredits: number;
+      // Waiting for a live sandbox, the credit cap or the CRM save
+      pending: string[];
+      note?: string;
     }
   | {
       kind: 'checkpoint';

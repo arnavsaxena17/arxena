@@ -14,4 +14,7 @@ export const AGENT_CONFIG = {
   // Matches the parent loop: the parent is blocked on the subagent anyway, so
   // the parent's own abortSignal is the real ceiling.
   SUBAGENT_TOOL_LOOP_TIMEOUT_MS: 1_800_000,
+  // The step timer also runs while a step's tools execute, so it must exceed
+  // the longest subagent tool call (run_sourcing_query pages for ~6 minutes)
+  SUBAGENT_STEP_TIMEOUT_MS: 480_000,
 };

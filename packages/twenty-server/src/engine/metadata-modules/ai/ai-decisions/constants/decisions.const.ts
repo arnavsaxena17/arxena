@@ -54,6 +54,12 @@ export const DECISION_MODELS: DecisionModelDefinition[] = [
     supportsImages: false,
   },
   {
+    wireModel: 'google/gemini-decision-2',
+    label: 'Gemini Decision 2',
+    provider: 'Google',
+    supportsImages: true,
+  },
+  {
     wireModel: 'liquid/d1.2',
     label: 'Liquid D1.2',
     provider: 'Liquid',

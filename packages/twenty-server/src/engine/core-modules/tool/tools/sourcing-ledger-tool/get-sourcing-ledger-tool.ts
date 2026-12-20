@@ -174,6 +174,15 @@ const BriefZodSchema = z.object({
     .describe(
       'Client-confidential project: no workspace cache reads or writes',
     ),
+  naukriProfileCredits: z
+    .number()
+    .int()
+    .min(0)
+    .max(1000)
+    .optional()
+    .describe(
+      'Resdex full profiles (phone, email, CV) this run may open for passing rows; each costs a Naukri credit. Default 50. Ask the user when the brief uses Resdex.',
+    ),
 });
 
 export const GetSourcingLedgerInputZodSchema = z.object({
@@ -201,7 +210,7 @@ export const GetSourcingLedgerInputZodSchema = z.object({
     .union([z.string().min(1).max(4000), BriefZodSchema.partial()])
     .optional()
     .describe(
-      'Write the brief once the requirements are settled (before the first search): what was asked, the criteria, the caps, the sources the user picked, the coverage intent and the defaults you chose. Pass an object with these keys: requestType ("population"|"named_role"|"company_list"|"scored_list"|"look_alike"|"expand"), target, who, criteria [{description, mustHave}], geography, exclusions, capsUsd {fetch, enrich, perPair, run}, coverage ("best_effort"|"exhaustive"), universe {kind, count, note}, queries [{source, query, slice, role, entity}], destination, assumptions, persona ("sales"|"exec_search"), targetType ("decision_maker"|"incumbent"|"candidate_pool"), roles string[], ladder {maxRung 1-4}, thresholds {minConfidence, freshnessDays}, sources (keys: internal-index, bright-data, serp, harvest, linkedin, apollo, exa, wikidata, naukri), confidential. A plain string is accepted as the brief text. A later brief is merged over the latest one, so pass only what changed. The final report quotes it.',
+      'Write the brief once the requirements are settled (before the first search): what was asked, the criteria, the caps, the sources the user picked, the coverage intent and the defaults you chose. Pass an object with these keys: requestType ("population"|"named_role"|"company_list"|"scored_list"|"look_alike"|"expand"), target, who, criteria [{description, mustHave}], geography, exclusions, capsUsd {fetch, enrich, perPair, run}, coverage ("best_effort"|"exhaustive"), universe {kind, count, note}, queries [{source, query, slice, role, entity}], destination, assumptions, persona ("sales"|"exec_search"), targetType ("decision_maker"|"incumbent"|"candidate_pool"), roles string[], ladder {maxRung 1-4}, thresholds {minConfidence, freshnessDays}, sources (keys: internal-index, bright-data, serp, harvest, linkedin, apollo, exa, wikidata, naukri), confidential, naukriProfileCredits (Resdex full profiles the run may open, default 50). A plain string is accepted as the brief text. A later brief is merged over the latest one, so pass only what changed. The final report quotes it.',
     ),
   newRun: z
     .boolean()
@@ -248,7 +257,7 @@ export class GetSourcingLedgerTool implements Tool {
       return {
         success: false,
         message:
-          'Invalid get_sourcing_ledger input. Fix only the fields listed in error and call again; the brief is an object (a plain string also works) with keys: requestType, target, who, criteria, geography, exclusions, capsUsd, coverage, universe, queries, destination, assumptions, persona, targetType, roles, ladder, thresholds, sources, confidential. Pass newRun to start a new budget window.',
+          'Invalid get_sourcing_ledger input. Fix only the fields listed in error and call again; the brief is an object (a plain string also works) with keys: requestType, target, who, criteria, geography, exclusions, capsUsd, coverage, universe, queries, destination, assumptions, persona, targetType, roles, ladder, thresholds, sources, confidential, naukriProfileCredits. Pass newRun to start a new budget window.',
         error: parsed.error.message,
       };
     }

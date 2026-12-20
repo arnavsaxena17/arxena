@@ -23,6 +23,8 @@ export type SourcingSourcePageRequest = {
     workspaceMemberId?: string;
     userId?: string;
     projectId: string;
+    // The chat, so a browser-driven source finds the thread's sandbox
+    threadId?: string;
   };
 };
 
@@ -37,6 +39,9 @@ export type SourcingSourcePage = {
   variant?: string;
   // Query parameters the provider ignored, for the agent to fix
   ignoredParameters?: string[];
+  // How much the rows show: a full profile (a Naukri Hiring Excel row) is
+  // judged at the profile stage, where unknown fails. Default snapshot.
+  stage?: 'snapshot' | 'profile';
 };
 
 // One database. Sources only fetch and normalise; dedupe, judging, the tab

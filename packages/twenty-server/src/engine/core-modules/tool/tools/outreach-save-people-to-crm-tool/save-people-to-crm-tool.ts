@@ -13,7 +13,7 @@ import { type Tool } from 'src/engine/core-modules/tool/types/tool.type';
 @Injectable()
 export class SavePeopleToCrmTool implements Tool {
   description = `Save rows from a project's People tab to the CRM as Person + Candidate, linked to the project. This is "Save to CRM" for people, for every data source: Naukri Resdex / Hiring / RMS, LinkedIn searches, Bright Data, spreadsheets, uploads.
-Each Candidate keeps the source its row came from (Candidate.source, e.g. resdex_naukri or linkedin_search), with the row's fields (phone, experience, salary, skills, profile link) and the judge's fitment. Never re-send tab rows through upload_profiles_to_crm, post_candidates or create_candidate.
+Each Candidate keeps the source its row came from (Candidate.source, e.g. resdex_naukri or linkedin_search), with the row's fields (phone, experience, salary, skills, profile link) and the judge's fitment. Never re-send tab rows through upload_profiles_to_crm or create_candidate.
 Selection: rowIds for chosen rows; otherwise every row whose judge outcome is in outcomes (default pass, unknown and unjudged, so rows the judge failed stay on the tab).
 Use it when the user asks for the people in the CRM or a project's candidates, not by default: sourcing results belong on the People tab until then. Saving is queued; the candidates appear on the project within a minute. Returns counts by source and by outcome.`;
 

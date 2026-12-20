@@ -11,6 +11,13 @@
 //   capture_resdex_page  { pageNo, size, tabUrlContains?, outPath }
 //     Loads the Resdex search at `pageNo` / `size` and saves the listing
 //     response (`tuples`, `totalResumes`, …) to `outPath`.
+//   download_hiring_page  { pageNo, tabUrlContains?, outPath, downloadDir }
+//     On the Hiring applies list: goes to `pageNo`, ticks select-all, clicks
+//     Download Excel, waits for the file in `downloadDir` and saves its rows
+//     (header -> cell, plus the row's hiring.naukri.com link) to `outPath`.
+//
+// Every click is Input.dispatchMouseEvent at an element's centre, which the
+// page sees as isTrusted: true. Never element.click() or dispatchEvent.
 export const NAUKRI_SANDBOX_BROWSER_SCRIPT = String.raw`
 import base64, json, random, sys, time, urllib.parse, urllib.request
 
@@ -37,6 +44,72 @@ try:
     targets = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json/list", timeout=5))
 except Exception as error:
     out({"ok": False, "error": "CDP_UNAVAILABLE", "detail": str(error)[:200]})
+
+# seed_extension: log arx-crx in as the workspace member and switch it to agent
+# mode. Runs in the extension's own context (its service worker, or its popup
+# page when the worker is asleep), the only place chrome.storage can be set.
+if mode == "seed_extension":
+    extension_dir = args.get("extensionDir") or "/tmp/arx-extension"
+
+    def rpc(connection, message_id, method, params=None):
+        connection.send(json.dumps({"id": message_id, "method": method, "params": params or {}}))
+        while True:
+            message = json.loads(connection.recv())
+            if message.get("id") == message_id:
+                if "error" in message:
+                    raise RuntimeError(method + ": " + json.dumps(message["error"])[:300])
+                return message.get("result", {})
+
+    try:
+        version = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json/version", timeout=5))
+        browser = websocket.create_connection(version["webSocketDebuggerUrl"], timeout=30, suppress_origin=True)
+        listed = rpc(browser, 1, "Extensions.getExtensions").get("extensions", [])
+    except Exception as error:
+        out({"ok": False, "error": "CDP_UNAVAILABLE", "detail": str(error)[:200]})
+    extension_id = next((item.get("id") for item in listed if item.get("path") == extension_dir), None)
+    if not extension_id:
+        out({"ok": False, "error": "NO_EXTENSION", "detail": "arx-crx is not loaded from " + extension_dir})
+    prefix = "chrome-extension://" + extension_id + "/"
+
+    def extension_target(listing, wanted_id=None):
+        for target in listing:
+            if wanted_id is not None and target.get("id") == wanted_id:
+                return target
+            if wanted_id is None and target.get("type") == "service_worker" and target.get("url", "").startswith(prefix):
+                return target
+        return None
+
+    worker = extension_target(targets)
+    opened = None
+    if worker is None:
+        try:
+            with open(extension_dir + "/manifest.json", encoding="utf-8") as handle:
+                manifest = json.load(handle)
+            page = (manifest.get("action") or {}).get("default_popup") or "manifest.json"
+            opened = rpc(browser, 2, "Target.createTarget", {"url": prefix + page.lstrip("/"), "background": True}).get("targetId")
+            time.sleep(2.0)
+            listing = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json/list", timeout=5))
+            worker = extension_target(listing) or extension_target(listing, opened)
+        except Exception as error:
+            out({"ok": False, "error": "EXTENSION_ASLEEP", "detail": str(error)[:200]})
+    if worker is None or not worker.get("webSocketDebuggerUrl"):
+        out({"ok": False, "error": "EXTENSION_ASLEEP", "detail": "No extension context to write storage from"})
+
+    expression = "chrome.storage.local.set(" + json.dumps(args.get("storage") or {}) + ").then(() => 'ok')"
+    try:
+        context = websocket.create_connection(worker["webSocketDebuggerUrl"], timeout=30, suppress_origin=True)
+        result = rpc(context, 1, "Runtime.evaluate", {"expression": expression, "awaitPromise": True, "returnByValue": True})
+        context.close()
+    except Exception as error:
+        out({"ok": False, "error": "SEED_FAILED", "detail": str(error)[:200]})
+    if opened:
+        try:
+            rpc(browser, 3, "Target.closeTarget", {"targetId": opened})
+        except Exception:
+            pass
+    if result.get("result", {}).get("value") != "ok":
+        out({"ok": False, "error": "SEED_FAILED", "detail": json.dumps(result)[:200]})
+    out({"ok": True, "extensionId": extension_id})
 
 host = HOSTS.get(portal, HOSTS["resdex"])
 tabs = [
@@ -91,6 +164,14 @@ class Cdp:
     def click(self, x, y):
         for event_type in ("mouseMoved", "mousePressed", "mouseReleased"):
             self.send("Input.dispatchMouseEvent", {"type": event_type, "x": x, "y": y, "button": "left", "clickCount": 1})
+        # A person does not click twice in the same few hundred milliseconds
+        time.sleep(0.3 + random.random() * 0.5)
+
+    def key(self, name):
+        codes = {"ArrowDown": 40, "ArrowUp": 38, "Enter": 13}
+        for event_type in ("keyDown", "keyUp"):
+            self.send("Input.dispatchKeyEvent", {"type": event_type, "key": name, "code": name, "windowsVirtualKeyCode": codes.get(name, 0)})
+        time.sleep(0.15)
 
 
 def wait_for_listing(cdp, marker, timeout_seconds, accept=None):
@@ -171,16 +252,15 @@ FIND_OPTION_JS = r"""
   const target = String(size);
   const visible = (element) => { const r = element.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const area = (element) => { const r = element.getBoundingClientRect(); return r.width * r.height; };
-  // A native select near a "Show" label: set it the way a user would
+  // A native select: report it so the caller picks the option with trusted
+  // key presses (a value set from script is isTrusted: false)
   const select = [...document.querySelectorAll('select')].find((element) =>
-    [...element.options].some((option) => option.value === target || option.text.trim() === target));
+    visible(element) && [...element.options].some((option) => option.value === target || option.text.trim() === target));
   if (select) {
-    const option = [...select.options].find((item) => item.value === target || item.text.trim() === target);
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-    setter.call(select, option.value);
-    select.dispatchEvent(new Event('input', { bubbles: true }));
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    return JSON.stringify({ found: true, kind: 'select' });
+    const index = [...select.options].findIndex((item) => item.value === target || item.text.trim() === target);
+    select.scrollIntoView({ block: 'center' });
+    const box = select.getBoundingClientRect();
+    return JSON.stringify({ found: true, kind: 'select', delta: index - select.selectedIndex, x: box.left + box.width / 2, y: box.top + box.height / 2 });
   }
   // Resdex renders the open list as li[role=option] with the size in its title
   const listOption = [...document.querySelectorAll('[role="option"]')].find((element) => visible(element) && (element.getAttribute('title') === target || (element.innerText || '').trim() === target));
@@ -269,6 +349,13 @@ if mode == "set_page_size":
         if option.get("found"):
             if option.get("kind") == "click":
                 cdp.click(option["x"], option["y"])
+            elif option.get("kind") == "select":
+                # Focus the select with a click, then move with arrow keys
+                cdp.click(option["x"], option["y"])
+                key = "ArrowDown" if option.get("delta", 0) > 0 else "ArrowUp"
+                for _ in range(abs(int(option.get("delta", 0)))):
+                    cdp.key(key)
+                cdp.key("Enter")
             method = "dropdown"
             # Resdex reruns the search at the new size under a new sid
             old_sid = sid_of(tab_url)
@@ -328,6 +415,178 @@ if mode == "capture_resdex_page":
     result = summary_of(parsed, target_url)
     result.update({"ok": True, "pageNo": page_number, "url": target_url, "bytes": len(text), "otherTabs": other_tab_urls})
     out(result)
+
+FIND_TEXT_TARGET_JS = r"""
+((pattern, scope) => {
+  // The smallest visible element whose own text matches, inside scope when given
+  const visible = (element) => { const r = element.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const area = (element) => { const r = element.getBoundingClientRect(); return r.width * r.height; };
+  const regex = new RegExp(pattern, 'i');
+  const root = scope ? (document.querySelector(scope) || document) : document;
+  const found = [...root.querySelectorAll('a, button, span, li, div, label')]
+    .filter((element) => visible(element) && element.children.length <= 2 && regex.test((element.innerText || '').trim()))
+    .sort((left, right) => area(left) - area(right))[0];
+  if (!found) return JSON.stringify({ found: false });
+  found.scrollIntoView({ block: 'center' });
+  const r = found.getBoundingClientRect();
+  return JSON.stringify({ found: true, text: (found.innerText || '').trim().slice(0, 40), x: r.left + r.width / 2, y: r.top + r.height / 2 });
+})
+"""
+
+SELECT_ALL_JS = r"""
+(() => {
+  // The header checkbox of the applies list: a visible checkbox labelled
+  // select all, else the first visible checkbox above the first row
+  const visible = (element) => { const r = element.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const boxes = [...document.querySelectorAll('input[type="checkbox"], [role="checkbox"]')];
+  const labelled = boxes.find((box) => /select\s*all/i.test((box.closest('label, div') || box).innerText || '') || /select\s*all/i.test(box.getAttribute('aria-label') || ''));
+  const target = labelled || boxes.find((box) => visible(box) || visible(box.parentElement));
+  if (!target) return JSON.stringify({ found: false });
+  // Hidden native inputs are drawn by a sibling; click what is drawn
+  const drawn = visible(target) ? target : (target.parentElement || target);
+  drawn.scrollIntoView({ block: 'center' });
+  const r = drawn.getBoundingClientRect();
+  const checked = target.checked === true || target.getAttribute('aria-checked') === 'true';
+  return JSON.stringify({ found: true, checked, x: r.left + r.width / 2, y: r.top + r.height / 2 });
+})()
+"""
+
+COUNT_SELECTED_JS = r"""
+(() => {
+  const boxes = [...document.querySelectorAll('input[type="checkbox"], [role="checkbox"]')];
+  const checked = boxes.filter((box) => box.checked === true || box.getAttribute('aria-checked') === 'true').length;
+  const banner = (document.body.innerText.match(/(\d+)\s+(?:candidates?\s+)?selected/i) || [])[1];
+  return JSON.stringify({ checked, banner: banner ? Number(banner) : null });
+})()
+"""
+
+
+def read_rows(path):
+    # Header -> cell text per row, plus the row's hiring.naukri.com hyperlink
+    lower = path.lower()
+    if lower.endswith(".csv"):
+        import csv
+        with open(path, newline="", encoding="utf-8-sig") as handle:
+            return [dict(row) for row in csv.DictReader(handle)]
+    if lower.endswith(".xls"):
+        try:
+            import xlrd
+        except ImportError:
+            import subprocess
+            subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "xlrd"], check=False)
+            import xlrd
+        sheet = xlrd.open_workbook(path).sheet_by_index(0)
+        headers = [str(cell.value).strip() for cell in sheet.row(0)]
+        links = {}
+        for link in getattr(sheet, "hyperlink_list", []) or []:
+            links.setdefault(link.frowx, link.url_or_path)
+        rows = []
+        for index in range(1, sheet.nrows):
+            row = {headers[col]: str(sheet.cell_value(index, col)).strip() for col in range(len(headers)) if headers[col]}
+            if index in links and "naukri.com" in str(links[index]):
+                row["hiringNaukriUrl"] = links[index]
+            rows.append(row)
+        return rows
+    try:
+        import openpyxl
+    except ImportError:
+        import subprocess
+        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "openpyxl"], check=False)
+        import openpyxl
+    sheet = openpyxl.load_workbook(path, read_only=False, data_only=True).worksheets[0]
+    all_rows = list(sheet.iter_rows())
+    if not all_rows:
+        return []
+    headers = [str(cell.value).strip() if cell.value is not None else "" for cell in all_rows[0]]
+    rows = []
+    for cells in all_rows[1:]:
+        row = {}
+        for header, cell in zip(headers, cells):
+            if header and cell.value is not None and str(cell.value).strip() != "":
+                row[header] = str(cell.value).strip()
+            link = getattr(cell.hyperlink, "target", None) if cell.hyperlink else None
+            if link and "naukri.com" in link and "hiringNaukriUrl" not in row:
+                row["hiringNaukriUrl"] = link
+        if row:
+            rows.append(row)
+    return rows
+
+
+if mode == "download_hiring_page":
+    import glob, os
+    page_number = int(args.get("pageNo", 1))
+    download_dir = args["downloadDir"]
+    os.makedirs(download_dir, exist_ok=True)
+    cdp.send("Page.setDownloadBehavior", {"behavior": "allow", "downloadPath": download_dir})
+
+    listing = None
+    current_page = cdp.evaluate(r"(() => { const active = document.querySelector('.pagination .active, [aria-current=\"page\"], .page-item.active, .pageNo.selected'); return active ? (active.innerText || '').trim() : ''; })()") or ""
+    if current_page != str(page_number) and page_number > 1:
+        target = json.loads(cdp.evaluate(FIND_TEXT_TARGET_JS + "('^" + str(page_number) + "$', '.pagination, [class*=pagination], [class*=Pagination]')") or "{}")
+        if not target.get("found"):
+            # The numbered link is not shown: step with the next control
+            target = json.loads(cdp.evaluate(FIND_TEXT_TARGET_JS + "('^(next|›|>)$', '.pagination, [class*=pagination], [class*=Pagination]')") or "{}")
+        if not target.get("found"):
+            out({"ok": False, "error": "NO_PAGE_CONTROL", "detail": "No pagination control for page " + str(page_number)})
+        cdp.click(target["x"], target["y"])
+        _, listing = wait_for_listing(cdp, HIRING_LISTING, 45)
+        steps.append("page:" + ("listing" if listing is not None else "no listing"))
+        time.sleep(1.5 + random.random())
+
+    current_url = cdp.evaluate("location.href") or tab_url
+    if logged_out(current_url):
+        out({"ok": False, "error": "NAUKRI_LOGGED_OUT", "detail": "Naukri redirected to the login page (session expired)", "url": current_url[:300]})
+
+    box = json.loads(cdp.evaluate(SELECT_ALL_JS) or "{}")
+    if not box.get("found"):
+        out({"ok": False, "error": "NO_SELECT_ALL", "detail": "No select-all checkbox on the applies list", "url": current_url[:300]})
+    if not box.get("checked"):
+        cdp.click(box["x"], box["y"])
+        time.sleep(0.8)
+    selected = json.loads(cdp.evaluate(COUNT_SELECTED_JS) or "{}")
+    steps.append("selected:" + str(selected.get("banner") or selected.get("checked")))
+    if (selected.get("banner") or 0) == 0 and (selected.get("checked") or 0) <= 1:
+        out({"ok": False, "error": "SELECT_ALL_FAILED", "detail": json.dumps(selected), "steps": steps})
+
+    before = set(glob.glob(os.path.join(download_dir, "*")))
+    started = time.time()
+    button = json.loads(cdp.evaluate(FIND_TEXT_TARGET_JS + "('^download\\\\s*(as\\\\s*)?excel$|^excel$', '')") or "{}")
+    if not button.get("found"):
+        button = json.loads(cdp.evaluate(FIND_TEXT_TARGET_JS + "('^download$', '')") or "{}")
+    if not button.get("found"):
+        out({"ok": False, "error": "NO_DOWNLOAD_BUTTON", "detail": "No Download Excel control", "steps": steps})
+    cdp.click(button["x"], button["y"])
+    time.sleep(1.0)
+    # Download may open a menu of formats
+    menu = json.loads(cdp.evaluate(FIND_TEXT_TARGET_JS + "('^(excel|download excel|xlsx|xls)$', '')") or "{}")
+    if menu.get("found") and (menu.get("x"), menu.get("y")) != (button.get("x"), button.get("y")):
+        cdp.click(menu["x"], menu["y"])
+
+    path = None
+    while time.time() - started < 90:
+        fresh = [
+            name for name in set(glob.glob(os.path.join(download_dir, "*"))) - before
+            if not name.endswith(".crdownload") and os.path.getsize(name) > 0
+        ]
+        if fresh:
+            # The newest file created after the click
+            path = max(fresh, key=os.path.getmtime)
+            break
+        time.sleep(1.0)
+    if path is None:
+        out({"ok": False, "error": "NO_DOWNLOAD", "detail": "No file arrived in 90 s", "steps": steps})
+
+    try:
+        rows = read_rows(path)
+    except Exception as error:
+        out({"ok": False, "error": "BAD_EXCEL", "detail": str(error)[:300], "steps": steps})
+    with open(args["outPath"], "w", encoding="utf-8") as handle:
+        json.dump(rows, handle)
+    total_text = cdp.evaluate(r"(() => (document.body.innerText.match(/(\d[\d,]*)\s+(?:applies|applications|candidates|responses)\b/i) || [])[1] || '')()") or ""
+    total = int(total_text.replace(",", "")) if total_text.replace(",", "").isdigit() else None
+    if listing is not None:
+        total = summary_of(listing, current_url).get("totalResumes") or total
+    out({"ok": True, "pageNo": page_number, "count": len(rows), "totalResumes": total, "file": os.path.basename(path), "url": current_url[:300], "otherTabs": other_tab_urls, "steps": steps})
 
 out({"ok": False, "error": "UNKNOWN_MODE"})
 `;

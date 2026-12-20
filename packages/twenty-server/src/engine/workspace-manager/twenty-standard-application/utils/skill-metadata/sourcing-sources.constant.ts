@@ -76,7 +76,7 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
       maxRows: '1,100',
     },
     limits:
-      'One query returns at most {{fact: bright-data.maxRows}} rows; past that the result says `capped`, so slice the query by city, title words or size band. Billing is {{fact: bright-data.costPerRecord}} per returned record. Running the same query again returns only rows already in the list: more rows need different title words, cities or size bands.',
+      'One query returns at most {{fact: bright-data.maxRows}} rows; past that the result says `capped`, so slice the query by city, title words or size band. The filtered (ludicrous) search pages by offset and resumes from its cursor or `resumeQueryId`; `variant: "instant"` is one page with no cursor. Billing is {{fact: bright-data.costPerRecord}} per returned record. Running the same query again returns only rows already in the list: more rows need different title words, cities or size bands.',
     people: {
       tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "bright-data"\`, \`entity: "people"\`)`,
       bestFor:
@@ -182,8 +182,12 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
     profile: {
       name: 'LinkedIn (Unipile)',
       strongFor: 'Named lists, Sales Nav facets, pasted URLs',
-      blindSpots: 'Account is rate-limited',
-      limit: { standing: 'firm', text: '1,000 results per search, free' },
+      blindSpots:
+        'Account is rate-limited; the seat picks the variant when omitted; Recruiter has no company search',
+      limit: {
+        standing: 'firm',
+        text: '1,000 results per search, free; Unipile cursors expire, so a resume may re-run from the saved page',
+      },
     },
   },
   {
@@ -209,7 +213,10 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
       name: 'Harvest',
       strongFor: 'Sales Navigator filters without a LinkedIn seat',
       blindSpots: '$0.004 per record; no lead or account lists',
-      limit: { standing: 'firm', text: '2,500 per search (100 pages of 25)' },
+      limit: {
+        standing: 'firm',
+        text: '1,000 per search, $0.004 per record; each page is budget-checked',
+      },
     },
   },
   {
@@ -332,13 +339,25 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
   {
     key: 'naukri',
     label: 'Naukri',
+    rank: 6,
+    people: {
+      tools: `\`${RUN_SOURCING_QUERY_TOOL_NAME}\` (\`source: "naukri"\`, \`entity: "people"\`, \`variant\`: resdex or hiring)`,
+      bestFor:
+        'Indian mid-level and plant roles: `resdex` reads the open Resdex search (snapshots, no contacts); `hiring` downloads the applies Excel (email, phone, screening answers)',
+      requires:
+        'Recruiter logged in to Naukri in the computer browser (MFA QR), with the search or applies list open',
+      learnTools: [RUN_SOURCING_QUERY_TOOL_NAME],
+      orderLabel: 'Naukri (Resdex / Hiring)',
+    },
     profile: {
       name: 'Naukri',
-      strongFor: 'Mid-level and plant-level roles',
-      blindSpots: 'Only what the browser has read',
+      strongFor:
+        'Mid-level and plant-level roles in India; phone, email and CV reachable',
+      blindSpots:
+        'Resdex rows are snapshots; a full Resdex profile costs a credit; the pool can grow between pages',
       limit: {
-        standing: 'unknown',
-        text: 'compare with LinkedIn on a probe, report the share',
+        standing: 'firm',
+        text: '160 per page, 1,000 rows per query; full-profile credits capped per project',
       },
     },
   },

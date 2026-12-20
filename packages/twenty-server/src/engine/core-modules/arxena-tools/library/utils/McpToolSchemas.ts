@@ -259,48 +259,6 @@ export const UPLOAD_PROFILES_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[
     },
   ] as const;
 
-/** Descriptor for post_candidates tool input. */
-export const POST_CANDIDATES_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
-  [
-    {
-      key: 'job_id',
-      type: 'string',
-      description: 'Project ID',
-      required: true,
-    },
-    {
-      key: 'job_name',
-      type: 'string',
-      description: 'Project name',
-      required: true,
-    },
-    {
-      key: 'data',
-      type: 'object',
-      description:
-        'Array of candidate profile objects (PersonCandidateDraft shape)',
-      required: true,
-    },
-    {
-      key: 'data_source',
-      type: 'string',
-      description: 'Source identifier',
-      required: false,
-    },
-    {
-      key: 'recruiterId',
-      type: 'string',
-      description: 'Recruiter workspace member ID',
-      required: false,
-    },
-    {
-      key: 'timestamp',
-      type: 'string',
-      description: 'ISO timestamp',
-      required: false,
-    },
-  ] as const;
-
 /** Descriptor for process_filter_description tool input. */
 export const PROCESS_FILTER_DESCRIPTION_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
   [

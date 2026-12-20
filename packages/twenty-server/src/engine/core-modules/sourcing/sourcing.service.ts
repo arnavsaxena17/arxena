@@ -41,12 +41,20 @@ import {
 import { BrightDataSource } from 'src/engine/core-modules/sourcing/sources/bright-data.source';
 import { HarvestSource } from 'src/engine/core-modules/sourcing/sources/harvest.source';
 import { LinkedinSource } from 'src/engine/core-modules/sourcing/sources/linkedin.source';
+import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
+import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
+import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
+import {
+  SOURCING_ENRICH_PASSES_JOB_NAME,
+  type SourcingEnrichPassesJobData,
+} from 'src/engine/core-modules/sourcing/enrich/sourcing-enrich-passes.constants';
+import { NaukriSource } from 'src/engine/core-modules/sourcing/sources/naukri.source';
 import { SerpSource } from 'src/engine/core-modules/sourcing/sources/serp.source';
 import { WebLlmSource } from 'src/engine/core-modules/sourcing/sources/web-llm.source';
 import {
   SourcingQueryRefusedError,
   type SourcingSource,
-  type SourcingSourcePageRequest,
+  type SourcingSourcePage,
   type SourcingSourceQuery,
 } from 'src/engine/core-modules/sourcing/sources/sourcing-source.type';
 import {
@@ -65,6 +73,9 @@ export type SourcingSearchContext = {
   workspaceId: string;
   projectId?: string;
   threadId?: string;
+  // Whose sandbox browser enriches the passes (Naukri)
+  workspaceMemberId?: string;
+  userId?: string;
 };
 
 export type RunSourcingQueryInput = {
@@ -77,8 +88,9 @@ export type RunSourcingQueryInput = {
   // From the previous call's result: fetches that query's next page, and
   // replaces source, entity, variant and query
   cursor?: string;
-  // How many rows to fetch in this call; the source's pages are followed
-  // until this many arrive or the query runs out
+  // A queryId from the ledger: resumes that query from its saved cursor
+  resumeQueryId?: string;
+  // Rows asked for per page; how many pages run is the judge's call
   want?: number;
   // The most this call may spend
   maxUsd?: number;
@@ -92,8 +104,24 @@ export type RunSourcingQueryInput = {
 
 const DEFAULT_WANT = 25;
 const MAX_WANT = 200;
-// A guard against a provider that keeps returning a next page
-const MAX_PAGES_PER_CALL = 10;
+// Past this one query is sliced, not paged; a source can set a lower cap
+const DEFAULT_MAX_ROWS_PER_QUERY = 1000;
+// One call stays under the subagent's step timeout
+// (AGENT_CONFIG.SUBAGENT_STEP_TIMEOUT_MS); the cursor carries on from there
+const CALL_TIME_BUDGET_MS = 6 * 60 * 1000;
+const MAX_PAGES_PER_CALL = 40;
+
+export type SourcingStopReason =
+  | 'no_pass_on_page'
+  | 'target_met'
+  | 'row_cap'
+  | 'exhausted'
+  | 'call_limit'
+  | 'budget'
+  | 'unjudged'
+  | 'source_error'
+  // Rows a tool handed in (recordBatch): no paging of its own
+  | 'batch';
 
 type SearchEvent = Extract<SourcingLedgerEvent, { kind: 'search' }>;
 
@@ -106,6 +134,10 @@ type RecordRowsOptions = {
   providerTotal?: number | null;
   exhausted?: boolean;
   capped?: boolean;
+  stage?: 'snapshot' | 'profile';
+  resultSetId?: string;
+  cursor?: string;
+  pagesLeft?: number | null;
 };
 
 type JudgedCounts = { pass: number; unknown: number; fail: number };
@@ -160,6 +192,11 @@ export class SourcingService {
     webLlmSource?: WebLlmSource,
     @Optional()
     private readonly projectFitmentRubricService?: ProjectFitmentRubricService,
+    @Optional()
+    naukriSource?: NaukriSource,
+    @Optional()
+    @InjectMessageQueue(MessageQueue.contactEnrichmentQueue)
+    private readonly enrichQueue?: MessageQueueService,
   ) {
     this.sources = new Map(
       [
@@ -168,6 +205,7 @@ export class SourcingService {
         brightDataSource,
         serpSource,
         webLlmSource,
+        naukriSource,
       ]
         .filter(isDefined)
         .map((source) => [source.key, source]),
@@ -244,40 +282,15 @@ export class SourcingService {
     }
   }
 
-  // One query, end to end: guard, repeat check, budget, the source's pages up
-  // to `want`, dedupe (batch, tab, CRM), snapshot judge, tab, ledger, spend,
-  // and a summary with the next step. Rows never go back to the model.
+  // One query, end to end: guard, repeat check, then page by page: budget,
+  // fetch, dedupe (batch, tab, CRM), judge, tab, ledger, spend. Paging follows
+  // the judge: it goes on while a page holds a row that passed or might pass,
+  // and stops at the target, the source's row cap, the call's time budget or
+  // the end of the query. Rows never go back to the model.
   async runQuery(
     input: RunSourcingQueryInput,
   ): Promise<Record<string, unknown>> {
     const { context } = input;
-    const resumed = isNonEmptyString(input.cursor)
-      ? decodeSourcingCursor(input.cursor)
-      : undefined;
-
-    if (isNonEmptyString(input.cursor) && resumed === undefined) {
-      return {
-        error:
-          'cursor is not one this tool returned. Pass the cursor from the previous result unchanged, or run a new query.',
-      };
-    }
-
-    const sourceKey = resumed?.source ?? input.source ?? '';
-    const entity = resumed?.entity ?? input.entity;
-    const variant = resumed?.variant ?? input.variant;
-    const query = resumed?.query ?? input.query ?? {};
-    const source = this.sources.get(sourceKey);
-
-    if (!isDefined(source)) {
-      return {
-        error: `Unknown source "${sourceKey}". Available: ${[...this.sources.keys()].join(', ')}.`,
-      };
-    }
-
-    if (entity !== 'people' && entity !== 'company') {
-      return { error: 'entity must be "people" or "company".' };
-    }
-
     const projectId = context.projectId ?? '';
 
     if (projectId === '') {
@@ -292,6 +305,56 @@ export class SourcingService {
       workspaceId,
       projectId,
     );
+    let cursorText = input.cursor;
+
+    if (isNonEmptyString(input.resumeQueryId)) {
+      const saved = events
+        .filter(isSearchEvent)
+        .filter((event) => event.queryId === input.resumeQueryId)
+        .at(-1);
+
+      if (!isDefined(saved)) {
+        return {
+          error: `No saved query "${input.resumeQueryId}" on this project's ledger. get_sourcing_ledger lists queryIds; queries run before saved cursors existed cannot be resumed.`,
+        };
+      }
+
+      if (!isNonEmptyString(saved.cursor)) {
+        return {
+          error: `Query "${input.resumeQueryId}" has no page left to fetch (${saved.exhausted === true ? 'exhausted' : 'at the row cap'}). Run a new or sliced query.`,
+          pagesLeft: saved.pagesLeft ?? 0,
+        };
+      }
+
+      cursorText = saved.cursor;
+    }
+
+    const resumed = isNonEmptyString(cursorText)
+      ? decodeSourcingCursor(cursorText)
+      : undefined;
+
+    if (isNonEmptyString(cursorText) && resumed === undefined) {
+      return {
+        error:
+          'cursor is not one this tool returned. Pass the cursor from the previous result unchanged, or run a new query.',
+      };
+    }
+
+    const sourceKey = resumed?.source ?? input.source ?? '';
+    const entity = resumed?.entity ?? input.entity;
+    const query = resumed?.query ?? input.query ?? {};
+    const source = this.sources.get(sourceKey);
+
+    if (!isDefined(source)) {
+      return {
+        error: `Unknown source "${sourceKey}". Available: ${[...this.sources.keys()].join(', ')}.`,
+      };
+    }
+
+    if (entity !== 'people' && entity !== 'company') {
+      return { error: 'entity must be "people" or "company".' };
+    }
+
     const brief = latestBriefForThread(events, context.threadId);
     const spec = isDefined(brief) ? resolveSourcingSpec(brief) : undefined;
     const refusal = sourceRefusalForKey(sourceKey, brief?.sources);
@@ -300,18 +363,16 @@ export class SourcingService {
       return { error: refusal };
     }
 
-    const fingerprint = fingerprintQuery(
-      sourceKey,
-      JSON.stringify({
-        entity,
-        variant,
-        query,
-        pageToken: resumed?.pageToken,
-      }),
-    );
+    let variant = resumed?.variant ?? input.variant;
+    let pageToken = resumed?.pageToken;
+    const pageFingerprint = () =>
+      fingerprintQuery(
+        sourceKey,
+        JSON.stringify({ entity, variant, query, pageToken }),
+      );
     const earlier = events
       .filter(isSearchEvent)
-      .find((event) => event.fingerprint === fingerprint);
+      .find((event) => event.fingerprint === pageFingerprint());
 
     if (isDefined(earlier)) {
       return this.repeatResult(
@@ -324,209 +385,487 @@ export class SourcingService {
     }
 
     const costPerRecord = SOURCING_COST_PER_RECORD_USD[sourceKey] ?? 0;
-    const requestedWant = Math.min(
+    const pageWant = Math.min(
       Math.max(1, Math.floor(input.want ?? DEFAULT_WANT)),
       MAX_WANT,
     );
-    // maxUsd caps the call by lowering how many rows it asks for
-    const want =
-      costPerRecord > 0 && input.maxUsd !== undefined
-        ? Math.min(requestedWant, Math.floor(input.maxUsd / costPerRecord))
-        : requestedWant;
+    const maxRows =
+      SOURCING_MAX_ROWS_PER_QUERY[sourceKey] ?? DEFAULT_MAX_ROWS_PER_QUERY;
+    const queryId = resumed?.queryId ?? v4();
+    const resultSetId = WriteSearchRowsToProjectTabService.newResultSetId();
+    const startedAt = Date.now();
+    const pages: Array<Record<string, unknown>> = [];
+    const newEvents: SearchEvent[] = [];
+    const ignored = new Set<string>();
+    let fetchedTotal = resumed?.fetchedSoFar ?? 0;
+    let providerTotal: number | null = null;
+    let spentUsd = 0;
+    let stopReason: SourcingStopReason | undefined;
+    let stopDetail: string | undefined;
+    let lastPageLimit = pageWant;
 
-    if (want < 1) {
-      return {
-        error: `maxUsd $${input.maxUsd} does not cover one ${sourceKey} record ($${costPerRecord}).`,
-      };
-    }
+    for (let page = 0; stopReason === undefined; page += 1) {
+      const capRemaining = maxRows - fetchedTotal;
 
-    if (
-      SOURCING_PAID_SOURCE_KEYS.has(sourceKey) &&
-      isDefined(this.sourcingBudgetService)
-    ) {
-      const budget = await this.sourcingBudgetService.check({
-        workspaceId,
-        projectId,
-        estimatedUsd: want * costPerRecord,
-        tool: `run_sourcing_query (${sourceKey})`,
-      });
-
-      if (!budget.allowed) {
-        return { error: budget.message, spend: budget.status };
+      if (capRemaining <= 0) {
+        stopReason = 'row_cap';
+        break;
       }
-    }
 
-    let fetched: Awaited<ReturnType<SourcingService['fetchPages']>>;
+      if (
+        page >= MAX_PAGES_PER_CALL ||
+        Date.now() - startedAt > CALL_TIME_BUDGET_MS
+      ) {
+        stopReason = 'call_limit';
+        break;
+      }
 
-    try {
-      fetched = await this.fetchPages(source, {
-        entity,
-        variant,
-        query,
-        pageToken: resumed?.pageToken,
-        want,
-        context: {
+      let limit = Math.min(pageWant, capRemaining);
+
+      // maxUsd caps the whole call by lowering what each page asks for
+      if (costPerRecord > 0 && input.maxUsd !== undefined) {
+        limit = Math.min(
+          limit,
+          Math.floor((input.maxUsd - spentUsd) / costPerRecord),
+        );
+
+        if (limit < 1) {
+          if (page === 0) {
+            return {
+              error: `maxUsd $${input.maxUsd} does not cover one ${sourceKey} record ($${costPerRecord}).`,
+            };
+          }
+
+          stopReason = 'budget';
+          break;
+        }
+      }
+
+      if (
+        SOURCING_PAID_SOURCE_KEYS.has(sourceKey) &&
+        isDefined(this.sourcingBudgetService)
+      ) {
+        const budget = await this.sourcingBudgetService.check({
           workspaceId,
+          projectId,
+          estimatedUsd: limit * costPerRecord,
+          tool: `run_sourcing_query (${sourceKey})`,
+        });
+
+        if (!budget.allowed) {
+          if (page === 0) {
+            return { error: budget.message, spend: budget.status };
+          }
+
+          stopReason = 'budget';
+          stopDetail = budget.message;
+          break;
+        }
+      }
+
+      const fingerprint = pageFingerprint();
+      let fetched: SourcingSourcePage;
+
+      try {
+        fetched = await source.fetchPage({
+          entity,
+          variant,
+          query,
+          pageToken,
+          limit,
+          context: {
+            workspaceId,
+            workspaceMemberId: context.workspaceMemberId,
+            userId: context.userId,
+            projectId,
+            threadId: context.threadId,
+          },
+        });
+      } catch (error) {
+        if (page === 0) {
+          if (error instanceof SourcingQueryRefusedError) {
+            return { error: error.message, refused: true };
+          }
+
+          throw error;
+        }
+
+        // Pages already fetched are on the tab and the ledger; keep them and
+        // hand back the cursor for the page that failed
+        stopReason = 'source_error';
+        stopDetail = error instanceof Error ? error.message : String(error);
+        break;
+      }
+
+      lastPageLimit = limit;
+      // A page can overshoot the cap (Naukri: 160 a page against 1,000)
+      const rows = fetched.normalized.rows.slice(0, capRemaining);
+      const exhausted =
+        fetched.nextPageToken === undefined ||
+        fetched.normalized.rows.length === 0;
+
+      providerTotal ??= fetched.providerTotal;
+      variant = fetched.variant ?? variant;
+      fetched.ignoredParameters?.forEach((parameter) => ignored.add(parameter));
+      fetchedTotal += rows.length;
+      spentUsd += fetched.costUsd;
+      pageToken = fetched.nextPageToken;
+
+      const position = this.queryPosition({
+        providerTotal,
+        maxRows,
+        fetchedTotal,
+        exhausted,
+        pageSize: limit,
+      });
+      const cursor =
+        exhausted || fetchedTotal >= maxRows || pageToken === undefined
+          ? undefined
+          : encodeSourcingCursor({
+              source: sourceKey,
+              entity,
+              ...(variant !== undefined && { variant }),
+              query,
+              pageToken,
+              fetchedSoFar: fetchedTotal,
+              queryId,
+            });
+
+      const { result, event } = await this.recordRows(
+        `${sourceKey}${variant !== undefined ? `:${variant}` : ''}`,
+        {
+          ...fetched.normalized,
+          rows,
+          label:
+            fetched.normalized.label ||
+            query.keywords ||
+            query.text ||
+            query.url ||
+            JSON.stringify(query.filters ?? {}),
+          spentUsd: Math.round(fetched.costUsd * 1000) / 1000,
+        },
+        {},
+        {
+          workspaceId,
+          projectId,
+          threadId: context.threadId,
           workspaceMemberId: context.workspaceMemberId,
           userId: context.userId,
-          projectId,
         },
-      });
-    } catch (error) {
-      if (error instanceof SourcingQueryRefusedError) {
-        return { error: error.message, refused: true };
+        {
+          judge: true,
+          spec,
+          request: brief?.briefText ?? brief?.who,
+          queryId,
+          fingerprint,
+          providerTotal,
+          exhausted,
+          capped: position.capped,
+          stage: fetched.stage,
+          resultSetId,
+          ...(cursor !== undefined && { cursor }),
+          pagesLeft: position.pagesLeft,
+        },
+      );
+
+      pages.push(result);
+      newEvents.push(event);
+
+      if (exhausted) {
+        stopReason = 'exhausted';
+        break;
       }
 
-      throw error;
+      if (!isDefined(event.judged)) {
+        // No brief or no judge: the pass rule cannot run, so one page per call
+        stopReason = 'unjudged';
+        break;
+      }
+
+      const progress = this.progressOf(
+        [...events, ...newEvents],
+        spec,
+        brief?.target ?? null,
+        context.threadId,
+      );
+
+      if (progress.remainingToTarget === 0) {
+        stopReason = 'target_met';
+        break;
+      }
+
+      // A page of rows already on the tab says nothing about the query's
+      // quality, so only a page with new rows can stop it
+      if (
+        event.newUnique > 0 &&
+        event.judged.pass + event.judged.unknown === 0
+      ) {
+        stopReason = 'no_pass_on_page';
+      }
     }
 
-    const maxRows = SOURCING_MAX_ROWS_PER_QUERY[sourceKey];
-    const fetchedForQuery =
-      (resumed?.fetchedSoFar ?? 0) + fetched.normalized.rows.length;
-    const capped =
-      fetched.providerTotal !== null &&
-      maxRows !== undefined &&
-      fetched.providerTotal > maxRows;
-    const exhausted = fetched.nextPageToken === undefined;
-    const reachable =
-      fetched.providerTotal === null
-        ? null
-        : Math.min(fetched.providerTotal, maxRows ?? fetched.providerTotal);
+    return this.summarizeQuery({
+      pages,
+      newEvents,
+      events,
+      spec,
+      brief,
+      context,
+      queryId,
+      variant,
+      rationale: input.rationale,
+      providerTotal,
+      fetchedTotal,
+      maxRows,
+      pageSize: lastPageLimit,
+      spentUsd,
+      stopReason: stopReason ?? 'call_limit',
+      stopDetail,
+      ignoredParameters: [...ignored],
+      // The last page's own cursor: none once that page exhausted the query
+      cursor: newEvents.at(-1)?.cursor,
+      workspaceId,
+      projectId,
+    });
+  }
 
+  // Rows a tool already holds (a Naukri Excel or full-profile payload): the
+  // same dedupe, judge, tab and ledger path as a search, and the same result
+  async recordBatch(input: {
+    toolName: string;
+    normalized: NormalizedToolOutput;
+    stage?: 'snapshot' | 'profile';
+    context: SourcingSearchContext & {
+      projectId: string;
+      workspaceMemberId?: string;
+      userId?: string;
+    };
+  }): Promise<Record<string, unknown>> {
+    const { context, normalized } = input;
+    const events = await this.sourcingLedgerService.read(
+      context.workspaceId,
+      context.projectId,
+    );
+    const brief = latestBriefForThread(events, context.threadId);
+    const spec = isDefined(brief) ? resolveSourcingSpec(brief) : undefined;
     const queryId = v4();
     const { result, event } = await this.recordRows(
-      `${sourceKey}${fetched.variant !== undefined ? `:${fetched.variant}` : ''}`,
-      fetched.normalized,
+      input.toolName,
+      normalized,
       {},
-      { workspaceId, projectId, threadId: context.threadId },
+      context,
       {
         judge: true,
         spec,
         request: brief?.briefText ?? brief?.who,
         queryId,
-        fingerprint,
-        providerTotal: fetched.providerTotal,
-        exhausted,
-        capped,
+        fingerprint: fingerprintQuery(
+          input.toolName,
+          JSON.stringify(normalized.rows.map((row) => row.key)),
+        ),
+        exhausted: true,
+        ...(input.stage !== undefined && { stage: input.stage }),
       },
     );
 
-    const progress = this.progressOf(
-      [...events, event],
+    return this.summarizeQuery({
+      pages: [result],
+      newEvents: [event],
+      events,
       spec,
-      brief?.target ?? null,
-      context.threadId,
-    );
-    const judged = event.judged ?? { pass: 0, unknown: 0, fail: 0 };
-    const spend = isDefined(this.sourcingBudgetService)
-      ? await this.sourcingBudgetService
-          .getStatus(workspaceId, projectId)
-          .catch(() => undefined)
-      : undefined;
+      brief,
+      context,
+      queryId,
+      variant: undefined,
+      rationale: undefined,
+      providerTotal: null,
+      fetchedTotal: normalized.rows.length,
+      maxRows: DEFAULT_MAX_ROWS_PER_QUERY,
+      pageSize: Math.max(normalized.rows.length, 1),
+      spentUsd: 0,
+      stopReason: 'batch',
+      stopDetail: undefined,
+      ignoredParameters: [],
+      cursor: undefined,
+      workspaceId: context.workspaceId,
+      projectId: context.projectId,
+    });
+  }
+
+  // Where the query stands after a page. pagesLeft counts the provider's
+  // pages past this one even beyond the row cap, so the agent knows how much
+  // a slice of the query could still reach.
+  private queryPosition({
+    providerTotal,
+    maxRows,
+    fetchedTotal,
+    exhausted,
+    pageSize,
+  }: {
+    providerTotal: number | null;
+    maxRows: number;
+    fetchedTotal: number;
+    exhausted: boolean;
+    pageSize: number;
+  }): {
+    capped: boolean;
+    fetchableRemaining: number | null;
+    pagesLeft: number | null;
+  } {
+    const capped = providerTotal !== null && providerTotal > maxRows;
+    const reachable =
+      providerTotal === null ? null : Math.min(providerTotal, maxRows);
 
     return {
-      ...result,
-      queryId,
-      ...(fetched.variant !== undefined && { variant: fetched.variant }),
-      ...(isNonEmptyString(input.rationale) && { rationale: input.rationale }),
-      providerTotal: fetched.providerTotal,
-      fetchableRemaining:
-        reachable === null || exhausted
-          ? exhausted
-            ? 0
-            : null
-          : Math.max(reachable - fetchedForQuery, 0),
-      ...(capped && { capped: true }),
-      ...(fetched.ignoredParameters.length > 0 && {
-        ignoredParameters: fetched.ignoredParameters,
-      }),
-      ...(fetched.nextPageToken !== undefined && {
-        cursor: encodeSourcingCursor({
-          source: sourceKey,
-          entity,
-          ...(fetched.variant !== undefined && { variant: fetched.variant }),
-          query,
-          pageToken: fetched.nextPageToken,
-          fetchedSoFar: fetchedForQuery,
-        }),
-      }),
-      progress,
-      ...(isDefined(spend) && { spend }),
-      advice: buildSourcingAdvice({
-        returned: event.fetched,
-        newRows: event.newUnique,
-        judged,
-        exhausted,
-        capped,
-        remainingToTarget: progress.remainingToTarget,
-      }),
+      capped,
+      fetchableRemaining: exhausted
+        ? 0
+        : reachable === null
+          ? null
+          : Math.max(reachable - fetchedTotal, 0),
+      pagesLeft: exhausted
+        ? 0
+        : providerTotal === null
+          ? null
+          : Math.ceil(
+              Math.max(providerTotal - fetchedTotal, 0) / Math.max(pageSize, 1),
+            ),
     };
   }
 
-  // Follows the source's pages until `want` rows arrive, the query has no
-  // next page, or a page comes back empty
-  private async fetchPages(
-    source: SourcingSource,
-    request: Omit<SourcingSourcePageRequest, 'limit'> & { want: number },
-  ): Promise<{
-    normalized: NormalizedToolOutput;
+  // One result for every page this call fetched, in the same contract a
+  // single page returns, plus the query's running totals
+  private async summarizeQuery(input: {
+    pages: Array<Record<string, unknown>>;
+    newEvents: SearchEvent[];
+    events: SourcingLedgerEvent[];
+    spec: SourcingSpec | undefined;
+    brief: ReturnType<typeof latestBriefForThread>;
+    context: RunSourcingQueryInput['context'];
+    queryId: string;
+    variant: string | undefined;
+    rationale: string | undefined;
     providerTotal: number | null;
-    nextPageToken?: string | number;
-    variant?: string;
+    fetchedTotal: number;
+    maxRows: number;
+    pageSize: number;
+    spentUsd: number;
+    stopReason: SourcingStopReason;
+    stopDetail: string | undefined;
     ignoredParameters: string[];
-  }> {
-    const { want, ...pageRequest } = request;
-    const rows: OutreachRow[] = [];
-    const ignored = new Set<string>();
-    let pageToken = pageRequest.pageToken;
-    let variant = pageRequest.variant;
-    let providerTotal: number | null = null;
-    let costUsd = 0;
-    let first: NormalizedToolOutput | undefined;
-
-    for (let page = 0; page < MAX_PAGES_PER_CALL; page += 1) {
-      const result = await source.fetchPage({
-        ...pageRequest,
-        variant,
-        pageToken,
-        limit: want - rows.length,
-      });
-
-      first ??= result.normalized;
-      rows.push(...result.normalized.rows);
-      costUsd += result.costUsd;
-      providerTotal ??= result.providerTotal;
-      variant = result.variant ?? variant;
-      pageToken = result.nextPageToken;
-      result.ignoredParameters?.forEach((parameter) => ignored.add(parameter));
-
-      if (
-        pageToken === undefined ||
-        result.normalized.rows.length === 0 ||
-        rows.length >= want
-      ) {
-        break;
-      }
-    }
-
-    const base = first as NormalizedToolOutput;
+    cursor: string | undefined;
+    workspaceId: string;
+    projectId: string;
+  }): Promise<Record<string, unknown>> {
+    const { pages, newEvents } = input;
+    const sum = (key: string) =>
+      pages.reduce(
+        (total, page) =>
+          total + (typeof page[key] === 'number' ? (page[key] as number) : 0),
+        0,
+      );
+    const judgedEvents = newEvents.filter((event) => isDefined(event.judged));
+    const judged = judgedEvents.reduce(
+      (total, event) => ({
+        pass: total.pass + (event.judged?.pass ?? 0),
+        unknown: total.unknown + (event.judged?.unknown ?? 0),
+        fail: total.fail + (event.judged?.fail ?? 0),
+      }),
+      { pass: 0, unknown: 0, fail: 0 },
+    );
+    const lastJudgedPage = [...pages]
+      .reverse()
+      .find((page) => isDefined(page.sample));
+    const last = pages.at(-1) ?? {};
+    const fetched = sum('fetched');
+    const newRows = sum('newRows');
+    const exhausted = input.stopReason === 'exhausted';
+    const position = this.queryPosition({
+      providerTotal: input.providerTotal,
+      maxRows: input.maxRows,
+      fetchedTotal: input.fetchedTotal,
+      exhausted,
+      pageSize: input.pageSize,
+    });
+    // The query's passes over every call, so a resumed query reports its whole
+    // count, not this call's
+    const judgedPassTotal = [...input.events, ...newEvents]
+      .filter(isSearchEvent)
+      .filter((event) => event.queryId === input.queryId)
+      .reduce((total, event) => total + (event.judged?.pass ?? 0), 0);
+    const progress = this.progressOf(
+      [...input.events, ...newEvents],
+      input.spec,
+      input.brief?.target ?? null,
+      input.context.threadId,
+    );
+    const spend = isDefined(this.sourcingBudgetService)
+      ? await this.sourcingBudgetService
+          .getStatus(input.workspaceId, input.projectId)
+          .catch(() => undefined)
+      : undefined;
+    const ephemeralError = pages.find((page) =>
+      isNonEmptyString(page.ephemeralError),
+    )?.ephemeralError;
 
     return {
-      normalized: {
-        ...base,
-        rows,
-        label:
-          base.label ||
-          pageRequest.query.keywords ||
-          pageRequest.query.text ||
-          pageRequest.query.url ||
-          JSON.stringify(pageRequest.query.filters ?? {}),
-        spentUsd: Math.round(costUsd * 1000) / 1000,
-      },
-      providerTotal,
-      ...(pageToken !== undefined && { nextPageToken: pageToken }),
-      ...(variant !== undefined && { variant }),
-      ignoredParameters: [...ignored],
+      entity: last.entity,
+      source: last.source,
+      queryId: input.queryId,
+      ...(input.variant !== undefined && { variant: input.variant }),
+      ...(isNonEmptyString(input.rationale) && {
+        rationale: input.rationale,
+      }),
+      pagesFetched: pages.length,
+      fetched,
+      duplicates: sum('duplicates'),
+      resultSetId: last.resultSetId,
+      written: sum('written'),
+      newRows,
+      alreadyOnTab: sum('alreadyOnTab'),
+      alreadyInCrm: sum('alreadyInCrm'),
+      ...(fetched === 0 && { emptyResult: true }),
+      ...(input.spentUsd > 0 && {
+        costUsd: Math.round(input.spentUsd * 1000) / 1000,
+      }),
+      ...(isDefined(ephemeralError) && { ephemeralError }),
+      ...(judgedEvents.length === 0 &&
+        fetched > 0 && {
+          judgeSkipped: isDefined(input.spec)
+            ? 'judge unavailable'
+            : 'no sourcing brief for this thread: record one with get_sourcing_ledger (role, location, experience, must-haves), then re-score the tab',
+        }),
+      ...(judgedEvents.length > 0 && {
+        judged,
+        qualifiedNew: sum('qualifiedNew'),
+        precision: computeSourcingPrecision(judged),
+        topFailReasons: lastJudgedPage?.topFailReasons ?? [],
+        sample: lastJudgedPage?.sample ?? [],
+      }),
+      fetchedTotal: input.fetchedTotal,
+      judgedPassTotal,
+      providerTotal: input.providerTotal,
+      fetchableRemaining: position.fetchableRemaining,
+      pagesLeft: position.pagesLeft,
+      ...(position.capped && { capped: true }),
+      ...(input.ignoredParameters.length > 0 && {
+        ignoredParameters: input.ignoredParameters,
+      }),
+      ...(input.cursor !== undefined && { cursor: input.cursor }),
+      stopReason: input.stopReason,
+      ...(input.stopDetail !== undefined && { stopDetail: input.stopDetail }),
+      progress,
+      ...(isDefined(spend) && { spend }),
+      advice: buildSourcingAdvice({
+        returned: fetched,
+        newRows,
+        judged,
+        exhausted,
+        capped: position.capped,
+        remainingToTarget: progress.remainingToTarget,
+        stopReason: input.stopReason,
+      }),
+      nextStep: last.nextStep,
     };
   }
 
@@ -573,13 +912,52 @@ export class SourcingService {
         });
     }
 
-    const stamped = rows.map((row) => this.stampRow(row, crmKeys, verdicts));
+    const stamped = rows.map((row) =>
+      this.stampRow(row, crmKeys, verdicts, options.stage ?? 'snapshot'),
+    );
     const tab = await this.writeSearchRowsToProjectTabService.write({
       projectId,
       entity: normalized.entity,
       rows: stamped,
       context: { workspaceId, threadId: context.threadId },
+      ...(options.resultSetId !== undefined && {
+        resultSetId: options.resultSetId,
+      }),
     });
+
+    // Passing people go to the CRM and get their full profile in the
+    // background, while the next page is fetched
+    const passKeys = uniqueRows
+      .filter(
+        (row) =>
+          verdicts.get(row.key)?.outcome === 'pass' && !crmKeys.has(row.key),
+      )
+      .map((row) => row.key);
+
+    if (normalized.entity === 'people' && passKeys.length > 0) {
+      await this.enrichQueue
+        ?.add<SourcingEnrichPassesJobData>(
+          SOURCING_ENRICH_PASSES_JOB_NAME,
+          {
+            workspaceId,
+            projectId,
+            rowKeys: passKeys,
+            ...(context.threadId !== undefined && {
+              threadId: context.threadId,
+            }),
+            ...(context.workspaceMemberId !== undefined && {
+              workspaceMemberId: context.workspaceMemberId,
+            }),
+            ...(context.userId !== undefined && { userId: context.userId }),
+          },
+          { retryLimit: 1 },
+        )
+        .catch((error: unknown) =>
+          this.logger.warn(
+            `Could not queue enrichment of ${passKeys.length} passes: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+    }
 
     const judged = countVerdicts(uniqueRows, verdicts);
     const createdKeys = new Set(tab.createdRowIds);
@@ -615,6 +993,8 @@ export class SourcingService {
         fingerprint: options.fingerprint,
       }),
       ...(verdicts.size > 0 && { judged, qualifiedNew }),
+      ...(options.cursor !== undefined && { cursor: options.cursor }),
+      ...(options.pagesLeft !== undefined && { pagesLeft: options.pagesLeft }),
       // Progress toward a target is counted per thread, so a new chat in a
       // project that already holds rows does not start at its target
       ...(context.threadId !== undefined && { threadId: context.threadId }),
@@ -772,6 +1152,7 @@ export class SourcingService {
       rows,
       spec: options.spec,
       ...(options.request !== undefined && { request: options.request }),
+      ...(options.stage !== undefined && { stage: options.stage }),
     });
   }
 
@@ -783,6 +1164,7 @@ export class SourcingService {
     row: OutreachRow,
     crmKeys: Set<string>,
     verdicts: Map<string, JudgementOutcome>,
+    stage: 'snapshot' | 'profile',
   ): OutreachRow {
     const verdict = verdicts.get(row.key);
     const inCrm = crmKeys.has(row.key);
@@ -799,7 +1181,7 @@ export class SourcingService {
         ...(isDefined(verdict) && {
           ...buildFitmentKeys({
             result: verdict,
-            stage: 'snapshot',
+            stage,
             reason: verdict.reason,
           }),
           // A must-have fail leaves the run; the row stays with its reason so

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { ComputerService } from 'src/engine/core-modules/computer/computer.service';
+import { UNPACKED_CHROME_EXTENSION_DIR } from 'src/engine/core-modules/computer/drivers/utils/load-unpacked-chrome-extension.util';
 import { NAUKRI_SANDBOX_BROWSER_SCRIPT } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-sandbox-browser.script';
 
 export type NaukriPortal = 'resdex' | 'hiring';
@@ -41,7 +42,19 @@ export type NaukriResdexPageFailure = {
   url?: string;
 };
 
+export type NaukriHiringPage = {
+  ok: true;
+  pageNo: number;
+  count: number;
+  totalResumes: number | null;
+  url: string;
+  otherTabs: string[];
+  // Excel rows: header -> cell text, plus hiringNaukriUrl from the row's link
+  rows: Record<string, string>[];
+};
+
 const SCRIPT_DIRECTORY = '/tmp/arx-naukri';
+const DOWNLOAD_DIRECTORY = `${SCRIPT_DIRECTORY}/downloads`;
 const SCRIPT_PATH = `${SCRIPT_DIRECTORY}/naukri_cdp.py`;
 const RESULT_PREFIX = 'ARX_RESULT:';
 
@@ -137,6 +150,77 @@ export class NaukriSandboxBrowserService {
       otherTabs: summary.otherTabs ?? [],
       tuples,
     };
+  }
+
+  // One applies page as the Excel Naukri exports it: the only place the
+  // applicants' email and phone appear
+  async downloadHiringPage(
+    { pageNo, tabUrlContains }: { pageNo: number; tabUrlContains?: string },
+    sessionId: string | undefined,
+  ): Promise<NaukriHiringPage | NaukriResdexPageFailure> {
+    const outPath = `${SCRIPT_DIRECTORY}/hiring-page-${pageNo}-${Date.now()}.json`;
+    const summary = await this.runScript<
+      Omit<NaukriHiringPage, 'rows'> | NaukriResdexPageFailure
+    >(
+      {
+        mode: 'download_hiring_page',
+        portal: 'hiring',
+        pageNo,
+        tabUrlContains,
+        outPath,
+        downloadDir: DOWNLOAD_DIRECTORY,
+      },
+      sessionId,
+    );
+
+    if (!summary.ok) {
+      return summary;
+    }
+
+    const file = await this.computerService.execute(
+      { action: 'read_file', path: outPath },
+      { sessionId },
+    );
+
+    if (file.error !== undefined || file.text === undefined) {
+      return {
+        ok: false,
+        error: 'READ_FAILED',
+        detail: file.error ?? 'empty file',
+      };
+    }
+
+    let rows: Record<string, string>[];
+
+    try {
+      const parsed = JSON.parse(file.text) as unknown;
+
+      rows = Array.isArray(parsed) ? (parsed as Record<string, string>[]) : [];
+    } catch {
+      return { ok: false, error: 'BAD_EXCEL_JSON' };
+    }
+
+    await this.computerService
+      .execute({ action: 'exec', command: `rm -f '${outPath}'` }, { sessionId })
+      .catch(() => undefined);
+
+    return { ...summary, otherTabs: summary.otherTabs ?? [], rows };
+  }
+
+  // Logs the sandbox's arx-crx in and puts it in agent mode (no uploads of its
+  // own). The token is minted server-side and never passes through the model.
+  async seedExtension(
+    storage: Record<string, unknown>,
+    sessionId: string | undefined,
+  ): Promise<{ ok: true; extensionId: string } | NaukriResdexPageFailure> {
+    return this.runScript<{ ok: true; extensionId: string }>(
+      {
+        mode: 'seed_extension',
+        extensionDir: UNPACKED_CHROME_EXTENSION_DIR,
+        storage,
+      },
+      sessionId,
+    );
   }
 
   private async runScript<TResult extends { ok: boolean }>(

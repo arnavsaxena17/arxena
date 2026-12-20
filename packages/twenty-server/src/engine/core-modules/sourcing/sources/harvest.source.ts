@@ -13,7 +13,7 @@ import {
 import { normalizeSourcePage } from 'src/engine/core-modules/sourcing/sources/utils/normalize-source-page.util';
 
 // Sales Navigator lead and account filters through Harvest's own accounts: no
-// LinkedIn seat needed, billed per record, 2,500 results a search.
+// LinkedIn seat needed, billed per record, 1,000 results a search.
 @Injectable()
 export class HarvestSource implements SourcingSource {
   readonly key = 'harvest';

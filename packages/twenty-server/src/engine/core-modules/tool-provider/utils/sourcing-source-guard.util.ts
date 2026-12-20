@@ -26,6 +26,7 @@ const CHOOSABLE_SOURCE_KEYS = [
   'apollo',
   'exa',
   'wikidata',
+  'naukri',
 ];
 
 // Tools a source entry does not list for learn_tools but that still call it
@@ -48,6 +49,7 @@ const EXTRA_TOOLS_BY_SOURCE: Record<string, string[]> = {
     'list_linkedin_relations',
   ],
   apollo: ['fetch_contacts_from_apollo'],
+  naukri: ['save_naukri_profile'],
   'internal-index': [
     'search_org_charts_by_country',
     'search_org_charts_by_function',

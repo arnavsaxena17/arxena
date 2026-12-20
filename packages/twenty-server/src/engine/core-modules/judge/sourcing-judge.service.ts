@@ -287,7 +287,7 @@ const userCriterionOf = (
 // The one judge for sourcing. Every path that decides whether a person or a
 // company fits asks it the same way: run_sourcing_query and the per-tool
 // search path (the brief's requirement), find_people_by_company and
-// fetch_profiles (a target company and role), the Bright Data
+// fetch_linkedin_profiles (a target company and role), the Bright Data
 // natural-language search (the planner's relevance criteria). It also
 // decides when two rows are the same person. A batch the model fails on is
 // skipped: nobody is rejected, flagged or merged on a guess.
@@ -303,17 +303,22 @@ export class SourcingJudgeService {
     rows,
     spec,
     request,
+    stage,
   }: {
     entity: OutreachEntity;
     rows: OutreachRow[];
     spec: SourcingSpec;
     request?: string;
+    // Rows that carry a full profile (a Naukri Hiring Excel row) are judged
+    // at the profile stage
+    stage?: 'snapshot' | 'profile';
   }): Promise<Map<string, SourcingJudgement>> {
     return this.judge({
       entity,
       subjects: rows.map(toSourcingJudgeSubject),
       spec,
       ...(request !== undefined && { request }),
+      ...(stage !== undefined && { stage }),
     });
   }
 

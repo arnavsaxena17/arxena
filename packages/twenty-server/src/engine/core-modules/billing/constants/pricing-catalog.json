@@ -80,7 +80,7 @@
       "usdPerUnit": 0.0015,
       "usdPerThousandUnits": 1.5,
       "datasetId": "gd_l1viktl72bvl7bjuj0",
-      "usedFor": ["LinkedIn profile scrape", "fetch_profiles"],
+      "usedFor": ["LinkedIn profile scrape", "fetch_linkedin_profiles"],
       "notes": [
         "Billed per successfully delivered record; failed deliveries are not billed and must not be charged.",
         "Field count does not change the price."
@@ -576,7 +576,7 @@
       },
       {
         "provider": "brightDataScraper",
-        "spend": "LinkedIn profile scrape and fetch_profiles",
+        "spend": "LinkedIn profile scrape and fetch_linkedin_profiles",
         "costPerProfileUsd": 0.0015,
         "chargedPerProfileUsd": 0.001875
       },

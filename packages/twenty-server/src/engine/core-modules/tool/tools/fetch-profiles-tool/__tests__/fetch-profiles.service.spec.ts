@@ -336,8 +336,36 @@ describe('FetchProfilesService', () => {
       noLinkedinUrl: 1,
       alreadyFetched: 1,
       filteredByOutcome: 1,
+      naukri: 0,
     });
     expect(scrape.mock.calls[0][0]).toHaveLength(2);
+  });
+
+  it('should skip Naukri rows, even when they are asked for by id', async () => {
+    const naukriRow = (id: string, dataSource: string) => ({
+      ...row(id, undefined),
+      name: 'Asha Rao',
+      companyName: 'Infosys',
+      dataSource,
+    });
+    const resolve = jest.fn();
+    const { service, scrape } = build({
+      rows: [
+        naukriRow('1', 'resdex_naukri'),
+        {
+          ...naukriRow('2', 'hiring_naukri'),
+          linkedinUrl: 'https://www.linkedin.com/in/asha',
+        },
+        row('3', 'https://www.linkedin.com/in/c'),
+      ],
+      resolver: { resolve },
+    });
+    const result = await service.fetch({ ...input, rowIds: ['1', '2', '3'] });
+
+    expect(result.skipped.naukri).toBe(2);
+    expect(result.requested).toBe(1);
+    expect(scrape.mock.calls[0][0]).toEqual(['https://www.linkedin.com/in/c']);
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   it('should fetch again when refresh is set', async () => {

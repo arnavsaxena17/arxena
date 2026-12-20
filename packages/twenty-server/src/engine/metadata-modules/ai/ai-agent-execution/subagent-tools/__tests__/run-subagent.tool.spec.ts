@@ -140,7 +140,7 @@ describe('run_subagent tool', () => {
     expect(getToolsByName).toHaveBeenCalledWith(
       expect.arrayContaining([
         'run_sourcing_query',
-        'fetch_profiles',
+        'fetch_linkedin_profiles',
         'computer',
         'start_naukri_mfa_login',
         'check_naukri_mfa_login',

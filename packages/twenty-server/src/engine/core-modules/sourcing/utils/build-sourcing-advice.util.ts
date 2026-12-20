@@ -22,6 +22,8 @@ export type SourcingAdviceInput = {
   capped: boolean;
   // Null when the run has no target
   remainingToTarget: number | null;
+  // Why run_sourcing_query stopped paging, when it did
+  stopReason?: string;
 };
 
 // Share of decided rows that passed. Unknown is left out: on a snapshot it
@@ -47,6 +49,20 @@ export const buildSourcingAdvice = (
     return {
       next: 'broaden',
       why: 'The query returned nothing. Loosen a filter or a keyword, or switch source.',
+    };
+  }
+
+  if (input.stopReason === 'budget') {
+    return {
+      next: 'stop',
+      why: 'The spend cap is reached. Ask the user before spending more.',
+    };
+  }
+
+  if (input.stopReason === 'no_pass_on_page') {
+    return {
+      next: 'refine',
+      why: 'The last page had no row that passed or might pass, so later pages are unlikely to. Tighten the query using the fail reasons, or switch source.',
     };
   }
 

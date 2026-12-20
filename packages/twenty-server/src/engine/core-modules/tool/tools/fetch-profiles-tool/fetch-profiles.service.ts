@@ -77,6 +77,7 @@ export type FetchProfilesResult = {
     noLinkedinUrl: number;
     alreadyFetched: number;
     filteredByOutcome: number;
+    naukri: number;
   };
   // Rows still waiting for a profile after this call: call again to continue
   remaining: number;
@@ -170,6 +171,7 @@ export class FetchProfilesService {
       noLinkedinUrl: 0,
       alreadyFetched: 0,
       filteredByOutcome: 0,
+      naukri: 0,
     };
     const pending: Target[] = [];
     const unresolved: Target[] = [];
@@ -177,6 +179,14 @@ export class FetchProfilesService {
 
     for (const row of rows) {
       const linkedinUrl = (row.linkedinUrl ?? '').trim();
+
+      // Naukri rows get their full profile from Naukri itself (Hiring rows
+      // arrive with it, Resdex ones are opened with the recruiter's credits),
+      // so a paid LinkedIn lookup by name would only spend money on a guess
+      if ((row.dataSource ?? '').endsWith('_naukri')) {
+        skipped.naukri += 1;
+        continue;
+      }
 
       if (!input.refresh && isDefined(readRowProfile(row.otherFields))) {
         skipped.alreadyFetched += 1;

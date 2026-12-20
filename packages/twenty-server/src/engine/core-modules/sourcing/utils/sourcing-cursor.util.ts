@@ -11,6 +11,8 @@ export type SourcingCursorState = {
   pageToken: string | number;
   // Rows this query has fetched over earlier calls, for fetchableRemaining
   fetchedSoFar?: number;
+  // The query's id on the ledger, kept across calls so its totals add up
+  queryId?: string;
 };
 
 export const encodeSourcingCursor = (state: SourcingCursorState): string =>

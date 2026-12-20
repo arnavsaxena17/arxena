@@ -69,7 +69,6 @@ import { PreviewSampleMessageColumnTool } from 'src/engine/core-modules/tool/too
 import { SaveCompaniesToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-companies-to-crm-tool/save-companies-to-crm-tool';
 import { SavePeopleToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-people-to-crm-tool/save-people-to-crm-tool';
 import { NaukriSandboxBrowserService } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-sandbox-browser.service';
-import { SaveNaukriProfileTool } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/save-naukri-profile-tool';
 import {
   ImportOutreachSpreadsheetTool,
   InspectOutreachSpreadsheetTool,
@@ -131,7 +130,7 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     CandidateDataSourcesModule,
     CredentialVaultModule,
     NaukriMfaModule,
-    // SourcingJudgeService for find_people_by_company and fetch_profiles
+    // SourcingJudgeService for find_people_by_company and fetch_linkedin_profiles
     JudgeModule,
     LocalBusinessDataModule,
     OrgChartModule,
@@ -184,7 +183,6 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     ImportOutreachSpreadsheetTool,
     SaveCompaniesToCrmTool,
     SavePeopleToCrmTool,
-    SaveNaukriProfileTool,
     NaukriSandboxBrowserService,
     StartOutreachTool,
     FindPeopleByCompanyTool,
@@ -263,7 +261,8 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     ImportOutreachSpreadsheetTool,
     SaveCompaniesToCrmTool,
     SavePeopleToCrmTool,
-    SaveNaukriProfileTool,
+    // NaukriSource drives the same sandbox tab
+    NaukriSandboxBrowserService,
     StartOutreachTool,
     FindPeopleByCompanyTool,
     FetchProfilesTool,

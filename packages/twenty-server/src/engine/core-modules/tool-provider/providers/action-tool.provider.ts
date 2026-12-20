@@ -144,7 +144,7 @@ export class ActionToolProvider implements ToolProvider {
       ['save_naukri_profile', this.saveNaukriProfileTool],
       ['start_outreach', this.startOutreachTool],
       ['find_people_by_company', this.findPeopleByCompanyTool],
-      ['fetch_profiles', this.fetchProfilesTool],
+      ['fetch_linkedin_profiles', this.fetchProfilesTool],
       ['resolve_linkedin_url', this.resolveLinkedinUrlTool],
       ['write_linkedin_url', this.writeLinkedinUrlTool],
       ['get_project_costs', this.getProjectCostsTool],
@@ -379,7 +379,7 @@ export class ActionToolProvider implements ToolProvider {
 
     descriptors.push(
       this.buildDescriptor(
-        'fetch_profiles',
+        'fetch_linkedin_profiles',
         this.fetchProfilesTool,
         includeSchemas,
         context.locale,

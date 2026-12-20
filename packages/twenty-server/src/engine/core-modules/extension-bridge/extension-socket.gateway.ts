@@ -125,8 +125,13 @@ export class ExtensionSocketGateway
         // Add to tracking
         this.addClientToWorkspaceMember(userId, client.id);
 
-        // Join the extension room
-        const extensionRoom = this.getExtensionRoom(userId);
+        // An agent's sandbox browser gets its own room, so commands meant for
+        // the sandbox (open these profiles) never reach the recruiter's Chrome
+        // and the recruiter's commands never reach the sandbox
+        const isSandbox = client?.handshake?.query?.client === 'sandbox';
+        const extensionRoom = isSandbox
+          ? this.getSandboxExtensionRoom(userId)
+          : this.getExtensionRoom(userId);
         await client.join(extensionRoom);
 
         // Emit connection established
@@ -179,6 +184,40 @@ export class ExtensionSocketGateway
 
   getExtensionRoomForUser(workspaceMemberId: string): string {
     return this.getExtensionRoom(workspaceMemberId);
+  }
+
+  getSandboxExtensionRoom(workspaceMemberId: string): string {
+    return `${this.getExtensionRoom(workspaceMemberId)}:sandbox`;
+  }
+
+  async hasSandboxExtension(workspaceMemberId: string): Promise<boolean> {
+    if (!this.server) {
+      return false;
+    }
+
+    const sockets = await this.server
+      .in(this.getSandboxExtensionRoom(workspaceMemberId))
+      .fetchSockets();
+
+    return sockets.length > 0;
+  }
+
+  // false when no sandbox extension is connected: socket.io drops an emit to
+  // an empty room without telling anyone
+  async emitToSandbox(
+    workspaceMemberId: string,
+    eventName: string,
+    payload: unknown,
+  ): Promise<boolean> {
+    if (!(await this.hasSandboxExtension(workspaceMemberId))) {
+      return false;
+    }
+
+    this.server
+      .to(this.getSandboxExtensionRoom(workspaceMemberId))
+      .emit(eventName, payload);
+
+    return true;
   }
 
   registerLinkedinCookieFetchHooks(hooks: LinkedinCookieFetchHooks): void {

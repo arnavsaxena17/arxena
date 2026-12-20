@@ -166,6 +166,71 @@ export class SaveOutreachPeopleToCrmService {
       result.bySource[source] = (result.bySource[source] ?? 0) + 1;
     }
 
+    const uploadSessionId = await this.queue({
+      workspaceId,
+      projectId,
+      project,
+      rows,
+      dataSource: PEOPLE_TAB_DATA_SOURCE,
+      // "gtm" in the origin is what enrolls the new candidates in outreach
+      origin:
+        input.enrollInOutreach === true
+          ? 'gtm-people-tab-enroll'
+          : 'people-tab-save-to-crm',
+    });
+
+    this.logger.log(
+      `save-people-to-crm queued ${rows.length} rows for project ${projectId}: ${JSON.stringify(result.bySource)}`,
+    );
+
+    return { ...result, queued: rows.length, uploadSessionId };
+  }
+
+  // Full profiles fetched after a row passed (a Unipile LinkedIn profile)
+  // through the same upload-profiles queue: it matches the record the tab
+  // save created and fills in what that record is missing
+  async queueFullProfiles({
+    workspaceId,
+    projectId,
+    profiles,
+    dataSource,
+  }: {
+    workspaceId: string;
+    projectId: string;
+    profiles: Record<string, unknown>[];
+    dataSource: string;
+  }): Promise<string | undefined> {
+    const project = await this.loadProject(workspaceId, projectId);
+
+    if (!isDefined(project) || profiles.length === 0) {
+      return undefined;
+    }
+
+    return this.queue({
+      workspaceId,
+      projectId,
+      project,
+      rows: profiles,
+      dataSource,
+      origin: 'sourcing-enrich-passes',
+    });
+  }
+
+  private async queue({
+    workspaceId,
+    projectId,
+    project,
+    rows,
+    dataSource,
+    origin,
+  }: {
+    workspaceId: string;
+    projectId: string;
+    project: ProjectRecord;
+    rows: Record<string, unknown>[];
+    dataSource: string;
+    origin: string;
+  }): Promise<string> {
     const apiToken =
       await this.outreachWorkspaceAuthTokenService.resolveOrMint(workspaceId);
     const recruiterId =
@@ -174,26 +239,19 @@ export class SaveOutreachPeopleToCrmService {
       '';
     const uploadSessionId = v4();
 
-    // "gtm" in the origin is what enrolls the new candidates in outreach
     await this.processCandidatesService.queueRawDataForProcessing(
       rows,
-      PEOPLE_TAB_DATA_SOURCE,
+      dataSource,
       projectId,
       project.name || 'Project',
       recruiterId,
       new Date().toISOString(),
-      input.enrollInOutreach === true
-        ? 'gtm-people-tab-enroll'
-        : 'people-tab-save-to-crm',
+      origin,
       apiToken,
       uploadSessionId,
     );
 
-    this.logger.log(
-      `save-people-to-crm queued ${rows.length} rows for project ${projectId}: ${JSON.stringify(result.bySource)}`,
-    );
-
-    return { ...result, queued: rows.length, uploadSessionId };
+    return uploadSessionId;
   }
 
   private select(

@@ -17,7 +17,14 @@ const RunSourcingQueryInputZodSchema = z.object({
       'The project whose tab receives the rows; defaults to the project open',
     ),
   source: z
-    .enum(['linkedin', 'harvest', 'bright-data', 'serp', 'web-llm'])
+    .enum([
+      'linkedin',
+      'harvest',
+      'bright-data',
+      'serp',
+      'web-llm',
+      'naukri',
+    ])
     .optional()
     .describe('The database to query. Required unless cursor is given.'),
   entity: z
@@ -28,7 +35,7 @@ const RunSourcingQueryInputZodSchema = z.object({
     .string()
     .optional()
     .describe(
-      'linkedin: classic | sales_navigator | recruiter (omit to use the seat). bright-data: instant for a literal lookup.',
+      'linkedin: classic | sales_navigator | recruiter (omit to use the seat). bright-data: instant for a literal lookup. naukri: resdex (the Resdex search open in the computer browser) | hiring (the job applies list open in the computer browser).',
     ),
   query: z
     .object({
@@ -48,7 +55,7 @@ const RunSourcingQueryInputZodSchema = z.object({
         .string()
         .optional()
         .describe(
-          'linkedin: a pasted search URL. bright-data instant: a website or LinkedIn URL.',
+          'linkedin: a pasted search URL. bright-data instant: a website or LinkedIn URL. naukri: part of the open tab URL (for example its sid) when several Naukri tabs are open.',
         ),
       text: z
         .string()
@@ -64,6 +71,12 @@ const RunSourcingQueryInputZodSchema = z.object({
     .describe(
       "The previous result's cursor: fetches the same query's next page. Replaces source, entity, variant and query.",
     ),
+  resumeQueryId: z
+    .string()
+    .optional()
+    .describe(
+      'A queryId from an earlier result or get_sourcing_ledger: resumes that query from its saved cursor, even in a later chat. Replaces cursor, source, entity, variant and query.',
+    ),
   want: z
     .number()
     .int()
@@ -71,26 +84,29 @@ const RunSourcingQueryInputZodSchema = z.object({
     .max(200)
     .optional()
     .describe(
-      'Rows to fetch in this call (default 25). Probe small first, then page on with the cursor.',
+      'Rows per page (default 25, max 200; naukri always reads 160). How many pages run is decided by the judge, not by this.',
     ),
   maxUsd: z
     .number()
     .positive()
     .optional()
-    .describe('The most this call may spend; lowers want to fit'),
+    .describe('The most this call may spend over all its pages'),
   rationale: z
     .string()
     .describe('One sentence: why this query, and what you expect it to add'),
 });
 
 const DESCRIPTION = `Run one query against one database and add its rows to the project tab. The rows never come back: you get counts and a summary.
-Every call removes duplicates (within the page, against the tab, against the CRM), judges new rows against the brief's requirement, records the query on the ledger, and returns: fetched, duplicates, newRows, alreadyOnTab, alreadyInCrm, judged, qualifiedNew, precision, topFailReasons, a sample with verdicts, providerTotal, fetchableRemaining, capped, cursor, progress against the target, spend, and advice (continue | refine | broaden | switch_source | stop).
+Paging follows the judge: the call fetches page after page while the last page held a row that passed or might pass (unknown), and stops when a page with new rows has none, the brief's target is met, the query reaches 1,000 rows (the source's cap), the source runs out, or the call's time budget (about 6 minutes) is spent. stopReason says which: no_pass_on_page | target_met | row_cap | exhausted | call_limit | budget | unjudged (no brief, one page per call) | source_error.
+Every page removes duplicates (within the page, against the tab, against the CRM), judges new rows against the brief's requirement and records the page on the ledger with its cursor. The result returns: pagesFetched, fetched, duplicates, newRows, alreadyOnTab, alreadyInCrm, judged, qualifiedNew, precision, topFailReasons, a sample with verdicts, fetchedTotal and judgedPassTotal (the whole query, over every call), providerTotal, fetchableRemaining, pagesLeft (provider pages after this one, even past the cap), capped, cursor, stopReason, progress against the target, spend, and advice (continue | refine | broaden | switch_source | stop).
+Resume a query with its cursor in the same chat, or with resumeQueryId (from the result or get_sourcing_ledger) at any later time.
 Write the query in the database's own terms. Sources:
 - linkedin: the member's own seat (classic, Sales Navigator, Recruiter; Recruiter has no company search). Free, 1,000 results per search.
-- harvest: Sales Navigator filters without a seat. $0.004 per record, 2,500 per search.
+- harvest: Sales Navigator filters without a seat. $0.004 per record, 1,000 per search.
 - bright-data: structured filters over LinkedIn-derived data ($0.002 per record, 1,100 per query), or instant for one website, URL or short literal.
 - serp: Google. Write the Google query (site:linkedin.com/in, quotes, OR). Per request, 10 results a page, about 100 per query.
 - web-llm: an LLM searching the web, for lists no database covers (speakers, award winners, people in the news). Up to 20 rows, each with the page that named it.
+- naukri: the recruiter's Naukri session in the computer browser, 160 per page. variant resdex reads the open Resdex search (snapshots, no contacts); variant hiring downloads each applies page's Excel (contacts and screening answers included). Log in first; the query is the open tab (query.url picks a tab).
 A query refused as written comes back with refused: true and how to fix it; nothing is spent. A repeat of the same query and page comes back with repeatOf and spends nothing.`;
 
 // The one search tool the agent uses: every database goes through the same
@@ -129,6 +145,9 @@ export class RunSourcingQueryTool implements Tool {
       ...(input.variant !== undefined && { variant: input.variant }),
       ...(input.query !== undefined && { query: input.query }),
       ...(input.cursor !== undefined && { cursor: input.cursor }),
+      ...(input.resumeQueryId !== undefined && {
+        resumeQueryId: input.resumeQueryId,
+      }),
       ...(input.want !== undefined && { want: input.want }),
       ...(input.maxUsd !== undefined && { maxUsd: input.maxUsd }),
       rationale: input.rationale,
@@ -137,6 +156,9 @@ export class RunSourcingQueryTool implements Tool {
         projectId,
         threadId: context.threadId,
         userId: context.userId,
+        ...(context.workspaceMemberId !== undefined && {
+          workspaceMemberId: context.workspaceMemberId,
+        }),
       },
     });
     const error = typeof result.error === 'string' ? result.error : undefined;
@@ -145,7 +167,7 @@ export class RunSourcingQueryTool implements Tool {
       success: error === undefined,
       message:
         error === undefined
-          ? `Queried ${String(result.source ?? input.source)}: ${String(result.newRows ?? 0)} new rows`
+          ? `Queried ${String(result.source ?? input.source)}: ${String(result.newRows ?? 0)} new rows over ${String(result.pagesFetched ?? 0)} page(s), stopped: ${String(result.stopReason ?? 'n/a')}`
           : 'run_sourcing_query did not run',
       result,
       ...(error !== undefined && { error }),

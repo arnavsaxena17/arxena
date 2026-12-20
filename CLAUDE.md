@@ -248,7 +248,7 @@ Key rules of thumb:
 
 - The main agent never messages candidates directly; it calls lane tools (`start_candidate_stage`, `answer_candidate_question`, …). The candidate lane is the only writer.
 - `ask_question` is singular; `ask_questions` is a legacy alias only.
-- `run_subagent` is a nested loop (100 steps / 10 min), not a worker; long sourcing runs use chunked jobs (`FindPeopleRunService`, `OutreachAiColumnRunService`).
+- `run_subagent` is a nested loop (100 steps / 30 min, 8 min per step), not a worker; long sourcing runs use chunked jobs (`FindPeopleRunService`, `OutreachAiColumnRunService`).
 - Sourcing: main agent never calls sourcing tools directly — it delegates via `run_subagent` (`SUBAGENT_DEFAULT_SKILL_NAMES=['sourcing']`, `SUBAGENT_DEFAULT_TOOL_NAMES=[...SOURCING_TOOL_NAMES]`). `run_sourcing_query` is the single search tool (5 adapters: linkedin, harvest, bright-data, serp, web-llm); rows never return, only counts + advice.
 - Query generation has two paths: LLM 4-agent pipeline (`linkedin-query-generation/`, Agent1 only for spec parsing) and Python truth-table (`PythonQueryGenerationService` → arxena-site `/api/query-generator/linkedin` + `/linkedin/query-set`). Title taxonomy (`TitleExpansionService` + `TitleTaxonomyRemoteService`) resolves `std_function`/`std_grade`/`std_function_root` via arxena-site `/api/title-taxonomy/*`.
 - `upload_profiles_to_crm` writes Person + Candidate; `save_companies_to_crm` writes Companies only.

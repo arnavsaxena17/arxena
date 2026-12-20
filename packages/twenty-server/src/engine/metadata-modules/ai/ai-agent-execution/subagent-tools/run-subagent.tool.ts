@@ -402,7 +402,7 @@ export const createRunSubagentTool = ({
           hasNoMoreAvailableCredits,
         timeout: {
           totalMs: AGENT_CONFIG.SUBAGENT_TOOL_LOOP_TIMEOUT_MS,
-          stepMs: AGENT_CONFIG.LLM_STEP_TIMEOUT_MS,
+          stepMs: AGENT_CONFIG.SUBAGENT_STEP_TIMEOUT_MS,
         },
         providerOptions: getProviderOptions(model),
         experimental_telemetry: {

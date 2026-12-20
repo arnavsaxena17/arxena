@@ -85,7 +85,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 - `tool/tools/outreach-ai-column-tool/outreach-ai-column-tools.ts`: `read_project_people`, `read_project_companies`, `preview_ai_column`, `run_ai_column`, `get_ai_column_run_status`, `cancel_ai_column_run`, `remove_ai_column`.
 - `tool/tools/outreach-save-companies-to-crm-tool/save-companies-to-crm-tool.ts`: `save_companies_to_crm`.
 - `tool/tools/find-people-by-company-tool/`: `find_people_by_company`, `find-people-run.service.ts`, `process-find-people-chunk.job.ts`.
-- `tool/tools/fetch-profiles-tool/`: `fetch_profiles`.
+- `tool/tools/fetch-profiles-tool/`: `fetch_linkedin_profiles`.
 - `tool/tools/sourcing-ledger-tool/`: `get_sourcing_ledger`.
 - `tool/tools/outreach-tab-tool/`: `export_or_dedupe_project_tab`.
 - `arxena-tools/library/tools/candidate-tools.ts`: `upload_profiles_to_crm`, `update_candidate_phone`.
@@ -158,7 +158,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 ### Fitment
 
 - `snapshot`: `SourcingJudgeService` → `JudgeService.judgeStage` → `stampRow` writes `otherFields.fitmentOutcome/fitmentScore/fitmentReason/fitmentStage/fitmentScoredAt`.
-- `profile`: `fetch_profiles` / `run_ai_column` with `fitment.stage: 'profile'`.
+- `profile`: `fetch_linkedin_profiles` / `run_ai_column` with `fitment.stage: 'profile'`.
 - `cv`: `CandidateCvFitmentListener` on attachment created → `CandidateFitmentService.rescoreCandidate({ stage: 'cv' })`.
 - `conversation`: `CandidateScreeningService.recordAnswer` → `rescoreCandidate({ stage: 'conversation' })` → deterministic `scoreScreeningAnswers`.
 - terminal: `CandidateNewsListener` → `failForTerminalStatus`.
@@ -168,7 +168,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 `run_sourcing_query` → `SourcingService.recordRows` → `judgeRows` → `stampRow` → tab rows (Redis ephemeral) → `read_project_people` / `read_project_companies` → `upload_profiles_to_crm` (Person + Candidate) / `save_companies_to_crm` (Companies only).
 `find_people_by_company`: one person per company × role pair, cascade cheapest-first, chunked background run (`FindPeopleRunService`), `pilotSize` 10.
-`fetch_profiles`: profile fetch + resolve.
+`fetch_linkedin_profiles`: profile fetch + resolve.
 `get_sourcing_ledger`: brief + funnel + budget + advice.
 `run_subagent`: delegate long sourcing runs.
 
@@ -268,7 +268,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 ### Sourcing subagent vs main agent
 
-- `SOURCING_TOOL_NAMES` (`tool-provider/constants/sourcing-tool-names.const.ts`): `run_sourcing_query`, `find_people_by_company`, `search_apollo_people`, `search_apollo_companies`, `search_people_index`, `search_companies_index`, `search_wikidata_companies`, `search_bright_data_business`, `local_businesses`, `find_candidate_in_arxena_internal`, `fetch_profiles`, `resolve_linkedin_url`, `write_linkedin_url`, `resolve_company_from_raw_name`, `preview_ai_column`, `run_ai_column`, `get_ai_column_run_status`, `cancel_ai_column_run`, `remove_ai_column`, `preview_sample_message_column`, `read_project_people`, `read_project_companies`, `export_or_dedupe_project_tab`, `get_sourcing_ledger`, `get_project_costs`.
+- `SOURCING_TOOL_NAMES` (`tool-provider/constants/sourcing-tool-names.const.ts`): `run_sourcing_query`, `find_people_by_company`, `search_apollo_people`, `search_apollo_companies`, `search_people_index`, `search_companies_index`, `search_wikidata_companies`, `search_bright_data_business`, `local_businesses`, `find_candidate_in_arxena_internal`, `fetch_linkedin_profiles`, `resolve_linkedin_url`, `write_linkedin_url`, `resolve_company_from_raw_name`, `preview_ai_column`, `run_ai_column`, `get_ai_column_run_status`, `cancel_ai_column_run`, `remove_ai_column`, `preview_sample_message_column`, `read_project_people`, `read_project_companies`, `export_or_dedupe_project_tab`, `get_sourcing_ledger`, `get_project_costs`.
 - `run_subagent` (`ai-agent-execution/subagent-tools/run-subagent.tool.ts`, 341 lines): `RUN_SUBAGENT_TOOL_NAME='run_subagent'`; `SUBAGENT_DEFAULT_SKILL_NAMES=['sourcing']`; `SUBAGENT_DEFAULT_TOOL_NAMES=[...SOURCING_TOOL_NAMES]`; `SUBAGENT_MAX_RESULT_CHARS=20_000`; input `{name, task, systemPrompt?, skillNames?, skillSections?, toolNames?, maxSteps? (1–100)}`; returns `{text, toolNamesCalled}`; nested `generateText` loop, no recursion, no `ask_question`.
 - Main agent never calls sourcing tools directly; `sourcing.md` says "Delegate: you never source directly" — one `run_subagent` per project, `maxSteps: 100`, `skillSections`, `toolNames` for write step (`upload_profiles_to_crm`, `save_companies_to_crm`, `start_candidate_stage`).
 - `sourcing.md` front matter: `priority: 20`, `subagentOnly: true`, `parts: [companies, people, industry-search, industry-labels, requirements, scoring, rubrics, query-planning]`, `defaultSections: [people, companies]`.
@@ -399,7 +399,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 - `SourcingBudgetService` enforces `capsUsd.run`; `capsUsd.fetch`/`enrich` are unread.
 - `upload_profiles_to_crm` has no fitment gate and no CRM dedupe by LinkedIn URL (duplicate Persons possible).
 - `find_people_by_company` `otherFieldsOf` writes confidence/freshness/rungUsed/evidence/sourceCompanyId/Name/foundVia; no `fitmentOutcome`.
-- `fetch_profiles` resolved URL is in-memory only; no re-score after fetch.
+- `fetch_linkedin_profiles` resolved URL is in-memory only; no re-score after fetch.
 - `run_ai_column` is a chunked background job on `aiFilteringQueue`; `CHUNKED_RUN_STALL_AFTER_MS = 6min`; checks `approvedCostUsd`/`autoRunLimitUsd` but not `capsUsd`.
 - `SourcingLedgerService` — Redis + S3 backup, 30d TTL, `MAX_EVENTS = 200`.
 - `get_sourcing_ledger` brief keys; no `spec`.

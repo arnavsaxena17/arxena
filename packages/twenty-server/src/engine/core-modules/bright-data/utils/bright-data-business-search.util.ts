@@ -450,7 +450,7 @@ const buildEducationEntries = (
   })).filter((entry) => entry.school || entry.degree);
 };
 
-// Scrape-shaped experience / education arrays (fetch_profiles) → same row shape
+// Scrape-shaped experience / education arrays (fetch_linkedin_profiles) → same row shape
 const buildWorkExperienceFromArrays = (
   data: Record<string, unknown>,
 ): Array<{ role: string; company: string }> => {
