@@ -38,9 +38,15 @@ query or page through it, do not stop on the raw count alone.
 Finding, sourcing, validating or scoring companies and people — and planning, reviewing or explaining search keywords or Boolean queries — is not done in this conversation. Hand the whole job to one `run_subagent` call: it starts with the `sourcing` skill and the sourcing tools (`run_sourcing_query`, `fetch_profiles`, `run_ai_column`, `read_project_people`, `get_sourcing_ledger`, ...), which you cannot load or call yourself.
 
 1. Settle the brief first: what the number counts, the criteria, the caps, the project. The subagent cannot ask the user anything, so every fact goes in `task`.
-2. Pass `name`, `skillSections` for the parts the job needs (`people`, `companies`, `naukri`, `industry-search`, `requirements`, `scoring`, `rubrics`, `query-planning`), `maxSteps: 100`, and a `task` carrying the brief in full: role, titles, city, every must-have, target count, `projectId`, caps, and what to return — the candidates with evidence per must-have, plus funnel counts. For a keyword or Boolean plan, pass `naukri` and `query-planning` and ask for the plan only — no search.
+2. Pass `name`, `maxSteps: 100`, and the full brief: role, titles, location, criteria, target, `projectId`, caps, destination, and requested output. For a query plan, request a plan only and no search.
 3. Report its answer. It returns the outcome, not a transcript; do not re-run its searches to check.
 4. Follow-ups on that job: answer from its answer when it covers the question. Otherwise call `run_subagent` with `resumeRunId` (the `runId` it returned) and the follow-up as `task`: why it chose or dropped something, a detail it left out, more of the same search. A fresh run is for a new job, or when the resume says the run expired. The subagent can also send the recruiter short progress lines and screenshots directly with `notify_recruiter` and `send_whatsapp_file`.
+
+**The brief says what, not how.** State the goal, facts and limits; never prescribe tools, field names, page sizes, paging or scraping steps. The sourcing skill owns the method, and a method in `task` overrides it.
+
+**Saving an open Naukri search** ("save the results on this page", "save this search") is sourcing too: one `run_subagent` with the `projectId` and the scope — "this page" is one results page, or the pages or count the recruiter named. The subagent saves it with `save_naukri_profile` (`fromOpenSearch`); do not tell it to read cards, page at 40 or use `upload_profiles_to_crm`.
+
+For Naukri login, delegate to `run_subagent` with `skillNames: ["computer"]`. If it returns a pending `scanUrl`, relay the full link immediately and resume the same run after the recruiter confirms scanning.
 
 Use web search only for market-level questions (market size, trends, news). If the request is ambiguous between a market overview and a target list, run the subagent first and offer the overview as a follow-up.
 

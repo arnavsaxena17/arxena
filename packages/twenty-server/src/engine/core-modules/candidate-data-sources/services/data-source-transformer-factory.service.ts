@@ -12,6 +12,7 @@ import { LinkedinSalesNavigatorTransformerService } from './data-sources/linkedi
 import { LinkedInSearchTransformerService } from './data-sources/linkedin-search-transformer.service';
 import { LinkedinXrayTransformerService } from './data-sources/linkedin-xray-transformer.service';
 import { NaukriProfileDataTransformerService } from './data-sources/naukri-profile-data-transformer.service';
+import { PeopleTabTransformerService } from './data-sources/people-tab-transformer.service';
 import { ParsedCVTransformerService } from './data-sources/parsed-cv-transformer.service';
 import { ResdexNaukriTransformerService } from './data-sources/resdex-naukri-transformer.service';
 import { RmsNaukriTransformerService } from './data-sources/rms-naukri-transformer.service';
@@ -34,6 +35,8 @@ export enum DataSourceType {
   LINKEDIN_SEARCH = 'linkedin_search',
   LINKEDIN_XRAY = 'linkedin_xray',
   PARSED_CV = 'parsed_cv',
+  // Rows already on a project's People tab, saved to the CRM under their own source
+  PEOPLE_TAB = 'people_tab',
 }
 
 // The transformers build a fixed draft shape and drop keys they do not know, so
@@ -86,6 +89,7 @@ export class DataSourceTransformerFactoryService {
     private readonly linkedinXrayTransformer: LinkedinXrayTransformerService,
     private readonly parsedCVTransformer: ParsedCVTransformerService,
     private readonly candidateAvatarStorageService: CandidateAvatarStorageService,
+    private readonly peopleTabTransformer: PeopleTabTransformerService,
   ) {
     this.initializeTransformers();
   }
@@ -106,6 +110,7 @@ export class DataSourceTransformerFactoryService {
     this.transformers.set(DataSourceType.LINKEDIN_SEARCH, this.linkedinSearchTransformer);
     this.transformers.set(DataSourceType.LINKEDIN_XRAY, this.linkedinXrayTransformer);
     this.transformers.set(DataSourceType.PARSED_CV, this.parsedCVTransformer);
+    this.transformers.set(DataSourceType.PEOPLE_TAB, this.peopleTabTransformer);
     
     // Use existing transformers for related data sources
     this.transformers.set(DataSourceType.LINKEDIN_RECRUITER_LITE, this.linkedinRecruiterJobsTransformer);
@@ -234,6 +239,7 @@ export class DataSourceTransformerFactoryService {
       'linkedin_search': DataSourceType.LINKEDIN_SEARCH,
       'linkedin_xray': DataSourceType.LINKEDIN_XRAY,
       'parsed_cv': DataSourceType.PARSED_CV,
+      'people_tab': DataSourceType.PEOPLE_TAB,
     };
 
     return mappings[normalizedSource] || null;

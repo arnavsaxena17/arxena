@@ -481,12 +481,20 @@ export class ChatExecutionService {
     const executeTool = (args: {
       toolName: string;
       args: Record<string, unknown>;
-    }) =>
-      this.toolRegistry.resolveAndExecute(
+    }) => {
+      if (mainAgentExcludedToolNames.has(args.toolName)) {
+        return Promise.resolve({
+          success: false,
+          message: 'Tool is not available in this context.',
+        });
+      }
+
+      return this.toolRegistry.resolveAndExecute(
         args.toolName,
         args.args,
         toolContext,
       );
+    };
 
     // WhatsApp has no approval card and no form renderer, so a call to either
     // would park the thread on something the recruiter cannot answer. Only
@@ -518,7 +526,9 @@ export class ChatExecutionService {
             ? {
                 [PROPOSE_TOOL_CALL_TOOL_NAME]: createProposeToolCallTool({
                   findTool: async (toolName) =>
-                    toolCatalog.find((entry) => entry.name === toolName),
+                    mainAgentExcludedToolNames.has(toolName)
+                      ? undefined
+                      : toolCatalog.find((entry) => entry.name === toolName),
                   executeTool,
                 }),
               }

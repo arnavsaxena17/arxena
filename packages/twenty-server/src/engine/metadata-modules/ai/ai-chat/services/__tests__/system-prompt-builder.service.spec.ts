@@ -195,7 +195,7 @@ describe('SystemPromptBuilderService', () => {
       expect(withoutComputer).toContain('- `computer`:');
     });
 
-    it('adds the WhatsApp brevity rules only when the channel is whatsapp', () => {
+    it('adds shared WhatsApp rules and the matching audience rules only on WhatsApp', () => {
       const service = buildService();
 
       const inAppPrompt = service.buildFullPrompt([], [], []);
@@ -210,17 +210,31 @@ describe('SystemPromptBuilderService', () => {
       );
 
       expect(inAppPrompt).not.toContain('## WhatsApp channel');
-      expect(whatsappPrompt).toContain('## WhatsApp channel');
+      expect(inAppPrompt).not.toContain('## WhatsApp client channel');
+      expect(whatsappPrompt).toContain('## WhatsApp channel rules');
+      expect(whatsappPrompt).toContain('## WhatsApp recruiter channel');
       expect(whatsappPrompt).toContain('No capability menus');
-      expect(whatsappPrompt).toContain('Hard limit: 4,000 characters');
-      // WhatsApp has no page, so the agent must never ask for one to be opened
-      expect(whatsappPrompt).toContain('### No page, no browsing context');
-      expect(whatsappPrompt).toContain('Never say "open the project"');
+      expect(whatsappPrompt).toContain('under 4,000 characters');
+      expect(whatsappPrompt).toContain('There is no app page to open');
       // Record-reference markup is an in-app affordance; WhatsApp shows it raw
-      expect(whatsappPrompt).toContain('No record references');
-      expect(inAppPrompt).not.toContain('### No page, no browsing context');
+      expect(whatsappPrompt).toContain('record-reference markup');
+      expect(inAppPrompt).not.toContain('There is no app page to open');
       // The channel section is additive: everything else is still there
       expect(whatsappPrompt).toContain(CHAT_SYSTEM_PROMPTS.CORE);
+
+      const clientPrompt = service.buildFullPrompt(
+        [],
+        [],
+        [],
+        undefined,
+        undefined,
+        undefined,
+        'whatsapp-client',
+      );
+
+      expect(clientPrompt).toContain('## WhatsApp channel rules');
+      expect(clientPrompt).toContain('## WhatsApp client channel');
+      expect(clientPrompt).not.toContain('## WhatsApp recruiter channel');
     });
   });
 

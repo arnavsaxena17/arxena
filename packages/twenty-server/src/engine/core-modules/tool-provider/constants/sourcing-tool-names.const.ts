@@ -1,9 +1,15 @@
+export const NAUKRI_MFA_TOOL_NAMES: readonly string[] = [
+  'start_naukri_mfa_login',
+  'check_naukri_mfa_login',
+];
+
 // The tools that source companies and people: search, profile fetch, scoring
 // columns, the project tab reads and the sourcing ledger. They belong to the
 // sourcing subagent only — the main agent delegates with run_subagent and never
 // calls them itself, so they are excluded from its learn_tools, execute_tool
 // and get_tool_catalog.
 export const SOURCING_TOOL_NAMES: readonly string[] = [
+  ...NAUKRI_MFA_TOOL_NAMES,
   // Search
   'run_sourcing_query',
   'expand_job_title_keywords',

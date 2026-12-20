@@ -46,6 +46,7 @@ const CORE_COLUMNS: Record<OutreachTableTab, OutreachTableColumn[]> = {
     { columnId: 'title', label: 'Job title', type: 'text' },
     { columnId: 'company', label: 'Company', type: 'text' },
     { columnId: 'location', label: 'Location', type: 'text' },
+    { columnId: 'dataSource', label: 'Source', type: 'text' },
     { columnId: 'status', label: 'Status', type: 'text' },
     {
       columnId: 'candConversationStatus',
@@ -106,6 +107,8 @@ export const readCellText = (row: OutreachTabRow, columnId: string): string => {
       return row.companyName ?? '';
     case 'location':
       return row.locationName ?? '';
+    case 'dataSource':
+      return row.dataSource ?? '';
     case 'domain':
       return row.domain ?? '';
     case 'industry':

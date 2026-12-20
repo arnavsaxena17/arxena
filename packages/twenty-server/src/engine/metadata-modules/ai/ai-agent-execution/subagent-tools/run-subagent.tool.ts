@@ -16,6 +16,11 @@ import { buildCoreToolSet } from 'src/engine/core-modules/tool-provider/tools/bu
 import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/tool-context.type';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
+import {
+  type SubagentRun,
+  type SubagentRunStore,
+} from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/subagent-run-store.service';
+import { compactSubagentMessages } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/utils/compact-subagent-messages.util';
 import { AGENT_CONFIG } from 'src/engine/metadata-modules/ai/ai-agent/constants/agent-config.const';
 import { repairToolCall } from 'src/engine/metadata-modules/ai/ai-agent/utils/repair-tool-call.util';
 import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
@@ -28,11 +33,6 @@ import { type NativeToolBinder } from 'src/engine/metadata-modules/ai/ai-models/
 import { type ModelId } from 'src/engine/metadata-modules/ai/ai-models/types/model-id.type';
 import { getNativeModelCapabilities } from 'src/engine/metadata-modules/ai/ai-models/utils/get-native-model-capabilities.util';
 import { type SkillService } from 'src/engine/metadata-modules/skill/skill.service';
-import {
-  type SubagentRun,
-  type SubagentRunStore,
-} from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/subagent-run-store.service';
-import { compactSubagentMessages } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/utils/compact-subagent-messages.util';
 import { selectSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/select-skill-sections.util';
 import { resolveSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 
@@ -105,13 +105,13 @@ const runSubagentInputSchema = z.object({
     .array(z.string())
     .optional()
     .describe(
-      'Skills whose instructions the subagent starts with. Defaults to ["sourcing"]; add sections with skillSections.',
+      'Skills whose instructions the subagent starts with. Defaults to ["sourcing"].',
     ),
   skillSections: z
     .array(z.string())
     .optional()
     .describe(
-      'Sections of the sourcing skill to load (companies, people, industry-search, requirements, scoring, rubrics, query-planning). Omit for the default sections.',
+      'Sections to load for multipart skills. The sourcing skill currently loads as a whole.',
     ),
   toolNames: z
     .array(z.string())
@@ -188,12 +188,12 @@ const buildSubagentSystemPrompt = async ({
     ).content,
   }));
 
-  return [
-    `You are "${name}", a subagent delegated one task by another agent.`,
-    'Work only on that task. You cannot ask the user questions and you cannot hand off to another agent, so finish the job and reply with the result.',
+  const systemPromptParts =  [
+    `You are "${name}", a sourcing subagent delegated one task by Arxena's main recruiter agent which does all kinds of recruiting activities.`,
+    'You work only on sourcing and have sourcing skills, tools and access to databases to fetch candidates from. You cannot ask the user questions and you cannot hand off to another agent, so finish the job and reply with the result.',
     'The other agent may come back with follow-ups about the same job. Answer them from the work above first (your searches, tool results and notes); re-run a tool only when the follow-up needs something you did not fetch or the page may have changed.',
-    'You can send the recruiter short progress lines with `notify_recruiter` and screenshots with `send_whatsapp_file` (use the `fileId` from the computer result). Do so before major steps and when a screenshot shows a key state; do not spam.',
-    'Reply with the outcome and the facts that matter, not a transcript of your steps. Include what a follow-up would need: the queries you ran, the counts at each stage, and why candidates were left out.',
+    'Do send the recruiter short progress lines with `notify_recruiter` and screenshots with `send_whatsapp_file` (use the `fileId` from the computer result). Do so before major steps and when a screenshot shows a key state; do not spam.',
+    'Reply with the outcome, not a transcript of your steps.',
     isDefined(systemPrompt) ? systemPrompt : '',
     ...skillsWithSections.map(
       ({ skill, content }) => `## ${skill.label}\n\n${content}`,
@@ -201,6 +201,8 @@ const buildSubagentSystemPrompt = async ({
   ]
     .filter((part) => part !== '')
     .join('\n\n');
+
+  return systemPromptParts;
 };
 
 // Saving is best effort: a run that answered is still a success when Redis is
@@ -270,7 +272,7 @@ export const createRunSubagentTool = ({
   subagentRunStore,
 }: CreateRunSubagentToolArgs) => ({
   description:
-    'Delegate a self-contained job to a focused subagent that runs its own tool loop and returns only its final answer. Use it to keep long or narrow work (multi-step sourcing, bulk data work, focused research) out of this conversation, and to run independent jobs side by side. The subagent cannot ask the user questions, so put every needed fact in `task`; ask the user first if anything is unclear. It can send the recruiter short progress lines and screenshots directly with `notify_recruiter` and `send_whatsapp_file`. The result carries a `runId`: pass it as `resumeRunId` to send a follow-up to the same subagent instead of starting over. A subagent starts with the sourcing skill and the sourcing tools; pass `skillSections` to narrow the skill and `toolNames` for anything else it needs.',
+    'Delegate a self-contained job to a focused subagent that runs its own tool loop and returns only its final answer. Use it to keep long or narrow work (multi-step sourcing, bulk data work, focused research) out of this conversation, and to run independent jobs side by side. The subagent cannot ask the user questions, so put every needed fact in `task`; ask the user first if anything is unclear. It can send the recruiter short progress lines and screenshots directly with `notify_recruiter` and `send_whatsapp_file`. The result carries a `runId`: pass it as `resumeRunId` to send a follow-up to the same subagent instead of starting over. A subagent starts with the sourcing skill and the sourcing tools; use `skillSections` only for a multipart skill and `toolNames` for additional grants.',
   inputSchema: runSubagentInputSchema,
   execute: async (
     parameters: RunSubagentInput,

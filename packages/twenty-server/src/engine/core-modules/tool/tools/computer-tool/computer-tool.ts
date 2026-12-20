@@ -9,6 +9,7 @@ import { ApplicationService } from 'src/engine/core-modules/application/applicat
 import { ComputerService } from 'src/engine/core-modules/computer/computer.service';
 import { CredentialVaultService } from 'src/engine/core-modules/credential-vault/services/credential-vault.service';
 import { type ComputerOutputFile } from 'src/engine/core-modules/computer/drivers/interfaces/computer-driver.interface';
+import { buildComputerSessionId } from 'src/engine/core-modules/computer/utils/build-computer-session-id.util';
 import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
 import { FileUrlService } from 'src/engine/core-modules/file/file-url/file-url.service';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
@@ -29,6 +30,8 @@ export type ComputerToolOutput = {
   // can verify what happened without paying for an image.
   text?: string;
   windowTitle?: string;
+  // noVNC page where the user can watch or take over the desktop
+  streamUrl?: string;
   files?: Array<{
     fileId: string;
     filename: string;
@@ -91,13 +94,7 @@ export class ComputerTool implements Tool {
           credentialValue,
         },
         {
-          // One desktop per user, so a reset thread keeps the same logged-in
-          // browser. Fall back to the thread when the member is unknown.
-          sessionId: context.workspaceMemberId
-            ? `${context.workspaceId}:${context.workspaceMemberId}`
-            : context.threadId
-              ? `${context.workspaceId}:${context.threadId}`
-              : undefined,
+          sessionId: buildComputerSessionId(context),
         },
       );
 
@@ -119,6 +116,7 @@ export class ComputerTool implements Tool {
             summary: result.summary,
             text: result.text,
             windowTitle: result.windowTitle,
+            streamUrl: result.streamUrl,
             files: uploadedFiles,
           },
         };
@@ -132,6 +130,7 @@ export class ComputerTool implements Tool {
           summary: result.summary,
           text: result.text,
           windowTitle: result.windowTitle,
+          streamUrl: result.streamUrl,
           files: uploadedFiles,
         },
       };
@@ -167,6 +166,7 @@ export class ComputerTool implements Tool {
     const header = [
       result?.summary ?? output.message,
       result?.windowTitle ? `window: ${result.windowTitle}` : '',
+      result?.streamUrl ? `live view: ${result.streamUrl}` : '',
       output.error ? `error: ${output.error}` : '',
     ]
       .filter(Boolean)

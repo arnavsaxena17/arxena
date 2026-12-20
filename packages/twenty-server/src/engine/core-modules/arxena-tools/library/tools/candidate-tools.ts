@@ -466,7 +466,7 @@ export const candidateTools: McpTool[] = [
     definition: {
       name: 'upload_profiles_to_crm',
       description:
-        'Save people to a project as Person + Candidate together (e.g. from Naukri, LinkedIn search, or JSON). This is the only way to save a person: it writes both records in one step, so the person is immediately messageable and enrollable. Pass candidates array, projectId, jobName, and data_source. Pass peopleId on a row to attach the Candidate to an existing CRM Person instead of creating a duplicate. Progress is reported via SSE; table updates when processing completes.',
+        'Save people to a project as Person + Candidate together (e.g. LinkedIn search results or JSON the user gave). Not for rows already on the People tab of a project (any source): save those with save_people_to_crm, which keeps their source and fields. Not for Naukri rows read from a portal page either: save those to the People tab with save_naukri_profile (it judges them), even when a task says to use this tool. This is the only way to save a person: it writes both records in one step, so the person is immediately messageable and enrollable. Pass candidates array, projectId, jobName, and data_source. Pass peopleId on a row to attach the Candidate to an existing CRM Person instead of creating a duplicate. Progress is reported via SSE; table updates when processing completes.',
       inputSchema: (() => {
         const baseSchema = descriptorToInputSchema(
           UPLOAD_PROFILES_INPUT_DESCRIPTOR,

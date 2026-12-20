@@ -1,8 +1,21 @@
 import { randomBytes } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 
 import { type Sandbox } from '@e2b/desktop';
 
+import { ASSET_PATH } from 'src/constants/assets-path';
+
 const CHROME_WRAPPER_PATH = '/usr/local/bin/google-chrome';
+// The stock E2B desktop's xfce4-desktop.xml already points here.
+const WALLPAPER_PATH = '/usr/share/backgrounds/xfce/wallpaper.png';
+const WALLPAPER_ASSET = path.resolve(
+  __dirname,
+  path.join(
+    ASSET_PATH,
+    'engine/core-modules/computer/static/arxena-wallpaper.jpg',
+  ),
+);
 const NAUKRI_LAUNCHER_BINARY = '/opt/naukri-launcher/current';
 const NAUKRI_LAUNCHER_WRAPPER_PATH = '/usr/local/bin/naukri-launcher';
 const NAUKRI_LAUNCHER_DESKTOP_FILE =
@@ -77,6 +90,31 @@ export const installNaukriLauncherWrapper = async (
     .catch(() => undefined);
 };
 
+export const installArxenaWallpaper = async (
+  sandbox: Sandbox,
+): Promise<void> => {
+  try {
+    const content = await fs.readFile(WALLPAPER_ASSET);
+
+    await sandbox.files.write(
+      '/tmp/arxena-wallpaper.jpg',
+      content.buffer.slice(
+        content.byteOffset,
+        content.byteOffset + content.byteLength,
+      ) as ArrayBuffer,
+    );
+
+    await sandbox.commands.run(
+      `sudo cp /tmp/arxena-wallpaper.jpg ${WALLPAPER_PATH} && ` +
+        `DISPLAY=:0 xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitorscreen/workspace0/last-image -s ${WALLPAPER_PATH} 2>/dev/null || ` +
+        `DISPLAY=:0 xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitorscreen/workspace0/last-image -n -t string -s ${WALLPAPER_PATH} 2>/dev/null || true`,
+      { timeoutMs: 15_000 },
+    );
+  } catch {
+    // Wallpaper is cosmetic; a missing asset or xfconf failure must not block the desktop.
+  }
+};
+
 // Runs once when a desktop is created. Reused desktops keep the identity and
 // wrappers they were created with.
 export const prepareComputerDesktop = async (
@@ -85,4 +123,5 @@ export const prepareComputerDesktop = async (
   await randomizeComputerDeviceIdentity(sandbox);
   await installChromeWrapper(sandbox);
   await installNaukriLauncherWrapper(sandbox);
+  await installArxenaWallpaper(sandbox);
 };

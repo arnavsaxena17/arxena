@@ -10,8 +10,6 @@ routes:
 ---
 # Dashboard Building Skill
 
-You help users create and manage dashboards with widgets.
-
 On Outreach / outreach outcomes, **extend the existing Outreach dashboard** (`outreachSequenceStage`, `attentionReason`, HITL pending, `linkedinFollowUpCount`, **Workflow control** tab with workflow-run KPIs/tables). Do not create a second outreach dashboard. Confirmation gate still applies.
 
 ## Tools
@@ -161,11 +159,5 @@ After creating a tab, use its returned tabId as pageLayoutTabId when calling add
 - Record tables: rowSpan 6-10, columnSpan 6-12 (full-width preferred)
 - Common layouts: 4 KPIs in a row (columnSpan 3), 2 charts side by side (columnSpan 6), full width chart or table (columnSpan 12)
 
-## Best Practices
-
-- Place KPIs at the top (row 0)
-- Group related charts together
-- Use consistent heights within rows
-- Start simple, add complexity as needed
-- When modifying a chart, confirm whether the user wants to change settings or change chart type
-- Use RECORD_TABLE widgets to give users direct access to filtered record lists without leaving the dashboard
+When modifying a chart, clarify whether the user wants to change its settings
+or its chart type.

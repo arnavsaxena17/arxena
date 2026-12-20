@@ -7,6 +7,7 @@ import {
   IconBriefcase,
   IconBuildingSkyscraper,
   IconCalendar,
+  IconDatabase,
   IconClock,
   IconMap,
   IconMessage,
@@ -39,6 +40,7 @@ import {
   getOutreachStageTagColor,
   getWorkflowRunStatusTagColor,
 } from '@/outreach-home/utils/outreachTagColors';
+import { resolveOutreachPersonSourceLabel } from '@/outreach-home/utils/resolveOutreachPersonSourceLabel';
 import { REACT_APP_SERVER_BASE_URL } from '~/config';
 
 // messagesExchanged is a "[time] Sender: text" transcript, one line per message
@@ -178,6 +180,16 @@ export const getOutreachPeopleTableColumns = ({
       <OutreachTextCell
         value={ownerNameByCandidateId[person.candidateId ?? ''] ?? ''}
       />
+    ),
+  },
+  {
+    id: 'source',
+    label: 'Source',
+    Icon: IconDatabase,
+    width: 150,
+    sortValue: resolveOutreachPersonSourceLabel,
+    render: (person) => (
+      <OutreachTextCell value={resolveOutreachPersonSourceLabel(person)} />
     ),
   },
   {

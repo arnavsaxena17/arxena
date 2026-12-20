@@ -83,6 +83,10 @@
       {
         "include": "engine/core-modules/arx-chat/services/llm-agents/lane-playbooks/**/*.md",
         "outDir": "dist"
+      },
+      {
+        "include": "engine/core-modules/computer/static/**",
+        "outDir": "dist/assets"
       }
     ]
   },

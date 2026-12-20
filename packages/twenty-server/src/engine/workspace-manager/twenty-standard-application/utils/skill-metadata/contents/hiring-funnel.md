@@ -10,6 +10,8 @@ routes:
     hint: |-
       . The counts come from plan_hiring_funnel, never from your own arithmetic.
   - when: |-
+      The recruiter asks what happens next in the recruiting lifecycle or which tool, channel, or follow-up cadence applies to a stage
+  - when: |-
       The recruiter changes a requirement on an open role (location, salary, experience, must-haves): re-plan the funnel
   - when: |-
       The recruiter asks for the shortlist, "who is ready", "who can I send", or the names behind the shortlisted count
@@ -124,3 +126,17 @@ The pool is not static. The server re-scores on its own: a CV landing at the `cv
 - **Looser** (wider location, higher salary, fewer must-haves): raise the affected rates, re-plan, and say which earlier rejects are worth a second look.
 - **Tighter**: lower the rates, re-plan, and say how many current candidates no longer fit.
 - **Either way**, save the instruction on the project (dated line in `specificCriteria`) and re-plan with `plan_hiring_funnel` (`agreed: false`), then confirm.
+
+## Recruiting lifecycle
+
+| Stage | Tool | Channel | Follow-up |
+|---|---|---|---|
+| Sourcing | `run_subagent` (`sourcing`) | — | Wave check in 5–7 days |
+| Outreach / screening | `start_candidate_stage` (`startChat`) | Candidate lane | 2–3 days |
+| Interview scheduling | `start_candidate_stage` (`startMeetingSchedulingChat`) | Candidate lane + calendar | Unbooked slots after 1 day |
+| Shortlist to client | `share_shortlist_to_client` | Client lane | Feedback after 2 days |
+| Offer | `share_document` + `record_candidate_stage` (`offer`) | Candidate lane | Signed copy after 2 days |
+| Joining | `record_candidate_stage` (`joining`, `joined: true`) | Candidate lane | 1 day before |
+| Close | `update_one_project` (`FILLED`, outreach `PAUSED`) | Notify client lane | — |
+
+The main agent never messages a candidate or client directly. Use the lane tools. Ask before starting candidate chats, sending CVs, or sending offers. Pre-inform the recruiter about scheduled tasks; report on wake and close or reschedule each task. A stop remains in force until `resume_candidate_chat`. A signed offer is acceptance, not a CV.

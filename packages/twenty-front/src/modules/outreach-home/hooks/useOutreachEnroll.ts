@@ -28,6 +28,57 @@ type EnrollSelectedPeopleOptions = {
   silent?: boolean;
 };
 
+// A tab row that is not a LinkedIn profile (Naukri, spreadsheet, upload) is
+// saved by its tab id so the Candidate keeps its own source and fields.
+const readRowDataSource = (person: OutreachPersonRow): string => {
+  const otherFields = person.otherFields;
+
+  if (typeof otherFields !== 'object' || otherFields === null) {
+    return '';
+  }
+
+  const value = (otherFields as Record<string, unknown>).dataSource;
+
+  return typeof value === 'string' ? value : '';
+};
+
+const isNonLinkedinTabRow = (person: OutreachPersonRow): boolean => {
+  const dataSource = readRowDataSource(person);
+
+  return dataSource !== '' && !dataSource.startsWith('linkedin');
+};
+
+const postJson = async (
+  path: string,
+  accessToken: string,
+  body: Record<string, unknown>,
+): Promise<{ ok: boolean; message: string }> => {
+  const response = await fetch(`${REACT_APP_SERVER_BASE_URL}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const result = (await response.json()) as {
+    status?: string;
+    success?: boolean;
+    message?: string;
+    error?: string;
+  };
+  const ok =
+    response.ok &&
+    (result.success === true ||
+      result.status === 'ok' ||
+      result.status === 'success');
+
+  return {
+    ok,
+    message: result.message || result.error || 'Enroll failed',
+  };
+};
+
 export const useOutreachEnroll = () => {
   const { enqueueErrorSnackBar, enqueueSuccessSnackBar } = useSnackBar();
   const outreachContext = useAtomStateValue(outreachContextState);
@@ -129,47 +180,51 @@ export const useOutreachEnroll = () => {
       setIsEnrolling(true);
 
       try {
-        const response = await fetch(
-          `${REACT_APP_SERVER_BASE_URL}/candidate-sourcing/upload-profiles-to-crm`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${accessToken}`,
-            },
-            body: JSON.stringify({
-              linkedin_search_results: toUpload.map((person) => ({
-                name: person.name,
-                title: person.title,
-                company: person.companyName,
-                companyName: person.companyName,
-                linkedinUrl: person.linkedinUrl,
-                profileUrl: person.linkedinUrl,
-                email: person.email,
-              })),
-              data_source: 'linkedin_search',
-              projectId,
-              twenty_job_id: projectId,
-              job_id: projectId,
-              job_name: 'Outreach',
-              job: {
-                id: projectId,
-                name: 'Outreach',
-              },
-            }),
-          },
+        const tabRows = toUpload.filter(isNonLinkedinTabRow);
+        const linkedinRows = toUpload.filter(
+          (person) => !isNonLinkedinTabRow(person),
+        );
+        const responses = await Promise.all([
+          tabRows.length > 0
+            ? postJson('/outreach-command/save-people-to-crm', accessToken, {
+                projectId,
+                rowIds: tabRows.map((person) => person.id),
+                enrollInOutreach: true,
+              })
+            : null,
+          linkedinRows.length > 0
+            ? postJson(
+                '/candidate-sourcing/upload-profiles-to-crm',
+                accessToken,
+                {
+                  linkedin_search_results: linkedinRows.map((person) => ({
+                    name: person.name,
+                    title: person.title,
+                    company: person.companyName,
+                    companyName: person.companyName,
+                    linkedinUrl: person.linkedinUrl,
+                    profileUrl: person.linkedinUrl,
+                    email: person.email,
+                  })),
+                  data_source: 'linkedin_search',
+                  projectId,
+                  twenty_job_id: projectId,
+                  job_id: projectId,
+                  job_name: 'Outreach',
+                  job: {
+                    id: projectId,
+                    name: 'Outreach',
+                  },
+                },
+              )
+            : null,
+        ]);
+        const failed = responses.find(
+          (response) => isDefined(response) && !response.ok,
         );
 
-        const result = (await response.json()) as {
-          status?: string;
-          message?: string;
-          error?: string;
-        };
-
-        if (result.status !== 'ok' && result.status !== 'success') {
-          enqueueErrorSnackBar({
-            message: result.message || result.error || 'Enroll failed',
-          });
+        if (isDefined(failed)) {
+          enqueueErrorSnackBar({ message: failed.message });
           return 0;
         }
 

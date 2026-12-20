@@ -35,6 +35,10 @@ import {
   type SaveOutreachCompaniesToCrmInput,
   SaveOutreachCompaniesToCrmService,
 } from 'src/engine/core-modules/outreach-command/services/save-outreach-companies-to-crm.service';
+import {
+  type SaveOutreachPeopleToCrmInput,
+  SaveOutreachPeopleToCrmService,
+} from 'src/engine/core-modules/outreach-command/services/save-outreach-people-to-crm.service';
 import { OutreachTabService } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
 import { OutreachTableViewService } from 'src/engine/core-modules/outreach-command/services/outreach-table-view.service';
 import { type OutreachTableTab } from 'src/engine/core-modules/outreach-command/utils/outreach-cache-realtime.constants';
@@ -92,6 +96,7 @@ export class OutreachCommandController {
     private readonly outreachCopyCandidatesService: OutreachCopyCandidatesService,
     private readonly outreachTabService: OutreachTabService,
     private readonly saveOutreachCompaniesToCrmService: SaveOutreachCompaniesToCrmService,
+    private readonly saveOutreachPeopleToCrmService: SaveOutreachPeopleToCrmService,
   ) {}
 
   // CRM companies tagged to the project (company.projectIds), shaped like the
@@ -393,6 +398,40 @@ export class OutreachCommandController {
       input: {
         projectId,
         companyIds: body.companyIds,
+      },
+    });
+  }
+
+  // People-tab rows to Person + Candidate, each keeping its own data source
+  // (Naukri, LinkedIn, spreadsheet...). The Enroll button and the
+  // save_people_to_crm tool both land here.
+  @Post('save-people-to-crm')
+  async savePeopleToCrm(
+    @Body() body: Partial<SaveOutreachPeopleToCrmInput>,
+    @Req() request: { headers?: { authorization?: string } },
+  ) {
+    const apiToken = request.headers?.authorization?.replace?.('Bearer ', '');
+
+    if (!apiToken) {
+      throw new HttpException('API token is required', HttpStatus.UNAUTHORIZED);
+    }
+
+    const projectId = body?.projectId;
+
+    if (!projectId || projectId === 'project-id') {
+      throw new HttpException('projectId is required', HttpStatus.BAD_REQUEST);
+    }
+
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+    return this.saveOutreachPeopleToCrmService.execute({
+      workspaceId,
+      input: {
+        projectId,
+        rowIds: body.rowIds,
+        outcomes: body.outcomes,
+        enrollInOutreach: body.enrollInOutreach === true,
       },
     });
   }

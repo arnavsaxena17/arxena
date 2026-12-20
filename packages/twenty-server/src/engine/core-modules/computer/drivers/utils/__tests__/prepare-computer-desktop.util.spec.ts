@@ -1,14 +1,15 @@
 import { type Sandbox } from '@e2b/desktop';
 
 import {
+  installArxenaWallpaper,
   installChromeWrapper,
   installNaukriLauncherWrapper,
   prepareComputerDesktop,
   randomizeComputerDeviceIdentity,
 } from 'src/engine/core-modules/computer/drivers/utils/prepare-computer-desktop.util';
 
-const buildSandbox = (run: jest.Mock) =>
-  ({ commands: { run } }) as unknown as Sandbox;
+const buildSandbox = (run: jest.Mock, write: jest.Mock = jest.fn()) =>
+  ({ commands: { run }, files: { write } }) as unknown as Sandbox;
 
 const decodeWrapper = (command: string): string => {
   const encoded = command.match(/echo (\S+) \| base64 -d/)?.[1];
@@ -94,16 +95,46 @@ describe('installNaukriLauncherWrapper', () => {
   });
 });
 
+describe('installArxenaWallpaper', () => {
+  it('uploads the wallpaper and sets the xfce4 backdrop', async () => {
+    const run = jest.fn().mockResolvedValue({ exitCode: 0, stdout: '' });
+    const write = jest.fn().mockResolvedValue(undefined);
+    const sandbox = buildSandbox(run, write);
+
+    await installArxenaWallpaper(sandbox);
+
+    expect(write).toHaveBeenCalledWith(
+      '/tmp/arxena-wallpaper.jpg',
+      expect.any(ArrayBuffer),
+    );
+    expect(run.mock.calls[0][0]).toContain(
+      'sudo cp /tmp/arxena-wallpaper.jpg /usr/share/backgrounds/xfce/wallpaper.png',
+    );
+    expect(run.mock.calls[0][0]).toContain('xfconf-query -c xfce4-desktop');
+    expect(run.mock.calls[0][0]).toContain(
+      '/backdrop/screen0/monitorscreen/workspace0/last-image',
+    );
+  });
+
+  it('does not throw when the sandbox rejects the command', async () => {
+    const run = jest.fn().mockRejectedValue(new Error('exit status 1'));
+    const sandbox = buildSandbox(run);
+
+    await expect(installArxenaWallpaper(sandbox)).resolves.toBeUndefined();
+  });
+});
+
 describe('prepareComputerDesktop', () => {
-  it('runs identity, chrome wrapper and launcher wrapper setup', async () => {
+  it('runs identity, chrome wrapper, launcher wrapper and wallpaper setup', async () => {
     const run = jest.fn().mockResolvedValue({ exitCode: 0, stdout: '' });
     const sandbox = buildSandbox(run);
 
     await prepareComputerDesktop(sandbox);
 
-    expect(run).toHaveBeenCalledTimes(3);
+    expect(run).toHaveBeenCalledTimes(4);
     expect(run.mock.calls[0][0]).toContain('ip link set dev eth0 address');
     expect(run.mock.calls[1][0]).toContain('/usr/local/bin/google-chrome');
     expect(run.mock.calls[2][0]).toContain('/usr/local/bin/naukri-launcher');
+    expect(run.mock.calls[3][0]).toContain('xfconf-query -c xfce4-desktop');
   });
 });

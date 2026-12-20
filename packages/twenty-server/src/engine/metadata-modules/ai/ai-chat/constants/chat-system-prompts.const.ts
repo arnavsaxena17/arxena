@@ -36,6 +36,7 @@ export const CHAT_SYSTEM_PROMPTS = {
   CHAT_UI: loadPromptSection('chat-ui.md'),
   MCP_TRANSPORT: loadPromptSection('mcp-transport.md'),
   RESPONSE_FORMAT: loadPromptSection('response-format.md'),
+  WHATSAPP_COMMON: loadPromptSection('whatsapp-common.md'),
   // Appended only for WhatsApp turns, so the in-app prompt stays unchanged
   WHATSAPP: loadPromptSection('whatsapp.md'),
   // Appended only for WhatsApp client-lane turns

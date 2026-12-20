@@ -25,6 +25,31 @@ export const outreachRowToEphemeralCompany = (
   };
 };
 
+// Candidate.source a search row becomes when saved to the CRM. Providers that
+// return LinkedIn profiles map to the LinkedIn sources; the rest are left for
+// the importer to infer from the row.
+const PROVIDER_CANDIDATE_SOURCE: Partial<Record<OutreachRow['source'], string>> =
+  {
+    linkedin: 'linkedin_search',
+    harvest: 'linkedin_search',
+    bright_data: 'linkedin_search',
+    serp: 'linkedin_xray',
+  };
+
+const personOtherFields = (row: OutreachRow): Record<string, unknown> => {
+  const dataSource = row.linkedinUrl
+    ? PROVIDER_CANDIDATE_SOURCE[row.source]
+    : undefined;
+
+  return {
+    ...(row.source ? { sourcingProvider: row.source } : {}),
+    ...(dataSource ? { dataSource } : {}),
+    ...(row.location ? { locationName: row.location } : {}),
+    // A tool's own keys win, including a dataSource it already knows
+    ...(row.otherFields ?? {}),
+  };
+};
+
 export const outreachRowToEphemeralPerson = (
   row: OutreachRow,
 ): OutreachEphemeralPerson => ({
@@ -41,5 +66,5 @@ export const outreachRowToEphemeralPerson = (
   email: row.email,
   // Keeps the moment the search found the person, not the moment it was written
   createdAt: row.addedAt,
-  ...(row.otherFields ? { otherFields: row.otherFields } : {}),
+  otherFields: personOtherFields(row),
 });

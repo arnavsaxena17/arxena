@@ -2,31 +2,25 @@
 label: Documents
 icon: IconFile
 description: |-
-  Generate a PDF, DOCX or spreadsheet with code_interpreter and save it to /home/user/output/ so it can be shared
+  Generate or share a PDF, DOCX, spreadsheet, candidate document, or offer letter
 priority: 48
 routes:
   - when: |-
-      The recruiter asks for a document, PDF, DOCX or spreadsheet to be generated ("make a PDF", "create a document", "export this as a file")
+      The recruiter asks to generate or share a document, candidate file, or offer letter
     hint: |-
-      . Use code_interpreter, save to /home/user/output/, then share_document.
+      . Generate with code_interpreter, save to /home/user/output/, then share_document.
 ---
 # Documents
 
-Generate a file with `code_interpreter` and save it to `/home/user/output/` — only files there are downloadable.
+Generate the requested file with `code_interpreter` and save it under `/home/user/output/` (only files there are downloadable). Use the available `pdf`, `docx`, or `xlsx` skill for format-specific requirements when needed.
 
-## Formats
+Share with `share_document` using the returned `fileId`, or return it with `send_whatsapp_file`. Never invent missing document facts; ask for them. Load only skills listed as available.
 
-- **PDF** — `reportlab` (`pip install reportlab` if missing). See the `pdf` skill for the full recipe.
-- **DOCX** — `python-docx` (`pip install python-docx` if missing). See the `docx` skill.
-- **XLSX** — `openpyxl` or `pandas`. See the `xlsx` skill.
+## Offer letters
 
-## Flow
+1. Collect candidate name, role, company, fixed and variable salary, joining date, location, reporting line, and notice period from the brief and recruiter. Ask for missing terms; never invent them.
+2. Generate one PDF per candidate with `code_interpreter` and ReportLab. Save it to `/home/user/output/offer-letter-<candidate-name>.pdf`.
+3. Before sending, ask the recruiter to approve the letter and repeat its terms. Then share via `share_document` with the file `fileId`, `candidateId`, `projectId`, `sendTo` (`candidate` or `client`), and caption. On retry, check `list_documents` before generating another copy.
+4. Record terms with `record_candidate_stage` (`stage: "offer"`). When the signed letter returns, record `stage: "joining"`, `joined: true`. After joining, close the project with `update_one_project` (`projectStatus: "FILLED"`, `outreachStatus: "PAUSED"`) and notify the client through the client lane.
 
-1. Write the script and run it with `code_interpreter`.
-2. Save the output to `/home/user/output/<clear-name>.<ext>`.
-3. Share it with `share_document` (`fileId`, `name`, target, `sendTo`), or send it back to the recruiter with `send_whatsapp_file`.
-
-## Rules
-
-- Do not load a skill that is not in Available Skills. Use `pdf`, `docx`, `xlsx` or `code-interpreter`.
-- Never invent content for a document. If a fact is missing, ask the recruiter.
+The main agent never messages candidates or clients directly. A signed offer is offer acceptance, not a CV.

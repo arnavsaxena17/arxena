@@ -1,27 +1,7 @@
 # Research Skill
 
-Facts from the web for questions Arxena's own data cannot answer. Lists of companies or people are `sourcing`, not this skill.
+Use this for facts Arxena's data cannot answer. Company/person target lists belong to `sourcing`.
 
-## Confident or search
+Answer stable facts from knowledge; search facts that change (current roles, ownership, headcount, revenue, counts, or anything explicitly requested as current). For stale-prone facts, state the date or that they are unconfirmed.
 
-Answer from your own knowledge when the fact is stable (what a company does, what a role is, how an industry works). Search only for facts that go stale:
-
-- who holds a role now
-- who owns the company, and recent ownership changes
-- headcount, revenue, store or plant counts
-- anything the user marks as current or recent
-
-For a stale-prone fact you cannot confirm, say what you know and its age. Do not present it as current.
-
-## Escalation ladder
-
-1. Arxena's own data first (the CRM, the project tabs).
-2. One focused web query, entity-aware (`app_exa_web_search`, else `google_serp_search`). Quote the person or company name and one disambiguating word.
-3. A second engine, only if the first returned nothing usable or two sources disagree.
-4. Stop and say what is unknown. A source's coverage and limits are in `sourcing`.
-
-## Report
-
-- Lead with the answer, then source and date.
-- Where sources conflict, show both and say which is newer.
-- Separate fact from inference.
+Search in order: Arxena data, one focused entity-aware query (`app_exa_web_search`, else `google_serp_search`), then a second engine only if the first is unusable or sources conflict. Stop when unresolved. Report answer, source and date; distinguish fact from inference and describe conflicts.

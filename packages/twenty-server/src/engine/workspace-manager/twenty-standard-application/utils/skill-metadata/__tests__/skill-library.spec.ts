@@ -7,11 +7,9 @@ import { buildRoutingLines } from 'src/engine/workspace-manager/twenty-standard-
 import { selectSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/select-skill-sections.util';
 import {
   getSkillContent,
-  getSkillFragment,
   getSkillFrontMatter,
   isSubagentOnlySkill,
   listSubagentOnlySkillNames,
-  resolveSkillSections,
   listPlaybookNames,
   listRoutedSkillNames,
 } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
@@ -35,10 +33,8 @@ describe('skill library', () => {
       'documents',
       'hiring-funnel',
       'metadata-building',
-      'offer-letters',
       'org-structure-insights',
       'outreach',
-      'recruiting-lifecycle',
       'setup',
       'sourcing',
       'spreadsheet-import',
@@ -106,40 +102,6 @@ describe('skill library', () => {
 });
 
 describe('selectSkillSections', () => {
-  const searchContent = getSkillContent('sourcing');
-
-  it('should list the sections of the sourcing skill', () => {
-    expect(selectSkillSections(searchContent).availableSections).toEqual(
-      getSkillFrontMatter('sourcing')?.parts,
-    );
-  });
-
-  it('should return the whole skill when no sections are requested', () => {
-    expect(selectSkillSections(searchContent).content).toBe(searchContent);
-  });
-
-  it('should return only the head and the requested section', () => {
-    const { content } = selectSkillSections(searchContent, ['people']);
-
-    expect(content).toContain('# Sourcing Skill');
-    expect(content).toContain('## People');
-    expect(content).not.toContain('## Companies');
-    expect(content).not.toContain('## Places on a map');
-    expect(content).toContain(
-      'Not loaded: companies, naukri, industry-search, industry-labels, requirements, scoring, rubrics, query-planning',
-    );
-    expect(content.length).toBeLessThan(searchContent.length);
-  });
-
-  it('should report sections that do not exist', () => {
-    const { unknownSections } = selectSkillSections(searchContent, [
-      'people',
-      'nope',
-    ]);
-
-    expect(unknownSections).toEqual(['nope']);
-  });
-
   it('should leave a skill without sections unchanged', () => {
     const outreachContent = getSkillContent('outreach');
 
@@ -149,46 +111,18 @@ describe('selectSkillSections', () => {
   });
 });
 
-describe('sourcing skill section sizes', () => {
+describe('sourcing skill', () => {
   const full = getSkillContent('sourcing');
-  // What a load_skills call returns once the required sections are added
-  const tokens = (sections: string[]) =>
-    Math.ceil(
-      selectSkillSections(full, resolveSkillSections('sourcing', sections))
-        .content.length / 4,
-    );
-
-  // A bundle is re-sent on every model step after it is loaded, so each route
-  // has its own budget and must stay far cheaper than the whole skill. Raised
-  // for the coverage contract: exhaustive vs best effort, the run cap and the
-  // query frontier.
-  it.each([
-    // people holds the job title search and the people-by-company steps
-    [['people'], 6_750],
-    [['companies'], 6_650],
-    [['query-planning'], 5_400],
-  ])('should keep the bundle for %j under %i tokens', (sections, budget) => {
-    expect(tokens(sections)).toBeLessThanOrEqual(budget);
-  });
-
-  it('should load the default sections when none are requested', () => {
-    expect(resolveSkillSections('sourcing')).toEqual([
-      'people',
-      'companies',
-      'naukri',
-    ]);
+  it('should include source and scoring guidance in the full skill', () => {
+    expect(full).toContain('## Sources');
+    expect(full).toContain('### Naukri');
+    expect(full).toContain('## Scoring');
+    expect(full).toContain('Unknown is not a pass for a must-have');
   });
 
   it('should load the old name of the skill', () => {
     expect(getSkillContent('search')).toBe(getSkillContent('sourcing'));
     expect(getSkillFrontMatter('search')).toBe(getSkillFrontMatter('sourcing'));
-  });
-
-  it('should keep the shared fitment text in the scoring bundle', () => {
-    expect(
-      selectSkillSections(full, resolveSkillSections('sourcing', ['scoring']))
-        .content,
-    ).toContain(getSkillFragment('fitment-rules'));
   });
 });
 
@@ -197,7 +131,7 @@ describe('skill front matter and playbooks', () => {
   // deliverable the recruiting flow exists to produce had no instructions.
   // Raised to 2_600 for the fitment-movement section: what to do when a
   // candidate is promoted, demoted or closed by a re-score.
-  const PLAYBOOK_TOKEN_BUDGET = 2_600;
+  const PLAYBOOK_TOKEN_BUDGET = 3_000;
 
   it.each(listRoutedSkillNames())(
     'should give %s a description and at least one route',
@@ -223,8 +157,6 @@ describe('skill front matter and playbooks', () => {
       'candidate-documents',
       'documents',
       'hiring-funnel',
-      'offer-letters',
-      'recruiting-lifecycle',
       'validate-profiles',
     ]);
     expect(listRoutedSkillNames()).toContain('validate-profiles');

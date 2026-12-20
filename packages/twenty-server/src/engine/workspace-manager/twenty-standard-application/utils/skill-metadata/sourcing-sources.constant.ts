@@ -252,7 +252,7 @@ export const SOURCING_SOURCES: readonly SourcingSource[] = [
       markerPrefix: 'search-exa-people',
     },
     companies: {
-      tools: `\`${SEARCH_EXA_APP_TOOL_NAME}\` (preloaded)`,
+      tools: `\`${SEARCH_EXA_APP_TOOL_NAME}\``,
       bestFor:
         'Web/AI search for hard-to-find or new companies; `category: "company"`',
       requires: '`EXA_API_KEY` set',

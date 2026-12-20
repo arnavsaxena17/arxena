@@ -10,25 +10,19 @@ routes:
       . Never re-search or page `find_many_*` for the list; the skill reads the project tab.
   - when: |-
       Preview / draft the first LinkedIn message (opener) the people in the list would get once their connection request is accepted ("sample first message for each", "what would we send them after they accept")
-    sections: [sample-message]
     hint: |-
       . Do not look for a workflow template or enrolled candidates; list rows need no enrollment.
-parts:
-  - filter-and-sort
-  - sample-message
-defaultSections:
-  - filter-and-sort
 ---
 # AI Filter & Enrich Skill
 
-Add an AI-computed column to filter, classify or enrich the people or companies the user is already looking at ("who is a CEO", "revenue of each", "mark which are in fintech").
+Add AI-computed columns to the people or companies already in the active project tab.
 
 Authentic / real / worthy / clean up fakes is `validate-profiles`. Sourcing against criteria is a fitment column: pass `fitment` to `preview_ai_column` instead of `description` (`scoring`); `fitmentOutcome`, `fitmentScore` and `fitmentReason` are computed in code.
 
 ## Flow (always in this order)
 
 1. **Scope = the tab the user is on.** The browsing context has `activeTab` (people when missing). Pass `tab: "people"` or `tab: "companies"` on every call.
-   - **People tab:** "these / the list / each" means the people. Questions about their **companies** ("revenues of each of these companies", "which are in fintech") are still people-tab columns about the person's employer; the server handles that. Do not switch tabs and do not ask where the companies come from.
+   - **People tab:** the rows are people; company attributes requested about those people refer to their employers. Do not switch tabs.
    - **Companies tab:** "these / each" means the project's companies (CRM companies tagged to the project plus the Find list, merged).
 2. **Reuse before you create.** `read_project_people({ projectId, tab, limit: 1 })` returns `aiColumns` (key, label, type, rows filled). If a column already answers the request, do not preview or run a new one (it costs money): go to filter and sort. Source columns count too (Headquarters Country, Employees On Linkedin, Size Band, Industry, About, Specialties are on every Bright Data row): filter on them instead of asking a model. To count or choose a cut-off, never page rows: `read_project_people({ ..., limit: 1, summarize: ["<column key>"], onlyViewMatches: true })` returns value counts or min, quartiles and max over all rows. Page rows (`limit: 10`) only to see a few.
    - `groupBy` (one or two keys, e.g. `["finalState", "rung"]`) and `filter` (the `apply_table_view` filter shape, e.g. turnover `empty` and location `contains` Gujarat) replace paging rows to count: they return counts per group and `matchCount` over every matching row; add `fields` to see only a few keys on the sample rows.
@@ -44,17 +38,13 @@ Authentic / real / worthy / clean up fakes is `validate-profiles`. Sourcing agai
    - **All rows in scope:** the same call with no `rowLimit` (add `onlyViewMatches: true` for the applied view only). It waits for the run (`waitSeconds`, default 150); if `status` is still `"running"`, call `get_ai_column_run_status({ runId })` once (it waits two minutes), never more than once a minute. `cancel_ai_column_run({ runId })` stops and keeps filled rows. One run per project at a time.
    - **Failed rows** (rate limit etc.): call again with the same `previewId`, `rowLimit` and `rowScope`; answered rows are skipped. `rerunAll: true` only when the user wants every in-scope row recomputed. A `previewId` lasts one hour.
 7. **Report** the column name(s) and types, rows answered and failed, `usage` (`engine`, tokens, `estimatedCostUsd`; jev reports none, say so), a few sample rows, and for a yes/no filter how many matched.
-8. **Filter and sort only when the request asks for it** (`filter-and-sort` section), after the column is filled.
+8. **Filter and sort only when the request asks for it**, after the column is filled.
 
 Tools: `learn_tools({ toolNames: ["read_project_people", "preview_ai_column", "preview_sample_message_column", "run_ai_column", "get_ai_column_run_status", "cancel_ai_column_run", "remove_ai_column", "generate_table_view", "apply_table_view"] })` once, before the first call.
 
-## One column per fact
+## Reuse columns
 
-The table never holds two columns for the same fact (two store counts, two revenues, two "in India" flags). Filters and sorts use the one existing column.
-
-- If a column exists but its values are weak, incomplete or from a worse engine, preview again with a description that says to fill or update it (the server reuses its key and type) and run with `rerunAll: true` or `onlyViewMatches`. Do not add a sibling.
-- The preview returns `reusedColumns` and `duplicateWarnings`. If `duplicateWarnings` is not empty, do not run: preview again so the field reuses the existing key, unless it is a genuinely different fact (say why in one line).
-- A new threshold or category list is not a new fact: change the filter on the existing column.
+Reuse an existing fact column. To improve weak values, preview an update and rerun that column; do not create a duplicate. If `duplicateWarnings` is present, resolve it before running unless the requested fact is genuinely different. Threshold or category changes belong in the view filter, not a new column.
 
 ## Remove / undo
 
@@ -65,3 +55,17 @@ The table never holds two columns for the same fact (two store counts, two reven
 - Create CRM Company / Person records, enroll anyone, or write the column with `update_*` tools: `run_ai_column` writes it into `otherFields` for both the Find list and the CRM rows
 - Invent revenue or headcount when the web search returns nothing (a number stays empty, a label says "unknown")
 - Call `remove_ai_column` unless the user asked to delete, undo or drop the column
+
+## Filter and sort
+
+Add a column only when the requested fact is missing. Apply a filter or sort only when the user asks to narrow or order the list; asking for values alone does not imply either. If unclear, ask whether to add a column only or also filter/sort.
+
+Wait until `run_ai_column` has created the column before generating a view. Use `generate_table_view`; if it returns neither `needsFilter` nor `needsSort`, do not apply a view. When requested, apply its `filters` and `sort` unchanged with `apply_table_view`—never invent a `columnId`. Report the criteria and `matchCount` / total. Clear with `apply_table_view({ clear: true })` when asked.
+
+## Sample first LinkedIn message column
+
+Use `preview_sample_message_column({ projectId, rowLimit: N, include? })` for the requested number of people, then run using the same `rowLimit` and `tab: "people"` (omit the limit only for all rows).
+
+Omit `include` for defaults. `senderProfile`, `prospectEnrichment`, `profile`, `posts`, and `chatHistory` default on; disable only when asked. `profile` makes one LinkedIn lookup per row. `posts` and `chatHistory` are available only for enrolled people. `companyNews` adds one cached web search per company (30 days).
+
+Results populate `otherFields.sampleLinkedinMessage` (Sample LinkedIn message column).

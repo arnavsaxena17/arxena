@@ -15,6 +15,7 @@ export type OutreachProjectCandidateRecord = {
   id: string;
   name?: string;
   campaign?: string | null;
+  source?: string | null;
   projectId?: string | null;
   status?: string | null;
   candConversationStatus?: string | null;

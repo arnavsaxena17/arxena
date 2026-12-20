@@ -31,6 +31,7 @@ import {
   readScreenText,
 } from 'src/engine/core-modules/computer/drivers/utils/read-screen-text.util';
 import { releaseComputerSandboxes } from 'src/engine/core-modules/computer/drivers/utils/release-computer-sandboxes.util';
+import { startComputerStream } from 'src/engine/core-modules/computer/drivers/utils/start-computer-stream.util';
 import { sweepExpiredComputerSandboxes } from 'src/engine/core-modules/computer/drivers/utils/sweep-expired-computer-sandboxes.util';
 
 export type E2BComputerDriverOptions = {
@@ -127,8 +128,13 @@ export class E2BComputerDriver implements ComputerDriver {
     // Without a session the desktop must not outlive this call
     const keepWarm = Boolean(sessionId);
 
+    // Only a kept desktop is worth watching; a throwaway one dies after this call
+    const streamUrl = keepWarm ? await startComputerStream(sandbox) : undefined;
+
     try {
-      return await this.performAction(sandbox, request);
+      const result = await this.performAction(sandbox, request);
+
+      return streamUrl ? { ...result, streamUrl } : result;
     } finally {
       if (!keepWarm) {
         await sandbox.kill().catch(() => undefined);
@@ -540,6 +546,32 @@ connection.close()
 
       case 'read_text': {
         return this.describeScreen(sandbox, 'Read the screen');
+      }
+
+      case 'read_file': {
+        if (!request.path) {
+          return {
+            summary: 'read_file requires a path',
+            files: [],
+            error: 'missing path',
+          };
+        }
+
+        try {
+          const content = await sandbox.files.read(request.path);
+
+          return {
+            summary: `Read ${request.path}`,
+            text: content,
+            files: [],
+          };
+        } catch (error) {
+          return {
+            summary: `Could not read ${request.path}`,
+            files: [],
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
       }
 
       case 'screenshot': {

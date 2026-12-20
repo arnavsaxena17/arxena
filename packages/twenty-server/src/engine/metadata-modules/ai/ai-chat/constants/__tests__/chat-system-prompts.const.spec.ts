@@ -24,8 +24,7 @@ describe('CHAT_SYSTEM_PROMPTS.CORE', () => {
     const core = CHAT_SYSTEM_PROMPTS.CORE;
 
     expect(core).toContain('planning, reviewing or explaining search keywords');
-    expect(core).toContain('`naukri`');
-    expect(core).toContain('`query-planning`');
+    expect(core).toContain('`sources`');
   });
 });
 
@@ -50,10 +49,10 @@ describe('CHAT_SYSTEM_PROMPTS chat-only sections', () => {
     );
   });
 
-  it('should tell the agent to ask when in doubt instead of guessing', () => {
-    expect(CHAT_SYSTEM_PROMPTS.CHAT_UI).toContain('When in doubt, ask.');
+  it('should keep the in-app question rules', () => {
+    expect(CHAT_SYSTEM_PROMPTS.CHAT_UI).toContain('Use `ask_question`');
     expect(CHAT_SYSTEM_PROMPTS.CHAT_UI).toContain(
-      'Instructions conflict (e.g. "show me the drafts" and "run immediately")',
+      'conflicting instructions',
     );
   });
 });

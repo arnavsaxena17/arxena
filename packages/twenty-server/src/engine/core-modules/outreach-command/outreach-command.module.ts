@@ -37,6 +37,7 @@ import { SearchCompaniesService } from 'src/engine/core-modules/outreach-command
 import { SearchCrunchbaseCompaniesService } from 'src/engine/core-modules/outreach-command/services/search-crunchbase-companies.service';
 import { SearchJobsService } from 'src/engine/core-modules/outreach-command/services/search-jobs.service';
 import { SearchPostsService } from 'src/engine/core-modules/outreach-command/services/search-posts.service';
+import { SaveOutreachPeopleToCrmService } from 'src/engine/core-modules/outreach-command/services/save-outreach-people-to-crm.service';
 import { UploadProfilesToCrmService } from 'src/engine/core-modules/outreach-command/services/upload-profiles-to-crm.service';
 import { SaveOutreachCompaniesToCrmService } from 'src/engine/core-modules/outreach-command/services/save-outreach-companies-to-crm.service';
 import { OutreachTabDedupeService } from 'src/engine/core-modules/outreach-command/services/outreach-tab-dedupe.service';
@@ -219,6 +220,7 @@ import { OutreachCacheRealtimeModule } from 'src/engine/core-modules/outreach-co
     FetchUserCommentsService,
     FetchCompanyDetailsService,
     UploadProfilesToCrmService,
+    SaveOutreachPeopleToCrmService,
     SaveOutreachCompaniesToCrmService,
     OutreachTabDedupeService,
     OutreachTabExportService,
@@ -279,6 +281,7 @@ import { OutreachCacheRealtimeModule } from 'src/engine/core-modules/outreach-co
     FetchUserCommentsService,
     FetchCompanyDetailsService,
     UploadProfilesToCrmService,
+    SaveOutreachPeopleToCrmService,
     SaveOutreachCompaniesToCrmService,
     UpsertCompaniesService,
     EnrichContactService,

@@ -10,11 +10,13 @@ The desktop also has the Naukri Launcher preinstalled. Naukri's recruiter portal
 
 ### Naukri login (MFA QR)
 
+Run this flow in the subagent. If you are the main agent, delegate with `run_subagent` and `skillNames: ["computer"]`.
+
 Naukri accounts with MFA enabled show a QR in the launcher that the recruiter scans with the Naukri Recruiter mobile app. The QR is **three encrypted frames rotating every 300 ms**; a screenshot only carries one frame and the phone app will never finish scanning it. Do not screenshot the QR and do not try to type the password into the launcher.
 
 1. Make sure the recruiter has stored the Naukri login in the vault (`list_credentials` with `service: "naukri"`; if missing, `request_credential`).
 2. Call `start_naukri_mfa_login` with the `credentialId`. It performs the launcher desktop login server-side and returns `{ scanUrl, shareToken, expiresAt }`.
-3. Include the full `scanUrl` in your reply to the recruiter as a plain link on its own line — never say "I've sent the link" without the URL in the message. They open it on their phone and scan the rotating code with the Naukri Recruiter app logged in as the same account.
+3. Send the full `scanUrl` to the recruiter with `notify_recruiter` immediately. They open it on their phone and scan with the Naukri Recruiter app logged in as the same account. If notification is unavailable, return the link and pending status to the parent immediately so it can relay the link and resume this run.
 4. Call `check_naukri_mfa_login` (with the `shareToken`, or no argument to use the latest session in this conversation). It waits up to 20 s and returns `PENDING`, `SUCCESS`, or an expiry error.
 5. On `SUCCESS` the tool opens the logged-in recruiter portal in the sandbox Chrome. Work in that browser tab from then on.
 6. On `EXPIRED` or `SESSION_TIMEOUT`, call `start_naukri_mfa_login` again for a fresh code.

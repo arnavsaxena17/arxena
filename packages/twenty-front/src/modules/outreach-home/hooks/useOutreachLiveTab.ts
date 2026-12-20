@@ -1067,6 +1067,7 @@ export const useOutreachLiveTab = () => {
         return {
           id: candidate.peopleId ?? candidate.id,
           candidateId: candidate.id,
+          source: candidate.source ?? undefined,
           name: candidate.name ?? 'Untitled',
           title: candidate.people?.jobTitle ?? '',
           companyId: '',

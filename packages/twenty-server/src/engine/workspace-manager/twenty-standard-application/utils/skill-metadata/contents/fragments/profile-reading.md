@@ -1,1 +1,0 @@
-- **Qualified specialists.** Count experience from the qualification date (MD, DM, CA) when shown; otherwise unknown. Never guess age from a photo.

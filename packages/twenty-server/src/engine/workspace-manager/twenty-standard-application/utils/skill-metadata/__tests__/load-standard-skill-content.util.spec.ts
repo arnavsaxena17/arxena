@@ -7,19 +7,15 @@ describe('loadStandardSkillContent', () => {
     const content = loadStandardSkillContent('sourcing');
 
     expect(content).toContain('# Sourcing Skill');
-    expect(content).toContain('## Companies');
-    expect(content).toContain('## People');
-    expect(content).toContain('## People by company');
+    expect(content).toContain('## Sources');
+    expect(content).toContain('## Scoring');
     expect(content).toContain('## Places on a map');
     expect(content).toContain('app_plan_local_business_city_coverage');
     expect(content).toContain('resolve_company_from_raw_name');
     expect(content).toBe(getSkillContent('sourcing'));
     expect(loadStandardSkillContent('search')).toBe(content);
-    expect(content.indexOf('## Companies')).toBeLessThan(
-      content.indexOf('## People'),
-    );
-    expect(content.indexOf('## People')).toBeLessThan(
-      content.indexOf('## People by company'),
+    expect(content.indexOf('## Sources')).toBeLessThan(
+      content.indexOf('## Scoring'),
     );
   });
 

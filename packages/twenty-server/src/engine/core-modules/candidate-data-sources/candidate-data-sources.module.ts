@@ -17,6 +17,7 @@ import { ParsedCVTransformerService } from 'src/engine/core-modules/candidate-da
 import { ResdexNaukriTransformerService } from 'src/engine/core-modules/candidate-data-sources/services/data-sources/resdex-naukri-transformer.service';
 import { RmsNaukriTransformerService } from 'src/engine/core-modules/candidate-data-sources/services/data-sources/rms-naukri-transformer.service';
 import { SpreadsheetImportTwentyTransformerService } from 'src/engine/core-modules/candidate-data-sources/services/data-sources/spreadsheet-import-twenty-transformer.service';
+import { PeopleTabTransformerService } from 'src/engine/core-modules/candidate-data-sources/services/data-sources/people-tab-transformer.service';
 import { UploadedProfilesTransformerService } from 'src/engine/core-modules/candidate-data-sources/services/data-sources/uploaded-profiles-transformer.service';
 import { DataSourceTransformerFactoryService } from 'src/engine/core-modules/candidate-data-sources/services/data-source-transformer-factory.service';
 import { DataProcessingUtils } from 'src/engine/core-modules/candidate-data-sources/utils/data-processing.utils';
@@ -30,6 +31,7 @@ const TRANSFORMERS = [
   ApnaDatabaseTransformerService,
   NaukriProfileDataTransformerService,
   UploadedProfilesTransformerService,
+  PeopleTabTransformerService,
   LinkedinRecruiterJobsTransformerService,
   LinkedInRecruiterPeopleTransformerService,
   LinkedinPremiumJobsTransformerService,

@@ -11,7 +11,10 @@ export type ComputerAction =
   | 'exec'
   | 'eval'
   | 'launch'
-  | 'fill_credential';
+  | 'fill_credential'
+  // Internal only (not in the computer tool schema): read a sandbox file whole,
+  // for server tools that capture more than exec's capped stdout can carry
+  | 'read_file';
 
 export type ComputerActionRequest = {
   action: ComputerAction;
@@ -33,6 +36,8 @@ export type ComputerActionRequest = {
   credentialValue?: string;
   // CSS selector of the input to fill for action=fill_credential
   selector?: string;
+  // Absolute sandbox path for action=read_file
+  path?: string;
 };
 
 export type ComputerOutputFile = {
@@ -48,6 +53,8 @@ export type ComputerExecutionResult = {
   // it costs a few KB of text instead of an image.
   text?: string;
   windowTitle?: string;
+  // noVNC page where a person can watch or take over the desktop
+  streamUrl?: string;
   files: ComputerOutputFile[];
   error?: string;
 };

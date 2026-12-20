@@ -14,7 +14,7 @@ import { type Tool } from 'src/engine/core-modules/tool/types/tool.type';
 @Injectable()
 export class StartNaukriMfaLoginTool implements Tool {
   description =
-    'Start a Naukri recruiter login on the sandbox desktop. Resolves the stored Naukri username and password from the secure vault by credentialId (never ask for them in chat), performs the launcher desktop login, and returns a public scan link for the Naukri Recruiter app QR. Include that exact link in your reply to the recruiter as a plain link — never say "I\'ve sent the link" without the URL in the message, and never screenshot the QR, because it is three rotating frames and a screenshot only carries one. Then call check_naukri_mfa_login to wait for approval.';
+    'Start a Naukri recruiter login on the sandbox desktop using the stored vault credential. If MFA is required, send the exact returned scanUrl to the recruiter with notify_recruiter or return it to the parent for immediate relay. Never screenshot the rotating QR. Call check_naukri_mfa_login to wait for approval.';
   inputSchema = StartNaukriMfaLoginToolInputZodSchema;
 
   constructor(
@@ -79,7 +79,7 @@ export class StartNaukriMfaLoginTool implements Tool {
 
       return {
         success: true,
-        message: `Include this exact scan link in your reply to the recruiter: ${result.scanUrl} — never say "I've sent the link" without the URL in the message. They must scan it with the Naukri Recruiter app logged in as the same account. The code expires in 5 minutes. Then call check_naukri_mfa_login.`,
+        message: `Send this exact scan link to the recruiter with notify_recruiter, or return it to the parent for immediate relay: ${result.scanUrl}. They must scan it with the Naukri Recruiter app logged in as the same account. The code expires in 5 minutes. Then call check_naukri_mfa_login.`,
         result: {
           status: 'MFA_REQUIRED',
           shareToken: result.shareToken,

@@ -82,6 +82,8 @@ export type OutreachPersonRow = {
   doNotContact?: boolean;
   pendingChannel?: string;
   candidateId?: string;
+  // Candidate.source (resdex_naukri, linkedin_search, ...) for CRM rows
+  source?: string;
   /** From Candidate.candidateFlags — not Person fields. */
   candidateFlags?: {
     startOutreach?: boolean;

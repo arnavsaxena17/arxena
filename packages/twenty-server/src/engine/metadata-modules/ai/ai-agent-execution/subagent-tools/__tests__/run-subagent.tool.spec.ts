@@ -142,6 +142,8 @@ describe('run_subagent tool', () => {
         'run_sourcing_query',
         'fetch_profiles',
         'computer',
+        'start_naukri_mfa_login',
+        'check_naukri_mfa_login',
         'notify_recruiter',
         'send_whatsapp_file',
       ]),

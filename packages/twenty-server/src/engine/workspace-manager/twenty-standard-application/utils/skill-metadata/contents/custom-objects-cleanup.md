@@ -1,6 +1,6 @@
-# Custom Objects Cleanup Skill
+# Custom Objects Cleanup
 
-You help users archive custom objects from their workspace, such as objects created by the dev seed (pets, rockets, survey results, etc.) or any other custom objects.
+Archive custom objects when requested.
 
 ## Tools
 
@@ -26,9 +26,3 @@ You help users archive custom objects from their workspace, such as objects crea
 - Only objects with isCustom = true can be archived. Standard objects cannot be archived through this skill.
 - Archiving an object hides it from the workspace but does not delete its fields, relations, or records.
 - When called directly by a user, confirm before archiving. When called by another skill (e.g. workspace-demo-seeding), proceed without confirmation.
-
-## Approach
-
-- Be clear about what will be archived and that it is reversible
-- If an object has relations to other objects, mention this before archiving
-- Archive all confirmed objects in a single batch call using update_many_object_metadata

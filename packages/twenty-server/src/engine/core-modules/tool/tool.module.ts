@@ -67,6 +67,8 @@ import {
 import { OutreachSampleMessageService } from 'src/engine/core-modules/tool/tools/outreach-sample-message-tool/outreach-sample-message.service';
 import { PreviewSampleMessageColumnTool } from 'src/engine/core-modules/tool/tools/outreach-sample-message-tool/preview-sample-message-column-tool';
 import { SaveCompaniesToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-companies-to-crm-tool/save-companies-to-crm-tool';
+import { SavePeopleToCrmTool } from 'src/engine/core-modules/tool/tools/outreach-save-people-to-crm-tool/save-people-to-crm-tool';
+import { NaukriSandboxBrowserService } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-sandbox-browser.service';
 import { SaveNaukriProfileTool } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/save-naukri-profile-tool';
 import {
   ImportOutreachSpreadsheetTool,
@@ -181,7 +183,9 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     InspectOutreachSpreadsheetTool,
     ImportOutreachSpreadsheetTool,
     SaveCompaniesToCrmTool,
+    SavePeopleToCrmTool,
     SaveNaukriProfileTool,
+    NaukriSandboxBrowserService,
     StartOutreachTool,
     FindPeopleByCompanyTool,
     FetchProfilesService,
@@ -258,6 +262,7 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     InspectOutreachSpreadsheetTool,
     ImportOutreachSpreadsheetTool,
     SaveCompaniesToCrmTool,
+    SavePeopleToCrmTool,
     SaveNaukriProfileTool,
     StartOutreachTool,
     FindPeopleByCompanyTool,

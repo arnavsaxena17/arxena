@@ -1,6 +1,0 @@
-**Bright Data is billed per returned record ({{fact: bright-data.costPerRecord}}). Probe, then page.** Write the query as `query.filters`: `titles`, `excludeTitleWords`, `companyNames`, `skills`, `countryCodes`, `cities`, `industries`, `organizationTypes`, `fundingStages`, `sizeBuckets`, `foundedFrom`, `foundedTo`, `specialtiesAny`. A filter key outside that list, or a value the field does not take, comes back `refused` with the reason and costs nothing.
-
-1. **Probe.** `run_sourcing_query` with `want` about 25. The result has `providerTotal` (Bright Data's match count), `precision` and `topFailReasons` from the judge, a `sample`, and `capped` when the query matches more than {{fact: bright-data.maxRows}}.
-2. **Decide from the numbers.** Low precision: tighten the filters using the fail reasons. `capped`: slice by city, title words or size band. Otherwise say what fetching more costs (`fetchableRemaining` × {{fact: bright-data.costPerRecord}}) against the run budget.
-3. **Page.** Call again with the result's `cursor` and a larger `want` (and `maxUsd` if the user set a ceiling). Each call stays inside the brief's run cap; when the budget check refuses, ask the user before raising `capsUsd.run`.
-4. **Report** `newRows`, `qualifiedNew`, the spend and the ledger's coverage. The rows are on the project tab; never read them into chat.

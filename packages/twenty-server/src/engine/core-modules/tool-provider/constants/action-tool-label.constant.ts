@@ -22,6 +22,7 @@ export const ACTION_TOOL_IDS = [
   'inspect_outreach_spreadsheet',
   'import_outreach_spreadsheet',
   'save_companies_to_crm',
+  'save_people_to_crm',
   'start_outreach',
   'read_project_people',
   'read_project_companies',
@@ -97,6 +98,9 @@ export const ACTION_TOOL_LABELS: Record<ActionToolId, ActionToolLabel> = {
   },
   save_companies_to_crm: {
     label: i18nLabel(msg`Save companies to CRM`),
+  },
+  save_people_to_crm: {
+    label: i18nLabel(msg`Save people to CRM`),
   },
   start_outreach: {
     label: i18nLabel(msg`Start Outreach`),

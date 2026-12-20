@@ -199,13 +199,18 @@ export class SystemPromptBuilderService {
       CHAT_SYSTEM_PROMPTS.RESPONSE_FORMAT,
     ];
 
-    // Channel-specific rules go last so they win over the general formatting
-    // guidance above. Only WhatsApp sets this today; the in-app prompt is
-    // byte-identical to before.
+    // WhatsApp rules go last so channel and audience guidance overrides the
+    // shared formatting rules. The in-app prompt remains unchanged.
     if (channel === 'whatsapp') {
-      parts.push(CHAT_SYSTEM_PROMPTS.WHATSAPP);
+      parts.push(
+        CHAT_SYSTEM_PROMPTS.WHATSAPP_COMMON,
+        CHAT_SYSTEM_PROMPTS.WHATSAPP,
+      );
     } else if (channel === 'whatsapp-client') {
-      parts.push(CHAT_SYSTEM_PROMPTS.WHATSAPP_CLIENT);
+      parts.push(
+        CHAT_SYSTEM_PROMPTS.WHATSAPP_COMMON,
+        CHAT_SYSTEM_PROMPTS.WHATSAPP_CLIENT,
+      );
     }
     const contextSection = this.buildContextSection({
       userContext,

@@ -732,7 +732,9 @@ export class CandidateSourcingController {
     };
   }
 
-  @Post('upload-profiles')
+  // The extension and site post to upload-profiles; the upload_profiles_to_crm
+  // agent tool posts to upload-profiles-to-crm (renamed in 2.25). Same handler.
+  @Post(['upload-profiles', 'upload-profiles-to-crm'])
   @UseGuards(JwtAuthGuard)
   async uploadProfiles(@Req() req: any) {
     console.log('Called upload profiles API');
@@ -779,8 +781,10 @@ export class CandidateSourcingController {
         payload.job_id ||
         '';
 
+      // jobName is what the upload_profiles_to_crm tool schema asks for
       const resolveUploadProjectName = (payload: Record<string, any>): string =>
         payload.projectName ||
+        payload.jobName ||
         payload.job_name ||
         payload.popup_data?.projectName ||
         payload.popup_data?.job_name ||
@@ -1089,6 +1093,7 @@ export class CandidateSourcingController {
     const apiToken = req.headers.authorization
       .split(' ')[1]
       .replace(/[\r\n]+/g, '');
+    const origin = req.headers['x-origin-domain'] || req.headers.origin;
     const jobId = req.body?.job_id;
     const jobName = req.body?.job_name;
     const recruiterId = req.body?.recruiterId;

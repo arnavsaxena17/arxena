@@ -24,6 +24,9 @@ export type OutreachTabRow = {
   // Ephemeral id, or the CRM candidate id for enrolled people.
   id: string;
   source: 'ephemeral' | 'crm';
+  // Where the person came from: Candidate.source for CRM rows, the tab row's
+  // own dataSource otherwise (resdex_naukri, linkedin_search, ...)
+  dataSource?: string;
   name: string;
   title?: string;
   headline?: string;
@@ -72,6 +75,7 @@ type CandidateRecord = ObjectLiteral & {
   peopleId?: string | null;
   status?: string | null;
   candConversationStatus?: string | null;
+  source?: string | null;
   candidateFlags?: unknown;
   otherFields?: unknown;
 };
@@ -168,6 +172,12 @@ const normalizeLinkedinKey = (linkedinUrl: string): string =>
 
 // Merges the ephemeral Find list (Redis, per project) with the CRM records
 // that belong to the project, so AI columns see the same rows as the tabs.
+const readTabRowDataSource = (otherFields: unknown): string | undefined => {
+  const value = toRecord(otherFields).dataSource;
+
+  return isNonEmptyString(value) ? value : undefined;
+};
+
 @Injectable()
 export class OutreachTabService {
   constructor(
@@ -599,6 +609,7 @@ export class OutreachTabService {
         headline: person.headline,
         companyName: person.companyName,
         linkedinUrl: person.linkedinUrl,
+        dataSource: readTabRowDataSource(person.otherFields),
         otherFields: toRecord(person.otherFields),
       }));
 
@@ -697,6 +708,7 @@ export class OutreachTabService {
             peopleId: true,
             status: true,
             candConversationStatus: true,
+            source: true,
             candidateFlags: true,
             otherFields: true,
           },
@@ -733,6 +745,7 @@ export class OutreachTabService {
           return {
             id: candidate.id,
             source: 'crm' as const,
+            dataSource: candidate.source ?? undefined,
             name: candidate.name ?? '',
             title: person?.jobTitle ?? undefined,
             companyName: person?.jobCompanyName ?? undefined,

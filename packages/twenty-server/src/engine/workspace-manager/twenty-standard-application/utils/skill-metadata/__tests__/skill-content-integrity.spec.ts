@@ -105,10 +105,7 @@ const PLAYBOOK_TOKEN_BUDGET = 2_600;
 // have tuned declares a floor; cutting below it means lowering the budget here.
 // Start a new entry only when you have just measured the skill.
 const SKILL_TOKEN_FLOORS: Record<string, number> = {
-  // measured 16_774 after folding the per-source `src-*` sections into the
-  // entity sections; raise the budget only by also deleting an equal amount
-  // elsewhere
-  sourcing: 16_500,
+  sourcing: 4_000,
 };
 
 const budgetFor = (skillName: string): number | undefined =>
@@ -281,16 +278,14 @@ describe('standard skill content', () => {
       expect(skills['sourcing']).not.toMatch(
         /save_companies_to_crm` with `target: "people"/,
       );
-      expect(getSkillContent('sourcing-people')).not.toMatch(
-        /Save to CRM: `save_companies_to_crm`/,
+      expect(getSkillContent('sourcing')).not.toMatch(
+        /save_companies_to_crm` with `target: "people"/,
       );
     });
 
     it('should name save_companies_to_crm as the company save tool', () => {
       expect(skills['sourcing']).toMatch(/save_companies_to_crm/);
-      expect(getSkillContent('sourcing-companies')).toMatch(
-        /Save to CRM: `save_companies_to_crm`/,
-      );
+      expect(getSkillContent('sourcing')).toMatch(/save_companies_to_crm/);
     });
 
     it('should not teach create_one_person as the way to write people', () => {
