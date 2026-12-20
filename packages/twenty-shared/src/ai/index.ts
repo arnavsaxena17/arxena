@@ -22,6 +22,7 @@ export {
   OBJECT_DATABASE_CRUD_TOOL_ACCESS,
 } from './constants/object-database-crud-tool-access.const';
 export { PAUSING_TOOL_NAMES } from './constants/pausing-tool-names.const';
+export { PROJECT_HANDOVER_MESSAGE_PREFIX } from './constants/project-handover-message-prefix.const';
 export { PROPOSE_TOOL_CALL_TOOL_NAME } from './constants/propose-tool-call-tool-name.const';
 export { PROPOSE_TOOL_CALL_TOOL_STATUSES } from './constants/propose-tool-call-tool-statuses.const';
 export { PROPOSED_TOOL_CALL_TEMPLATES } from './constants/proposed-tool-call-templates.const';

@@ -1149,6 +1149,37 @@ export class WhatsappAgentService {
     return { delivered: true };
   }
 
+  // The web chat's handover: the project thread is opened, nothing is sent.
+  // The user moves there with the "Continue in" link, which sends the handover.
+  async openProjectThread({
+    workspaceId,
+    userWorkspaceId,
+    projectId,
+  }: {
+    workspaceId: string;
+    userWorkspaceId: string;
+    projectId: string;
+  }): Promise<{ project: ProjectSummary | null; threadId: string | null }> {
+    const userWorkspace = await this.userWorkspaceRepository.findOne({
+      where: { id: userWorkspaceId },
+    });
+
+    if (!userWorkspace) {
+      return { project: null, threadId: null };
+    }
+
+    const route = await this.whatsappAgentRouterService.routeToProject({
+      workspaceId,
+      userWorkspace,
+      projectId,
+      routedBy: 'agent',
+    });
+
+    return route.project
+      ? { project: route.project, threadId: route.threadId }
+      : { project: null, threadId: null };
+  }
+
   // A6: tells the recruiter which project the desk conversation moved to. The
   // logged message sets the focus (A4.3) and can be swipe-replied to.
   async sendProjectFocus({

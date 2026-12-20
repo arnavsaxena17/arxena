@@ -15,6 +15,7 @@ import {
 } from 'ai';
 import {
   PAUSING_TOOL_NAMES,
+  PROJECT_HANDOVER_MESSAGE_PREFIX,
   ToolCategory,
   type ExtendedUIMessage,
 } from 'twenty-shared/ai';
@@ -230,10 +231,11 @@ export class ChatExecutionService {
     // project comes from the thread itself. Without this the tools see no
     // projectId and refuse every tab write, even though the thread is about
     // one project.
+    const ownThreadProjectId = isDefined(threadId)
+      ? await this.projectThreadContextService.getThreadProjectId(threadId)
+      : null;
     const whatsappThreadProjectId =
-      browsingContext?.type === 'whatsapp' && isDefined(threadId)
-        ? await this.projectThreadContextService.getThreadProjectId(threadId)
-        : null;
+      browsingContext?.type === 'whatsapp' ? ownThreadProjectId : null;
 
     const isClientLane =
       browsingContext?.type === 'whatsapp' && browsingContext.lane === 'client';
@@ -258,7 +260,9 @@ export class ChatExecutionService {
           ? browsingContext.recordId
           : null;
 
-    const threadProjectId = whatsappThreadProjectId ?? pageProjectId;
+    // A project thread is about its project wherever the user is browsing,
+    // including one opened from the desk chat's "Continue in" link
+    const threadProjectId = ownThreadProjectId ?? pageProjectId;
 
     // The campaign page is the one place the user picks the project, so it
     // keeps asking instead of silently defaulting to Desk.
@@ -647,6 +651,30 @@ export class ChatExecutionService {
         contextString,
         browsingContext.type,
       );
+    }
+
+    if (browsingContext?.type !== 'whatsapp') {
+      const webThreadContext = isDefined(ownThreadProjectId)
+        ? await this.buildWebProjectThreadContext(
+            workspace,
+            ownThreadProjectId,
+            ownThreadProjectId !== pageProjectId,
+          )
+        : isDefined(deskProjectId)
+          ? [
+              'This is a desk chat: no job project is open.',
+              `Ad hoc lookups land in the workspace's Desk project (projectId: ${deskProjectId}), which is already passed to your tools.`,
+              "A request to fill a role belongs to a project: check find_many_projects, create_one_project when none covers the role, then call focus_project with a handover (the user's request in their words, what was agreed, open questions, the next step). Then stop: one short line pointing to the Continue link, no funnel or search here.",
+            ].join('\n')
+          : '';
+
+      if (webThreadContext.length > 0) {
+        processedMessages = this.injectBrowsingContextIntoLastUserMessage(
+          processedMessages,
+          webThreadContext,
+          'recordPage',
+        );
+      }
     }
 
     // WhatsApp project threads carry no page, so the project is read from the
@@ -1246,6 +1274,31 @@ export class ChatExecutionService {
         directlyCallableToolNames,
       ),
     }));
+  }
+
+  // A project thread in the app is about its project wherever the user is
+  // browsing. Its first message may be a handover from a desk chat.
+  private async buildWebProjectThreadContext(
+    workspace: WorkspaceEntity,
+    projectId: string,
+    includeProjectBrief: boolean,
+  ): Promise<string> {
+    const projectBrief = includeProjectBrief
+      ? [
+          this.buildRecordPageContext(workspace, 'project', projectId),
+          await this.projectThreadContextService.buildProjectBrief(
+            workspace.id,
+            projectId,
+          ),
+        ]
+      : [];
+
+    return [
+      ...projectBrief,
+      `A message starting "${PROJECT_HANDOVER_MESSAGE_PREFIX}" is the user's request handed over from a desk chat: run the next step it names.`,
+    ]
+      .filter((part) => part.length > 0)
+      .join('\n\n');
   }
 
   private injectBrowsingContextIntoLastUserMessage(

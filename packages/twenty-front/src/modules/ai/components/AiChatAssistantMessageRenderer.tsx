@@ -6,10 +6,12 @@ import { RoutingStatusDisplay } from '@/ai/components/RoutingStatusDisplay';
 import { ThinkingStepsDisplay } from '@/ai/components/ThinkingStepsDisplay';
 import { ToolProgressDisplay } from '@/ai/components/ToolProgressDisplay';
 
+import { AiChatProjectHandoverCard } from '@/ai/components/AiChatProjectHandoverCard';
 import { AiChatPausingToolStatusRenderer } from '@/ai/components/AiChatPausingToolStatusRenderer';
 import { AiChatWaitStatusRenderer } from '@/ai/components/AiChatWaitStatusRenderer';
 import { LazyMarkdownRenderer } from '@/ai/components/LazyMarkdownRenderer';
 import { ToolStepRenderer } from '@/ai/components/ToolStepRenderer';
+import { getProjectHandoverResult } from '@/ai/utils/getProjectHandoverResult';
 import { getCodeExecutionDisplayPropsFromToolPart } from '@/ai/utils/getCodeExecutionDisplayPropsFromToolPart';
 import { groupContiguousThinkingStepParts } from '@/ai/utils/groupContiguousThinkingStepParts';
 import { isCodeInterpreterToolPart } from '@/ai/utils/isCodeInterpreterToolPart';
@@ -84,6 +86,10 @@ const MessagePartRenderer = ({
           if (isDefined(codeExecutionProps)) {
             return <CodeExecutionDisplay {...codeExecutionProps} />;
           }
+        }
+
+        if (getProjectHandoverResult(part) !== null) {
+          return <AiChatProjectHandoverCard toolPart={part} />;
         }
 
         return <ToolStepRenderer toolPart={part} isStreaming={isStreaming} />;

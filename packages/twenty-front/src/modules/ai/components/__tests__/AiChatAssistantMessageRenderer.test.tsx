@@ -36,6 +36,10 @@ jest.mock('@/ai/components/RoutingStatusDisplay', () => ({
   ),
 }));
 
+jest.mock('@/ai/components/AiChatProjectHandoverCard', () => ({
+  AiChatProjectHandoverCard: () => <div data-testid="project-handover-card" />,
+}));
+
 jest.mock('@/ai/components/CodeExecutionDisplay', () => ({
   CodeExecutionDisplay: () => <div data-testid="code-execution-display" />,
 }));
@@ -52,6 +56,42 @@ const renderAssistantRenderer = (messageParts: ExtendedUIMessagePart[]) => {
 };
 
 describe('AiChatAssistantMessageRenderer', () => {
+  it('should show the project handover card outside the thinking steps', () => {
+    const messageParts = [
+      {
+        type: 'reasoning',
+        text: 'Creating the project',
+        state: 'done',
+      },
+      {
+        type: 'tool-focus_project',
+        toolCallId: 'tool-focus-1',
+        input: { projectId: 'project-1' },
+        output: {
+          success: true,
+          result: {
+            webHandover: true,
+            threadId: 'thread-1',
+            projectLabel: 'Backend Engineer, Pune',
+            handover: 'Hire 5 backend engineers in Pune.',
+          },
+        },
+        state: 'output-available',
+      },
+      {
+        type: 'text',
+        text: 'Continue in the project thread.',
+      },
+    ] as ExtendedUIMessagePart[];
+
+    renderAssistantRenderer(messageParts);
+
+    expect(screen.getByTestId('project-handover-card')).toBeInTheDocument();
+    expect(screen.getByTestId('thinking-steps-display')).toHaveTextContent(
+      'thinking-1-answer-started',
+    );
+  });
+
   it('should group reasoning and tool steps into ThinkingStepsDisplay', () => {
     const messageParts = [
       {

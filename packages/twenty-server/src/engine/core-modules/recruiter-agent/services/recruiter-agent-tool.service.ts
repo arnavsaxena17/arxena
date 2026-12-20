@@ -355,7 +355,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     const tools = {
       focus_project: {
         description:
-          'Desk thread only: move the WhatsApp conversation to one project. Sends "Now on: <project>" to the recruiter; their next messages go to that project\'s thread. Call it once the conversation is about one project, and after creating a project from a new requirement. With a handover, the project thread takes over at once and runs the next step itself.',
+          'Desk thread only: move the conversation to one project\'s thread. Call it once the conversation is about one project, and after creating a project from a new requirement. On WhatsApp it sends "Now on: <project>" and, with a handover, the project thread takes over at once and runs the next step. In the app it shows a "Continue in <project>" link that opens the project thread and sends the handover.',
         inputSchema: focusProjectSchema,
         execute: async (input: z.infer<typeof focusProjectSchema>) => {
           if (!context.userWorkspaceId) {
@@ -363,14 +363,35 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
           }
 
           try {
+            if (context.channel !== 'whatsapp') {
+              const opened = await this.whatsappAgentService.openProjectThread({
+                workspaceId: context.workspaceId,
+                userWorkspaceId: context.userWorkspaceId,
+                projectId: input.projectId,
+              });
+
+              if (!opened.project || !opened.threadId) {
+                return failure('Project not found');
+              }
+
+              return {
+                success: true,
+                message: `The ${opened.project.label} thread is ready. The user moves there with the "Continue in ${opened.project.label}" link under this message, which sends your handover. Stop here: no more tool calls; reply with one short line pointing them to that link.`,
+                result: {
+                  projectId: opened.project.id,
+                  projectLabel: opened.project.label,
+                  threadId: opened.threadId,
+                  handover: input.handover?.trim() ?? '',
+                  webHandover: true,
+                },
+              };
+            }
+
             const result = await this.whatsappAgentService.sendProjectFocus({
               workspaceId: context.workspaceId,
               userWorkspaceId: context.userWorkspaceId,
               projectId: input.projectId,
-              // A web turn has no WhatsApp chat to continue, so the project
-              // thread must not start replying on the recruiter's phone
-              handover:
-                context.channel === 'whatsapp' ? input.handover : undefined,
+              handover: input.handover,
             });
 
             if (!result.project) {
