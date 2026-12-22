@@ -62,6 +62,8 @@ import {
   isNaukriRowFields,
   NAUKRI_JUDGE_EVIDENCE_MAX_CHARS,
 } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
+import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
+import { isRealEmployerName } from 'src/engine/core-modules/judge/ai-filter-engine/employer-facts.util';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 
 // People per model call: every person adds several questions
@@ -164,6 +166,8 @@ export type SourcingJudgeSubject = {
   // The structured fields code scores and gates on (years, pay, notice, last
   // active, location), read from the row the transformers wrote
   inputs?: ScoringInputs;
+  // Current and recent employers, whose facts the screen reads
+  employers?: string[];
 };
 
 // The company a person must work at, for company-anchored lookups
@@ -334,6 +338,28 @@ const toJudgedRecord = (
     : isDefined(subject.contact) && { contact: subject.contact }),
 });
 
+// The current employer and the two before it: an industry must-have is often
+// met by a past job
+const employersOfRow = (row: OutreachRow): string[] => {
+  const experience = row.otherFields?.experience;
+  const past = Array.isArray(experience)
+    ? experience.slice(0, 3).map((entry: unknown) => {
+        const company =
+          typeof entry === 'object' && entry !== null
+            ? (entry as { company?: unknown }).company
+            : undefined;
+
+        return typeof company === 'object' && company !== null
+          ? String((company as { name?: unknown }).name ?? '')
+          : String(company ?? '');
+      })
+    : [];
+
+  return [...new Set([row.companyName ?? '', ...past].map((name) => name.trim()))].filter(
+    isRealEmployerName,
+  );
+};
+
 // A search row as a judge subject; its key is the id the verdict comes back on
 export const toSourcingJudgeSubject = (
   row: OutreachRow,
@@ -360,6 +386,7 @@ export const toSourcingJudgeSubject = (
   inputs: extractScoringInputs(row.otherFields, {
     location: row.location || row.country,
   }),
+  employers: employersOfRow(row),
 });
 
 const describeConstraint = (constraint: SourcingConstraint): string => {
@@ -506,6 +533,7 @@ export class SourcingJudgeService {
   constructor(
     private readonly judgeService: JudgeService,
     private readonly decisionsService: DecisionsService,
+    private readonly aiFilterEngineService: AiFilterEngineService,
   ) {}
 
   // Search rows against the brief's requirement, keyed by OutreachRow.key
@@ -705,7 +733,7 @@ export class SourcingJudgeService {
         isDefined(judgementSpec.model) &&
         (screen ?? isScreenOn()) &&
         asked.some(({ key }) => key.startsWith(HARD_KEY_PREFIX))
-          ? await this.screen(remaining, judgementSpec, threshold)
+          ? await this.screen(remaining, judgementSpec, threshold, subjects)
           : new Map<string, JudgementOutcome>();
       const judged = await this.judgeService.judgeStage(
         remaining.filter((record) => !screenedOut.has(record.id)),
@@ -857,12 +885,27 @@ export class SourcingJudgeService {
     records: Array<{ id: string } & Record<string, unknown>>,
     spec: JudgementSpec,
     threshold: number,
+    subjects: SourcingJudgeSubject[],
   ): Promise<Map<string, JudgementOutcome>> {
     const startedAt = Date.now();
+    const screenedIds = new Set(records.map(({ id }) => id));
+    const employersById = new Map(
+      subjects
+        .filter(({ id }) => screenedIds.has(id))
+        .map(({ id, company, employers }) => [
+          id,
+          employers ?? (isRealEmployerName(company ?? '') ? [company] : []),
+        ]),
+    );
+    const employerFacts = await this.aiFilterEngineService.describeEmployers(
+      [...employersById.values()].flat(),
+    );
     const { sureFails, tooLittleData, unanswered, inputTokens, costUsd } =
       await screenPeople({
         decisionsService: this.decisionsService,
         records,
+        employersById,
+        employerFacts,
         mustHaves: spec.criteria.filter(({ key }) =>
           key.startsWith(HARD_KEY_PREFIX),
         ),

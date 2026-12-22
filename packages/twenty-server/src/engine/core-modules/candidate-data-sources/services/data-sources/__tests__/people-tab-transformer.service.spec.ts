@@ -63,6 +63,31 @@ describe('PeopleTabTransformerService', () => {
     expect(draft.id).toBe('');
   });
 
+  it('should keep every judged Naukri field when saving a tab row', () => {
+    const draft = transformer.transformToUserProfile(
+      {
+        name: 'Gavendra Singh',
+        dataSource: 'resdex_naukri',
+        preferredLocations: 'Manesar, Bawal',
+        noticePeriod: '2 Months',
+        lastActive: '2026-12-22',
+        profileUpdated: 'Modified yesterday',
+        about: 'Quality head',
+        profileTags: ['Premium'],
+        expectedSalary: 6000000,
+      },
+      context,
+    ) as unknown as Record<string, unknown>;
+
+    expect(draft.preferredLocations).toBe('Manesar, Bawal');
+    expect(draft.noticePeriod).toBe('2 Months');
+    expect(draft.lastActive).toBe('2026-12-22');
+    expect(draft.profileUpdated).toBe('Modified yesterday');
+    expect(draft.about).toBe('Quality head');
+    expect(draft.profileTags).toEqual(['Premium']);
+    expect(draft.expectedSalary).toBe(6000000);
+  });
+
   it('should count years from experience dates, not from the number of jobs', () => {
     const draft = transformer.transformToUserProfile(
       {

@@ -17,6 +17,10 @@ const spec: SourcingSpec = {
   coverage: 'best_effort',
 };
 
+const noEmployerFacts = {
+  describeEmployers: async () => new Map(),
+} as never;
+
 describe('toSourcingJudgeSubject', () => {
   it('should say a Resdex preview is reachable, and nothing for other sources', () => {
     const row = { key: 'a', name: 'A', title: 'Plant Head' };
@@ -164,6 +168,7 @@ describe('SourcingJudgeService screening', () => {
     const judgements = await new SourcingJudgeService(
       { judgeStage } as never,
       { evaluate } as never,
+      noEmployerFacts,
     ).judge({ entity: 'people', subjects, spec });
 
     return {
@@ -259,6 +264,7 @@ describe('SourcingJudgeService screening', () => {
     const judgements = await new SourcingJudgeService(
       { judgeStage } as never,
       { evaluate } as never,
+      noEmployerFacts,
     ).judge({
       entity: 'people',
       subjects: [people[0]],
@@ -294,5 +300,44 @@ describe('SourcingJudgeService screening', () => {
     const { sentToModel } = await judgeWith([GOOGLE, 'typesafe/jev-1.14']);
 
     expect(sentToModel).toEqual(['sure', 'unsure', 'fits']);
+  });
+
+  it("should give the screen the facts of each person's employers", async () => {
+    const evaluate = jest.fn(async (_request: { state: unknown }) =>
+      answer(0.9),
+    );
+
+    await screenPeople({
+      decisionsService: { evaluate } as never,
+      records: [{ id: 'a', title: 'Plant Head', company: 'Kuvag' }],
+      mustHaves: buildSnapshotCriteriaFromSpec(spec, 'people').slice(0, 1),
+      employersById: new Map([['a', ['Kuvag', 'Unlisted Co']]]),
+      employerFacts: new Map([['Kuvag', 'Composite polymer insulators']]),
+    });
+
+    expect(evaluate.mock.calls[0][0].state).toEqual({
+      person: { title: 'Plant Head', company: 'Kuvag' },
+      employerFacts: { Kuvag: 'Composite polymer insulators' },
+    });
+  });
+});
+
+describe('toSourcingJudgeSubject employers', () => {
+  it('should list the current and recent employers, skipping placeholders', () => {
+    expect(
+      toSourcingJudgeSubject({
+        key: 'a',
+        name: 'A',
+        title: 'Plant Head',
+        companyName: 'Kuvag India',
+        otherFields: {
+          experience: [
+            { company: { name: 'Kuvag India' } },
+            { company: { name: 'NA' } },
+            { company: { name: 'Deccan Enterprises' } },
+          ],
+        },
+      } as never).employers,
+    ).toEqual(['Kuvag India', 'Deccan Enterprises']);
   });
 });

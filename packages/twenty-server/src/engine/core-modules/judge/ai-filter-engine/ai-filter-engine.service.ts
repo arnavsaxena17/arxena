@@ -3,6 +3,9 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Sema } from 'async-sema';
 import { OpenAI } from 'openai';
 
+import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
+import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
+import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
 import { ArxWebSearchService } from 'src/engine/core-modules/arx-web-search/arx-web-search.service';
 import {
   resolveProviderConcurrency,
@@ -24,6 +27,19 @@ import {
   buildInstructions,
   buildRecordText,
 } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-prompt';
+import {
+  buildEmployerFactsPrompt,
+  EMPLOYER_FACTS_CACHE_PREFIX,
+  EMPLOYERS_PER_CALL,
+  employerFactsModel,
+  isEmployerFactsOn,
+  isRealEmployerName,
+  KNOWN_EMPLOYER_TTL_MS,
+  normalizeEmployerName,
+  parseEmployerFacts,
+  UNKNOWN_EMPLOYER,
+  UNKNOWN_EMPLOYER_TTL_MS,
+} from 'src/engine/core-modules/judge/ai-filter-engine/employer-facts.util';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { isDecisionModelId } from 'src/engine/metadata-modules/ai/ai-decisions/utils/is-decision-model-id.util';
 import { mapDecisionAnswersToRecord } from 'src/engine/metadata-modules/ai/ai-decisions/utils/map-decision-answers-to-record.util';
@@ -164,7 +180,142 @@ export class AiFilterEngineService {
     // Cheap Google-SERP lookup used before the paid OpenAI web search tool
     @Optional()
     private readonly arxWebSearchService?: ArxWebSearchService,
+    // Keeps employer facts between searches; without it each search asks again
+    @Optional()
+    @InjectCacheStorage(CacheStorageNamespace.EngineOutreachCommand)
+    private readonly cache?: CacheStorageService,
   ) {}
+
+  // What each employer makes, by the name as given, looked up once per
+  // employer and cached. Employers the model does not know map to
+  // UNKNOWN_EMPLOYER; a failed lookup leaves them out, so the caller reads the
+  // person exactly as it did before.
+  async describeEmployers(names: string[]): Promise<Map<string, string>> {
+    const nameByKey = new Map<string, string>();
+
+    for (const name of names) {
+      const key = normalizeEmployerName(name);
+
+      if (isRealEmployerName(name) && key !== '' && !nameByKey.has(key)) {
+        nameByKey.set(key, name.trim());
+      }
+    }
+
+    if (
+      !isEmployerFactsOn() ||
+      !process.env.OPENROUTER_API_KEY?.trim() ||
+      nameByKey.size === 0
+    ) {
+      return new Map();
+    }
+
+    const keys = [...nameByKey.keys()];
+    const cached = this.cache
+      ? await this.cache
+          .mget<string>(keys.map((key) => EMPLOYER_FACTS_CACHE_PREFIX + key))
+          .catch(() => [])
+      : [];
+    const factByKey = new Map<string, string>();
+
+    keys.forEach((key, index) => {
+      if (typeof cached[index] === 'string' && cached[index] !== '') {
+        factByKey.set(key, cached[index]);
+      }
+    });
+
+    const missing = keys.filter((key) => !factByKey.has(key));
+
+    if (missing.length > 0) {
+      const startedAt = Date.now();
+      const batches: string[][] = [];
+
+      for (let start = 0; start < missing.length; start += EMPLOYERS_PER_CALL) {
+        batches.push(missing.slice(start, start + EMPLOYERS_PER_CALL));
+      }
+
+      // A whole-table rejudge can hold thousands of new employers
+      const limiter = new Sema(6);
+
+      await Promise.all(
+        batches.map(async (batch) => {
+          await limiter.acquire();
+          const looked = await this.lookUpEmployers(
+            batch.map((key) => nameByKey.get(key) ?? key),
+          ).finally(() => limiter.release());
+
+          batch.forEach((key) => {
+            const fact = looked.get(nameByKey.get(key) ?? key);
+
+            if (fact !== undefined) {
+              factByKey.set(key, fact);
+            }
+          });
+        }),
+      );
+
+      const entries = missing.flatMap((key) => {
+        const fact = factByKey.get(key);
+
+        return fact === undefined
+          ? []
+          : [
+              {
+                key: EMPLOYER_FACTS_CACHE_PREFIX + key,
+                value: fact,
+                ttl:
+                  fact === UNKNOWN_EMPLOYER
+                    ? UNKNOWN_EMPLOYER_TTL_MS
+                    : KNOWN_EMPLOYER_TTL_MS,
+              },
+            ];
+      });
+
+      await this.cache?.mset(entries).catch((error) => {
+        this.logger.warn(
+          `Could not cache employer facts: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+
+      this.logger.log(
+        `Employer facts: ${keys.length - missing.length} cached, ${entries.length} of ${missing.length} looked up with ${employerFactsModel()} in ${Date.now() - startedAt} ms`,
+      );
+    }
+
+    return new Map(
+      names.flatMap((name) => {
+        const fact = factByKey.get(normalizeEmployerName(name));
+
+        return fact === undefined ? [] : [[name, fact] as const];
+      }),
+    );
+  }
+
+  private async lookUpEmployers(names: string[]): Promise<Map<string, string>> {
+    try {
+      const completion = await this.getOpenRouterClient().chat.completions.create(
+        {
+          model: employerFactsModel(),
+          messages: [{ role: 'user', content: buildEmployerFactsPrompt(names) }],
+          response_format: { type: 'json_object' },
+          max_tokens: 4000,
+          // OpenRouter's reasoning control; not in the OpenAI types
+          ...({ reasoning: { effort: 'low' } } as Record<string, unknown>),
+        },
+        { timeout: 30_000 },
+      );
+
+      return parseEmployerFacts(
+        completion.choices[0]?.message?.content ?? '',
+        names,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Employer facts lookup failed for ${names.length} employers: ${error instanceof Error ? error.message : String(error)}`,
+      );
+
+      return new Map();
+    }
+  }
 
   // Decisions models only answer boolean / enum questions. A filter whose
   // required fields are all boolean / enum can use them; otherwise, or when

@@ -64,7 +64,7 @@ export const buildScreenQuestions = (
       criterion.key,
       {
         type: 'choice',
-        instructions: `Judge only this one requirement: "${criterion.description}". Use what is shown and what you know about the employers.`,
+        instructions: `Judge only this one requirement: "${criterion.description}". Use what is shown, the employer facts given and what you know about the employers.`,
         criteria: {
           met: 'clearly meets it',
           maybe: 'could meet it; not certain',
@@ -137,10 +137,16 @@ export const screenPeople = async ({
   decisionsService,
   records,
   mustHaves,
+  employersById,
+  employerFacts,
 }: {
   decisionsService: Pick<DecisionsService, 'evaluate'>;
   records: ScreenedRecord[];
   mustHaves: FitmentCriterion[];
+  // What each employer makes, looked up once per employer by a chat model:
+  // decision models do not know most Indian employers
+  employersById?: Map<string, string[]>;
+  employerFacts?: Map<string, string>;
 }): Promise<ScreenResult> => {
   const result: ScreenResult = {
     sureFails: new Map(),
@@ -157,7 +163,23 @@ export const screenPeople = async ({
   const questions = buildScreenQuestions(mustHaves);
   const failures = new Map<string, number>();
 
+  const stateOf = (id: string, person: Record<string, unknown>) => {
+    const facts = Object.fromEntries(
+      (employersById?.get(id) ?? []).flatMap((employer) => {
+        const fact = employerFacts?.get(employer);
+
+        return fact === undefined ? [] : [[employer, fact]];
+      }),
+    );
+
+    return Object.keys(facts).length > 0
+      ? { person, employerFacts: facts }
+      : { person };
+  };
+
   const screenOne = async ({ id, name: _name, ...person }: ScreenedRecord) => {
+    const state = stateOf(id, person);
+
     for (const { model, minSure } of SCREEN_MODELS) {
       if ((failures.get(model) ?? 0) >= MAX_MODEL_FAILURES) {
         continue;
@@ -165,7 +187,7 @@ export const screenPeople = async ({
 
       try {
         const { answers, usage } = await withTimeout(
-          decisionsService.evaluate({ model, state: { person }, questions }),
+          decisionsService.evaluate({ model, state, questions }),
         );
         const verdicts = toVerdicts(answers, minSure);
 

@@ -8,6 +8,7 @@ import {
   BaseDataSourceTransformerService,
   type TransformationContext,
 } from 'src/engine/core-modules/candidate-data-sources/services/data-sources/base-data-source-transformer.service';
+import { NAUKRI_JUDGED_FIELDS } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
 
 export const PEOPLE_TAB_DATA_SOURCE = 'people_tab';
 
@@ -22,6 +23,28 @@ export type PeopleTabImportRow = Record<string, unknown> & {
   email?: string;
   dataSource?: string;
 };
+
+// Set from the row above (name, location, title) or mapped to draft shape
+// below (work history, education)
+const MAPPED_SEPARATELY = new Set([
+  'experience',
+  'education',
+  'locationName',
+  'profileTitle',
+]);
+
+// Every field the judge reads off a Naukri row, so the Candidate keeps last
+// active, profile updated and the other listing facts the tab shows
+const COPIED_DRAFT_FIELDS = [
+  ...new Set([
+    'resumeDownloadUrl',
+    'skills',
+    'industry',
+    ...NAUKRI_JUDGED_FIELDS.map(([key]) => key).filter(
+      (key) => !MAPPED_SEPARATELY.has(key),
+    ),
+  ]),
+];
 
 const LINKEDIN_PROFILE_URL = /linkedin\.com\/(?:mwlite\/)?in\//i;
 
@@ -127,17 +150,7 @@ export class PeopleTabTransformerService extends BaseDataSourceTransformerServic
         education as unknown as PersonCandidateDraft['education'];
     }
 
-    for (const key of [
-      'resumeHeadline',
-      'resumeDownloadUrl',
-      'keySkills',
-      'skills',
-      'inferredYearsExperience',
-      'inferredSalary',
-      'noticePeriod',
-      'preferredLocations',
-      'industry',
-    ]) {
+    for (const key of COPIED_DRAFT_FIELDS) {
       const value = row[key];
 
       if (value !== undefined && value !== null && value !== '') {
