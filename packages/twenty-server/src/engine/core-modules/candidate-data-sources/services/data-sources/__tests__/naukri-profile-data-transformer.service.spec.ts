@@ -70,4 +70,90 @@ describe('NaukriProfileDataTransformerService', () => {
     expect(draft.phoneNumber).not.toBe('');
     expect(draft.uniqueStringKey).not.toContain('resdex:');
   });
+
+  it('should map the downloaded profile in resumeData for the judge', () => {
+    const resumeData = JSON.stringify({
+      gender: 'Male',
+      birthDate: '15 Aug 1973',
+      maritalStatus: 'Married',
+      mailCity: 'Cuttack',
+      rawTotalExperience: '29.0',
+      farea: 'Production, Manufacturing & Engineering',
+      role: 'Plant / Factory Head',
+      industryType: 'Building Material',
+      rawCtc: '38.5 Lacs',
+      expectedCtc: '0 Lacs',
+      prefLocation: 'Delhi,Pune,Hyderabad',
+      keywords: 'Plant Operations,Vendor Development',
+      jobTitle: 'Unit Head with 29 years in Plant Operations',
+      summary: 'Accumulated 28 years in cement operations.',
+      noticePeriod: '3 Months',
+      skills: [{ skill: { label: 'SAP,5S' } }],
+      languages: [{ lang: 'English' }, { lang: 'Hindi' }],
+      workExperiences: [
+        {
+          organization: 'Dalmia Cement Bharat Ltd',
+          designation: 'Unit Head',
+          startDate: "Jun '22",
+          endDate: 'till date',
+          profile: 'Managing plant activities.',
+        },
+        {
+          organization: 'Shree Cement',
+          designation: 'Plant Manager',
+          startDate: "Jan '15",
+          endDate: "May '22",
+        },
+      ],
+    });
+
+    const draft = transformer.transformToUserProfile(
+      {
+        name: 'Pankaj Gupta',
+        candidate_profile: PROFILE_URL,
+        notice_period: '2 Months',
+        resumeData,
+      },
+      context,
+    ) as unknown as Record<string, unknown>;
+
+    expect(draft.about).toBe('Accumulated 28 years in cement operations.');
+    expect(draft.preferredLocations).toBe('Delhi, Pune, Hyderabad');
+    expect(draft.noticePeriod).toBe('3 Months');
+    expect(draft.inferredYearsExperience).toBe(29);
+    expect(draft.inferredSalary).toBe(3850000);
+    expect(draft.expectedSalary).toBeUndefined();
+    expect(draft.keySkills).toBe('Plant Operations, Vendor Development');
+    expect(draft.resumeHeadline).toBe(
+      'Unit Head with 29 years in Plant Operations',
+    );
+    expect(draft.functionalArea).toBe('Production, Manufacturing & Engineering');
+    expect(draft.role).toBe('Plant / Factory Head');
+    expect(draft.skills).toBe('SAP,5S');
+    expect(draft.languages).toEqual(['English', 'Hindi']);
+    expect(draft.jobCompanyName).toBe('Dalmia Cement Bharat Ltd');
+    expect(draft.experience).toEqual([
+      expect.objectContaining({
+        company: { name: 'Dalmia Cement Bharat Ltd' },
+        startDate: "Jun '22",
+        endDate: null,
+        description: 'Managing plant activities.',
+      }),
+      expect.objectContaining({
+        company: { name: 'Shree Cement' },
+        endDate: "May '22",
+      }),
+    ]);
+    expect(draft.gender ?? null).toBeNull();
+    expect(draft.maritalStatus ?? null).toBeNull();
+  });
+
+  it('should keep the page notice period when there is no resumeData', () => {
+    const draft = transformer.transformToUserProfile(
+      { name: 'Pankaj Gupta', notice_period: '2 Months' },
+      context,
+    );
+
+    expect(draft.noticePeriod).toBe('2 Months');
+  });
 });
