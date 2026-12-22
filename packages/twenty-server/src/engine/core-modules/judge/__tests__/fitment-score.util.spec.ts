@@ -101,6 +101,25 @@ describe('scoreFitment', () => {
       expect(result.outcome).toBe('fail');
     });
 
+    it('should pass a row whose only unknowns are nice-to-haves it clears the bar without', () => {
+      const result = score(
+        { isPlantHead: 'pass', inChemicals: 'pass', inIndia: 'unknown' },
+        'snapshot',
+      );
+
+      expect(result.outcome).toBe('pass');
+    });
+
+    it('should wait for the profile when an unknown nice-to-have decides the bar', () => {
+      const result = score(
+        { isPlantHead: 'pass', inChemicals: 'pass', inIndia: 'unknown' },
+        'snapshot',
+        0.9,
+      );
+
+      expect(result.outcome).toBe('unknown');
+    });
+
     it('should pass a fully judged row that clears the bar', () => {
       const result = score(
         { isPlantHead: 'pass', inChemicals: 'pass', inIndia: 'pass' },

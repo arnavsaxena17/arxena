@@ -255,6 +255,55 @@ describe('WhatsappAgentRouterService', () => {
     expect(route.project?.id).toBe('project-a');
   });
 
+  it('stays with the focused project when another one is only fairly likely', async () => {
+    const { service } = buildService({
+      decisionsService: {
+        evaluate: jest.fn().mockResolvedValue({
+          model: 'typesafe/jev-1.14',
+          answers: {
+            project: {
+              type: 'choice',
+              choice: 'project-b',
+              probabilities: {
+                'project-b': 0.8,
+                'project-a': 0.35,
+                desk: 0.25,
+              },
+            },
+          },
+        }),
+      },
+      agentMessageLogService: {
+        findLatestForRecruiter: jest.fn().mockResolvedValue({
+          projectId: 'project-a',
+          createdAt: new Date().toISOString(),
+        }),
+      },
+      dataSource: {
+        query: jest.fn(async (sql: string, args: string[] = []) => {
+          if (sql.includes('WHERE id = $1')) {
+            return projectRows.filter((row) => row.id === args[0]);
+          }
+          if (sql.includes('FROM "workspace_')) {
+            return projectRows;
+          }
+          return [];
+        }),
+      },
+    });
+
+    const route = await service.route({
+      workspaceId,
+      userWorkspace,
+      recruiterId: 'recruiter-id',
+      text: 'something ambiguous',
+      replyToMessageId: null,
+    });
+
+    expect(route.routedBy).toBe('focus');
+    expect(route.project?.id).toBe('project-a');
+  });
+
   it('falls back to the deterministic route when decisions are not configured', async () => {
     const { service, decisions } = buildService({
       decisionsService: {

@@ -2,6 +2,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
+import { Injectable } from '@nestjs/common';
+
 import axios from 'axios';
 import FormData from 'form-data';
 import {
@@ -102,6 +104,9 @@ const remapLegacyAttachmentInput = (
   };
 };
 
+// Provided by Nest in candidate-sourcing and google-drive modules: without
+// @Injectable the StaticGraphQLService dependency arrives undefined
+@Injectable()
 export class AttachmentProcessingService {
   constructor(private readonly staticGraphQLService: StaticGraphQLService) {}
 

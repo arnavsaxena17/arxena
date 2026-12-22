@@ -34,6 +34,7 @@ export type OutreachProjectCandidateRecord = {
   updatedAt?: string | null;
   people?: {
     id?: string;
+    uniqueStringKey?: string | null;
     jobTitle?: string | null;
     jobCompanyName?: string | null;
     locationName?: string | null;

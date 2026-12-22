@@ -8,5 +8,4 @@ export type WhatsappAgentAutomationEvent = {
   reason: 'credential_saved' | 'naukri_mfa_approved';
 };
 
-export type ResumeWhatsappAgentAutomationJobData =
-  WhatsappAgentAutomationEvent;
+export type ResumeWhatsappAgentAutomationJobData = WhatsappAgentAutomationEvent;

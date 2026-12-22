@@ -64,6 +64,10 @@ import { ResolveLinkedinUrlTool } from 'src/engine/core-modules/tool/tools/resol
 import { SearchHelpCenterTool } from 'src/engine/core-modules/tool/tools/search-help-center-tool/search-help-center-tool';
 import { SendFilesTool } from 'src/engine/core-modules/tool/tools/send-files-tool/send-files-tool';
 import { GetSourcingLedgerTool } from 'src/engine/core-modules/tool/tools/sourcing-ledger-tool/get-sourcing-ledger-tool';
+import { MapTargetSeatsTool } from 'src/engine/core-modules/sourcing/target-hunt/map-target-seats.tool';
+import { MergeProjectPeopleTool } from 'src/engine/core-modules/sourcing/merge-projects/merge-project-people.tool';
+import { RejudgeProjectPeopleTool } from 'src/engine/core-modules/sourcing/rejudge/rejudge-project-people.tool';
+import { OpenPassedProfilesTool } from 'src/engine/core-modules/sourcing/enrich/open-passed-profiles.tool';
 import { RunSourcingQueryTool } from 'src/engine/core-modules/sourcing/run-sourcing-query.tool';
 import { WriteLinkedinUrlTool } from 'src/engine/core-modules/tool/tools/write-linkedin-url-tool/write-linkedin-url-tool';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
@@ -103,6 +107,10 @@ export class ActionToolProvider implements ToolProvider {
     private readonly getProjectCostsTool: GetProjectCostsTool,
     private readonly getSourcingLedgerTool: GetSourcingLedgerTool,
     private readonly runSourcingQueryTool: RunSourcingQueryTool,
+    private readonly openPassedProfilesTool: OpenPassedProfilesTool,
+    private readonly rejudgeProjectPeopleTool: RejudgeProjectPeopleTool,
+    private readonly mergeProjectPeopleTool: MergeProjectPeopleTool,
+    private readonly mapTargetSeatsTool: MapTargetSeatsTool,
     private readonly getOutreachTabTool: GetOutreachTabTool,
     private readonly readProjectPeopleTool: ReadProjectPeopleTool,
     private readonly readProjectCompaniesTool: ReadProjectCompaniesTool,
@@ -150,6 +158,10 @@ export class ActionToolProvider implements ToolProvider {
       ['get_project_costs', this.getProjectCostsTool],
       ['get_sourcing_ledger', this.getSourcingLedgerTool],
       ['run_sourcing_query', this.runSourcingQueryTool],
+      ['open_passed_profiles', this.openPassedProfilesTool],
+      ['rejudge_project_people', this.rejudgeProjectPeopleTool],
+      ['merge_project_people', this.mergeProjectPeopleTool],
+      ['map_target_seats', this.mapTargetSeatsTool],
       ['read_project_people', this.readProjectPeopleTool],
       ['read_project_companies', this.readProjectCompaniesTool],
       ['preview_ai_column', this.previewOutreachAiColumnTool],
@@ -363,6 +375,42 @@ export class ActionToolProvider implements ToolProvider {
       this.buildDescriptor(
         'get_sourcing_ledger',
         this.getSourcingLedgerTool,
+        includeSchemas,
+        context.locale,
+      ),
+    );
+
+    descriptors.push(
+      this.buildDescriptor(
+        'open_passed_profiles',
+        this.openPassedProfilesTool,
+        includeSchemas,
+        context.locale,
+      ),
+    );
+
+    descriptors.push(
+      this.buildDescriptor(
+        'rejudge_project_people',
+        this.rejudgeProjectPeopleTool,
+        includeSchemas,
+        context.locale,
+      ),
+    );
+
+    descriptors.push(
+      this.buildDescriptor(
+        'merge_project_people',
+        this.mergeProjectPeopleTool,
+        includeSchemas,
+        context.locale,
+      ),
+    );
+
+    descriptors.push(
+      this.buildDescriptor(
+        'map_target_seats',
+        this.mapTargetSeatsTool,
         includeSchemas,
         context.locale,
       ),

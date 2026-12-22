@@ -48,8 +48,10 @@ describe('parseJsonPath', () => {
     ]);
   });
 
-  it('throws when path does not start with $', () => {
-    expect(() => parseJsonPath('steps.error')).toThrow(JsonPathError);
+  it('should read a path without $ from the root', () => {
+    expect(parseJsonPath('steps.error')).toEqual(
+      parseJsonPath('$.steps.error'),
+    );
   });
 
   it('throws on unexpected token', () => {

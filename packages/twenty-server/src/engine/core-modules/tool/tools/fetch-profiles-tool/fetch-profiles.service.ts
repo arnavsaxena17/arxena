@@ -193,9 +193,8 @@ export class FetchProfilesService {
         continue;
       }
 
-      // CRM-backed rows keep their keys in snake case
       const outcome =
-        row.otherFields.fitmentOutcome ?? row.otherFields.fitment_outcome;
+        row.otherFields.fitmentOutcome;
 
       if (
         wantedIds === null &&

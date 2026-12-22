@@ -431,7 +431,6 @@ export class CandidateFitmentService {
             result,
             stage,
             reason: result.reason,
-            basis: stage === 'conversation' ? 'screening' : 'sourcing',
             ...(isDefined(previous) && { previousOutcome: previous.outcome }),
           }),
         ],

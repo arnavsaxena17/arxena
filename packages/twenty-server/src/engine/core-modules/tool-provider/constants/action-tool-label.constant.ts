@@ -28,6 +28,10 @@ export const ACTION_TOOL_IDS = [
   'read_project_companies',
   'find_people_by_company',
   'run_sourcing_query',
+  'open_passed_profiles',
+  'rejudge_project_people',
+  'merge_project_people',
+  'map_target_seats',
   'fetch_linkedin_profiles',
   'save_naukri_profile',
   'get_project_costs',
@@ -110,6 +114,18 @@ export const ACTION_TOOL_LABELS: Record<ActionToolId, ActionToolLabel> = {
   },
   run_sourcing_query: {
     label: i18nLabel(msg`Search a Database`),
+  },
+  map_target_seats: {
+    label: i18nLabel(msg`Map Target Seats`),
+  },
+  rejudge_project_people: {
+    label: i18nLabel(msg`Rejudge Project People`),
+  },
+  merge_project_people: {
+    label: i18nLabel(msg`Merge Project People`),
+  },
+  open_passed_profiles: {
+    label: i18nLabel(msg`Open Passed Profiles`),
   },
   read_project_people: {
     label: i18nLabel(msg`Read Project People`),

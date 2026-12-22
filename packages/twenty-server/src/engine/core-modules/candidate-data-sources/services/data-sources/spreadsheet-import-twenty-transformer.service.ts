@@ -31,6 +31,22 @@ export class SpreadsheetImportTwentyTransformerService extends BaseDataSourceTra
     // Process job information (jobTitle, jobCompanyName)
     this.setJobInfo(candidateData, userProfile);
     
+    // Spreadsheets name these columns freely; they used to be dropped
+    this.processLocationData(
+      {
+        location:
+          candidateData.locationName ||
+          candidateData.location ||
+          candidateData.Location ||
+          candidateData['Current Location'] ||
+          candidateData.city ||
+          candidateData.City ||
+          '',
+      },
+      userProfile,
+    );
+    this.processSalaryData(candidateData, userProfile);
+
     // Process skills
     this.processSkillsData(candidateData, userProfile);
     

@@ -137,6 +137,17 @@ const mergePerson = (
     incoming.otherFields,
   );
 
+  // Two rows of one person that disagree: neither verdict stands, so without
+  // its criteria the row counts as outdated and is judged again
+  if (
+    !preferIncoming &&
+    base.otherFields?.fitmentOutcome !== undefined &&
+    incoming.otherFields?.fitmentOutcome !== undefined &&
+    base.otherFields.fitmentOutcome !== incoming.otherFields.fitmentOutcome
+  ) {
+    delete otherFields?.fitmentCriteria;
+  }
+
   if (otherFields !== undefined) {
     merged.otherFields = otherFields;
   } else {

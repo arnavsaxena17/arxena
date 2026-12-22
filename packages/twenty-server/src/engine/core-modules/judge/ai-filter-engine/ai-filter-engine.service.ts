@@ -20,9 +20,9 @@ import {
   type RecordVerdict,
 } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-contract';
 import {
+  buildFilterSystemPrompt,
   buildInstructions,
   buildRecordText,
-  describeField,
 } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-prompt';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { isDecisionModelId } from 'src/engine/metadata-modules/ai/ai-decisions/utils/is-decision-model-id.util';
@@ -36,6 +36,10 @@ export const DEFAULT_FILTER_BATCH_SIZE = 10;
 const MAX_CONCURRENCY = 100;
 const MAX_BATCH_SIZE = 25;
 const OPENAI_ATTEMPTS = 4;
+// OpenRouter holds credit for the longest answer a call may give. Without a
+// limit that is the model's 65,536 tokens, and a few calls at once use up a
+// small balance they will never spend
+const OPENROUTER_MAX_ANSWER_TOKENS = 16_000;
 // Default non-web chat model (OpenRouter). Web-search columns still use
 // gpt-6-luna on OpenAI for the Responses API web_search tool.
 const OPENAI_FALLBACK_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
@@ -73,8 +77,10 @@ const OPENAI_MODEL_ALIASES: Record<string, string> = {
   'deepseek-v4-flash-0731': OPENAI_FALLBACK_MODEL,
 };
 
+// A provider/model slug (deepseek/…, google/gemini-…) is an OpenRouter id;
+// a bare OpenAI id (gpt-…) goes to OpenAI
 const usesOpenRouter = (model: string): boolean =>
-  model.startsWith('deepseek/') || model === 'deepseek';
+  model.includes('/') || model === 'deepseek';
 
 const clamp = (value: number | undefined, fallback: number, max: number) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 1
@@ -105,9 +111,21 @@ const hasSubstantiveAnswer = (content: string): boolean => {
   }
 };
 
+// OpenRouter holds back credit for calls still running: with a low balance it
+// refuses the next one until those settle, so waiting does help
+const isInFlightCreditError = (error: unknown): boolean =>
+  (error as { status?: number } | null)?.status === 402 &&
+  error instanceof Error &&
+  /in-flight/i.test(error.message);
+
 // A drained OpenAI balance answers 429 too, but waiting never helps.
 export const isQuotaExhaustedError = (error: unknown): boolean => {
   const code = (error as { code?: string } | null)?.code;
+  const status = (error as { status?: number } | null)?.status;
+
+  if (status === 402) {
+    return !isInFlightCreditError(error);
+  }
 
   return code === 'insufficient_quota' || code === 'credit_balance_exhausted';
 };
@@ -121,13 +139,15 @@ const isRetryable = (error: unknown): boolean => {
 
   return (
     status === 429 ||
+    isInFlightCreditError(error) ||
     (typeof status === 'number' && status >= 500) ||
     status === undefined
   );
 };
 
 const isRateLimit = (error: unknown): boolean =>
-  (error as { status?: number } | null)?.status === 429;
+  (error as { status?: number } | null)?.status === 429 ||
+  isInFlightCreditError(error);
 
 const sleep = (milliseconds: number) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -618,6 +638,9 @@ export class AiFilterEngineService {
       this.getChatClient(stats.model).chat.completions.create({
         model: stats.model,
         ...(temperature !== undefined && { temperature }),
+        ...(usesOpenRouter(stats.model) && {
+          max_tokens: OPENROUTER_MAX_ANSWER_TOKENS,
+        }),
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: user },
@@ -884,11 +907,7 @@ export class AiFilterEngineService {
     stats: FilterRunStats,
   ): Promise<Map<string, RecordVerdict>> {
     const answered = new Map<string, RecordVerdict>();
-    const system = [
-      buildInstructions(spec),
-      `Answer every record below with these fields:\n${spec.fields.map((field) => describeField(field, spec.allowUnknown === true)).join('\n')}`,
-      'Return one result per record and echo its id exactly.',
-    ].join('\n\n');
+    const system = buildFilterSystemPrompt(spec);
     const user = batch
       .map(
         (record) =>
@@ -917,7 +936,7 @@ export class AiFilterEngineService {
       } catch (error) {
         if (attempt === OPENAI_ATTEMPTS || !isRetryable(error)) {
           const message = isQuotaExhaustedError(error)
-            ? 'OpenAI credits are exhausted (credit_balance_exhausted). Top up the OpenAI account and run again.'
+            ? "The AI account's credits are exhausted (credit_balance_exhausted). Top it up and run again."
             : error instanceof Error
               ? error.message
               : String(error);

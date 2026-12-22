@@ -3,7 +3,8 @@ import { promises as fs } from 'node:fs';
 import { type Sandbox } from '@e2b/desktop';
 
 export const UNPACKED_CHROME_EXTENSION_DIR = '/tmp/arx-extension';
-const UNPACKED_CHROME_EXTENSION_ZIP = '/tmp/arx-extension.zip';
+// The sandbox files API cannot write /tmp; the home folder is the user's
+const UNPACKED_CHROME_EXTENSION_ZIP = '/home/user/arx-extension.zip';
 
 // Developer-mode loading: upload the built extension zip and unpack it where
 // Chrome can load it as an unpacked extension over CDP. Accepts a local path or
@@ -83,8 +84,12 @@ try:
     listed = call(1, "Extensions.getExtensions")
     for extension in listed.get("result", {}).get("extensions", []):
         if extension.get("path") == "${UNPACKED_CHROME_EXTENSION_DIR}":
-            print("EXTENSION_ID:" + extension.get("id", ""))
-            sys.exit(0)
+            if extension.get("enabled", True):
+                print("EXTENSION_ID:" + extension.get("id", ""))
+                sys.exit(0)
+            # A disabled copy (left by chrome.runtime.reload) never runs and
+            # loadUnpacked does not re-enable it: uninstall it and load again
+            call(3, "Extensions.uninstall", {"id": extension.get("id", "")})
 
     loaded = call(2, "Extensions.loadUnpacked", {"path": "${UNPACKED_CHROME_EXTENSION_DIR}"})
     if "error" in loaded:

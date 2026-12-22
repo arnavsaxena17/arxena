@@ -163,6 +163,7 @@ import { BackfillScreeningPlanModeCommand } from 'src/database/commands/upgrade-
 import { AddChatMessageDeliveryFailureReasonCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793970000000-add-chat-message-delivery-failure-reason.command';
 import { FoldVideoInterviewStageCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793980000000-fold-video-interview-stage.command';
 import { ResetProjectPromptsToDefaultsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793990000000-reset-project-prompts-to-defaults.command';
+import { BackfillProjectSourcingMandateCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797600000000-backfill-project-sourcing-mandate.command';
 import { BackfillClientContactsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794100000000-backfill-client-contacts.command';
 import { MoveClientLaneFieldsToCandidateCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794200000000-move-client-lane-fields-to-candidate.command';
 import { AddCandidateProcessStageFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794300000000-add-candidate-process-stage-fields.command';
@@ -170,11 +171,14 @@ import { ExposeLocalBusinessLogicFunctionsAsToolsCommand } from 'src/database/co
 import { DropWhatsappWebMessagingChannelCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794000000000-drop-whatsapp-web-messaging-channel.command';
 import { SyncStandardSkillsRunSourcingQueryCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793900000000-sync-standard-skills-run-sourcing-query.command';
 import { SyncStandardSkillsNaukriSourceJudgePagingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794500000000-sync-standard-skills-naukri-source-judge-paging.command';
+import { SyncStandardSkillsResdexTypedSearchCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794600000000-sync-standard-skills-resdex-typed-search.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
 import { SyncSearchPeopleForCompanyIcpDescriptionCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000185-sync-search-people-for-company-icp-description.command';
 import { AddCompanyGoogleMapsLinkCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000186-add-company-google-maps-link.command';
 import { ResyncOutreachSequencerPersonaGuidanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000187-resync-outreach-sequencer-persona-guidance.command';
 import { AddOutreachDraftTemplatesCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000183-add-outreach-draft-templates.command';
+import { AddJudgeSelectedCommandMenuItemCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797600000001-add-judge-selected-command-menu-item.command';
+import { DropSnakeCaseFitmentKeysCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797600000002-drop-snake-case-fitment-keys.command';
 import { AddGenerateSampleLinkedinMessageCommandMenuItemsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000182-add-generate-sample-linkedin-message-command-menu-items.command';
 import { StandardSkillSyncService } from 'src/database/commands/upgrade-version-command/common/standard-skill-sync.service';
 import { SyncSpreadsheetImportSkillCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000174-sync-spreadsheet-import-skill.command';
@@ -396,6 +400,7 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     SyncStandardSkillsCommand,
     SyncStandardSkillsRunSourcingQueryCommand,
     SyncStandardSkillsNaukriSourceJudgePagingCommand,
+    SyncStandardSkillsResdexTypedSearchCommand,
     SyncCandidateConversationStatusesCommand,
     SyncStandardSkillsHiringFunnelCommand,
     SyncStandardSkillsSaveCompaniesToCrmCommand,
@@ -404,6 +409,9 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     AddChatMessageDeliveryFailureReasonCommand,
     FoldVideoInterviewStageCommand,
     ResetProjectPromptsToDefaultsCommand,
+    BackfillProjectSourcingMandateCommand,
+    AddJudgeSelectedCommandMenuItemCommand,
+    DropSnakeCaseFitmentKeysCommand,
     BackfillClientContactsCommand,
     MoveClientLaneFieldsToCandidateCommand,
     AddCandidateProcessStageFieldsCommand,

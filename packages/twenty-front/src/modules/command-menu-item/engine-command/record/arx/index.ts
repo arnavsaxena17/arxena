@@ -34,6 +34,7 @@ export { ArxStartChatWithCandidatesCommand } from './ArxStartChatWithCandidatesC
 export { ArxStartOutreachCommand } from './ArxStartOutreachCommand';
 export { ArxStopChatWithCandidatesCommand } from './ArxStopChatWithCandidatesCommand';
 export { ArxStopOutreachCommand } from './ArxStopOutreachCommand';
+export { ArxJudgeSelectedCommand } from './ArxJudgeSelectedCommand';
 export { ArxSyncChatsWithWhatsappCommand } from './ArxSyncChatsWithWhatsappCommand';
 export { ArxTranscribeCallCommand } from './ArxTranscribeCallCommand';
 export { ArxUpdateMessagingChannelForCandidatesCommand } from './ArxUpdateMessagingChannelForCandidatesCommand';

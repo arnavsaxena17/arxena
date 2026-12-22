@@ -236,8 +236,7 @@ export class ChatExecutionService {
         : null;
 
     const isClientLane =
-      browsingContext?.type === 'whatsapp' &&
-      browsingContext.lane === 'client';
+      browsingContext?.type === 'whatsapp' && browsingContext.lane === 'client';
     const clientContactId = isClientLane
       ? (browsingContext.clientContactId ??
         (isDefined(threadId)
@@ -971,6 +970,7 @@ export class ChatExecutionService {
       model: registeredModel.model,
       messages: [systemMessage, ...modelMessages],
       tools: activeTools,
+      maxRetries: AGENT_CONFIG.LLM_MAX_RETRIES,
       abortSignal,
       maxOutputTokens: modelConfig.maxOutputTokens,
       stopWhen: (step) => {

@@ -133,6 +133,13 @@ export const scoreFitment = ({
     return result('fail');
   }
 
+  // Snapshot: pass when every must-have passed and the row clears the
+  // threshold even with every unknown nice-to-have counted against it; a
+  // profile fetch could not change the verdict
+  if (unknownMustHaves.length === 0 && passWeight / total >= threshold) {
+    return result('pass');
+  }
+
   return result(
     unknownWeight > 0 ? 'unknown' : score >= threshold ? 'pass' : 'fail',
   );

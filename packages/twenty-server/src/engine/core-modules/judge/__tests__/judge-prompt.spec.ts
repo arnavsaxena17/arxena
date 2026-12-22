@@ -85,8 +85,9 @@ describe('judge prompt', () => {
 
   it('should leave a snapshot row with an unknown criterion as unknown', () => {
     const { values } = computeFitmentColumns({
+      // The unknown nice-to-have decides whether the row clears the bar
       answers: { isCeo: 'pass', inFintech: 'unknown' },
-      setup: { stage: 'snapshot', criteria, threshold: 0.5 },
+      setup: { stage: 'snapshot', criteria, threshold: 0.6 },
     });
 
     expect(values[FITMENT_OUTCOME_KEY]).toBe('unknown');

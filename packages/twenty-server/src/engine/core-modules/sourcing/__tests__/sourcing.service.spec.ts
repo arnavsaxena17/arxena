@@ -9,7 +9,16 @@ import {
   SourcingService,
   type RunSourcingQueryInput,
 } from 'src/engine/core-modules/sourcing/sourcing.service';
+import { isShuttingDown } from 'src/engine/core-modules/sourcing/utils/worker-shutdown.util';
 import { SourcingQueryRefusedError } from 'src/engine/core-modules/sourcing/sources/sourcing-source.type';
+
+jest.mock(
+  'src/engine/core-modules/sourcing/utils/worker-shutdown.util',
+  () => ({
+    isShuttingDown: jest.fn(() => false),
+    watchForShutdown: jest.fn(),
+  }),
+);
 
 // Five distinct people per page
 const linkedinItems = (page: number) =>
@@ -150,7 +159,14 @@ const buildService = (
       };
     },
   );
-  const source = { key: 'linkedin', fetchPage };
+  const source: {
+    key: string;
+    fetchPage: typeof fetchPage;
+    readsOpenPage?: boolean;
+  } = {
+    key: 'linkedin',
+    fetchPage,
+  };
   const rubric = { save: jest.fn(async () => null) };
   const service = new SourcingService(
     ledger as never,
@@ -168,6 +184,7 @@ const buildService = (
 
   return {
     service,
+    source,
     ledger,
     writeService,
     dedupe,
@@ -290,6 +307,37 @@ describe('SourcingService.runQuery', () => {
     expect(second.repeatOf).toBe(first.queryId);
   });
 
+  it('should read every page of a read-all list past the target and pageless passes', async () => {
+    const { service, fetchPage } = buildService(undefined, {
+      passOnPage: () => false,
+      lastPage: 3,
+    });
+    const page = fetchPage.getMockImplementation()!;
+
+    fetchPage.mockImplementation(async (request) => ({
+      ...(await page(request)),
+      readAll: true,
+    }));
+
+    const result = await run(service);
+
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(result.stopReason).toBe('exhausted');
+  });
+
+  it('should read again a source whose query is the page open in the browser', async () => {
+    const { service, fetchPage, source } = buildService();
+
+    // A new Naukri search has the same request as the last one
+    source.readsOpenPage = true;
+
+    await run(service);
+    const second = await run(service);
+
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(second.repeatOf).toBeUndefined();
+  });
+
   it('should treat the next page as a new query', async () => {
     const { service, fetchPage } = buildService();
 
@@ -311,21 +359,14 @@ describe('SourcingService.runQuery', () => {
     expect(fetchPage).not.toHaveBeenCalled();
   });
 
-  it('should skip judging when the run has no brief', async () => {
-    const { service, judge } = buildService([]);
+  it('should refuse to search when the run has no brief', async () => {
+    const { service, fetchPage, judge } = buildService([]);
 
     const result = await run(service);
 
+    expect(result.error).toContain('No brief is recorded');
+    expect(fetchPage).not.toHaveBeenCalled();
     expect(judge.judgeRows).not.toHaveBeenCalled();
-    expect(result.judged).toBeUndefined();
-    // No verdicts to follow: one page, and the result says why
-    expect(result.stopReason).toBe('unjudged');
-    expect(result.pagesFetched).toBe(1);
-    expect(result.progress).toEqual({
-      target: null,
-      qualified: 0,
-      remainingToTarget: null,
-    });
   });
 
   it("should count progress only from this thread's searches", async () => {
@@ -386,6 +427,28 @@ describe('SourcingService.runQuery', () => {
     expect(result.pagesLeft).toBeGreaterThan(0);
   });
 
+  it('should report rows without a verdict instead of calling the page a dead end', async () => {
+    const { service, judge } = buildService([brief]);
+    const judgeRows = judge.judgeRows.getMockImplementation();
+
+    judge.judgeRows.mockImplementation(async (...judgeArguments) => {
+      const verdicts =
+        (await judgeRows?.(...judgeArguments)) ??
+        new Map<string, JudgementOutcome>();
+
+      if (judge.judgeRows.mock.calls.length > 1) {
+        verdicts.delete([...verdicts.keys()][0]);
+      }
+
+      return verdicts;
+    });
+
+    const result = await run(service);
+
+    expect(result).toMatchObject({ stopReason: 'unjudged', unjudged: 1 });
+    expect(String(result.unjudgedNote)).toContain('rejudge_project_people');
+  });
+
   it('should stop when the source has no next page', async () => {
     const { service } = buildService([brief], {
       passOnPage: () => true,
@@ -399,15 +462,89 @@ describe('SourcingService.runQuery', () => {
     expect(result.cursor).toBeUndefined();
   });
 
-  it('should stop at the per-call page limit and hand back a cursor', async () => {
+  it('should read on without a time or page limit up to the row cap', async () => {
     const { service } = buildService([withTarget(900)], {
       passOnPage: () => true,
     });
 
     const result = await run(service);
 
-    expect(result.stopReason).toBe('call_limit');
+    expect(result.stopReason).toBe('row_cap');
+    expect(result.fetchedTotal).toBe(1000);
+  });
+
+  it('should stop after the current page when the worker is restarting', async () => {
+    const { service } = buildService([withTarget(900)], {
+      passOnPage: () => true,
+    });
+    jest.mocked(isShuttingDown).mockReturnValueOnce(true);
+
+    const result = await run(service);
+
+    expect(result).toMatchObject({
+      stopReason: 'interrupted',
+      pagesFetched: 1,
+    });
     expect(typeof result.cursor).toBe('string');
+  });
+
+  describe('a search open in the browser', () => {
+    const openPage = (options: Parameters<typeof buildService>[1]) => {
+      const built = buildService([withTarget(900)], options);
+
+      built.source.readsOpenPage = true;
+      const fetchPage = built.fetchPage.getMockImplementation()!;
+
+      built.fetchPage.mockImplementation(async (request) => ({
+        ...(await fetchPage(request)),
+        variant: 'resdex',
+      }));
+
+      return built;
+    };
+
+    it('should read on past a page without a pass', async () => {
+      const { service } = openPage({ passOnPage: () => false, lastPage: 3 });
+
+      expect(await run(service)).toMatchObject({
+        stopReason: 'exhausted',
+        pagesFetched: 3,
+      });
+    });
+
+    it('should name the search by its tier and reason on the ledger', async () => {
+      const { service, events } = openPage({ lastPage: 1 });
+
+      await run(service, {
+        tier: 'Tiles',
+        rationale: 'plant heads, 15-30 yrs',
+      });
+
+      expect(events.at(-1)).toMatchObject({
+        query: 'Tiles: plant heads, 15-30 yrs',
+      });
+    });
+
+    it('should stop on a search that was already read, and not on a new one', async () => {
+      const { service, writeService } = openPage({ lastPage: 2 });
+      const first = await run(service);
+
+      writeService.write.mockImplementation(async ({ rows }) => ({
+        resultSetId: 'result-set-2',
+        written: rows.length,
+        total: rows.length,
+        newRows: 0,
+        alreadyOnTab: rows.length,
+        writtenRowIds: rows.map((row) => row.key),
+        createdRowIds: [],
+        summary: 'written',
+      }));
+      const again = await run(service);
+
+      expect(first.stopReason).toBe('exhausted');
+      expect(again).toMatchObject({ stopReason: 'repeat', pagesFetched: 1 });
+      expect(String(again.stopDetail)).toContain(String(first.queryId));
+    });
   });
 
   it('should resume a saved query by its id', async () => {

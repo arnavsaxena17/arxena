@@ -12,6 +12,7 @@ const candidateMergeKey = (candidate: OutreachProjectCandidateRecord): string =>
   outreachPersonMergeKey({
     id: candidate.peopleId ?? candidate.id,
     linkedinUrl: candidate.people?.linkedinLink?.primaryLinkUrl ?? '',
+    uniqueStringKey: candidate.people?.uniqueStringKey ?? undefined,
   });
 
 const sleep = (ms: number) =>

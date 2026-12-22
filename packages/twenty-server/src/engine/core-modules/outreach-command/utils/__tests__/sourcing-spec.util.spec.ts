@@ -4,9 +4,12 @@ import {
   normalizeSourcingBriefDraft,
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-ledger.util';
 import {
+  mandateFromBrief,
   normalizeSourcingSpecDraft,
+  resolveJudgeRequest,
   resolveSourcingSpec,
   sourcingSpecFromParsedRequirement,
+  splitExclusionsText,
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-spec.util';
 
 const parsedRequirement = (
@@ -161,5 +164,55 @@ describe('brief spec', () => {
     expect(spec.budgetUsd).toBe(6);
     expect(spec.coverage).toBe('exhaustive');
     expect(spec.sources).toEqual(['bright-data']);
+  });
+});
+
+describe('splitExclusionsText', () => {
+  it('should split a list but keep a bracketed list whole', () => {
+    expect(
+      splitExclusionsText(
+        'currently works at Modern Insulators, trading companies (dealers, distributors); and HR',
+      ),
+    ).toEqual([
+      'currently works at Modern Insulators',
+      'trading companies (dealers, distributors)',
+      'HR',
+    ]);
+  });
+});
+
+describe('the project mandate', () => {
+  const brief = {
+    requestType: 'population' as const,
+    target: 200,
+    who: 'Plant heads in insulators',
+    briefText: 'Run three Resdex searches one after the other with 0 credits',
+    criteria: [{ description: '15+ years', mustHave: true }],
+    exclusions: 'sales, HR',
+    assumptions: [],
+  };
+
+  it('should judge against who is wanted, never the run instructions', () => {
+    expect(resolveJudgeRequest(brief as never, null)).toBe(
+      'Plant heads in insulators',
+    );
+  });
+
+  it('should take the requirement from the mandate and the run settings from the brief', () => {
+    const mandate = mandateFromBrief(
+      {
+        ...brief,
+        criteria: [{ description: '20+ years', mustHave: true }],
+      } as never,
+      { version: 3, nowIso: 'now' },
+    );
+    const spec = resolveSourcingSpec(brief as never, mandate);
+
+    expect(spec.hard.map((constraint) => constraint.userWords)).toEqual([
+      '20+ years',
+    ]);
+    expect(spec.exclusions).toHaveLength(2);
+    expect(spec.target).toEqual({ count: 200 });
+    expect(mandate.version).toBe(3);
   });
 });

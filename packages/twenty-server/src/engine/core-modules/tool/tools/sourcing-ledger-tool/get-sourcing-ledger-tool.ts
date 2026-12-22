@@ -3,9 +3,24 @@ import { Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 
 import { isNonEmptyString } from '@sniptt/guards';
+import {
+  SOURCING_CONSTRAINT_FIELDS,
+  SOURCING_SCORING_DIMENSION_KEYS,
+} from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 import { z } from 'zod';
 
+import {
+  diffMustHaves,
+  fingerprintCriteria,
+} from 'src/engine/core-modules/judge/criteria-fingerprint.util';
+import { buildSnapshotCriteriaFromSpec } from 'src/engine/core-modules/judge/sourcing-judge.service';
+import {
+  mandateFromBrief,
+  resolveSourcingSpec,
+} from 'src/engine/core-modules/outreach-command/utils/sourcing-spec.util';
+import { SourcingSpecParserService } from 'src/engine/core-modules/linkedin-query-generation/services/sourcing-spec-parser.service';
+import { ProjectSourcingMandateService } from 'src/engine/core-modules/outreach-command/services/project-sourcing-mandate.service';
 import { SourcingBudgetService } from 'src/engine/core-modules/outreach-command/services/sourcing-budget.service';
 import { SourcingLedgerService } from 'src/engine/core-modules/outreach-command/services/sourcing-ledger.service';
 import { OutreachTabService } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
@@ -38,6 +53,87 @@ const SOURCE_KEYS = SOURCING_SOURCES.map((source) => source.key) as [
   ...string[],
 ];
 
+const SpecConstraintZodSchema = z.object({
+  field: z
+    .enum(SOURCING_CONSTRAINT_FIELDS as unknown as [string, ...string[]])
+    .describe(
+      'What the constraint is about. experience_years, salary (lakh a year), notice_period (days), last_active (days since seen) and location are scored by code from the row fields; the rest are read by the judge model',
+    ),
+  userWords: z.string().min(1).max(400),
+  normalized: z.array(z.string().max(120)).max(30).optional(),
+  range: z
+    .object({
+      min: z.number().optional(),
+      max: z.number().optional(),
+      idealMin: z.number().optional(),
+      idealMax: z.number().optional(),
+    })
+    .optional()
+    .describe(
+      'For experience_years, salary, notice_period, last_active. min/max are the limits; idealMin..idealMax scores full marks',
+    ),
+  tiers: z
+    .object({
+      direct: z.array(z.string().max(120)).max(40).optional(),
+      adjacent: z.array(z.string().max(120)).max(40).optional(),
+      notRelevant: z.array(z.string().max(120)).max(40).optional(),
+    })
+    .optional()
+    .describe(
+      'For location, industry, company: values that fit fully (direct), partly (adjacent) or not at all',
+    ),
+  weight: z
+    .number()
+    .min(0)
+    .max(100)
+    .optional()
+    .describe('Soft constraints only: how much it moves the ranking'),
+});
+
+const SpecZodSchema = z
+  .object({
+    hard: z.array(SpecConstraintZodSchema).max(10).optional(),
+    soft: z.array(SpecConstraintZodSchema).max(12).optional(),
+    exclusions: z.array(SpecConstraintZodSchema).max(12).optional(),
+    normalized: z
+      .object({
+        titles: z.array(z.string().max(120)).max(40).optional(),
+        industries: z.array(z.string().max(120)).max(40).optional(),
+      })
+      .optional(),
+    scoring: z
+      .object({
+        dimensions: z
+          .array(
+            z.object({
+              key: z.enum(
+                SOURCING_SCORING_DIMENSION_KEYS as unknown as [
+                  string,
+                  ...string[],
+                ],
+              ),
+              weight: z.number().min(0).max(100),
+              anchors: z
+                .object({
+                  high: z.string().max(300),
+                  mid: z.string().max(300),
+                  low: z.string().max(300),
+                })
+                .partial()
+                .optional(),
+            }),
+          )
+          .max(3),
+      })
+      .optional()
+      .describe(
+        'How passes are ranked: the model grades role_level, industry_closeness and scale 1 to 5 against these anchors. Defaults apply when left out.',
+      ),
+  })
+  .describe(
+    'The typed requirement. Prefer it over free-text criteria: hard constraints must hold, soft ones rank, exclusions reject. Give ranges for experience_years and salary, tiers for location and industry, so code can score them and the ranking can change without judging again.',
+  );
+
 const BriefZodSchema = z.object({
   briefText: z
     .string()
@@ -66,18 +162,30 @@ const BriefZodSchema = z.object({
   who: z
     .string()
     .min(1)
-    .max(300)
+    .max(600)
     .describe("Who or what is wanted, in the user's words"),
   criteria: z
     .array(
       z.object({
-        description: z.string().min(1).max(200),
+        description: z
+          .string()
+          .min(1)
+          .max(400)
+          .describe(
+            'What a person must be or have. A test the judge can answer about one person, never a note on counting or targets',
+          ),
         mustHave: z.boolean(),
       }),
     )
     .max(8),
   geography: z.string().max(200).optional(),
-  exclusions: z.string().max(300).optional(),
+  exclusions: z
+    .string()
+    .max(300)
+    .optional()
+    .describe(
+      'Kinds of people or companies to reject, comma separated ("sales, HR, trading companies"). Each part is judged as a must-have. Limits on the run (credits, sources, what not to open) go in assumptions.',
+    ),
   capsUsd: z
     .object({
       fetch: z.number().min(0).optional(),
@@ -131,7 +239,7 @@ const BriefZodSchema = z.object({
     ),
   destination: z.string().max(200).optional(),
   assumptions: z
-    .array(z.string().max(200))
+    .array(z.string().max(400))
     .max(10)
     .describe('Defaults you chose and told the user about instead of asking'),
   persona: z.enum(['sales', 'exec_search']).optional(),
@@ -183,6 +291,7 @@ const BriefZodSchema = z.object({
     .describe(
       'Resdex full profiles (phone, email, CV) this run may open for passing rows; each costs a Naukri credit. Default 50. Ask the user when the brief uses Resdex.',
     ),
+  spec: SpecZodSchema.optional(),
 });
 
 export const GetSourcingLedgerInputZodSchema = z.object({
@@ -212,6 +321,19 @@ export const GetSourcingLedgerInputZodSchema = z.object({
     .describe(
       'Write the brief once the requirements are settled (before the first search): what was asked, the criteria, the caps, the sources the user picked, the coverage intent and the defaults you chose. Pass an object with these keys: requestType ("population"|"named_role"|"company_list"|"scored_list"|"look_alike"|"expand"), target, who, criteria [{description, mustHave}], geography, exclusions, capsUsd {fetch, enrich, perPair, run}, coverage ("best_effort"|"exhaustive"), universe {kind, count, note}, queries [{source, query, slice, role, entity}], destination, assumptions, persona ("sales"|"exec_search"), targetType ("decision_maker"|"incumbent"|"candidate_pool"), roles string[], ladder {maxRung 1-4}, thresholds {minConfidence, freshnessDays}, sources (keys: internal-index, bright-data, serp, harvest, linkedin, apollo, exa, wikidata, naukri), confidential, naukriProfileCredits (Resdex full profiles the run may open, default 50). A plain string is accepted as the brief text. A later brief is merged over the latest one, so pass only what changed. The final report quotes it.',
     ),
+  criteriaChangeReason: z
+    .string()
+    .max(300)
+    .optional()
+    .describe(
+      'Required when the brief drops or rewords a must-have or exclusion already recorded: quote the words of the recruiter that change it. Too few passes is not a reason, and neither is your own reading of an older brief.',
+    ),
+  keepAsDraft: z
+    .boolean()
+    .optional()
+    .describe(
+      "Keep this brief's requirement to this conversation instead of making it the project's mandate. Use it only to try a different requirement the recruiter has not accepted; everyone on the tab stays judged against the project's mandate.",
+    ),
   newRun: z
     .boolean()
     .optional()
@@ -229,13 +351,13 @@ export const GetSourcingLedgerInputZodSchema = z.object({
     .enum(['compact', 'full'])
     .optional()
     .describe(
-      'How much history to return. "full" (default) returns every event and up to 15 searches. "compact" drops the event log and brief text, keeps the last 10 searches, and trims the frontier to counts plus the first 20 unattempted queries: it is the right read when deciding the next search, because the funnel, shortfall and budget are the whole signal.',
+      'How much history to return. "full" (default, except when saving a brief) returns every event and up to 15 searches. "compact" drops the event log and brief text, keeps the last 10 searches, and trims the frontier to counts plus the first 20 unattempted queries: it is the right read when deciding the next search, because the funnel, shortfall and budget are the whole signal.',
     ),
 });
 
 @Injectable()
 export class GetSourcingLedgerTool implements Tool {
-  description = `The sourcing run so far, as one small table built from data and not from memory: every search recorded for the project (source, query, rows returned, in-query duplicates, rows new to the tab, rows already there, spend), every scoring run and profile fetch, and the funnel now (rows, with a LinkedIn URL, with a profile, pass / unknown / fail, qualified = passed on the full profile, awaiting a profile). For a company x role run it returns the pairs for the requested roles: counts by final state (found, none_found, ambiguous, unresolvable, excluded), by rung and by source, cost, top reasons, and the coverage line. For an exhaustive run it also returns the frontier: each planned query, whether it ran, and the unattempted ones; and the run budget (cap, spent, remaining). Pass target to get the shortfall, roles to measure one role set, and brief once when the requirements are settled, including coverage "exhaustive", universe, queries and capsUsd.run. Call it before deciding whether to search again and when you stop short: pass stoppedBecause then, and write the final report from this result. Pass newRun to start a new budget window for a new exhaustive run; raising a cap mid-run keeps the spend. Searches appear once they run. Pass detail "compact" while you are still working, to keep only the funnel, shortfall, budget and the next queries.`;
+  description = `The sourcing run so far, as one small table built from data and not from memory: every search recorded for the project (source, query, rows returned, in-query duplicates, rows new to the tab, rows already there, spend), every scoring run and profile fetch, and the funnel now (rows, with a LinkedIn URL, with a profile, pass / unknown / fail, qualified = a pass whose row shows a LinkedIn URL, phone or email, awaiting a profile). A Resdex pass shows no contact until its profile is opened: for a target of people who pass, count passed, not qualified. For a company x role run it returns the pairs for the requested roles: counts by final state (found, none_found, ambiguous, unresolvable, excluded), by rung and by source, cost, top reasons, and the coverage line. For an exhaustive run it also returns the frontier: each planned query, whether it ran, and the unattempted ones; and the run budget (cap, spent, remaining). Pass target to get the shortfall, roles to measure one role set, and brief once when the requirements are settled, including coverage "exhaustive", universe, queries and capsUsd.run. Call it before deciding whether to search again and when you stop short: pass stoppedBecause then, and write the final report from this result. Pass newRun to start a new budget window for a new exhaustive run; raising a cap mid-run keeps the spend. Searches appear once they run; one with resumeQueryId still has pages left: pass that id to run_sourcing_query to go on from there. Pass detail "compact" while you are still working, to keep only the funnel, shortfall, budget and the next queries.`;
 
   inputSchema = GetSourcingLedgerInputZodSchema;
 
@@ -245,7 +367,47 @@ export class GetSourcingLedgerTool implements Tool {
     // Optional so the tool still reads where no budget store is wired (tests)
     @Optional()
     private readonly sourcingBudgetService?: SourcingBudgetService,
+    @Optional()
+    private readonly projectSourcingMandateService?: ProjectSourcingMandateService,
+    @Optional()
+    private readonly sourcingSpecParserService?: SourcingSpecParserService,
   ) {}
+
+  // A first brief written as text only gets a typed spec from the requirement
+  // parser, so the judge has fields and ranges to work with. Only the first:
+  // a later parse could reword a must-have the tab was already judged under.
+  private async withParsedSpec(brief: SourcingBrief): Promise<SourcingBrief> {
+    const text = [
+      brief.who,
+      ...(brief.criteria ?? []).map((criterion) =>
+        criterion.mustHave
+          ? `Must have: ${criterion.description}`
+          : `Nice to have: ${criterion.description}`,
+      ),
+      brief.exclusions ? `Exclude: ${brief.exclusions}` : '',
+      brief.geography ? `Location: ${brief.geography}` : '',
+    ]
+      .filter((line) => isNonEmptyString(line))
+      .join('\n');
+
+    if (
+      brief.spec !== undefined ||
+      !isDefined(this.sourcingSpecParserService) ||
+      text === ''
+    ) {
+      return brief;
+    }
+
+    try {
+      const spec = await this.sourcingSpecParserService.parse(text, {
+        ...(brief.target !== undefined && { targetCount: brief.target }),
+      });
+
+      return { ...brief, spec };
+    } catch {
+      return brief;
+    }
+  }
 
   async execute(
     parameters: ToolInput,
@@ -276,6 +438,10 @@ export class GetSourcingLedgerTool implements Tool {
     }
     const { workspaceId } = context;
 
+    let criteriaChanged:
+      | { added: string[]; removed: string[]; next: string }
+      | undefined;
+
     try {
       const [rows, companyRows, ledgerEvents] = await Promise.all([
         this.outreachTabService.getAll({
@@ -299,12 +465,67 @@ export class GetSourcingLedgerTool implements Tool {
           await this.sourcingLedgerService.read(workspaceId, projectId),
           context.threadId,
         );
-        const merged: SourcingBrief = {
+        const mandate =
+          (await this.projectSourcingMandateService?.read(
+            workspaceId,
+            projectId,
+          )) ?? null;
+        const mergedDraft: SourcingBrief = {
           ...mergeSourcingBrief(previousBrief, briefDraft),
           ...(isNonEmptyString(context.threadId) && {
             threadId: context.threadId,
           }),
         };
+        const merged: SourcingBrief =
+          previousBrief === undefined && mandate === null
+            ? await this.withParsedSpec(mergedDraft)
+            : mergedDraft;
+        const mustHavesOf = (value: SourcingBrief) =>
+          buildSnapshotCriteriaFromSpec(resolveSourcingSpec(value), 'people');
+        // The tab is judged against the project's mandate, so a change is
+        // measured from it; a project without one falls back to this thread's
+        // previous brief
+        const previousMustHaves =
+          mandate !== null
+            ? buildSnapshotCriteriaFromSpec(
+                resolveSourcingSpec(undefined, mandate),
+                'people',
+              )
+            : previousBrief !== undefined
+              ? mustHavesOf(previousBrief)
+              : undefined;
+
+        if (
+          previousMustHaves !== undefined &&
+          fingerprintCriteria(previousMustHaves) !==
+            fingerprintCriteria(mustHavesOf(merged))
+        ) {
+          const { added, removed } = diffMustHaves(
+            previousMustHaves,
+            mustHavesOf(merged),
+          );
+
+          // Pass criteria drifting between runs is how a target gets met with
+          // people the recruiter never asked for
+          if (
+            removed.length > 0 &&
+            !isNonEmptyString(parsed.data.criteriaChangeReason)
+          ) {
+            return {
+              success: false,
+              message: `Brief not saved: it drops or rewords must-haves already recorded (${removed.join(' | ')}). Repeat them word for word and add new ones beside them. If the recruiter changed them, pass criteriaChangeReason with what they said.`,
+              error: 'must-haves changed without criteriaChangeReason',
+              result: { added, removed },
+            };
+          }
+
+          criteriaChanged = {
+            added,
+            removed,
+            next: `Rows on the tab were judged under the old must-haves. Call rejudge_project_people with action "run" and scope "passes"${removed.length > 0 ? ' ("all" only if the recruiter loosened a must-have, so that failed people may now fit)' : ''} before counting passes or searching on.`,
+          };
+        }
+
         const previousRunCap = previousBrief?.capsUsd?.run;
         const nextRunCap = merged.capsUsd?.run;
 
@@ -331,6 +552,24 @@ export class GetSourcingLedgerTool implements Tool {
           at: new Date().toISOString(),
           ...merged,
         });
+
+        // The requirement half becomes the project's mandate, which the
+        // judge, the rejudge and the UI read; the ledger keeps the history
+        if (parsed.data.keepAsDraft !== true) {
+          await this.projectSourcingMandateService?.save({
+            workspaceId,
+            projectId,
+            mandate: mandateFromBrief(merged, {
+              version: (mandate?.version ?? 0) + 1,
+              ...(isNonEmptyString(context.threadId) && {
+                threadId: context.threadId,
+              }),
+              ...(isNonEmptyString(parsed.data.criteriaChangeReason) && {
+                changeReason: parsed.data.criteriaChangeReason,
+              }),
+            }),
+          });
+        }
 
         if (nextRunCap !== undefined) {
           await this.sourcingBudgetService?.configure({
@@ -402,10 +641,22 @@ export class GetSourcingLedgerTool implements Tool {
         (event): event is Extract<SourcingLedgerEvent, { kind: 'search' }> =>
           event.kind === 'search',
       );
-      const compact = parsed.data.detail === 'compact';
+      // Saving a brief needs the counts back, not the history
+      const compact =
+        (parsed.data.detail ??
+          (briefDraft !== undefined ? 'compact' : 'full')) === 'compact';
       const maxSearches = compact ? COMPACT_MAX_SEARCHES : MAX_SEARCHES;
       const recentSearches = [...searchEvents].reverse().slice(0, maxSearches);
+      const listedQueryIds = new Set<string>();
       const searches = recentSearches.map((event) => {
+        // One query leaves an event a page: only its newest says where to go on
+        const isNewestOfQuery =
+          event.queryId !== undefined && !listedQueryIds.has(event.queryId);
+
+        if (event.queryId !== undefined) {
+          listedQueryIds.add(event.queryId);
+        }
+
         const runDuplicateShare =
           event.fetched > 0
             ? Number(
@@ -427,6 +678,11 @@ export class GetSourcingLedgerTool implements Tool {
           alreadyKnown: event.alreadyKnown,
           ...(runDuplicateShare !== undefined && { runDuplicateShare }),
           spentUsd: Number(event.spentUsd.toFixed(3)),
+          ...(isNewestOfQuery &&
+            event.cursor !== undefined && {
+              resumeQueryId: event.queryId,
+              pagesLeft: event.pagesLeft ?? null,
+            }),
         };
       });
       const dedupe =
@@ -517,6 +773,8 @@ export class GetSourcingLedgerTool implements Tool {
           ? undefined
           : {
               target,
+              passed: funnel.outcomes.pass,
+              shortOfPasses: Math.max(0, target - funnel.outcomes.pass),
               qualified: funnel.qualified,
               short: Math.max(0, target - funnel.qualified),
               expectedFromAwaitingProfile: Math.round(
@@ -535,14 +793,15 @@ export class GetSourcingLedgerTool implements Tool {
           ? `Budget $${budget.spentUsd.toFixed(2)} of $${budget.runCapUsd.toFixed(2)} spent ($${(budget.remainingUsd ?? 0).toFixed(2)} left).`
           : undefined,
         shortfall
-          ? `${funnel.qualified} of ${shortfall.target} qualified; ${funnel.awaitingProfile} await a profile (about ${shortfall.expectedFromAwaitingProfile} more expected).`
-          : `${funnel.qualified} qualified; ${funnel.awaitingProfile} await a profile.`,
+          ? `${funnel.outcomes.pass} of ${shortfall.target} pass the brief; ${funnel.qualified} of them qualified (contact shown on the row); ${funnel.awaitingProfile} await a profile (about ${shortfall.expectedFromAwaitingProfile} more expected).`
+          : `${funnel.outcomes.pass} pass the brief; ${funnel.qualified} of them qualified (contact shown on the row); ${funnel.awaitingProfile} await a profile.`,
       ].filter((part): part is string => part !== undefined);
 
       return {
         success: true,
         message: messageParts.join(' '),
         result: {
+          ...(isDefined(criteriaChanged) && { criteriaChanged }),
           ...(latestBrief
             ? {
                 // A compact read keeps the brief's facts but not the prose the

@@ -2,10 +2,16 @@ import { Injectable } from '@nestjs/common';
 
 import {
   type FilterRunStats,
+  type FilterSpec,
   type FilterSubject,
 } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-contract';
 import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
-import { DECISION_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
+import { type SourcingScoring } from 'twenty-shared/arx';
+
+import {
+  buildScoreModelFields,
+  buildScorePrompt,
+} from 'src/engine/core-modules/judge/fitment-ranking.util';
 import {
   type FitmentCriterion,
   type FitmentResult,
@@ -20,6 +26,7 @@ import {
   buildFitmentModelFields,
   buildFitmentPrompt,
 } from 'src/engine/core-modules/judge/judge-prompt';
+import { DECISION_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
 
 export type JudgementSpec = {
   name: string;
@@ -42,6 +49,9 @@ export type JudgementSpec = {
   fieldThresholds?: Record<string, number>;
   batchSize?: number;
   concurrency?: number;
+  // Also grade the rows that fail no must-have on these dimensions, so they
+  // can be ranked
+  scoring?: SourcingScoring;
 };
 
 export type JudgementOutcome = FitmentResult & {
@@ -93,32 +103,10 @@ export class JudgeService {
       };
     }
 
-    const { verdicts, stats } = await this.aiFilterEngineService.run(rows, {
-      name: spec.name,
-      subject: spec.subject,
-      criteria: buildFitmentPrompt({
-        stage: spec.stage,
-        criteria: spec.criteria,
-        request: spec.request,
-      }),
-      ...(spec.context !== undefined && { context: spec.context }),
-      fields: buildFitmentModelFields(spec.criteria),
-      // Fitment is an enrichment: the outcome comes from the score, never from
-      // a keep field the model could set
-      keepField: undefined,
-      model: spec.model ?? DECISION_MODEL_ID,
-      metadataFields: spec.metadataFields,
-      allowUnknown: true,
-      probabilityThreshold: threshold,
-      ...(spec.fieldThresholds !== undefined && {
-        probabilityThresholds: spec.fieldThresholds,
-      }),
-      ...(spec.webSearch !== undefined && { webSearch: spec.webSearch }),
-      ...(spec.batchSize !== undefined && { batchSize: spec.batchSize }),
-      ...(spec.concurrency !== undefined && {
-        concurrency: spec.concurrency,
-      }),
-    });
+    const { verdicts, stats } = await this.aiFilterEngineService.run(
+      rows,
+      this.toFilterSpec(spec),
+    );
 
     const results = new Map<string, JudgementOutcome>();
 
@@ -139,6 +127,7 @@ export class JudgeService {
         stage: spec.stage,
         threshold,
       });
+
       const evidence =
         typeof verdict.answers[FITMENT_EVIDENCE_KEY] === 'string'
           ? String(verdict.answers[FITMENT_EVIDENCE_KEY]).trim()
@@ -154,5 +143,51 @@ export class JudgeService {
     }
 
     return { results, stats };
+  }
+
+  // The FilterSpec one judgement sends, also read by the "Judge selected"
+  // preview so it shows exactly what a run would send
+  toFilterSpec(spec: JudgementSpec): FilterSpec {
+    const threshold = resolveFitmentThreshold(spec.threshold);
+
+    return {
+      name: spec.name,
+      subject: spec.subject,
+      criteria: [
+        buildFitmentPrompt({
+          stage: spec.stage,
+          criteria: spec.criteria,
+          request: spec.request,
+        }),
+        ...(spec.scoring !== undefined
+          ? [
+              `Today is ${new Date().toISOString().slice(0, 10)}.`,
+              buildScorePrompt(spec.scoring),
+            ]
+          : []),
+      ].join('\n'),
+      ...(spec.context !== undefined && { context: spec.context }),
+      fields: [
+        ...buildFitmentModelFields(spec.criteria),
+        ...(spec.scoring !== undefined
+          ? buildScoreModelFields(spec.scoring)
+          : []),
+      ],
+      // Fitment is an enrichment: the outcome comes from the score, never from
+      // a keep field the model could set
+      keepField: undefined,
+      model: spec.model ?? DECISION_MODEL_ID,
+      metadataFields: spec.metadataFields,
+      allowUnknown: true,
+      probabilityThreshold: threshold,
+      ...(spec.fieldThresholds !== undefined && {
+        probabilityThresholds: spec.fieldThresholds,
+      }),
+      ...(spec.webSearch !== undefined && { webSearch: spec.webSearch }),
+      ...(spec.batchSize !== undefined && { batchSize: spec.batchSize }),
+      ...(spec.concurrency !== undefined && {
+        concurrency: spec.concurrency,
+      }),
+    };
   }
 }

@@ -509,6 +509,9 @@ export type SourcingLedgerEvent =
       failedRows: number;
       threshold: number;
       costUsd: number | null;
+      // Set by a rejudge: passes gained minus passes lost
+      qualifiedDelta?: number;
+      threadId?: string;
     }
   | {
       kind: 'profile_fetch';
@@ -537,6 +540,9 @@ export type SourcingLedgerEvent =
       savedToCrm: string[];
       linkedinFetched: string[];
       naukriOpened: string[];
+      // The links opened: a Resdex preview link expires, and a later search
+      // that finds the person again brings a new one
+      naukriOpenedUrls?: string[];
       // Resdex opens spend a credit each, counted when the tab is opened
       resdexCredits: number;
       // Waiting for a live sandbox, the credit cap or the CRM save
@@ -569,7 +575,7 @@ const outcomeOf = (
   row: OutreachTabRow,
 ): 'pass' | 'unknown' | 'fail' | undefined => {
   const value =
-    row.otherFields.fitmentOutcome ?? row.otherFields.fitment_outcome;
+    row.otherFields.fitmentOutcome;
 
   return value === 'pass' || value === 'unknown' || value === 'fail'
     ? value

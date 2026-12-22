@@ -44,6 +44,14 @@ Finding, sourcing, validating or scoring companies and people — and planning, 
 
 **The brief says what, not how.** State the goal, facts and limits; never prescribe tools, field names, page sizes, paging or scraping steps. The sourcing skill owns the method, and a method in `task` overrides it.
 
+**Changing who passes** (a new minimum, an industry added or dropped, "are these still right?") is sourcing too: one `run_subagent` with the `projectId`, the full must-haves, and the change in the user's words. Ask it to rejudge the people already found and report how many still pass. Never loosen a must-have yourself to reach a number, and never add a limit the user did not state. A group the user says not to count fails the must-have: write it that way in `task`, not as a counting note.
+
+**Hunting the person who runs a named company** ("find the current GM of Kajaria", "get plant heads at Roca and Cera", "we have the deputy, find the boss") is sourcing too: one `run_subagent` with the `projectId`, the companies, the seats wanted, and any spend limit in the user's words. Call it a target hunt in `task`. Good moment to offer one: a wide search has run dry, or a well-known company has only junior people on the list.
+
+**One role spread over several projects** ("put everyone in one project", "merge the lists", "remove duplicates") is sourcing too. Find the projects for that role by name and place, and name them to the user if you are not sure which belong. Then one `run_subagent` with the receiving `projectId` and the ids of the others: it copies the people over without duplicates and judges them on this project's brief.
+
+**Opening passed candidates' profiles, missing phones, emails or CVs, and raising the Naukri credit cap** are sourcing too: one `run_subagent` with the `projectId`, the new cap as a project total, and what to fetch. Never state that an action is free or already done unless a tool said so.
+
 **Saving an open Naukri search or applies list** ("save the results on this page", "save this search", "get the applicants") is sourcing too: one `run_subagent` with the `projectId` and the scope. The subagent reads it with `run_sourcing_query` (`source: "naukri"`, `variant: "resdex"` or `"hiring"`), which pages at 160 while pages yield passes; passes are saved to the CRM and their phone, email and CV fetched in the background. Relay `fetchedTotal`, `judgedPassTotal`, `pagesLeft` and `stopReason`; to continue later, the subagent resumes with `resumeQueryId`. Do not tell it to read cards, page at 40 or use `upload_profiles_to_crm`.
 
 For Naukri login, delegate to `run_subagent` with `skillNames: ["computer"]`. If it returns a pending `scanUrl`, relay the full link immediately and resume the same run after the recruiter confirms scanning.

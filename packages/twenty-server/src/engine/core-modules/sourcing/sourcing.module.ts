@@ -10,6 +10,13 @@ import { JudgeModule } from 'src/engine/core-modules/judge/judge.module';
 import { LinkedInSearchModule } from 'src/engine/core-modules/linkedin-search/linkedin-search.module';
 import { OrgChartModule } from 'src/engine/core-modules/org-chart/org-chart.module';
 import { OutreachCommandModule } from 'src/engine/core-modules/outreach-command/outreach-command.module';
+import { OUTREACH_JUDGE_RUNNER } from 'src/engine/core-modules/outreach-command/types/outreach-judge-runner.types';
+import { MergeProjectPeopleTool } from 'src/engine/core-modules/sourcing/merge-projects/merge-project-people.tool';
+import { JudgeSelectedController } from 'src/engine/core-modules/sourcing/rejudge/judge-selected.controller';
+import { RejudgePeopleService } from 'src/engine/core-modules/sourcing/rejudge/rejudge-people.service';
+import { RejudgeProjectPeopleTool } from 'src/engine/core-modules/sourcing/rejudge/rejudge-project-people.tool';
+import { MapTargetSeatsTool } from 'src/engine/core-modules/sourcing/target-hunt/map-target-seats.tool';
+import { OpenPassedProfilesTool } from 'src/engine/core-modules/sourcing/enrich/open-passed-profiles.tool';
 import { RunSourcingQueryTool } from 'src/engine/core-modules/sourcing/run-sourcing-query.tool';
 import { SourcingEvalService } from 'src/engine/core-modules/sourcing/sourcing-eval.service';
 import { SourcingRunStore } from 'src/engine/core-modules/sourcing/sourcing-run.store';
@@ -21,15 +28,21 @@ import { LinkedinSource } from 'src/engine/core-modules/sourcing/sources/linkedi
 import { SourcingEnrichPassesJob } from 'src/engine/core-modules/sourcing/enrich/sourcing-enrich-passes.job';
 import { SourcingEnrichPassesService } from 'src/engine/core-modules/sourcing/enrich/sourcing-enrich-passes.service';
 import { NaukriSource } from 'src/engine/core-modules/sourcing/sources/naukri.source';
+import { NaukriSessionGuardService } from 'src/engine/core-modules/sourcing/sources/naukri-session-guard.service';
+import { NaukriMfaModule } from 'src/engine/core-modules/naukri-mfa/naukri-mfa.module';
+import { CredentialVaultModule } from 'src/engine/core-modules/credential-vault/credential-vault.module';
 import { SerpSource } from 'src/engine/core-modules/sourcing/sources/serp.source';
 import { WebLlmSource } from 'src/engine/core-modules/sourcing/sources/web-llm.source';
 import { SaveNaukriProfileTool } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/save-naukri-profile-tool';
 import { SearchBrightDataBusinessTool } from 'src/engine/core-modules/tool/tools/bright-data-business-search-tool/search-bright-data-business-tool';
 import { ToolModule } from 'src/engine/core-modules/tool/tool.module';
+import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/workspace-cache-storage.module';
 import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-billing.module';
 
 @Module({
   imports: [
+    // JwtAuthGuard on JudgeSelectedController reads the workspace cache
+    WorkspaceCacheStorageModule,
     AiBillingModule,
     // SourcingJudgeService, the one judge every search uses
     JudgeModule,
@@ -53,8 +66,11 @@ import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-bi
     UnipilePoolModule,
     TokenModule,
     ExtensionBridgeModule,
+    // An expired Naukri session is logged back in from the stored login
+    NaukriMfaModule,
+    CredentialVaultModule,
   ],
-  controllers: [SourcingController],
+  controllers: [SourcingController, JudgeSelectedController],
   providers: [
     SourcingService,
     SourcingEvalService,
@@ -65,8 +81,15 @@ import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-bi
     SerpSource,
     WebLlmSource,
     NaukriSource,
+    NaukriSessionGuardService,
     SourcingEnrichPassesService,
     SourcingEnrichPassesJob,
+    RejudgePeopleService,
+    { provide: OUTREACH_JUDGE_RUNNER, useExisting: RejudgePeopleService },
+    RejudgeProjectPeopleTool,
+    MergeProjectPeopleTool,
+    MapTargetSeatsTool,
+    OpenPassedProfilesTool,
     RunSourcingQueryTool,
     // Raw Naukri payloads, recorded through SourcingService
     SaveNaukriProfileTool,
@@ -77,6 +100,10 @@ import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-bi
     SourcingService,
     SourcingEvalService,
     SourcingRunStore,
+    RejudgeProjectPeopleTool,
+    MergeProjectPeopleTool,
+    MapTargetSeatsTool,
+    OpenPassedProfilesTool,
     RunSourcingQueryTool,
     SaveNaukriProfileTool,
     SearchBrightDataBusinessTool,

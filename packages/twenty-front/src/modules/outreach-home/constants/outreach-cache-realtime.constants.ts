@@ -14,6 +14,8 @@ export type OutreachTableTab = 'people' | 'companies';
 export type OutreachAiColumnRunProgress = {
   runId: string;
   label: string;
+  // A judge run reuses the column run; the bar names it differently
+  kind?: 'column' | 'judge';
   // Which table the column belongs to, so only that tab shows the progress.
   tab: OutreachTableTab;
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';

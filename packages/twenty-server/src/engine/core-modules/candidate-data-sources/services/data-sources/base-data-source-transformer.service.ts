@@ -401,8 +401,16 @@ export abstract class BaseDataSourceTransformerService {
       return;
     }
 
-    // Calculate total experience in years (simplified)
-    const totalYears = experience.length * 2; // Rough estimate
+    // Span from the first start date to the last end date (today for a current
+    // role). Two years per job, as this used to say, made a 12-year veteran
+    // with three employers read as 6 years.
+    const totalYears = this.yearsSpannedByExperience(
+      experience as unknown as Array<Record<string, unknown>>,
+    );
+
+    if (totalYears === null) {
+      return;
+    }
 
     userProfile.experienceStats = {
       totalYearsExperience: {
@@ -416,6 +424,54 @@ export abstract class BaseDataSourceTransformerService {
     };
 
     userProfile.inferredYearsExperience = totalYears;
+  }
+
+  protected yearsSpannedByExperience(
+    experience: Array<Record<string, unknown>>,
+  ): number | null {
+    const toTime = (value: unknown): number | null => {
+      if (typeof value !== 'string' && typeof value !== 'number') {
+        return null;
+      }
+
+      const time = new Date(
+        typeof value === 'string' && /^\d{4}$/.test(value.trim())
+          ? `${value.trim()}-01-01`
+          : value,
+      ).getTime();
+
+      return Number.isFinite(time) ? time : null;
+    };
+
+    let earliestStart: number | null = null;
+    let latestEnd: number | null = null;
+
+    for (const entry of experience) {
+      const start = toTime(entry.startDate ?? entry.start_date);
+
+      if (start === null) {
+        continue;
+      }
+
+      const end =
+        toTime(entry.endDate ?? entry.end_date) ??
+        (entry.isCurrent === false ? null : Date.now());
+
+      earliestStart =
+        earliestStart === null ? start : Math.min(earliestStart, start);
+
+      if (end !== null) {
+        latestEnd = latestEnd === null ? end : Math.max(latestEnd, end);
+      }
+    }
+
+    if (earliestStart === null || latestEnd === null || latestEnd < earliestStart) {
+      return null;
+    }
+
+    const years = (latestEnd - earliestStart) / (365.25 * 24 * 60 * 60 * 1000);
+
+    return Math.round(years * 10) / 10;
   }
 
   /**

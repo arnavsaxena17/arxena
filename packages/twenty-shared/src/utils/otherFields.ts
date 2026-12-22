@@ -42,6 +42,42 @@ export const UPLOAD_OTHER_FIELDS_EXCLUDED_KEYS = [
   'education_year_pg',
   'education_course_pg',
   'ug_institute_name',
+  // Person / Candidate already hold these, or they are ingest bookkeeping;
+  // copied into otherFields they become a second Name, Location, Added...
+  'id',
+  'names',
+  'first_name',
+  'last_name',
+  'middle_name',
+  'middle_initial',
+  'email_address',
+  'email_addresses',
+  'phone_number',
+  'linkedin_url',
+  'display_picture',
+  'avatar_url',
+  'job_title',
+  'job_company_name',
+  'job_company_id',
+  'location_name',
+  'profile_title',
+  'hiring_naukri_url',
+  'resdex_naukri_url',
+  'linkedin_profile_id',
+  'unique_string_key',
+  'data_source',
+  'creation_source',
+  'creation_particulars',
+  'created',
+  'last_seen',
+  'last_updated',
+  'std_last_updated',
+  'job_name',
+  'upload_count',
+  'upload_id',
+  'campaign',
+  'source',
+  'job_process_events',
 ] as const;
 
 export const toSnakeCaseKey = (fieldName: string): string =>
@@ -55,6 +91,152 @@ export const toCamelCaseKey = (fieldName: string): string =>
   fieldName.replace(/_([a-z])/g, (_match, letter: string) =>
     letter.toUpperCase(),
   );
+
+// Fitment keys (fitmentScore, fitmentOutcome, fitmentReason, ...) are written
+// by the judge in camelCase; every copy of a row must use the same key, or the
+// CRM copy shows up as a second, stale fitment column
+const FITMENT_KEY_PATTERN = /^fitment(_|[A-Z])/;
+
+// The key a field is stored under in otherFields: snake_case, except fitment
+// keys, which stay camelCase
+export const toOtherFieldsKey = (fieldName: string): string =>
+  FITMENT_KEY_PATTERN.test(fieldName)
+    ? toCamelCaseKey(fieldName)
+    : toSnakeCaseKey(fieldName);
+
+// Sources spell one fact several ways: snake_case from the Arxena profile
+// record, Bright Data's own names, older drafts. Every spelling maps to the
+// draft's camelCase key, so the fact gets one column, not three.
+export const OTHER_FIELDS_KEY_ALIASES: Readonly<Record<string, string>> = {
+  experienceYears: 'inferredYearsExperience',
+  yearsOfExperience: 'inferredYearsExperience',
+  totalExperience: 'inferredYearsExperience',
+  salary: 'inferredSalary',
+  currentSalary: 'inferredSalary',
+  city: 'locationName',
+  location: 'locationName',
+  currentLocation: 'locationName',
+  currentCompany: 'jobCompanyName',
+  currentCompanyName: 'jobCompanyName',
+  companyName: 'jobCompanyName',
+  name: 'fullName',
+  linkedinLink: 'linkedinUrl',
+  skills: 'keySkills',
+};
+
+export const toCanonicalOtherFieldsKey = (fieldName: string): string => {
+  const camelKey = toCamelCaseKey(fieldName);
+
+  return OTHER_FIELDS_KEY_ALIASES[camelKey] ?? camelKey;
+};
+
+// Words that name the same thing in a key; each maps to one spelling so
+// exp15Plus and experience15Plus read as the same fact
+const OTHER_FIELDS_KEY_TOKEN_SYNONYMS: Readonly<Record<string, string>> = {
+  exp: 'experience',
+  expt: 'experience',
+  experienced: 'experience',
+  yr: 'year',
+  yrs: 'year',
+  yoe: 'experience',
+  '+': 'plus',
+  above: 'plus',
+  over: 'plus',
+  gte: 'plus',
+  min: 'plus',
+  minimum: 'plus',
+  atleast: 'plus',
+  mgmt: 'management',
+  mgr: 'manager',
+  mfg: 'manufacturing',
+  ops: 'operation',
+  operations: 'operation',
+  loc: 'location',
+  sal: 'salary',
+  ctc: 'salary',
+  co: 'company',
+  org: 'company',
+  num: 'count',
+  no: 'count',
+  cnt: 'count',
+};
+
+const OTHER_FIELDS_KEY_STOP_TOKENS = new Set([
+  'a',
+  'an',
+  'the',
+  'is',
+  'of',
+  'in',
+  'has',
+  'have',
+  'with',
+  'and',
+  'for',
+  'at',
+  'to',
+]);
+
+const singularizeToken = (token: string): string => {
+  if (token.length <= 3) {
+    return token;
+  }
+
+  if (token.endsWith('ies')) {
+    return `${token.slice(0, -3)}y`;
+  }
+
+  // plus, status, analysis, address are not plurals
+  return token.endsWith('s') && !/(ss|us|is)$/.test(token)
+    ? token.slice(0, -1)
+    : token;
+};
+
+const splitKeyTokens = (fieldName: string): string[] =>
+  fieldName
+    .replace(/\+/g, ' plus ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([a-zA-Z])([0-9])/g, '$1 $2')
+    .replace(/([0-9])([a-zA-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 0)
+    .map((token) => OTHER_FIELDS_KEY_TOKEN_SYNONYMS[token] ?? token)
+    .map(singularizeToken)
+    .filter((token) => !OTHER_FIELDS_KEY_STOP_TOKENS.has(token));
+
+const joinFingerprint = (tokens: string[]): string =>
+  [...new Set(tokens)].sort().join('_');
+
+// An alias spelled differently still folds into its target
+// (yrs_of_exp reads like experienceYears, which is inferredYearsExperience)
+let aliasFingerprints: Map<string, string> | null = null;
+
+const readAliasFingerprints = (): Map<string, string> => {
+  if (aliasFingerprints === null) {
+    aliasFingerprints = new Map(
+      Object.entries(OTHER_FIELDS_KEY_ALIASES).map(([alias, target]) => [
+        joinFingerprint(splitKeyTokens(alias)),
+        joinFingerprint(splitKeyTokens(target)),
+      ]),
+    );
+  }
+
+  return aliasFingerprints;
+};
+
+// The words a key is made of after casing, digits, abbreviations and plurals
+// are taken out: exp15Plus -> experience, 15, plus
+export const toOtherFieldsKeyTokens = (fieldName: string): string[] =>
+  splitKeyTokens(toCanonicalOtherFieldsKey(fieldName));
+
+// Two keys with one fingerprint hold the same fact and must share a column.
+// Word order is ignored (sanitaryInsulator = insulatorSanitary).
+export const toOtherFieldsKeyFingerprint = (fieldName: string): string => {
+  const fingerprint = joinFingerprint(toOtherFieldsKeyTokens(fieldName));
+
+  return readAliasFingerprints().get(fingerprint) ?? fingerprint;
+};
 
 export const questionTextToKey = (question: string): string =>
   toSnakeCaseKey(
@@ -92,7 +274,11 @@ export const parseOtherFieldValue = (
 export const normalizeOtherFields = (
   otherFields: unknown,
 ): OtherFieldsRecord => {
-  if (!otherFields || typeof otherFields !== 'object' || Array.isArray(otherFields)) {
+  if (
+    !otherFields ||
+    typeof otherFields !== 'object' ||
+    Array.isArray(otherFields)
+  ) {
     return {};
   }
 
@@ -106,15 +292,24 @@ export const buildOtherFieldsFromUnmapped = (
   const otherFields: OtherFieldsRecord = {};
 
   for (const field of unmappedCandidateObject) {
-    if (!field.key || excludedFields.includes(field.key)) {
+    // The list is snake_case; draft keys arrive camelCase (fullName)
+    if (
+      !field.key ||
+      excludedFields.includes(field.key) ||
+      excludedFields.includes(toSnakeCaseKey(field.key))
+    ) {
       continue;
     }
 
-    if (field.value === null || field.value === undefined || field.value === '') {
+    if (
+      field.value === null ||
+      field.value === undefined ||
+      field.value === ''
+    ) {
       continue;
     }
 
-    const key = toSnakeCaseKey(field.key);
+    const key = toOtherFieldsKey(field.key);
     otherFields[key] = parseOtherFieldValue(field.value);
   }
 
@@ -129,7 +324,7 @@ export const mergeOtherFields = (
   const merged: OtherFieldsRecord = { ...base };
 
   for (const [rawKey, rawValue] of Object.entries(patch)) {
-    const key = toSnakeCaseKey(rawKey);
+    const key = toOtherFieldsKey(rawKey);
 
     if (rawValue === null || rawValue === undefined || rawValue === '') {
       delete merged[key];
@@ -306,7 +501,12 @@ export const isJsonColumnEmpty = (value: unknown): boolean => {
   if (typeof value === 'string') {
     const trimmed = value.trim();
 
-    if (trimmed === '' || trimmed === '{}' || trimmed === '[]' || trimmed === 'null') {
+    if (
+      trimmed === '' ||
+      trimmed === '{}' ||
+      trimmed === '[]' ||
+      trimmed === 'null'
+    ) {
       return true;
     }
 
@@ -347,11 +547,18 @@ export const buildOtherFieldsFromLegacyRows = (
   const otherFields: OtherFieldsRecord = {};
 
   for (const row of rows) {
-    if (!row.fieldName || row.value === null || row.value === undefined || row.value === '') {
+    if (
+      !row.fieldName ||
+      row.value === null ||
+      row.value === undefined ||
+      row.value === ''
+    ) {
       continue;
     }
 
-    otherFields[toSnakeCaseKey(row.fieldName)] = parseOtherFieldValue(row.value);
+    otherFields[toOtherFieldsKey(row.fieldName)] = parseOtherFieldValue(
+      row.value,
+    );
   }
 
   return otherFields;
@@ -380,8 +587,12 @@ export const questionsRequireAnswerRemap = (
   oldQuestions: string[],
   newQuestions: string[],
 ): boolean => {
-  const normalizedOld = oldQuestions.map((question) => question.trim()).filter(Boolean);
-  const normalizedNew = newQuestions.map((question) => question.trim()).filter(Boolean);
+  const normalizedOld = oldQuestions
+    .map((question) => question.trim())
+    .filter(Boolean);
+  const normalizedNew = newQuestions
+    .map((question) => question.trim())
+    .filter(Boolean);
 
   if (normalizedOld.length === 0) {
     return false;
@@ -398,7 +609,9 @@ export const questionsRequireAnswerRemap = (
   return normalizedOld.length > normalizedNew.length;
 };
 
-export const parseRowOtherFields = (row: Record<string, unknown>): OtherFieldsRecord =>
+export const parseRowOtherFields = (
+  row: Record<string, unknown>,
+): OtherFieldsRecord =>
   normalizeOtherFields(row.otherFields ?? row.otherfields);
 
 export const remapOtherFieldsForQuestionChanges = (

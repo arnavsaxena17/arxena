@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { isDefined, toSnakeCaseKey } from 'twenty-shared/utils';
+import { isDefined, toOtherFieldsKey } from 'twenty-shared/utils';
 
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
@@ -66,9 +66,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // Enrollment writes otherFields through buildOtherFieldsFromUnmapped, which
-// snake_cases every key (fitmentScore -> fitment_score). A column keyed in
-// camelCase must still find its value, or a scored row reads as unscored once
-// it leaves the tab.
+// snake_cases every key except fitment keys. A column keyed in camelCase must
+// still find its value once the row leaves the tab.
 const readOtherFieldValue = (
   otherFields: Record<string, unknown>,
   key: string,
@@ -77,9 +76,9 @@ const readOtherFieldValue = (
     return otherFields[key];
   }
 
-  const snakeKey = toSnakeCaseKey(key);
+  const storedKey = toOtherFieldsKey(key);
 
-  return snakeKey in otherFields ? otherFields[snakeKey] : undefined;
+  return storedKey in otherFields ? otherFields[storedKey] : undefined;
 };
 
 // Text shown in the table cell for this column. Filters compare against it,

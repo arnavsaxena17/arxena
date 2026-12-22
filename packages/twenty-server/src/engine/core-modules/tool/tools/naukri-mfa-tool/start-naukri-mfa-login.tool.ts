@@ -97,14 +97,30 @@ export class StartNaukriMfaLoginTool implements Tool {
         credentialId: resolved.entry.id,
       });
 
+      // The login link carries a token: open it here, never hand it to the model
+      const opened =
+        result.loginUrl === undefined
+          ? { opened: false, error: 'no portal link returned' }
+          : await this.naukriMfaService.openLoginUrlInSandbox({
+              workspaceId: context.workspaceId,
+              workspaceMemberId: context.workspaceMemberId,
+              loginUrl: result.loginUrl,
+            });
+
+      if (!opened.opened) {
+        return {
+          success: false,
+          message:
+            'Naukri accepted the login, but the portal did not open in the sandbox browser.',
+          error: opened.error ?? 'portal_not_opened',
+        };
+      }
+
       return {
         success: true,
         message:
-          'Naukri logged in without MFA. Open the recruiter portal in the sandbox browser.',
-        result: {
-          status: 'LOGGED_IN',
-          loginUrl: result.loginUrl ?? null,
-        },
+          'Naukri logged in without MFA and the portal is open in the sandbox browser. Go straight to resdex.naukri.com or hiring.naukri.com.',
+        result: { status: 'LOGGED_IN' },
       };
     }
 

@@ -219,6 +219,33 @@ describe('AiFilterEngineService', () => {
       );
     });
 
+    it('waits when credit is held by calls still running, and gives up when it is spent', async () => {
+      jest.useFakeTimers();
+      const { service, create } = buildEngine();
+      const refused = (message: string) =>
+        Object.assign(new Error(message), { status: 402 });
+
+      create
+        .mockRejectedValueOnce(
+          refused('exceeds credits given your current in-flight requests'),
+        )
+        .mockImplementation(async ({ messages }) =>
+          openAiReply(messages[1].content),
+        );
+
+      const pending = service.run(people(2), baseSpec());
+
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect((await pending).verdicts[0].status).toBe('answered');
+
+      create.mockReset();
+      create.mockRejectedValue(refused('Insufficient credits'));
+      const { verdicts } = await service.run(people(2), baseSpec());
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(verdicts[0].error).toContain('credits are exhausted');
+    });
+
     it('fails every record without retrying a permanent error', async () => {
       const { service, create } = buildEngine();
 

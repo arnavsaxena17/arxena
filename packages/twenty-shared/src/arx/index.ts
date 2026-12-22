@@ -456,6 +456,31 @@ export {
   formatSendWindowDaysSummary,
   areSendWindowDaysEqual,
 } from './sendWindowDays';
+export type {
+  SourcingConstraintField,
+  SourcingConstraintRange,
+  SourcingConstraintTiers,
+  SourcingConstraint,
+  SourcingSoftConstraint,
+  SourcingScoringDimensionKey,
+  SourcingScoringDimension,
+  SourcingScoring,
+  SourcingMandate,
+} from './sourcingMandate';
+export {
+  SOURCING_CONSTRAINT_FIELDS,
+  SOURCING_SCORING_DIMENSION_KEYS,
+  SOURCING_SCORE_BANDS,
+  DEFAULT_SOURCING_SCORING,
+  normalizeSourcingTerm,
+  uniqueSourcingTerms,
+  isSourcingConstraintField,
+  parseSourcingConstraint,
+  parseSourcingConstraints,
+  parseSourcingScoring,
+  parseSourcingMandate,
+  resolveSourcingScoring,
+} from './sourcingMandate';
 export {
   isWarmPathsEnabledEnv,
   resolveIsWarmPathsEnabledFromWorkspace,

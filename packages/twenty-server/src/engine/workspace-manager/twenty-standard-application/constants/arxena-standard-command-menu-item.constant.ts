@@ -491,6 +491,22 @@ export const ARXENA_STANDARD_COMMAND_MENU_ITEMS = {
     engineComponentKey: EngineComponentKey.ARX_STOP_OUTREACH,
     hotKeys: null,
   },
+  arxJudgeSelectedPerson: {
+    universalIdentifier: 'd17ce313-7a4f-556a-8e22-5444b473cd47',
+    label: 'Judge selected',
+    icon: 'IconScale',
+    isPinned: false,
+    position: 249,
+    shortLabel: 'Judge',
+    availabilityType: CommandMenuItemAvailabilityType.RECORD_SELECTION,
+    // The outreach People tab shares HotTableActionMenu, which puts the
+    // candidate object in the context store, so a person-scoped item never shows
+    conditionalAvailabilityExpression: CANDIDATE_SELECTION,
+    availabilityObjectMetadataUniversalIdentifier: null,
+    frontComponentUniversalIdentifier: null,
+    engineComponentKey: EngineComponentKey.ARX_JUDGE_SELECTED,
+    hotKeys: null,
+  },
   arxFetchLinkedinMessagesPerson: {
     universalIdentifier: 'a8a772f4-e77d-506e-920e-feccddb095f3',
     label: 'Fetch LinkedIn Messages',

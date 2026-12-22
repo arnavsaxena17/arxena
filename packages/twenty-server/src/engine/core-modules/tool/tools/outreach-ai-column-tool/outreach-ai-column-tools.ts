@@ -11,6 +11,8 @@ import {
 import { OutreachAiColumnService } from 'src/engine/core-modules/outreach-command/services/outreach-ai-column.service';
 import { OutreachAiColumnRunService } from 'src/engine/core-modules/outreach-command/services/outreach-ai-column-run.service';
 import { SourcingBudgetService } from 'src/engine/core-modules/outreach-command/services/sourcing-budget.service';
+import { SourcingLedgerService } from 'src/engine/core-modules/outreach-command/services/sourcing-ledger.service';
+import { latestBriefForThread } from 'src/engine/core-modules/outreach-command/utils/sourcing-ledger.util';
 import { OutreachTableViewService } from 'src/engine/core-modules/outreach-command/services/outreach-table-view.service';
 import {
   type OutreachTabRow,
@@ -134,7 +136,7 @@ const buildReadProjectTabDescription = (tab: 'people' | 'companies'): string =>
 - onlyViewMatches: only the rows of the view applied to the table.
 ${
   tab === 'people'
-    ? `- Fitment: otherFields.fitmentOutcome (pass|fail|unknown), fitmentScore (0-100), fitmentReason, fitmentStage (snapshot|profile|cv|conversation) and fitmentScoredAt. A snapshot score is a guess from a search preview; a conversation score is the screening result. Read fitmentStage before treating a score as final.
+    ? `- Fitment: otherFields.fitmentOutcome (pass|fail|unknown), fitmentScore (0-100), fitmentReason and fitmentStage (snapshot|profile|cv|conversation). A snapshot score is a guess from a search preview; a conversation score is the screening result. Read fitmentStage before treating a score as final.
 `
     : ''
 }
@@ -257,7 +259,7 @@ export class GetOutreachTabTool implements Tool {
     const truncated = includeRows && next < matchedRows.length;
     const messageParts = [
       includeRows
-        ? `Returned ${pageRows.length} of ${matchedRows.length} ${isQuery ? 'matching ' : ''}${tab} row(s)${isQuery ? ` (tab total ${allRows.length})` : ''}.`
+        ? `Returned ${pageRows.length} of ${matchedRows.length} ${isQuery ? 'matching ' : ''}${tab} row(s)${isQuery ? ` (tab total ${allRows.length})` : ''}.${tabRows.length > allRows.length ? ` ${tabRows.length - allRows.length} rejected row(s) are hidden (pass includeRejected to see them); the tab holds ${tabRows.length} rows in all.` : ''}`
         : `Counted ${matchedRows.length} of ${allRows.length} ${tab} row(s).`,
       ...(truncated
         ? [
@@ -344,6 +346,9 @@ For sourcing a list pass fitment instead of description: { stage, criteria: [{ k
 
   constructor(
     private readonly outreachAiColumnService: OutreachAiColumnService,
+    // Optional so the tool still runs where no ledger is wired (tests)
+    @Optional()
+    private readonly sourcingLedgerService?: SourcingLedgerService,
   ) {}
 
   async execute(
@@ -357,6 +362,30 @@ For sourcing a list pass fitment instead of description: { stage, criteria: [{ k
         success: false,
         message: 'Invalid preview_ai_column input',
         error: parsed.error.message,
+      };
+    }
+
+    // A second scoring with hand-written criteria would overwrite the verdicts
+    // judged against the brief
+    if (
+      parsed.data.tab === 'people' &&
+      parsed.data.fitment?.stage === 'snapshot' &&
+      isDefined(this.sourcingLedgerService) &&
+      isDefined(
+        latestBriefForThread(
+          await this.sourcingLedgerService.read(
+            context.workspaceId,
+            parsed.data.projectId,
+          ),
+          context.threadId,
+        ),
+      )
+    ) {
+      return {
+        success: false,
+        message:
+          'People on this project are judged against its sourcing brief. Call rejudge_project_people: "check" shows whose verdict is out of date, "run" judges them again. Do not score them with a column.',
+        error: 'use_rejudge_project_people',
       };
     }
 
@@ -381,7 +410,11 @@ For sourcing a list pass fitment instead of description: { stage, criteria: [{ k
 
       return {
         success: true,
-        message: `Previewed ${preview.rows.length} of ${preview.total} row(s). Ask the user before running for all.${selectionNote}`,
+        message: `Previewed ${preview.rows.length} of ${preview.total} row(s). Ask the user before running for all.${selectionNote}${
+          preview.keyRenames.length > 0
+            ? ` Existing columns reused: ${preview.keyRenames.join('; ')}.`
+            : ''
+        }`,
         result: preview,
       };
     } catch (error) {

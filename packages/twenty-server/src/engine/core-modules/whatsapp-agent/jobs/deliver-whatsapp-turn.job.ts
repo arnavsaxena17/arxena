@@ -29,6 +29,7 @@ export class DeliverWhatsappTurnJob {
           deadline: new Date(data.deadline),
           replyToMessageId: data.replyToMessageId,
           routedBy: data.routedBy,
+          turnStreamId: data.turnStreamId ?? null,
         });
 
       if (data.simulation) {

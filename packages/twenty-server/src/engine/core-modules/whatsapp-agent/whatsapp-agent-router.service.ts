@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
+import { isDefined } from 'twenty-shared/utils';
 import { DataSource, Repository } from 'typeorm';
 
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
@@ -11,6 +12,7 @@ import {
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { findProjectsMentionedInText } from 'src/engine/core-modules/whatsapp-agent/utils/find-projects-mentioned-in-text.util';
+import { isNewProjectRequest } from 'src/engine/core-modules/whatsapp-agent/utils/is-new-project-request.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 // How long the last project the recruiter talked about stays the default
@@ -19,6 +21,10 @@ const FOCUS_WINDOW_MS = 30 * 60 * 1000;
 // The decision model only picks a project when it is reasonably sure; below
 // this the deterministic cascade decides instead.
 const DECISION_ROUTE_CONFIDENCE_THRESHOLD = 0.6;
+
+// Moving a message off the project being worked on, when it names no other,
+// edits the wrong project if the guess is wrong
+const DECISION_LEAVE_FOCUS_THRESHOLD = 0.9;
 
 // Routing sits on the inbound message path, so a slow decision call must not
 // hold the turn open.
@@ -129,7 +135,13 @@ export class WhatsappAgentRouterService {
       };
     }
 
-    // 3. The text names exactly one active project
+    // 3. A new requirement goes to the desk, even when it names the client
+    // of an existing project
+    if (isNewProjectRequest(text)) {
+      return { threadId: deskThreadId, project: null, routedBy: 'desk' };
+    }
+
+    // 4. The text names exactly one active project
     const mentioned = await this.findMentionedActiveProjects(workspaceId, text);
 
     if (mentioned.length === 1) {
@@ -141,13 +153,28 @@ export class WhatsappAgentRouterService {
       });
     }
 
-    // 4. Focus: the last project this recruiter and the agent talked about
+    // 5. Focus: the last project this recruiter and the agent talked about
     const focusedProjectId = await this.findFocusedProjectId({
       workspaceId,
       recruiterId,
     });
 
-    // 5. The decision model picks a project from the message, the focus and
+    // Several active projects share the name the text uses (a re-run of the
+    // same requirement): the one the recruiter is working in is meant
+    if (
+      mentioned.length > 1 &&
+      isNonEmpty(focusedProjectId) &&
+      mentioned.some((project) => project.id === focusedProjectId)
+    ) {
+      return this.routeToProject({
+        workspaceId,
+        userWorkspace,
+        projectId: focusedProjectId,
+        routedBy: 'focus',
+      });
+    }
+
+    // 6. The decision model picks a project from the message, the focus and
     // the active projects. It only wins when it is confident; otherwise the
     // deterministic focus/desk fallback below decides.
     const decided = await this.decideProject({
@@ -261,7 +288,7 @@ export class WhatsappAgentRouterService {
             project: {
               type: 'choice',
               instructions:
-                'Which project is the recruiter\'s message about? Pick the project the message refers to, even if it is phrased indirectly or differs from the focused project. Pick "desk" only when the message is general or starts a new requirement.',
+                'Which project is the recruiter\'s message about? The focused project is the one being worked on. A message that carries on earlier work ("carry on", "as I said", "also", "the people you found") or changes its requirements is about the focused project, even when its words resemble another project\'s label. Pick another project only when the message clearly refers to it. Pick "desk" only when the message is general or starts a new requirement.',
               criteria,
             },
           },
@@ -284,7 +311,17 @@ export class WhatsappAgentRouterService {
         answer.probabilities[answer.choice] ??
         (answer.choice === DESK_CHOICE ? 1 : 0);
 
-      if (confidence < DECISION_ROUTE_CONFIDENCE_THRESHOLD) {
+      const leavesFocus =
+        isDefined(focusedProject) &&
+        answer.choice !== DESK_CHOICE &&
+        answer.choice !== focusedProject.id;
+
+      if (
+        confidence <
+        (leavesFocus
+          ? DECISION_LEAVE_FOCUS_THRESHOLD
+          : DECISION_ROUTE_CONFIDENCE_THRESHOLD)
+      ) {
         return null;
       }
 
@@ -319,9 +356,11 @@ export class WhatsappAgentRouterService {
       return cached.projects;
     }
 
+    // Projects the agent creates leave isActive unset; only an explicit false
+    // (a project switched off) leaves the routing
     const rows: ProjectRow[] = await this.dataSource.query(
       `SELECT id, name, "searchName", "jobCode" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
-       WHERE "deletedAt" IS NULL AND "isActive" IS TRUE LIMIT 500`,
+       WHERE "deletedAt" IS NULL AND "isActive" IS NOT FALSE LIMIT 500`,
     );
     const projects = rows.map(toProjectSummary);
 
@@ -526,9 +565,11 @@ export class WhatsappAgentRouterService {
     workspaceId: string,
     text: string,
   ): Promise<ProjectSummary[]> {
+    // Projects the agent creates leave isActive unset; only an explicit false
+    // (a project switched off) leaves the routing
     const rows: ProjectRow[] = await this.dataSource.query(
       `SELECT id, name, "searchName", "jobCode" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
-       WHERE "deletedAt" IS NULL AND "isActive" IS TRUE LIMIT 500`,
+       WHERE "deletedAt" IS NULL AND "isActive" IS NOT FALSE LIMIT 500`,
     );
 
     return findProjectsMentionedInText(rows, text).map(toProjectSummary);

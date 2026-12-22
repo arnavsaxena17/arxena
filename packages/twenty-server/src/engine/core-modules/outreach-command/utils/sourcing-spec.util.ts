@@ -1,4 +1,14 @@
 import { isNonEmptyString } from '@sniptt/guards';
+import {
+  parseSourcingConstraints,
+  parseSourcingScoring,
+  type SourcingConstraint,
+  type SourcingConstraintField,
+  type SourcingMandate,
+  type SourcingScoring,
+  type SourcingSoftConstraint,
+  uniqueSourcingTerms,
+} from 'twenty-shared/arx';
 
 import { type ParsedRequirement } from 'src/engine/core-modules/linkedin-query-generation/types/linkedin-query-generation.types';
 import {
@@ -6,38 +16,16 @@ import {
   type SourcingCoverage,
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-ledger.util';
 
-// What one constraint is about. The judge reads it to pick the evidence a flag
-// needs, the compiler reads it to pick a filter, and a constraint no source
-// can filter becomes a post-filter
-export type SourcingConstraintField =
-  | 'title'
-  | 'seniority'
-  | 'function'
-  | 'industry'
-  | 'company'
-  | 'company_type'
-  | 'location'
-  | 'skill'
-  | 'certification'
-  | 'experience_years'
-  | 'salary'
-  | 'age'
-  | 'keyword'
-  | 'other';
-
-export type SourcingConstraint = {
-  field: SourcingConstraintField;
-  // As the user wrote it, so the confirm step and the report can quote it
-  userWords: string;
-  // Comparable forms: lowercased terms, expansions, or the range below
-  normalized: string[];
-  range?: { min?: number; max?: number };
-};
-
-export type SourcingSoftConstraint = SourcingConstraint & {
-  // Relative weight among the soft constraints; ranks rows, never blocks one
-  weight?: number;
-};
+// The constraint, range, tier and scoring shapes live in twenty-shared/arx so
+// the project's mandate, the judge and the UI read one definition
+export type {
+  SourcingConstraint,
+  SourcingConstraintField,
+  SourcingConstraintRange,
+  SourcingConstraintTiers,
+  SourcingScoring,
+  SourcingSoftConstraint,
+} from 'twenty-shared/arx';
 
 // The typed requirement a run is planned, judged and stopped against. Stored
 // on the ledger brief as `spec`; coverage and sources stay on the brief itself,
@@ -53,6 +41,9 @@ export type SourcingSpecDraft = {
   // How Agent 1 classified the ask, kept for the compiler (types A to D)
   queryType?: ParsedRequirement['query_type'];
   precisionVsRecall?: ParsedRequirement['precision_vs_recall'];
+  // How passes are ranked: model-graded dimensions with their anchors. The
+  // structured ranges sit on the soft constraints themselves.
+  scoring?: SourcingScoring;
 };
 
 // What the loop reads: the stored spec plus the brief fields it depends on
@@ -61,29 +52,7 @@ export type SourcingSpec = SourcingSpecDraft & {
   sources?: string[];
 };
 
-const CONSTRAINT_FIELDS: readonly SourcingConstraintField[] = [
-  'title',
-  'seniority',
-  'function',
-  'industry',
-  'company',
-  'company_type',
-  'location',
-  'skill',
-  'certification',
-  'experience_years',
-  'salary',
-  'age',
-  'keyword',
-  'other',
-];
-
-const normalizeTerm = (term: string): string =>
-  term.trim().replace(/\s+/g, ' ').toLowerCase();
-
-const uniqueTerms = (terms: string[]): string[] => [
-  ...new Set(terms.map(normalizeTerm).filter((term) => term.length > 0)),
-];
+const uniqueTerms = uniqueSourcingTerms;
 
 const constraintOf = (
   field: SourcingConstraintField,
@@ -202,74 +171,11 @@ const asFiniteNumber = (value: unknown): number | undefined => {
     : undefined;
 };
 
-const normalizeConstraint = (
-  value: unknown,
-  fallbackField: SourcingConstraintField,
-): SourcingSoftConstraint | undefined => {
-  if (isNonEmptyString(value)) {
-    return constraintOf(fallbackField, value);
-  }
-
-  if (typeof value !== 'object' || value === null) {
-    return undefined;
-  }
-
-  const record = value as Record<string, unknown>;
-  const userWords = [record.userWords, record.description, record.text].find(
-    isNonEmptyString,
-  );
-
-  if (userWords === undefined) {
-    return undefined;
-  }
-
-  const field = CONSTRAINT_FIELDS.includes(
-    record.field as SourcingConstraintField,
-  )
-    ? (record.field as SourcingConstraintField)
-    : fallbackField;
-  const normalized = asStringArray(record.normalized);
-  const range =
-    typeof record.range === 'object' && record.range !== null
-      ? {
-          min: asFiniteNumber((record.range as Record<string, unknown>).min),
-          max: asFiniteNumber((record.range as Record<string, unknown>).max),
-        }
-      : undefined;
-  const weight = asFiniteNumber(record.weight);
-
-  return {
-    field,
-    userWords: userWords.trim(),
-    normalized:
-      normalized.length > 0
-        ? uniqueTerms(normalized)
-        : uniqueTerms([userWords]),
-    ...(range !== undefined &&
-      (range.min !== undefined || range.max !== undefined) && {
-        range: {
-          ...(range.min !== undefined && { min: range.min }),
-          ...(range.max !== undefined && { max: range.max }),
-        },
-      }),
-    ...(weight !== undefined && { weight }),
-  };
-};
-
 const normalizeConstraints = (
   value: unknown,
   fallbackField: SourcingConstraintField,
-): SourcingSoftConstraint[] | undefined => {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  const items = Array.isArray(value) ? value : [value];
-
-  return items
-    .map((item) => normalizeConstraint(item, fallbackField))
-    .filter((item): item is SourcingSoftConstraint => item !== undefined);
-};
+): SourcingSoftConstraint[] | undefined =>
+  parseSourcingConstraints(value, fallbackField);
 
 // Same contract as normalizeSourcingBriefDraft: accept what a model writes (a
 // string per constraint, a bare number for the target) and keep only the
@@ -326,6 +232,9 @@ export const normalizeSourcingSpecDraft = (
       },
     }),
     ...(budgetUsd !== undefined && budgetUsd >= 0 && { budgetUsd }),
+    ...(parseSourcingScoring(record.scoring) !== undefined && {
+      scoring: parseSourcingScoring(record.scoring),
+    }),
     ...(isNonEmptyString(record.queryType) &&
       ['A', 'B', 'C', 'D'].includes(record.queryType) && {
         queryType: record.queryType as SourcingSpecDraft['queryType'],
@@ -359,36 +268,122 @@ export const mergeSourcingSpec = (
   };
 };
 
+// Splits on commas, ";" and new lines, but never inside brackets: "anyone at
+// Modern Insulators (left on the tab, excluded from passes)" is one exclusion.
+// Splitting inside the brackets made fragments the judge had to answer.
+export const splitExclusionsText = (text: string | undefined): string[] => {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = '';
+
+  for (const character of text ?? '') {
+    if (character === '(' || character === '[') {
+      depth += 1;
+    } else if ((character === ')' || character === ']') && depth > 0) {
+      depth -= 1;
+    }
+
+    if (depth === 0 && /[;,\n]/.test(character)) {
+      parts.push(current);
+      current = '';
+    } else {
+      current += character;
+    }
+  }
+
+  parts.push(current);
+
+  return parts
+    .map((part) => part.trim().replace(/^(and|or)\s+/i, ''))
+    .filter((part) => part.length > 0);
+};
+
 const exclusionsFromText = (text: string | undefined): SourcingConstraint[] =>
-  (text ?? '')
-    .split(/[;,\n]/)
-    .filter((part) => part.trim().length > 0)
+  splitExclusionsText(text)
+    // Limits on the run ("do not open profiles") say nothing about a person
+    .filter((part) => !/^(do not|don't)\b/i.test(part))
+    // The criterion already reads "passes when this does NOT apply"
+    .map((part) => part.replace(/^(not|no|exclude|excluding)\s+/i, ''))
     .map((part) => constraintOf('other', part));
 
-// The spec the loop runs on. A brief written before `spec` existed still
-// yields one: criteria split by mustHave, target, the run cap and the
-// exclusions text fill what the stored spec leaves out.
-export const resolveSourcingSpec = (brief: SourcingBrief): SourcingSpec => {
-  const stored = brief.spec;
+// The spec the loop runs on. The requirement (hard, soft, exclusions, the
+// expansions and the scoring) comes from the project's mandate when it has
+// one; the run's own settings (target, budget, coverage, sources) always come
+// from this thread's brief. A brief written before `spec` existed still
+// yields one: criteria split by mustHave and the exclusions text fill what the
+// stored spec leaves out.
+export const resolveSourcingSpec = (
+  brief: SourcingBrief | undefined,
+  mandate?: SourcingMandate | null,
+): SourcingSpec => {
+  const stored = brief?.spec;
   const fromCriteria = (mustHave: boolean): SourcingConstraint[] =>
-    brief.criteria
+    (brief?.criteria ?? [])
       .filter((criterion) => criterion.mustHave === mustHave)
       .map((criterion) => constraintOf('other', criterion.description));
+  const scoring = mandate?.scoring ?? stored?.scoring;
 
   return {
-    hard: stored?.hard ?? fromCriteria(true),
-    soft: stored?.soft ?? fromCriteria(false),
-    exclusions: stored?.exclusions ?? exclusionsFromText(brief.exclusions),
-    normalized: stored?.normalized ?? { titles: [], industries: [] },
-    target: stored?.target ?? { count: brief.target },
-    ...((stored?.budgetUsd ?? brief.capsUsd?.run) !== undefined && {
-      budgetUsd: stored?.budgetUsd ?? brief.capsUsd?.run,
+    hard: mandate?.hard ?? stored?.hard ?? fromCriteria(true),
+    soft: mandate?.soft ?? stored?.soft ?? fromCriteria(false),
+    exclusions:
+      mandate?.exclusions ??
+      stored?.exclusions ??
+      exclusionsFromText(brief?.exclusions),
+    normalized: mandate?.normalized ??
+      stored?.normalized ?? { titles: [], industries: [] },
+    target: stored?.target ?? { count: brief?.target ?? null },
+    ...((stored?.budgetUsd ?? brief?.capsUsd?.run) !== undefined && {
+      budgetUsd: stored?.budgetUsd ?? brief?.capsUsd?.run,
     }),
     ...(stored?.queryType !== undefined && { queryType: stored.queryType }),
     ...(stored?.precisionVsRecall !== undefined && {
       precisionVsRecall: stored.precisionVsRecall,
     }),
-    coverage: brief.coverage ?? 'best_effort',
-    ...(brief.sources !== undefined && { sources: brief.sources }),
+    ...(scoring !== undefined && { scoring }),
+    coverage: brief?.coverage ?? 'best_effort',
+    ...(brief?.sources !== undefined && { sources: brief.sources }),
+  };
+};
+
+// What the judge is told the user is looking for: who is wanted, never the
+// run's instructions (credits, sources, which searches to run), which read as
+// requirements to a model
+export const resolveJudgeRequest = (
+  brief: SourcingBrief | undefined,
+  mandate?: SourcingMandate | null,
+): string | undefined => {
+  const who = mandate?.who || brief?.who || '';
+
+  return who.trim() === '' ? undefined : who.trim();
+};
+
+// The requirement half of a brief, as the project keeps it
+export const mandateFromBrief = (
+  brief: SourcingBrief,
+  options: {
+    version: number;
+    threadId?: string;
+    changeReason?: string;
+    nowIso?: string;
+  },
+): SourcingMandate => {
+  const spec = resolveSourcingSpec(brief);
+
+  return {
+    who: brief.who,
+    hard: spec.hard,
+    soft: spec.soft,
+    exclusions: spec.exclusions,
+    normalized: spec.normalized,
+    ...(spec.scoring !== undefined && { scoring: spec.scoring }),
+    ...(isNonEmptyString(brief.geography) && { geography: brief.geography }),
+    ...(brief.persona !== undefined && { persona: brief.persona }),
+    version: options.version,
+    updatedAt: options.nowIso ?? new Date().toISOString(),
+    ...(isNonEmptyString(options.threadId) && { threadId: options.threadId }),
+    ...(isNonEmptyString(options.changeReason) && {
+      changeReason: options.changeReason,
+    }),
   };
 };

@@ -198,6 +198,10 @@ export const personIdentityKeys = (person: PersonIdentityInput): string[] => {
   // An empty employer says nothing: two namesakes without one stay two people
   if (isNonEmptyString(name) && isNonEmptyString(company)) {
     keys.push(`name-company:${name}|${company}`);
+    // "Sibendra Nath" and "Sibendranath", "Ultra Tech" and "UltraTech"
+    keys.push(
+      `name-company-joined:${name.replace(/ /g, '')}|${company.replace(/ /g, '')}`,
+    );
   }
 
   return keys;

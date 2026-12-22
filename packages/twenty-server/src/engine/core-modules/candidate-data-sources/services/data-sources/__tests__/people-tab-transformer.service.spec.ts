@@ -63,6 +63,48 @@ describe('PeopleTabTransformerService', () => {
     expect(draft.id).toBe('');
   });
 
+  it('should count years from experience dates, not from the number of jobs', () => {
+    const draft = transformer.transformToUserProfile(
+      {
+        name: 'Asha Rao',
+        title: 'COO',
+        companyName: 'Acme',
+        experience: [
+          {
+            title: { name: 'COO' },
+            company: { name: 'Acme' },
+            startDate: '2016-01-01',
+            endDate: '2026-01-01',
+          },
+          {
+            title: { name: 'Plant Head' },
+            company: { name: 'Beta' },
+            startDate: '2010-01-01',
+            endDate: '2016-01-01',
+          },
+        ],
+      },
+      context,
+    );
+
+    expect(draft.inferredYearsExperience).toBe(16);
+  });
+
+  it('should leave years unset when no experience entry has dates', () => {
+    const draft = transformer.transformToUserProfile(
+      {
+        name: 'Asha Rao',
+        experience: [
+          { title: { name: 'COO' }, company: { name: 'Acme' } },
+          { title: { name: 'GM' }, company: { name: 'Beta' } },
+        ],
+      },
+      context,
+    );
+
+    expect(draft.inferredYearsExperience).toBeNull();
+  });
+
   it('should infer LinkedIn for a row with a profile URL and no source', () => {
     const draft = transformer.transformToUserProfile(
       {

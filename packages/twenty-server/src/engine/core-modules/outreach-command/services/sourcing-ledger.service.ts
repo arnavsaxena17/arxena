@@ -12,18 +12,36 @@ const LEDGER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 // run_sourcing_query records one search event per page, so the oldest
 // searches are dropped first: a brief or a score must never age out.
 const MAX_EVENTS = 500;
+// The server and the worker both append
+const LOCK_TTL_MS = 10_000;
+const LOCK_RETRY_MS = 50;
+const LOCK_MAX_ATTEMPTS = 100;
 
 export const trimLedgerEvents = (
   events: SourcingLedgerEvent[],
   max: number = MAX_EVENTS,
 ): SourcingLedgerEvent[] => {
-  let excess = events.length - max;
-
-  if (excess <= 0) {
+  if (events.length <= max) {
     return events;
   }
 
-  const kept = events.filter((event) => {
+  // An enrich event that saved and opened nobody only matters while it is the
+  // latest one (it lists who is waiting). They come one a minute, and once
+  // pushed every saved search out of the ledger, so none could be resumed.
+  const lastEnrich = events.filter((event) => event.kind === 'enrich').at(-1);
+  const useful = events.filter(
+    (event) =>
+      event.kind !== 'enrich' ||
+      event === lastEnrich ||
+      event.savedToCrm.length +
+        event.linkedinFetched.length +
+        event.naukriOpened.length +
+        event.resdexCredits >
+        0,
+  );
+  let excess = useful.length - max;
+
+  const kept = useful.filter((event) => {
     if (excess > 0 && event.kind === 'search') {
       excess -= 1;
 
@@ -50,6 +68,32 @@ export class SourcingLedgerService {
     private readonly backupService?: OutreachProjectCacheBackupService,
   ) {}
 
+  // A lock that never frees must not lose the event, so the append goes ahead
+  // once the wait is over
+  private async withLock<TResult>(
+    key: string,
+    write: () => Promise<TResult>,
+  ): Promise<TResult> {
+    const lockKey = `${key}:lock`;
+    let locked = false;
+
+    for (let attempt = 0; attempt < LOCK_MAX_ATTEMPTS && !locked; attempt++) {
+      locked = await this.cache.acquireLock(lockKey, LOCK_TTL_MS);
+
+      if (!locked) {
+        await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+      }
+    }
+
+    try {
+      return await write();
+    } finally {
+      if (locked) {
+        await this.cache.releaseLock(lockKey).catch(() => undefined);
+      }
+    }
+  }
+
   private key(workspaceId: string, projectId: string): string {
     return `sourcing-ledger:${workspaceId}:${projectId}`;
   }
@@ -64,7 +108,9 @@ export class SourcingLedgerService {
     const cached = await this.cache.get<SourcingLedgerEvent[]>(key);
 
     if (cached !== undefined && cached !== null) {
-      await this.cache.set(key, cached, LEDGER_TTL_MS).catch(() => undefined);
+      // Only the expiry moves: writing the value back would undo an append made
+      // since it was read
+      await this.cache.expire(key, LEDGER_TTL_MS).catch(() => false);
 
       return cached;
     }
@@ -96,10 +142,15 @@ export class SourcingLedgerService {
     const next = previous
       .catch(() => undefined)
       .then(async () => {
-        const events = await this.read(workspaceId, projectId);
-        const updated = trimLedgerEvents([...events, event]);
+        const updated = await this.withLock(key, async () => {
+          const events = await this.read(workspaceId, projectId);
+          const trimmed = trimLedgerEvents([...events, event]);
 
-        await this.cache.set(key, updated, LEDGER_TTL_MS);
+          await this.cache.set(key, trimmed, LEDGER_TTL_MS);
+
+          return trimmed;
+        });
+
         await this.backupService?.write(
           workspaceId,
           'sourcing-ledger',

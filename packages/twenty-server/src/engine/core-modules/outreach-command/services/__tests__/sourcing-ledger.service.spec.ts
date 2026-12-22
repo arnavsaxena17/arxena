@@ -17,6 +17,9 @@ const buildCache = () => {
 
   return {
     get: jest.fn(async (key: string) => store.get(key)),
+    expire: jest.fn(async () => true),
+    acquireLock: jest.fn(async () => true),
+    releaseLock: jest.fn(async () => undefined),
     set: jest.fn(async (key: string, value: unknown) => {
       // A slow write, so an unqueued second append would read stale data
       // (timers are faked in this suite, so yield through the microtask queue)
@@ -47,6 +50,18 @@ describe('SourcingLedgerService', () => {
       'two',
       'three',
     ]);
+  });
+
+  it('should not write the ledger back when it is only read', async () => {
+    const cache = buildCache();
+    const service = new SourcingLedgerService(cache as never);
+
+    await service.append('w', 'p', stop('one'));
+    cache.set.mockClear();
+    await service.read('w', 'p');
+
+    expect(cache.set).not.toHaveBeenCalled();
+    expect(cache.expire).toHaveBeenCalled();
   });
 
   it('should keep a ledger per project', async () => {
@@ -134,5 +149,25 @@ describe('SourcingLedgerService', () => {
     expect(backup.write).toHaveBeenCalledWith('w', 'sourcing-ledger', 'p', [
       stop('one'),
     ]);
+  });
+
+  it('should drop idle enrich events before any search that can be resumed', () => {
+    const enrich = (savedToCrm: string[], resdexCredits = 0) =>
+      ({
+        kind: 'enrich',
+        at: '2026-12-21T00:00:00.000Z',
+        savedToCrm,
+        linkedinFetched: [],
+        naukriOpened: [],
+        resdexCredits,
+        pending: ['waiting'],
+      }) as SourcingLedgerEvent;
+    const search = { kind: 'search', queryId: 'q1' } as SourcingLedgerEvent;
+    const paid = enrich([], 11);
+    const latest = enrich([]);
+
+    expect(
+      trimLedgerEvents([paid, search, enrich([]), enrich([]), latest], 3),
+    ).toEqual([paid, search, latest]);
   });
 });

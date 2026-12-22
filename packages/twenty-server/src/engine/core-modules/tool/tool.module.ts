@@ -15,6 +15,7 @@ import { JwtModule } from 'src/engine/core-modules/jwt/jwt.module';
 import { LinkedInSearchModule } from 'src/engine/core-modules/linkedin-search/linkedin-search.module';
 import { LocalBusinessDataModule } from 'src/engine/core-modules/local-business-data/local-business-data.module';
 import { OrgChartModule } from 'src/engine/core-modules/org-chart/org-chart.module';
+import { LinkedinQueryGenerationModule } from 'src/engine/core-modules/linkedin-query-generation/linkedin-query-generation.module';
 import { OutreachCommandModule } from 'src/engine/core-modules/outreach-command/outreach-command.module';
 import { OUTREACH_SAMPLE_MESSAGE_DRAFTER } from 'src/engine/core-modules/outreach-command/types/outreach-sample-message.types';
 import { SecureHttpClientModule } from 'src/engine/core-modules/secure-http-client/secure-http-client.module';
@@ -143,6 +144,7 @@ import { MessagingSendManagerModule } from 'src/modules/messaging/message-outbou
     TheOfficialBoardModule,
     // WorkflowRunner → executor actions → ToolModule → OutreachCommand (cycle)
     OutreachCommandModule,
+    LinkedinQueryGenerationModule,
   ],
   providers: [
     HttpTool,

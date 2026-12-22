@@ -12,6 +12,10 @@ export const SOURCING_TOOL_NAMES: readonly string[] = [
   ...NAUKRI_MFA_TOOL_NAMES,
   // Search
   'run_sourcing_query',
+  'open_passed_profiles',
+  'rejudge_project_people',
+  'merge_project_people',
+  'map_target_seats',
   'expand_job_title_keywords',
   'find_people_by_company',
   // 'search_apollo_people',

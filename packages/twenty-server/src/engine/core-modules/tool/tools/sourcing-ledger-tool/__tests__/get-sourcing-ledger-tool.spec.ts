@@ -91,7 +91,9 @@ describe('GetSourcingLedgerTool', () => {
     expect(result.shortfall.short).toBe(8);
     // 2 of the 3 people with a profile qualified; 2 people still await one
     expect(result.shortfall.expectedFromAwaitingProfile).toBe(1);
-    expect(result.searches.map((search) => search.query)).toEqual(['plant heads']);
+    expect(result.searches.map((search) => search.query)).toEqual([
+      'plant heads',
+    ]);
     expect(result.searches[0].duplicateShare).toBe(0.2);
     expect(result.searchSpendUsd).toBe(0.3);
   });

@@ -38,6 +38,7 @@ import { AgentChatSubscriptionResolver } from './resolvers/agent-chat-subscripti
 import { AgentChatCancelSubscriberService } from './services/agent-chat-cancel-subscriber.service';
 import { AgentChatEventPublisherService } from './services/agent-chat-event-publisher.service';
 import { AgentChatStreamHeartbeatService } from './services/agent-chat-stream-heartbeat.service';
+import { AgentChatQueueRecoveryService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-queue-recovery.service';
 import { AgentChatStreamingService } from './services/agent-chat-streaming.service';
 import { AgentChatService } from './services/agent-chat.service';
 import { AgentTitleGenerationService } from './services/agent-title-generation.service';
@@ -84,6 +85,7 @@ import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent
     AgentChatResolver,
     AgentChatSubscriptionResolver,
     AgentChatService,
+    AgentChatQueueRecoveryService,
     AgentChatStreamingService,
     AgentTitleGenerationService,
     ChatExecutionService,

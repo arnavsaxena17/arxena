@@ -2852,11 +2852,18 @@ export class CandidateSourcingController {
         };
       }
 
-      const fileName =
+      // File storage accepts only alphanumerics, dots, dashes and underscores
+      // in a path segment; job names and CV file names carry spaces and more
+      const toPathSegment = (value: string): string =>
+        value.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') ||
+        'untitled';
+      const fileName = toPathSegment(
         file.originalname ||
-        request.body.file_name ||
-        `cv_${uniqueStringKey}.pdf`;
-      const filePath = `workspace-${workspaceId}/client_uploads/client_cv_uploads/${jobName}/${fileName}`;
+          request.body.file_name ||
+          `cv_${uniqueStringKey}.pdf`,
+      );
+      const jobFolder = toPathSegment(String(jobName ?? ''));
+      const filePath = `workspace-${workspaceId}/client_uploads/client_cv_uploads/${jobFolder}/${fileName}`;
 
       try {
         // Ensure the file buffer is valid
@@ -2868,11 +2875,9 @@ export class CandidateSourcingController {
           file: file.buffer as Uint8Array,
           name: fileName,
           mimeType: file.mimetype,
-          folder: `workspace-${workspaceId}/client_uploads/client_cv_uploads/${jobName}`,
+          folder: `workspace-${workspaceId}/client_uploads/client_cv_uploads/${jobFolder}`,
         });
-        console.log(
-          `Saved CV file to storage: workspace-${workspaceId}/client_uploads/client_cv_uploads/${jobName}/${fileName}`,
-        );
+        console.log(`Saved CV file to storage: ${filePath}`);
       } catch (fileError: any) {
         console.error('Error saving file:', fileError);
         return {

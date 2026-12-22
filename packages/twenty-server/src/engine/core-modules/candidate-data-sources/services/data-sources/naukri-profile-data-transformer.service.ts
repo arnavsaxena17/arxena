@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { PersonCandidateDraft } from 'twenty-shared';
 import { DataProcessingUtils } from '../../utils/data-processing.utils';
+import {
+  extractResdexUniqId,
+  hasPhoneDigits,
+  isScrapedPlaceholderText,
+} from '../../utils/scraped-placeholder.util';
 import { BaseDataSourceTransformerService, TransformationContext } from './base-data-source-transformer.service';
 
 @Injectable()
@@ -17,6 +22,8 @@ export class NaukriProfileDataTransformerService extends BaseDataSourceTransform
     candidateData: any,
     context: TransformationContext
   ): PersonCandidateDraft {
+    this.dropScrapedPlaceholders(candidateData);
+
     const userProfile = this.createBaseUserProfile(candidateData, context);
     
     // Map company and job title fields
@@ -39,8 +46,54 @@ export class NaukriProfileDataTransformerService extends BaseDataSourceTransform
     
     // Process Naukri-specific data
     this.processNaukriSpecificData(candidateData, userProfile);
+
+    this.keyByProfileWhenNameless(candidateData, userProfile);
     
     return userProfile;
+  }
+
+  private dropScrapedPlaceholders(candidateData: any): void {
+    for (const key of [
+      'name',
+      'full_name',
+      'fullName',
+      'first_name',
+      'last_name',
+      'current_designation',
+      'company_name',
+    ]) {
+      if (isScrapedPlaceholderText(candidateData[key])) {
+        candidateData[key] = '';
+      }
+    }
+
+    const phones = Array.isArray(candidateData.phone_number)
+      ? candidateData.phone_number
+      : [candidateData.phone_number];
+    const realPhones = phones.filter(hasPhoneDigits);
+
+    candidateData.phone_number = realPhones.length > 0 ? realPhones : '';
+  }
+
+  // The name + company key is empty for a nameless row, and every such row
+  // would share it; the Resdex profile id, else the email, tells them apart
+  private keyByProfileWhenNameless(
+    candidateData: any,
+    userProfile: PersonCandidateDraft,
+  ): void {
+    if (candidateData.uniqueStringKey || userProfile.fullName?.trim()) {
+      return;
+    }
+
+    const uniqId =
+      extractResdexUniqId(candidateData.candidate_profile) ||
+      extractResdexUniqId(candidateData.profile_url);
+
+    if (uniqId) {
+      userProfile.uniqueStringKey = `profile_data_naukri|resdex:${uniqId}`;
+    } else if (userProfile.emailAddress) {
+      userProfile.uniqueStringKey = `profile_data_naukri|email:${userProfile.emailAddress}`;
+    }
   }
 
   private mapJobFields(candidateData: any): void {
@@ -117,9 +170,9 @@ export class NaukriProfileDataTransformerService extends BaseDataSourceTransform
     userProfile.profileTitle = '';
 
     // Handle candidate profile (from resdex)
+    // candidate_profile is the page URL, never a title
     if (candidateData.candidate_profile) {
       userProfile.profileUrl = candidateData.candidate_profile;
-      userProfile.profileTitle = candidateData.candidate_profile;
     }
   }
 

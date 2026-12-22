@@ -51,8 +51,8 @@ describe('WhatsappPhoneBindingService', () => {
       update: jest.fn().mockResolvedValue(undefined),
     };
     globalWorkspaceOrmManager = {
-      executeInWorkspaceContext: jest.fn(async (callback: () => Promise<void>) =>
-        callback(),
+      executeInWorkspaceContext: jest.fn(
+        async (callback: () => Promise<void>) => callback(),
       ),
       getRepository: jest.fn().mockResolvedValue(workspaceMemberRepository),
     };

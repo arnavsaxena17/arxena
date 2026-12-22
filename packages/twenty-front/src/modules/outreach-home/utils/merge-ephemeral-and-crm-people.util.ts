@@ -41,17 +41,58 @@ export const normalizeOutreachPersonLinkedinKey = (
     .split('?')[0];
 };
 
-export const outreachPersonMergeKey = (person: {
-  id: string;
-  linkedinUrl: string;
-}): string => {
+const toFields = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+type PersonWithUniqueKey = { uniqueStringKey?: string; otherFields?: unknown };
+
+const uniqueKeyOf = (person: PersonWithUniqueKey): string => {
+  const key =
+    person.uniqueStringKey ?? toFields(person.otherFields).uniqueStringKey;
+
+  return isNonEmptyString(key) ? `unique:${key}` : '';
+};
+
+export const outreachPersonMergeKey = (
+  person: {
+    id: string;
+    linkedinUrl: string;
+  } & PersonWithUniqueKey,
+): string => {
   const linkedinKey = normalizeOutreachPersonLinkedinKey(person.linkedinUrl);
 
   if (isNonEmptyString(linkedinKey)) {
     return `linkedin:${linkedinKey}`;
   }
 
-  return `id:${person.id}`;
+  // Naukri people have no LinkedIn URL
+  return uniqueKeyOf(person) || `id:${person.id}`;
+};
+
+// The saved record keeps the scores it was saved with; the sourced row holds
+// the current ones
+const withSourcedFields = (
+  person: OutreachPersonRow,
+  sourced: OutreachPersonRow,
+): OutreachPersonRow => {
+  const sourcedFields = toFields(sourced.otherFields);
+
+  return {
+    ...person,
+    title: person.title || sourced.title,
+    companyName: person.companyName || sourced.companyName,
+    otherFields: {
+      ...sourcedFields,
+      ...toFields(person.otherFields),
+      ...Object.fromEntries(
+        Object.entries(sourcedFields).filter(([key]) =>
+          key.startsWith('fitment'),
+        ),
+      ),
+    },
+  };
 };
 
 // CRM enrolled rows win: Stage / Next come from Candidate.outreachSequenceStage.
@@ -61,12 +102,31 @@ export const mergeEphemeralAndCrmPeople = (
 ): OutreachPersonRow[] => {
   const byKey = new Map<string, OutreachPersonRow>();
 
+  const keyByUniqueKey = new Map<string, string>();
+
   for (const person of ephemeralPeople) {
-    byKey.set(outreachPersonMergeKey(person), person);
+    const key = outreachPersonMergeKey(person);
+
+    byKey.set(key, person);
+    keyByUniqueKey.set(uniqueKeyOf(person), key);
   }
 
+  keyByUniqueKey.delete('');
+
   for (const person of crmPeople) {
-    byKey.set(outreachPersonMergeKey(person), person);
+    // The two rows can differ in having a LinkedIn URL, so either key matches
+    const ownKey = outreachPersonMergeKey(person);
+    const key = byKey.has(ownKey)
+      ? ownKey
+      : (keyByUniqueKey.get(uniqueKeyOf(person)) ?? ownKey);
+    const existing = byKey.get(key);
+
+    byKey.set(
+      key,
+      existing === undefined || existing.candidateId !== undefined
+        ? person
+        : withSourcedFields(person, existing),
+    );
   }
 
   return [...byKey.values()];

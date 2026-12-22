@@ -69,6 +69,7 @@ import {
   type OutreachProjectCandidateRecord,
 } from '@/outreach-home/utils/fetch-outreach-project-candidates';
 import { fetchOutreachTableView } from '@/outreach-home/utils/outreach-table-view';
+import { readRawJsonCell } from '@/outreach-home/utils/outreach-table-layout.util';
 import {
   fetchOutreachCompaniesCache,
   fetchOutreachProjectCompanies,
@@ -156,6 +157,8 @@ const dedupePeopleById = (people: OutreachPersonRow[]): OutreachPersonRow[] => {
 
 // Cached rows and rows pushed over the socket must look the same, or a written
 // row would render differently from a fetched one
+// Sourced rows keep location (and sometimes the employer) only in otherFields,
+// under whichever name the source used; the fixed columns read the row itself
 const normalizeCachedOutreachPerson = (
   person: OutreachPersonRow,
 ): OutreachPersonRow => ({
@@ -164,7 +167,11 @@ const normalizeCachedOutreachPerson = (
   warmPath: person.warmPath || '—',
   email: person.email || '',
   companyId: person.companyId || '',
-  companyName: person.companyName || '',
+  companyName:
+    person.companyName ||
+    readRawJsonCell(person, 'otherFields.jobCompanyName'),
+  locationName:
+    person.locationName || readRawJsonCell(person, 'otherFields.locationName'),
   title: person.title || '',
   headline: person.headline || '',
   summary: person.summary || '',
@@ -1067,6 +1074,7 @@ export const useOutreachLiveTab = () => {
         return {
           id: candidate.peopleId ?? candidate.id,
           candidateId: candidate.id,
+          uniqueStringKey: candidate.people?.uniqueStringKey ?? undefined,
           source: candidate.source ?? undefined,
           name: candidate.name ?? 'Untitled',
           title: candidate.people?.jobTitle ?? '',

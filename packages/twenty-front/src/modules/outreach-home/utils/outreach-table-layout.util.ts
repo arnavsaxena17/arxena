@@ -1,8 +1,10 @@
-import { isDefined } from 'twenty-shared/utils';
+import { isDefined, toCanonicalOtherFieldsKey } from 'twenty-shared/utils';
 
 type LayoutColumn<TRow> = {
   id: string;
   width: number;
+  // Off until the user adds it from Hidden fields
+  isHiddenByDefault?: boolean;
   valueType?: 'text' | 'number';
   sortValue?: (row: TRow) => string | number | null | undefined;
 };
@@ -244,6 +246,74 @@ const splitRawJsonColumnId = (
   return { bag, key: columnId.slice(separatorIndex + 1) };
 };
 
+// One otherFields column per fact: a CRM candidate stores notice_period and a
+// sourced row noticePeriod, Bright Data says city where the draft says
+// locationName. Values are read under any of those spellings.
+const canonicalValuesCache = new WeakMap<object, Map<string, unknown>>();
+
+const hasCellValue = (value: unknown): boolean =>
+  value !== null && value !== undefined && value !== '';
+
+const canonicalOtherFieldsValues = (
+  record: Record<string, unknown>,
+): Map<string, unknown> => {
+  const cached = canonicalValuesCache.get(record);
+
+  if (cached) {
+    return cached;
+  }
+
+  const values = new Map<string, unknown>();
+
+  for (const [key, value] of Object.entries(record)) {
+    const canonicalKey = toCanonicalOtherFieldsKey(key);
+    // The draft's own key wins over an alias holding the same fact
+    const isOwnKey = canonicalKey === key;
+
+    if (
+      hasCellValue(value) &&
+      (isOwnKey || !hasCellValue(values.get(canonicalKey)))
+    ) {
+      values.set(canonicalKey, value);
+    }
+  }
+
+  canonicalValuesCache.set(record, values);
+
+  return values;
+};
+
+// The key this row really stores a folded column under, so an edit overwrites
+// the value the cell showed instead of adding a second spelling
+export const resolveRawJsonStorageKey = (
+  row: object,
+  columnId: string,
+): string | null => {
+  const parsedId = splitRawJsonColumnId(columnId);
+
+  if (!parsedId) {
+    return null;
+  }
+
+  if (parsedId.bag !== 'otherFields') {
+    return parsedId.key;
+  }
+
+  const record = asRecord((row as Record<string, unknown>)[parsedId.bag]);
+
+  if (!record || hasCellValue(record[parsedId.key])) {
+    return parsedId.key;
+  }
+
+  return (
+    Object.keys(record).find(
+      (key) =>
+        toCanonicalOtherFieldsKey(key) === parsedId.key &&
+        hasCellValue(record[key]),
+    ) ?? parsedId.key
+  );
+};
+
 export const readRawJsonValue = (row: object, columnId: string): unknown => {
   const parsedId = splitRawJsonColumnId(columnId);
 
@@ -251,20 +321,21 @@ export const readRawJsonValue = (row: object, columnId: string): unknown => {
     return undefined;
   }
 
-  return asRecord((row as Record<string, unknown>)[parsedId.bag])?.[
-    parsedId.key
-  ];
+  const record = asRecord((row as Record<string, unknown>)[parsedId.bag]);
+
+  if (!record) {
+    return undefined;
+  }
+
+  if (parsedId.bag !== 'otherFields' || hasCellValue(record[parsedId.key])) {
+    return record[parsedId.key];
+  }
+
+  return canonicalOtherFieldsValues(record).get(parsedId.key);
 };
 
 export const readRawJsonCell = (row: object, columnId: string): string => {
-  const parsedId = splitRawJsonColumnId(columnId);
-
-  if (!parsedId) {
-    return '';
-  }
-
-  const record = asRecord((row as Record<string, unknown>)[parsedId.bag]);
-  const value = record?.[parsedId.key];
+  const value = readRawJsonValue(row, columnId);
 
   if (!isNonEmptyScalar(value)) {
     return '';
@@ -277,19 +348,103 @@ export const readRawJsonCell = (row: object, columnId: string): string => {
   return String(value);
 };
 
-// Bookkeeping the server stamps on every row (which search wrote it and which
-// first added it). Tools read them; a person reading the table never needs a
-// column of ids.
-export const OUTREACH_INTERNAL_OTHER_FIELD_KEYS: ReadonlySet<string> = new Set(
-  ['resultSetIds', 'firstResultSetId'],
-);
+// otherFields keys (canonical spelling) that never get a column: the fixed
+// Name / Company / Location / LinkedIn / Job title columns already show them,
+// or they are ids no one reads in a table.
+export const OUTREACH_INTERNAL_OTHER_FIELD_KEYS: ReadonlySet<string> = new Set([
+  'resultSetIds',
+  'firstResultSetId',
+  'fullName',
+  'firstName',
+  'lastName',
+  'names',
+  'linkedinUrl',
+  'locationName',
+  'jobCompanyName',
+  'jobTitle',
+  'profileTitle',
+  'uniqueStringKey',
+  'currentCompanyId',
+  'sourceCompanyId',
+  'copiedFromProjectId',
+  'fitmentCriteria',
+  // Fitment shows as outcome, score and reason; these back the ranking and
+  // rejudge on the server only. Basis and scored-at are no longer written but
+  // older rows still carry them.
+  'fitmentBreakdown',
+  'fitmentSubscores',
+  'fitmentPreviousOutcome',
+  'fitmentBasis',
+  'fitmentScoredAt',
+  // The old sourcing judge's verdict, replaced by fitmentOutcome
+  'judgeOutcome',
+  // Which tier of the search found the row; the agent reads it, the table
+  // does not need it
+  'searchTier',
+  'avatar',
+  'avatarUrl',
+  'displayPicture',
+]);
 
-const isInternalColumnId = (columnId: string): boolean =>
-  OUTREACH_INTERNAL_OTHER_FIELD_KEYS.has(
-    columnId.startsWith('otherFields.')
-      ? columnId.slice('otherFields.'.length)
-      : '',
+// Pipeline bookkeeping: kept out of the way, still available from Hidden fields
+export const OUTREACH_DEFAULT_HIDDEN_OTHER_FIELD_KEYS: ReadonlySet<string> =
+  new Set([
+    'sourcingProvider',
+    'dataSource',
+    'dataSources',
+    'creationSource',
+    'created',
+    'lastUpdated',
+    'stdLastUpdated',
+    'uploadCount',
+    'uploadId',
+    'jobName',
+    'profileLinkReadAt',
+    'fitmentStage',
+    'sourcingStage',
+    'rungUsed',
+    'inCrm',
+    'deprioritised',
+  ]);
+
+// outreachAnalytics keys that are storage details, not analytics
+const OUTREACH_INTERNAL_ANALYTICS_KEYS: ReadonlySet<string> = new Set([
+  'v',
+  'updatedAt',
+]);
+
+const isInternalColumnId = (columnId: string): boolean => {
+  const parsedId = splitRawJsonColumnId(columnId);
+
+  if (!parsedId) {
+    return false;
+  }
+
+  if (parsedId.bag === 'otherFields') {
+    return OUTREACH_INTERNAL_OTHER_FIELD_KEYS.has(parsedId.key);
+  }
+
+  return (
+    parsedId.bag === 'outreachAnalytics' &&
+    OUTREACH_INTERNAL_ANALYTICS_KEYS.has(parsedId.key)
   );
+};
+
+export const isDefaultHiddenRawJsonColumnId = (columnId: string): boolean =>
+  columnId.startsWith('otherFields.') &&
+  OUTREACH_DEFAULT_HIDDEN_OTHER_FIELD_KEYS.has(
+    columnId.slice('otherFields.'.length),
+  );
+
+// A saved layout may still name a column by a spelling that now folds into
+// another (otherFields.fitment_score -> otherFields.fitmentScore)
+export const toCanonicalRawJsonColumnId = (columnId: string): string => {
+  const parsedId = splitRawJsonColumnId(columnId);
+
+  return parsedId?.bag === 'otherFields'
+    ? rawJsonColumnId(parsedId.bag, toCanonicalOtherFieldsKey(parsedId.key))
+    : columnId;
+};
 
 export const collectRawJsonColumnIds = (
   rows: object[],
@@ -298,7 +453,8 @@ export const collectRawJsonColumnIds = (
   const columnIds = new Set<string>();
 
   for (const bag of OUTREACH_RAW_JSON_BAGS) {
-    const keys = new Set<string>();
+    // Spellings of one fact share a column, so their values are judged together
+    const valuesByColumnKey = new Map<string, unknown[]>();
 
     for (const row of rows) {
       const record = asRecord((row as Record<string, unknown>)[bag]);
@@ -307,30 +463,30 @@ export const collectRawJsonColumnIds = (
         continue;
       }
 
-      for (const key of Object.keys(record)) {
-        keys.add(key);
+      for (const [key, value] of Object.entries(record)) {
+        const columnKey =
+          bag === 'otherFields' ? toCanonicalOtherFieldsKey(key) : key;
+        const values = valuesByColumnKey.get(columnKey) ?? [];
+
+        values.push(value);
+        valuesByColumnKey.set(columnKey, values);
       }
     }
 
-    for (const key of keys) {
-      const values = rows.map((row) => {
-        const record = asRecord((row as Record<string, unknown>)[bag]);
-
-        return record && key in record ? record[key] : undefined;
-      });
+    for (const [columnKey, values] of valuesByColumnKey) {
       const presentValues = values.filter((value) => value !== undefined);
       const scalarsOnly = presentValues.every(isScalarJsonValue);
       const hasValue = presentValues.some(isNonEmptyScalar);
 
       if (scalarsOnly && hasValue) {
-        columnIds.add(rawJsonColumnId(bag, key));
+        columnIds.add(rawJsonColumnId(bag, columnKey));
       }
     }
   }
 
   for (const columnId of extraColumnIds) {
     if (splitRawJsonColumnId(columnId)) {
-      columnIds.add(columnId);
+      columnIds.add(toCanonicalRawJsonColumnId(columnId));
     }
   }
 
@@ -358,9 +514,17 @@ export const isOutreachColumnBlank = <TRow>(
   rows.length === 0 ||
   rows.every((row) => getOutreachCellText(column, row) === '');
 
-const PINNED_AFTER_STATUS_COLUMN_IDS = [
+// Read first, so they sit right after Status and not behind every other field
+// the row carries
+export const PINNED_AFTER_STATUS_COLUMN_IDS = [
   'otherFields.peopleFound',
   'otherFields.peopleFoundCount',
+  'otherFields.fitmentOutcome',
+  'otherFields.fitmentScore',
+  'otherFields.inferredYearsExperience',
+  'otherFields.inferredSalary',
+  'otherFields.noticePeriod',
+  'otherFields.lastActive',
 ];
 
 export const materializeColumnLayout = <TRow>(
@@ -395,7 +559,10 @@ export const materializeColumnLayout = <TRow>(
 
 export const resolveVisibleColumns = <
   TRow,
-  TColumn extends Pick<LayoutColumn<TRow>, 'id' | 'width' | 'sortValue'>,
+  TColumn extends Pick<
+    LayoutColumn<TRow>,
+    'id' | 'width' | 'sortValue' | 'isHiddenByDefault'
+  >,
 >(
   columns: TColumn[],
   layout: OutreachTableColumnLayout[] | null,
@@ -415,6 +582,10 @@ export const resolveVisibleColumns = <
 
     if (layoutItem?.forceVisible === true) {
       return true;
+    }
+
+    if (column.isHiddenByDefault === true) {
+      return false;
     }
 
     // Entirely blank columns stay in Hidden fields until the user re-adds them

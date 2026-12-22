@@ -82,6 +82,8 @@ export type OutreachPersonRow = {
   doNotContact?: boolean;
   pendingChannel?: string;
   candidateId?: string;
+  // Set on CRM rows; a sourced row keeps the same key in otherFields
+  uniqueStringKey?: string;
   // Candidate.source (resdex_naukri, linkedin_search, ...) for CRM rows
   source?: string;
   /** From Candidate.candidateFlags — not Person fields. */

@@ -78,7 +78,9 @@ const getStatusText = (run: OutreachAiColumnRunProgress): string => {
     case 'running':
       return 'Running';
     case 'completed':
-      return run.failed > 0 ? `Done, ${run.failed} failed` : 'Done';
+      return run.failed > 0
+        ? `Done, ${run.failed} ${run.kind === 'judge' ? 'without a verdict' : 'failed'}`
+        : 'Done';
     case 'cancelled':
       return 'Cancelled';
     case 'failed':
@@ -159,7 +161,9 @@ export const OutreachAiColumnProgressBar = ({
 
   return (
     <StyledBar role="status">
-      <StyledLabel>AI column: {run.label}</StyledLabel>
+      <StyledLabel>
+        {run.kind === 'judge' ? run.label : `AI column: ${run.label}`}
+      </StyledLabel>
       <StyledTrack>
         <StyledFill
           isFailed={run.status === 'failed'}

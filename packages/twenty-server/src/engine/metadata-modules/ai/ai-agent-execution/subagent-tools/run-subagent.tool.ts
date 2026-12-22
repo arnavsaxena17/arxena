@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { type ProviderOptions } from '@ai-sdk/provider-utils';
 import {
   generateText,
@@ -165,6 +166,7 @@ const buildSubagentSystemPrompt = async ({
   skillSections,
   skillService,
   workspaceId,
+  projectId,
 }: {
   name: string;
   systemPrompt?: string;
@@ -172,6 +174,7 @@ const buildSubagentSystemPrompt = async ({
   skillSections?: string[];
   skillService: CreateRunSubagentToolArgs['skillService'];
   workspaceId: string;
+  projectId?: string;
 }): Promise<string> => {
   const requestedSkillNames = isDefined(skillNames)
     ? skillNames
@@ -188,12 +191,15 @@ const buildSubagentSystemPrompt = async ({
     ).content,
   }));
 
-  const systemPromptParts =  [
+  const systemPromptParts = [
+    isDefined(projectId)
+      ? `This chat's project has the id ${projectId}. Use it as projectId in every tool that takes one, unless the task names another project.`
+      : '',
     `You are "${name}", a sourcing subagent delegated one task by Arxena's main recruiter agent which does all kinds of recruiting activities.`,
     'You work only on sourcing and have sourcing skills, tools and access to databases to fetch candidates from. You cannot ask the user questions and you cannot hand off to another agent, so finish the job and reply with the result.',
     'The other agent may come back with follow-ups about the same job. Answer them from the work above first (your searches, tool results and notes); re-run a tool only when the follow-up needs something you did not fetch or the page may have changed.',
-    'Do send the recruiter short progress lines with `notify_recruiter` and screenshots with `send_whatsapp_file` (use the `fileId` from the computer result). Do so before major steps and when a screenshot shows a key state; do not spam.',
-    'Reply with the outcome, not a transcript of your steps.',
+    'Do send the recruiter short progress lines with `notify_recruiter` and screenshots with `send_whatsapp_file` (use the `fileId` from the computer result). Do so before major steps and when a screenshot shows a key state; do not spam. Write to the recruiter in the language of the task, in full words, without internal names or group codes.',
+    "Reply with the outcome, not a transcript of your steps. Apply the recruiter's criteria as given: do not add a rule of your own, or ask whether to add one.",
     isDefined(systemPrompt) ? systemPrompt : '',
     ...skillsWithSections.map(
       ({ skill, content }) => `## ${skill.label}\n\n${content}`,
@@ -207,6 +213,40 @@ const buildSubagentSystemPrompt = async ({
 
 // Saving is best effort: a run that answered is still a success when Redis is
 // down; it just cannot be resumed.
+const subagentLogger = new Logger('RunSubagent');
+
+const clip = (value: unknown, max = 600): string => {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+
+  return (text ?? '').length > max ? `${text.slice(0, max)}…` : (text ?? '');
+};
+
+// One line per tool call and result, so a subagent run can be followed in the
+// worker log like the main agent's steps
+const logSubagentStep = (
+  name: string,
+  stepNumber: number,
+  step: StepResult<ToolSet>,
+): void => {
+  for (const toolCall of step.toolCalls) {
+    subagentLogger.log(
+      `[SUBAGENT ${name}] #${stepNumber} call ${toolCall.toolName} ${clip(toolCall.input)}`,
+    );
+  }
+
+  for (const toolResult of step.toolResults) {
+    subagentLogger.log(
+      `[SUBAGENT ${name}] #${stepNumber} result ${toolResult.toolName} ${clip(toolResult.output, 900)}`,
+    );
+  }
+
+  if (step.toolCalls.length === 0 && step.text.trim().length > 0) {
+    subagentLogger.log(
+      `[SUBAGENT ${name}] #${stepNumber} text ${clip(step.text, 1500)}`,
+    );
+  }
+};
+
 const saveRun = async ({
   subagentRunStore,
   storedRun,
@@ -270,293 +310,329 @@ export const createRunSubagentTool = ({
   getProviderOptions,
   excludeTools,
   subagentRunStore,
-}: CreateRunSubagentToolArgs) => ({
-  description:
-    'Delegate a self-contained job to a focused subagent that runs its own tool loop and returns only its final answer. Use it to keep long or narrow work (multi-step sourcing, bulk data work, focused research) out of this conversation, and to run independent jobs side by side. The subagent cannot ask the user questions, so put every needed fact in `task`; ask the user first if anything is unclear. It can send the recruiter short progress lines and screenshots directly with `notify_recruiter` and `send_whatsapp_file`. The result carries a `runId`: pass it as `resumeRunId` to send a follow-up to the same subagent instead of starting over. A subagent starts with the sourcing skill and the sourcing tools; use `skillSections` only for a multipart skill and `toolNames` for additional grants.',
-  inputSchema: runSubagentInputSchema,
-  execute: async (
-    parameters: RunSubagentInput,
-    callOptions?: { toolCallId?: string; abortSignal?: AbortSignal },
-  ): Promise<ToolOutput<RunSubagentResult>> => {
-    const { workspaceId, userWorkspaceId, threadId, turnId } = toolContext;
-    const {
-      name: requestedName,
-      task,
-      resumeRunId,
-      systemPrompt,
-      skillNames,
-      skillSections,
-      toolNames,
-      maxSteps,
-    } = parameters;
-    let storedRun: SubagentRun | undefined;
+}: CreateRunSubagentToolArgs) => {
+  // This turn's finished runs. A follow-up that names the subagent but forgets
+  // its runId would otherwise start one that knows nothing of the job.
+  const runIdByName = new Map<string, string>();
 
-    if (isDefined(resumeRunId)) {
-      storedRun =
-        isDefined(subagentRunStore) && isDefined(threadId)
-          ? await subagentRunStore.get({
-              workspaceId,
-              threadId,
-              runId: resumeRunId,
-            })
-          : undefined;
+  return {
+    description:
+      'Delegate a self-contained job to a focused subagent that runs its own tool loop and returns only its final answer. Use it to keep long or narrow work (multi-step sourcing, bulk data work, focused research) out of this conversation, and to run independent jobs side by side. The subagent cannot ask the user questions, so put every needed fact in `task`; ask the user first if anything is unclear. It can send the recruiter short progress lines and screenshots directly with `notify_recruiter` and `send_whatsapp_file`. The result carries a `runId`: pass it as `resumeRunId` to send a follow-up to the same subagent instead of starting over. A subagent starts with the sourcing skill and the sourcing tools; use `skillSections` only for a multipart skill and `toolNames` for additional grants.',
+    inputSchema: runSubagentInputSchema,
+    execute: async (
+      parameters: RunSubagentInput,
+      callOptions?: { toolCallId?: string; abortSignal?: AbortSignal },
+    ): Promise<ToolOutput<RunSubagentResult>> => {
+      const { workspaceId, userWorkspaceId, threadId, turnId } = toolContext;
+      const {
+        name: requestedName,
+        task,
+        resumeRunId = runIdByName.get(requestedName),
+        systemPrompt,
+        skillNames,
+        skillSections,
+        toolNames,
+        maxSteps,
+      } = parameters;
+      let storedRun: SubagentRun | undefined;
 
-      if (!isDefined(storedRun)) {
-        return {
-          success: false,
-          message: `Subagent run ${resumeRunId} cannot be resumed`,
-          error:
-            'No saved subagent run with that runId in this conversation. It may have expired (runs are kept 24 hours) or come from another chat. Start a new run_subagent call with the full brief instead.',
-        };
-      }
-    }
+      if (isDefined(resumeRunId)) {
+        storedRun =
+          isDefined(subagentRunStore) && isDefined(threadId)
+            ? await subagentRunStore.get({
+                workspaceId,
+                threadId,
+                runId: resumeRunId,
+              })
+            : undefined;
 
-    const name = storedRun?.name ?? requestedName;
-    const progressId =
-      callOptions?.toolCallId ?? `${RUN_SUBAGENT_TOOL_NAME}-${name}`;
-
-    const reportProgress = (
-      state: 'running' | 'completed' | 'error',
-      message: string,
-    ) => {
-      toolContext.onToolProgress?.({
-        progressId,
-        // The UI nests progress under the tool call it came from
-        toolName: RUN_SUBAGENT_TOOL_NAME,
-        state,
-        message,
-      });
-    };
-
-    try {
-      const model = await resolveModel(
-        parameters.modelId ?? storedRun?.modelId ?? SUBAGENT_DEFAULT_MODEL_ID,
-      ).catch((error) => {
-        if (isDefined(parameters.modelId)) {
-          throw error;
+        if (!isDefined(storedRun)) {
+          return {
+            success: false,
+            message: `Subagent run ${resumeRunId} cannot be resumed`,
+            error:
+              'No saved subagent run with that runId in this conversation. It may have expired (runs are kept 24 hours) or come from another chat. Start a new run_subagent call with the full brief instead.',
+          };
         }
+      }
 
-        return resolveModel(undefined);
-      });
-      const subagentSystemPrompt =
-        storedRun?.systemPrompt ??
-        (await buildSubagentSystemPrompt({
-          name,
-          systemPrompt,
-          skillNames,
-          skillSections,
-          skillService,
-          workspaceId,
-        }));
+      const name = storedRun?.name ?? requestedName;
+      const progressId =
+        callOptions?.toolCallId ?? `${RUN_SUBAGENT_TOOL_NAME}-${name}`;
 
-      const grantedToolNames = [
-        ...new Set([
-          ...(storedRun?.grantedToolNames ?? SUBAGENT_DEFAULT_TOOL_NAMES),
-          ...(toolNames ?? []),
-        ]),
-      ];
-      const nativeCapabilities = getNativeModelCapabilities(model.sdkPackage);
-      const nativeTools = nativeToolBinder.bind(model, {
-        webSearch: nativeCapabilities?.webSearch === true,
-      });
-
-      const tools: ToolSet = {
-        ...buildCoreToolSet({
-          toolRegistry,
-          toolContext,
-          skillService,
-          workspaceId,
-          excludeTools: new Set([
-            ...(excludeTools ?? []),
-            ...SUBAGENT_DISABLED_TOOL_NAMES,
-          ]),
-          outputOptions: { compactOutput: true, spillLargeOutput: true },
-        }),
-        ...(await toolRegistry.getToolsByName(grantedToolNames, toolContext, {
-          compactOutput: true,
-          spillLargeOutput: true,
-        })),
-        ...nativeTools,
+      const reportProgress = (
+        state: 'running' | 'completed' | 'error',
+        message: string,
+      ) => {
+        toolContext.onToolProgress?.({
+          progressId,
+          // The UI nests progress under the tool call it came from
+          toolName: RUN_SUBAGENT_TOOL_NAME,
+          state,
+          message,
+        });
       };
 
-      let hasNoMoreAvailableCredits = false;
-
-      reportProgress(
-        'running',
-        isDefined(storedRun) ? `${name} resumed` : `${name} started`,
-      );
-
-      const inputMessages: ModelMessage[] = [
-        ...(storedRun?.messages ?? []),
-        { role: 'user', content: task },
-      ];
-
-      const response = await generateText({
-        model: model.model,
-        system: subagentSystemPrompt,
-        messages: inputMessages,
-        tools,
-        abortSignal: callOptions?.abortSignal,
-        stopWhen: (step) =>
-          stepCountIs(maxSteps ?? AGENT_CONFIG.SUBAGENT_MAX_STEPS)(step) ||
-          hasNoMoreAvailableCredits,
-        timeout: {
-          totalMs: AGENT_CONFIG.SUBAGENT_TOOL_LOOP_TIMEOUT_MS,
-          stepMs: AGENT_CONFIG.SUBAGENT_STEP_TIMEOUT_MS,
-        },
-        providerOptions: getProviderOptions(model),
-        experimental_telemetry: {
-          ...AI_TELEMETRY_CONFIG,
-          functionId: 'ai-chat-subagent',
-          metadata: {
-            workspaceId,
-            subagentName: name,
-            threadId: threadId ?? '',
-            turnId: turnId ?? '',
-          },
-        },
-        experimental_onToolCallFinish: (event) => {
-          reportProgress(
-            'running',
-            `${name}: ${event.toolCall.toolName} (${event.durationMs}ms)`,
-          );
-        },
-        onStepFinish: async (step) => {
-          const cacheCreationTokens = extractCacheCreationTokensFromSteps([
-            step,
-          ]);
-
-          const { hasNoMoreAvailableCredits: stepHasNoMoreAvailableCredits } =
-            await aiBillingService.decrementAndCheckAvailableCredits(
-              model.modelId as ModelId,
-              { usage: step.usage, cacheCreationTokens },
-              workspaceId,
-            );
-
-          if (stepHasNoMoreAvailableCredits) {
-            hasNoMoreAvailableCredits = true;
+      try {
+        const model = await resolveModel(
+          parameters.modelId ?? storedRun?.modelId ?? SUBAGENT_DEFAULT_MODEL_ID,
+        ).catch((error) => {
+          if (isDefined(parameters.modelId)) {
+            throw error;
           }
-        },
-        experimental_repairToolCall: async ({
-          toolCall,
-          tools: toolsForRepair,
-          inputSchema,
-          error,
-        }) =>
-          repairToolCall({
+
+          return resolveModel(undefined);
+        });
+        const subagentSystemPrompt =
+          storedRun?.systemPrompt ??
+          (await buildSubagentSystemPrompt({
+            name,
+            systemPrompt,
+            skillNames,
+            skillSections,
+            skillService,
+            workspaceId,
+            projectId: toolContext.projectId,
+          }));
+
+        const grantedToolNames = [
+          ...new Set([
+            ...(storedRun?.grantedToolNames ?? SUBAGENT_DEFAULT_TOOL_NAMES),
+            ...(toolNames ?? []),
+          ]),
+        ];
+        const nativeCapabilities = getNativeModelCapabilities(model.sdkPackage);
+        const nativeTools = nativeToolBinder.bind(model, {
+          webSearch: nativeCapabilities?.webSearch === true,
+        });
+
+        const tools: ToolSet = {
+          ...buildCoreToolSet({
+            toolRegistry,
+            toolContext,
+            skillService,
+            workspaceId,
+            excludeTools: new Set([
+              ...(excludeTools ?? []),
+              ...SUBAGENT_DISABLED_TOOL_NAMES,
+            ]),
+            outputOptions: { compactOutput: true, spillLargeOutput: true },
+          }),
+          ...(await toolRegistry.getToolsByName(grantedToolNames, toolContext, {
+            compactOutput: true,
+            spillLargeOutput: true,
+          })),
+          ...nativeTools,
+        };
+
+        let hasNoMoreAvailableCredits = false;
+
+        reportProgress(
+          'running',
+          isDefined(storedRun) ? `${name} resumed` : `${name} started`,
+        );
+
+        const inputMessages: ModelMessage[] = [
+          ...(storedRun?.messages ?? []),
+          { role: 'user', content: task },
+        ];
+
+        for (const [toolName, tool] of Object.entries(tools)) {
+          const execute = tool.execute;
+
+          if (execute === undefined) {
+            continue;
+          }
+
+          tools[toolName] = {
+            ...tool,
+            execute: (input: unknown, options: never) => {
+              subagentLogger.log(
+                `[SUBAGENT ${name}] start ${toolName} ${clip(input, 300)}`,
+              );
+
+              return execute(input, options);
+            },
+          } as typeof tool;
+        }
+
+        let subagentStepNumber = 0;
+        const response = await generateText({
+          model: model.model,
+          system: subagentSystemPrompt,
+          messages: inputMessages,
+          tools,
+          maxRetries: AGENT_CONFIG.LLM_MAX_RETRIES,
+          abortSignal: callOptions?.abortSignal,
+          stopWhen: (step) =>
+            stepCountIs(maxSteps ?? AGENT_CONFIG.SUBAGENT_MAX_STEPS)(step) ||
+            hasNoMoreAvailableCredits,
+          timeout: {
+            stepMs: AGENT_CONFIG.SUBAGENT_STEP_TIMEOUT_MS,
+          },
+          providerOptions: getProviderOptions(model),
+          experimental_telemetry: {
+            ...AI_TELEMETRY_CONFIG,
+            functionId: 'ai-chat-subagent',
+            metadata: {
+              workspaceId,
+              subagentName: name,
+              threadId: threadId ?? '',
+              turnId: turnId ?? '',
+            },
+          },
+          experimental_onToolCallFinish: (event) => {
+            reportProgress(
+              'running',
+              `${name}: ${event.toolCall.toolName} (${event.durationMs}ms)`,
+            );
+          },
+          onStepFinish: async (step) => {
+            subagentStepNumber += 1;
+            logSubagentStep(name, subagentStepNumber, step);
+
+            const cacheCreationTokens = extractCacheCreationTokensFromSteps([
+              step,
+            ]);
+
+            const { hasNoMoreAvailableCredits: stepHasNoMoreAvailableCredits } =
+              await aiBillingService.decrementAndCheckAvailableCredits(
+                model.modelId as ModelId,
+                { usage: step.usage, cacheCreationTokens },
+                workspaceId,
+              );
+
+            if (stepHasNoMoreAvailableCredits) {
+              hasNoMoreAvailableCredits = true;
+            }
+          },
+          experimental_repairToolCall: async ({
             toolCall,
             tools: toolsForRepair,
             inputSchema,
             error,
-            model: model.model,
-          }),
-      });
+          }) =>
+            repairToolCall({
+              toolCall,
+              tools: toolsForRepair,
+              inputSchema,
+              error,
+              model: model.model,
+            }),
+        });
 
-      const steps: StepResult<ToolSet>[] = response.steps;
-      const cacheCreationTokens = extractCacheCreationTokensFromSteps(steps);
-      const nativeWebSearchCalls = countNativeWebSearchCallsFromSteps(steps);
-      const totalTokens =
-        (response.usage.inputTokens ?? 0) +
-        (response.usage.outputTokens ?? 0) +
-        cacheCreationTokens;
-      const costInDollars = aiBillingService.calculateCost(
-        model.modelId as ModelId,
-        { usage: response.usage, cacheCreationTokens },
-      );
+        const steps: StepResult<ToolSet>[] = response.steps;
+        const cacheCreationTokens = extractCacheCreationTokensFromSteps(steps);
+        const nativeWebSearchCalls = countNativeWebSearchCallsFromSteps(steps);
+        const totalTokens =
+          (response.usage.inputTokens ?? 0) +
+          (response.usage.outputTokens ?? 0) +
+          cacheCreationTokens;
+        const costInDollars = aiBillingService.calculateCost(
+          model.modelId as ModelId,
+          { usage: response.usage, cacheCreationTokens },
+        );
 
-      await aiBillingService.emitAiTokenUsageEvent(
-        workspaceId,
-        Math.round(convertDollarsToBillingCredits(costInDollars)),
-        totalTokens,
-        model.modelId as ModelId,
-        UsageOperationType.AI_CHAT_TOKEN,
-        null,
-        userWorkspaceId,
-        {
-          source: 'ask-ai-subagent',
-          subagentName: name,
-          ...(isDefined(threadId) ? { threadId } : {}),
-          ...(isDefined(turnId) ? { turnId } : {}),
-        },
-      );
+        await aiBillingService.emitAiTokenUsageEvent(
+          workspaceId,
+          Math.round(convertDollarsToBillingCredits(costInDollars)),
+          totalTokens,
+          model.modelId as ModelId,
+          UsageOperationType.AI_CHAT_TOKEN,
+          null,
+          userWorkspaceId,
+          {
+            source: 'ask-ai-subagent',
+            subagentName: name,
+            ...(isDefined(threadId) ? { threadId } : {}),
+            ...(isDefined(turnId) ? { turnId } : {}),
+          },
+        );
 
-      void aiBillingService.billNativeWebSearchUsage(
-        nativeWebSearchCalls,
-        workspaceId,
-        model.modelId as ModelId,
-        userWorkspaceId,
-      );
+        void aiBillingService.billNativeWebSearchUsage(
+          nativeWebSearchCalls,
+          workspaceId,
+          model.modelId as ModelId,
+          userWorkspaceId,
+        );
 
-      const toolNamesCalled = [
-        ...new Set(
-          steps.flatMap((step) => step.toolCalls.map((call) => call.toolName)),
-        ),
-      ];
+        const toolNamesCalled = [
+          ...new Set(
+            steps.flatMap((step) =>
+              step.toolCalls.map((call) => call.toolName),
+            ),
+          ),
+        ];
 
-      const isTruncated = response.text.length > SUBAGENT_MAX_RESULT_CHARS;
-      const text = isTruncated
-        ? `${response.text.slice(0, SUBAGENT_MAX_RESULT_CHARS)}\n\n[truncated: subagent answer exceeded ${SUBAGENT_MAX_RESULT_CHARS} characters]`
-        : response.text;
+        const isTruncated = response.text.length > SUBAGENT_MAX_RESULT_CHARS;
+        const text = isTruncated
+          ? `${response.text.slice(0, SUBAGENT_MAX_RESULT_CHARS)}\n\n[truncated: subagent answer exceeded ${SUBAGENT_MAX_RESULT_CHARS} characters]`
+          : response.text;
 
-      const runId = await saveRun({
-        subagentRunStore,
-        storedRun,
-        runIdForNewRun: v4(),
-        name,
-        workspaceId,
-        threadId,
-        modelId: model.modelId,
-        systemPrompt: subagentSystemPrompt,
-        grantedToolNames,
-        messages: isDefined(subagentRunStore)
-          ? [...inputMessages, ...response.response.messages]
-          : [],
-      });
-
-      reportProgress('completed', `${name} finished`);
-
-      return {
-        success: true,
-        message: `Subagent "${name}" finished after ${steps.length} step${steps.length === 1 ? '' : 's'}.`,
-        result: {
-          ...(isDefined(runId) ? { runId } : {}),
-          resumed: isDefined(storedRun),
+        const runId = await saveRun({
+          subagentRunStore,
+          storedRun,
+          runIdForNewRun: v4(),
           name,
-          text,
+          workspaceId,
+          threadId,
           modelId: model.modelId,
-          steps: steps.length,
-          toolNamesCalled,
-          outOfCredits: hasNoMoreAvailableCredits,
-        },
-        ...(isTruncated
-          ? {
-              warnings: [
-                isDefined(runId)
-                  ? 'The subagent answer was truncated; resume it with resumeRunId and ask for the missing detail.'
-                  : 'The subagent answer was truncated; re-run it and ask for a shorter answer.',
-              ],
-            }
-          : {}),
-      };
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
-      const isTimeout = /abort|timeout/i.test(errorMessage);
+          systemPrompt: subagentSystemPrompt,
+          grantedToolNames,
+          messages: isDefined(subagentRunStore)
+            ? [...inputMessages, ...response.response.messages]
+            : [],
+        });
 
-      reportProgress('error', `${name} failed`);
+        if (isDefined(runId)) {
+          runIdByName.set(name, runId);
+        }
 
-      return {
-        success: false,
-        message: `Subagent "${name}" failed`,
-        error: errorMessage,
-        ...(isTimeout
-          ? {
-              warnings: [
-                'The subagent ran out of time before it answered. Its searches already wrote rows to the project tab, so read the tab with read_project_people before re-running anything, and re-delegate only the rows still missing.',
-              ],
-            }
-          : {}),
-      };
-    }
-  },
-});
+        reportProgress('completed', `${name} finished`);
+
+        return {
+          success: true,
+          message: `Subagent "${name}" finished after ${steps.length} step${steps.length === 1 ? '' : 's'}.`,
+          result: {
+            ...(isDefined(runId) ? { runId } : {}),
+            resumed: isDefined(storedRun),
+            name,
+            text,
+            modelId: model.modelId,
+            steps: steps.length,
+            toolNamesCalled,
+            outOfCredits: hasNoMoreAvailableCredits,
+          },
+          ...(isTruncated
+            ? {
+                warnings: [
+                  isDefined(runId)
+                    ? 'The subagent answer was truncated; resume it with resumeRunId and ask for the missing detail.'
+                    : 'The subagent answer was truncated; re-run it and ask for a shorter answer.',
+                ],
+              }
+            : {}),
+        };
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        const isTimeout = /abort|timeout/i.test(errorMessage);
+
+        reportProgress('error', `${name} failed`);
+
+        return {
+          success: false,
+          message: `Subagent "${name}" failed`,
+          error: errorMessage,
+          ...(isTimeout
+            ? {
+                warnings: [
+                  'The subagent ran out of time before it answered. Its searches already wrote rows to the project tab, so read the tab with read_project_people before re-running anything, and re-delegate only the rows still missing.',
+                ],
+              }
+            : {}),
+        };
+      }
+    },
+  };
+};

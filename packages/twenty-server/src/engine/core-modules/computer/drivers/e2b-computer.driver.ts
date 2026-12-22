@@ -58,6 +58,10 @@ const launchChromeCommand = () =>
   '--no-default-browser-check --no-sandbox --start-maximized ' +
   'about:blank >/tmp/computer-chrome.log 2>&1 &); echo launched';
 
+const EVAL_PAGE_TEXT_MAX_CHARS = 1_200;
+const MAX_OPEN_TABS = 6;
+const NAUKRI_SCRIPT_TIMEOUT_MS = 300_000;
+
 export class E2BComputerDriver implements ComputerDriver {
   private readonly logger = new Logger(E2BComputerDriver.name);
 
@@ -158,100 +162,7 @@ export class E2BComputerDriver implements ComputerDriver {
           };
         }
 
-        // websocket-client is not in the desktop image, and the DOM text path
-        // needs it. Best effort: without it we fall back to the window title.
-        await sandbox.commands
-          .run(
-            'python3 -c "import websocket" 2>/dev/null || pip3 install --quiet websocket-client',
-            { timeoutMs: 120_000 },
-          )
-          .catch(() => undefined);
-
-        const extensionZipPath = this.options.chromeExtensionZipPath;
-        const extensionIds = extensionZipPath
-          ? []
-          : (this.options.chromeExtensionIds ?? []);
-
-        // The policy is only read when Chrome starts, so write it before the
-        // first launch. A desktop reused from an older build may already have
-        // Chrome running without it, so restart Chrome in that case.
-        await ensureChromeExtensionPolicy(sandbox, extensionIds).catch(
-          () => undefined,
-        );
-
-        let cdpUp = await this.isCdpReachable(sandbox);
-
-        if (cdpUp && extensionIds.length > 0) {
-          const extensionsReady = await waitForChromeExtensions(
-            sandbox,
-            extensionIds,
-            CHROME_CDP_PORT,
-            5_000,
-          );
-
-          if (!extensionsReady) {
-            await sandbox.commands
-              .run('pkill -x chrome || true', { timeoutMs: 10_000 })
-              .catch(() => undefined);
-            await sandbox.wait(1_000);
-            cdpUp = false;
-          }
-        }
-
-        const launchedChrome = !cdpUp;
-
-        if (launchedChrome) {
-          await sandbox.commands.run(launchChromeCommand(), {
-            timeoutMs: 10_000,
-          });
-        }
-
-        await this.waitForCdp(sandbox);
-
-        if (extensionZipPath) {
-          const unpackedReady = await sandbox.commands
-            .run(
-              `test -f ${UNPACKED_CHROME_EXTENSION_DIR}/manifest.json && echo ready`,
-              { timeoutMs: 10_000 },
-            )
-            .then((execution) => (execution.stdout ?? '').includes('ready'))
-            .catch(() => false);
-
-          if (!unpackedReady) {
-            await uploadChromeExtensionZip(sandbox, extensionZipPath).catch(
-              (error: unknown) =>
-                this.logger.warn(
-                  `Could not upload Chrome extension zip: ${error instanceof Error ? error.message : String(error)}`,
-                ),
-            );
-          }
-
-          const loadedId = await loadUnpackedChromeExtension(
-            sandbox,
-            CHROME_CDP_PORT,
-          );
-
-          if (loadedId) {
-            await waitForChromeExtensions(sandbox, [loadedId], CHROME_CDP_PORT);
-          } else {
-            this.logger.warn(
-              'Could not load the unpacked Chrome extension over CDP',
-            );
-          }
-
-          if (launchedChrome) {
-            await sandbox.wait(4_000);
-          }
-        } else if (extensionIds.length > 0) {
-          await waitForChromeExtensions(sandbox, extensionIds, CHROME_CDP_PORT);
-
-          // On first install the extension opens its own bootstrap tabs a few
-          // seconds after its service worker appears. Let them settle so they
-          // do not steal focus from the page the agent is about to open.
-          if (launchedChrome) {
-            await sandbox.wait(4_000);
-          }
-        }
+        await this.ensureBrowser(sandbox);
 
         // A new tab, so an already-running browser keeps its cookies and logins
         await sandbox.commands
@@ -262,6 +173,18 @@ export class E2BComputerDriver implements ComputerDriver {
           .catch(() => undefined);
 
         await sandbox.wait(COMPUTER_NAVIGATE_SETTLE_MS);
+
+        // Every open is a new tab and nothing closed them: after a few runs
+        // the 4 GB desktop held 30+ tabs and Chrome stopped answering CDP.
+        // Keep the most recently used tabs (json/list puts them first).
+        await sandbox.commands
+          .run(
+            `curl -s --max-time 5 http://127.0.0.1:${CHROME_CDP_PORT}/json/list | python3 -c "import json,re,sys,subprocess
+pages=[t for t in json.load(sys.stdin) if t.get('type')=='page']
+for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview|chrome-extension:', t.get('url',''))]: subprocess.run(['curl','-s','--max-time','5','http://127.0.0.1:${CHROME_CDP_PORT}/json/close/'+t['id']],capture_output=True)"`,
+            { timeoutMs: 30_000 },
+          )
+          .catch(() => undefined);
 
         return this.describeScreen(sandbox, `Opened ${request.url}`);
       }
@@ -365,10 +288,23 @@ export class E2BComputerDriver implements ComputerDriver {
           };
         }
 
+        // The Naukri scripts drive Chrome over CDP: make sure it is up, with
+        // the extension, before they run
+        const isNaukriScript = request.command.includes('arx-naukri');
+
+        if (isNaukriScript) {
+          await this.ensureBrowser(sandbox);
+        }
+
         // A shell command is the only way to install software in the sandbox,
         // which some logins require (a desktop launcher, for example).
         const execution = await sandbox.commands
-          .run(request.command, { timeoutMs: this.options.timeoutMs })
+          .run(request.command, {
+            // A slow page and a 90 s wait for the Excel outlast the default
+            timeoutMs: isNaukriScript
+              ? Math.max(this.options.timeoutMs, NAUKRI_SCRIPT_TIMEOUT_MS)
+              : this.options.timeoutMs,
+          })
           .catch((error: unknown) => ({
             exitCode: -1,
             stdout: '',
@@ -477,7 +413,8 @@ connection.close()
       case 'eval': {
         if (!request.expression) {
           return {
-            summary: 'eval requires an expression',
+            summary:
+              'eval requires the `expression` field (spelled exactly `expression`): the JavaScript to run in the page. No other field name is read.',
             files: [],
             error: 'missing expression',
           };
@@ -506,11 +443,19 @@ connection.close()
           `Evaluated expression in page`,
         );
 
+        // The result is what the expression was for; the whole page text on
+        // every eval spills the result to a file and hides it from the model
+        const pageText =
+          evaluation.value &&
+          (screen.text ?? '').length > EVAL_PAGE_TEXT_MAX_CHARS
+            ? `${(screen.text ?? '').slice(0, EVAL_PAGE_TEXT_MAX_CHARS)}\n… (page text clipped; read_text returns all of it)`
+            : screen.text;
+
         return {
           ...screen,
           text: [
             evaluation.value ? `result:\n${evaluation.value}` : '',
-            screen.text ? `page text:\n${screen.text}` : '',
+            pageText ? `page text:\n${pageText}` : '',
           ]
             .filter(Boolean)
             .join('\n\n'),
@@ -630,6 +575,124 @@ connection.close()
       return (execution.stdout ?? '').includes('Browser');
     } catch {
       return false;
+    }
+  }
+
+  // Chrome with its debugging port and the arx-crx extension, whatever state
+  // the desktop is in: a reused desktop, a Chrome that was closed, or one that
+  // hung (its process still up but CDP silent, which a relaunch alone does not
+  // fix because the new launch joins the hung process).
+  private async ensureBrowser(sandbox: Sandbox): Promise<void> {
+    // Two misses a few seconds apart: a busy Chrome can miss one check, and
+    // killing a live Chrome would drop its session cookies
+    const reachable =
+      (await this.isCdpReachable(sandbox)) ||
+      (await sandbox.wait(5_000).then(() => this.isCdpReachable(sandbox)));
+
+    if (!reachable) {
+      await sandbox.commands
+        .run(
+          'pgrep -x chrome >/dev/null && pkill -9 -x chrome; sleep 1; true',
+          {
+            timeoutMs: 15_000,
+          },
+        )
+        .catch(() => undefined);
+    }
+
+    // websocket-client is not in the desktop image, and the DOM text path
+    // needs it. Best effort: without it we fall back to the window title.
+    await sandbox.commands
+      .run(
+        'python3 -c "import websocket" 2>/dev/null || pip3 install --quiet websocket-client',
+        { timeoutMs: 120_000 },
+      )
+      .catch(() => undefined);
+
+    const extensionZipPath = this.options.chromeExtensionZipPath;
+    const extensionIds = extensionZipPath
+      ? []
+      : (this.options.chromeExtensionIds ?? []);
+
+    // The policy is only read when Chrome starts, so write it before the
+    // first launch. A desktop reused from an older build may already have
+    // Chrome running without it, so restart Chrome in that case.
+    await ensureChromeExtensionPolicy(sandbox, extensionIds).catch(
+      () => undefined,
+    );
+
+    let cdpUp = await this.isCdpReachable(sandbox);
+
+    if (cdpUp && extensionIds.length > 0) {
+      const extensionsReady = await waitForChromeExtensions(
+        sandbox,
+        extensionIds,
+        CHROME_CDP_PORT,
+        5_000,
+      );
+
+      if (!extensionsReady) {
+        await sandbox.commands
+          .run('pkill -x chrome || true', { timeoutMs: 10_000 })
+          .catch(() => undefined);
+        await sandbox.wait(1_000);
+        cdpUp = false;
+      }
+    }
+
+    const launchedChrome = !cdpUp;
+
+    if (launchedChrome) {
+      await sandbox.commands.run(launchChromeCommand(), {
+        timeoutMs: 10_000,
+      });
+    }
+
+    await this.waitForCdp(sandbox);
+
+    if (extensionZipPath) {
+      const unpackedReady = await sandbox.commands
+        .run(
+          `test -f ${UNPACKED_CHROME_EXTENSION_DIR}/manifest.json && echo ready`,
+          { timeoutMs: 10_000 },
+        )
+        .then((execution) => (execution.stdout ?? '').includes('ready'))
+        .catch(() => false);
+
+      if (!unpackedReady) {
+        await uploadChromeExtensionZip(sandbox, extensionZipPath).catch(
+          (error: unknown) =>
+            this.logger.warn(
+              `Could not upload Chrome extension zip: ${error instanceof Error ? error.message : String(error)}`,
+            ),
+        );
+      }
+
+      const loadedId = await loadUnpackedChromeExtension(
+        sandbox,
+        CHROME_CDP_PORT,
+      );
+
+      if (loadedId) {
+        await waitForChromeExtensions(sandbox, [loadedId], CHROME_CDP_PORT);
+      } else {
+        this.logger.warn(
+          'Could not load the unpacked Chrome extension over CDP',
+        );
+      }
+
+      if (launchedChrome) {
+        await sandbox.wait(4_000);
+      }
+    } else if (extensionIds.length > 0) {
+      await waitForChromeExtensions(sandbox, extensionIds, CHROME_CDP_PORT);
+
+      // On first install the extension opens its own bootstrap tabs a few
+      // seconds after its service worker appears. Let them settle so they
+      // do not steal focus from the page the agent is about to open.
+      if (launchedChrome) {
+        await sandbox.wait(4_000);
+      }
     }
   }
 

@@ -121,16 +121,16 @@ describe('readFitment*', () => {
     expect(readFitmentReason(otherFields)).toBe('plant head');
   });
 
-  it('should fall back to the snake_case spelling on older rows', () => {
+  it('should not read snake_case fitment keys', () => {
     const otherFields = {
       fitment_outcome: 'fail',
       fitment_score: 12,
       fitment_reason: 'no plant exposure',
     };
 
-    expect(readFitmentOutcome(otherFields)).toBe('fail');
-    expect(readFitmentScore(otherFields)).toBe(12);
-    expect(readFitmentReason(otherFields)).toBe('no plant exposure');
+    expect(readFitmentOutcome(otherFields)).toBeUndefined();
+    expect(readFitmentScore(otherFields)).toBeUndefined();
+    expect(readFitmentReason(otherFields)).toBeUndefined();
   });
 
   it('should return undefined when the row was never scored', () => {
@@ -141,7 +141,6 @@ describe('readFitment*', () => {
 
   it('should read a legacy 0..1 score as a percentage so it ranks with a new one', () => {
     expect(readFitmentScore({ fitmentScore: 0.71 })).toBe(71);
-    expect(readFitmentScore({ fitment_score: 0.12 })).toBe(12);
   });
 });
 

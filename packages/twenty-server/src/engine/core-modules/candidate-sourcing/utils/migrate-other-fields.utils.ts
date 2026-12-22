@@ -1,14 +1,9 @@
+import { toOtherFieldsKey } from 'twenty-shared/utils';
+
 export type MigrateOtherFieldsRecord = Record<
   string,
   string | number | boolean | object | null
 >;
-
-const toSnakeCaseKey = (fieldName: string): string =>
-  fieldName
-    .replace(/([A-Z])/g, '_$1')
-    .toLowerCase()
-    .replace(/^_/, '')
-    .replace(/__+/g, '_');
 
 const parseOtherFieldValue = (
   value: unknown,
@@ -109,7 +104,7 @@ export const buildOtherFieldsFromLegacyRows = (
       continue;
     }
 
-    otherFields[toSnakeCaseKey(row.fieldName)] = parseOtherFieldValue(row.value);
+    otherFields[toOtherFieldsKey(row.fieldName)] = parseOtherFieldValue(row.value);
   }
 
   return otherFields;
@@ -123,7 +118,7 @@ export const mergeOtherFieldsForMigration = (
   const merged: MigrateOtherFieldsRecord = { ...base };
 
   for (const [rawKey, rawValue] of Object.entries(patch)) {
-    const key = toSnakeCaseKey(rawKey);
+    const key = toOtherFieldsKey(rawKey);
 
     if (rawValue === null || rawValue === undefined || rawValue === '') {
       delete merged[key];

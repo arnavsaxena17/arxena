@@ -5,7 +5,10 @@ import { toSnakeCaseKey } from 'twenty-shared/utils';
 import { tokenPairState } from '@/auth/states/tokenPairState';
 import { type OutreachRecordTableColumn } from '@/outreach-home/components/record-table/OutreachRecordTable';
 import { type OutreachPersonRow } from '@/outreach-home/types/outreach-home.types';
-import { readRawJsonCell } from '@/outreach-home/utils/outreach-table-layout.util';
+import {
+  readRawJsonCell,
+  resolveRawJsonStorageKey,
+} from '@/outreach-home/utils/outreach-table-layout.util';
 import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
 import { useAtomState } from '@/ui/utilities/state/jotai/hooks/useAtomState';
 import { REACT_APP_SERVER_BASE_URL } from '~/config';
@@ -50,13 +53,14 @@ const isEditableColumnId = (columnId: string): boolean => {
     return false;
   }
 
-  // Snake_case enrichment keys write as-is; the sample LinkedIn AI column is
-  // camelCase and is editable so drafts can be cleared or tweaked by hand.
+  // Judge and people-found verdicts are recomputed by the pipeline, so a hand
+  // edit would be overwritten or contradict the score next to it
   const key = columnId.slice(OTHER_FIELDS_PREFIX.length);
 
   return (
     key.length > 0 &&
-    (toSnakeCaseKey(key) === key || key === SAMPLE_LINKEDIN_MESSAGE_KEY)
+    (key === SAMPLE_LINKEDIN_MESSAGE_KEY ||
+      !/^(fitment|peopleFound)/.test(key))
   );
 };
 
@@ -106,7 +110,9 @@ const patchEphemeralPerson = (
     case 'linkedin':
       return { ...person, linkedinUrl: value };
     default: {
-      const key = columnId.slice(OTHER_FIELDS_PREFIX.length);
+      const key =
+        resolveRawJsonStorageKey(person, columnId) ??
+        columnId.slice(OTHER_FIELDS_PREFIX.length);
       const existing =
         typeof person.otherFields === 'string'
           ? (JSON.parse(person.otherFields) as Record<string, unknown>)
@@ -216,12 +222,15 @@ export const useOutreachPersonCellEdit = ({
 
         const headers = { Authorization: `Bearer ${accessToken}` };
         const isOtherField = columnId.startsWith(OTHER_FIELDS_PREFIX);
-        const key = columnId.slice(OTHER_FIELDS_PREFIX.length);
+        // A folded column may sit under another spelling on this row
+        const key =
+          resolveRawJsonStorageKey(person, columnId) ??
+          columnId.slice(OTHER_FIELDS_PREFIX.length);
 
-        // AI sample-message column is camelCase; candidate-sourcing
-        // update-candidate-field-value snake_cases keys, so write via the
-        // tab path that preserves camelCase.
-        if (isOtherField && key === SAMPLE_LINKEDIN_MESSAGE_KEY) {
+        // update-candidate-field-value snake_cases keys, so a camelCase key
+        // (AI columns, the sample message) goes through the tab path that
+        // keeps it, or the edit would land beside the value it replaces.
+        if (isOtherField && toSnakeCaseKey(key) !== key) {
           if (!projectId) {
             throw new Error('Open an Outreach project first');
           }
@@ -232,7 +241,10 @@ export const useOutreachPersonCellEdit = ({
               projectId,
               tab: 'people',
               rowId: person.candidateId,
-              values: buildSampleMessagePatchValues(person, value),
+              values:
+                key === SAMPLE_LINKEDIN_MESSAGE_KEY
+                  ? buildSampleMessagePatchValues(person, value)
+                  : { [key]: coerceLikePreviousValue(person, key, value) },
             },
             { headers },
           );

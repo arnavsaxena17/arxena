@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 
+import { chatSimulationHeaders } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+
 const TIMEOUT_MS = 90_000; // 90s — query-generation pipeline can take ~30–40s across 4 LLM agents
 
 type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -122,6 +124,7 @@ export async function callRestAPIGet(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiToken}`,
         [MCP_REQUEST_SOURCE_HEADER]: MCP_REQUEST_SOURCE_VALUE,
+        ...chatSimulationHeaders(),
       },
       signal: controller.signal,
     });
@@ -188,6 +191,7 @@ export async function callRestAPI(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiToken}`,
         [MCP_REQUEST_SOURCE_HEADER]: MCP_REQUEST_SOURCE_VALUE,
+        ...chatSimulationHeaders(),
       },
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -252,6 +256,7 @@ export async function callRestAPIPatch(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiToken}`,
         [MCP_REQUEST_SOURCE_HEADER]: MCP_REQUEST_SOURCE_VALUE,
+        ...chatSimulationHeaders(),
       },
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -312,6 +317,7 @@ export async function callRestAPIDelete(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiToken}`,
         [MCP_REQUEST_SOURCE_HEADER]: MCP_REQUEST_SOURCE_VALUE,
+        ...chatSimulationHeaders(),
       },
       signal: controller.signal,
     });

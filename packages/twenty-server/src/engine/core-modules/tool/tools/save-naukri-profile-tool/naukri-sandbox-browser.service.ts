@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { ComputerService } from 'src/engine/core-modules/computer/computer.service';
+import { type ResdexSearch } from 'src/engine/core-modules/sourcing/sources/utils/resdex-search.util';
 import { UNPACKED_CHROME_EXTENSION_DIR } from 'src/engine/core-modules/computer/drivers/utils/load-unpacked-chrome-extension.util';
 import { NAUKRI_SANDBOX_BROWSER_SCRIPT } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-sandbox-browser.script';
 
@@ -40,6 +41,9 @@ export type NaukriResdexPageFailure = {
   error: string;
   detail?: string;
   url?: string;
+  // run_resdex_search: the suggestions Naukri offered for a value it refused
+  offered?: string[];
+  steps?: string[];
 };
 
 export type NaukriHiringPage = {
@@ -53,6 +57,18 @@ export type NaukriHiringPage = {
   rows: Record<string, string>[];
 };
 
+export type NaukriResdexSearchResult = {
+  ok: true;
+  url: string;
+  sid: string;
+  sidGroupId: string;
+  totalResumes: number | null;
+  // What the form read back before Search was pressed
+  form: Record<string, string | null>;
+  steps: string[];
+};
+
+const RESDEX_SEARCH_FORM_URL = 'https://resdex.naukri.com/v3';
 const SCRIPT_DIRECTORY = '/tmp/arx-naukri';
 const DOWNLOAD_DIRECTORY = `${SCRIPT_DIRECTORY}/downloads`;
 const SCRIPT_PATH = `${SCRIPT_DIRECTORY}/naukri_cdp.py`;
@@ -73,11 +89,30 @@ export class NaukriSandboxBrowserService {
       portal,
       size,
       tabUrlContains,
-    }: { portal: NaukriPortal; size: number; tabUrlContains?: string },
+      allowOnlySearch,
+      openUrl,
+      reload,
+    }: {
+      portal: NaukriPortal;
+      size: number;
+      tabUrlContains?: string;
+      allowOnlySearch?: boolean;
+      // Opened when no tab matches
+      openUrl?: string;
+      reload?: boolean;
+    },
     sessionId: string | undefined,
   ): Promise<NaukriPageSizeResult> {
     return this.runScript<NaukriPageSizeResult>(
-      { mode: 'set_page_size', portal, size, tabUrlContains },
+      {
+        mode: 'set_page_size',
+        portal,
+        size,
+        tabUrlContains,
+        allowOnlySearch,
+        openUrl,
+        reload,
+      },
       sessionId,
     );
   }
@@ -87,7 +122,13 @@ export class NaukriSandboxBrowserService {
       pageNo,
       size,
       tabUrlContains,
-    }: { pageNo: number; size: number; tabUrlContains?: string },
+      allowOnlySearch,
+    }: {
+      pageNo: number;
+      size: number;
+      tabUrlContains?: string;
+      allowOnlySearch?: boolean;
+    },
     sessionId: string | undefined,
   ): Promise<NaukriResdexPage | NaukriResdexPageFailure> {
     const outPath = `${SCRIPT_DIRECTORY}/resdex-page-${pageNo}-${Date.now()}.json`;
@@ -106,6 +147,7 @@ export class NaukriSandboxBrowserService {
         pageNo,
         size,
         tabUrlContains,
+        allowOnlySearch,
         outPath,
       },
       sessionId,
@@ -152,6 +194,23 @@ export class NaukriSandboxBrowserService {
     };
   }
 
+  // Fills the Resdex advanced form from a typed search and presses Search.
+  // Reads no rows: the caller pages the new search like any open one.
+  async runResdexSearch(
+    search: ResdexSearch,
+    sessionId: string | undefined,
+  ): Promise<NaukriResdexSearchResult | NaukriResdexPageFailure> {
+    return this.runScript<NaukriResdexSearchResult>(
+      {
+        mode: 'run_resdex_search',
+        portal: 'resdex',
+        openUrl: RESDEX_SEARCH_FORM_URL,
+        search,
+      },
+      sessionId,
+    );
+  }
+
   // One applies page as the Excel Naukri exports it: the only place the
   // applicants' email and phone appear
   async downloadHiringPage(
@@ -169,6 +228,66 @@ export class NaukriSandboxBrowserService {
         tabUrlContains,
         outPath,
         downloadDir: DOWNLOAD_DIRECTORY,
+      },
+      sessionId,
+    );
+
+    if (!summary.ok) {
+      return summary;
+    }
+
+    const file = await this.computerService.execute(
+      { action: 'read_file', path: outPath },
+      { sessionId },
+    );
+
+    if (file.error !== undefined || file.text === undefined) {
+      return {
+        ok: false,
+        error: 'READ_FAILED',
+        detail: file.error ?? 'empty file',
+      };
+    }
+
+    let rows: Record<string, string>[];
+
+    try {
+      const parsed = JSON.parse(file.text) as unknown;
+
+      rows = Array.isArray(parsed) ? (parsed as Record<string, string>[]) : [];
+    } catch {
+      return { ok: false, error: 'BAD_EXCEL_JSON' };
+    }
+
+    await this.computerService
+      .execute({ action: 'exec', command: `rm -f '${outPath}'` }, { sessionId })
+      .catch(() => undefined);
+
+    return { ...summary, otherTabs: summary.otherTabs ?? [], rows };
+  }
+
+  // A folder of the applies list with no Excel export (Others): its rows,
+  // Excel-shaped, from the list the page loads
+  async captureHiringInbox(
+    {
+      pageNo,
+      folder,
+      tabUrlContains,
+    }: { pageNo: number; folder: string; tabUrlContains?: string },
+    sessionId: string | undefined,
+  ): Promise<NaukriHiringPage | NaukriResdexPageFailure> {
+    const outPath = `${SCRIPT_DIRECTORY}/hiring-inbox-${pageNo}-${Date.now()}.json`;
+    const summary = await this.runScript<
+      Omit<NaukriHiringPage, 'rows'> | NaukriResdexPageFailure
+    >(
+      {
+        mode: 'capture_hiring_inbox',
+        portal: 'hiring',
+        pageNo,
+        folder,
+        size: 160,
+        tabUrlContains,
+        outPath,
       },
       sessionId,
     );

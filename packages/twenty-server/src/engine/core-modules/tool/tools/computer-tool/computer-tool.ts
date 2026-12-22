@@ -40,6 +40,24 @@ export type ComputerToolOutput = {
   }>;
 };
 
+// Some models garble the key after `loadingMessage` into `expressionM`,
+// `commandM` and so on. Read such a key as the field it was meant to be, so
+// the call runs instead of failing the same way again and again.
+const withGarbledKeysRepaired = (parameters: ToolInput): ToolInput => {
+  const repaired: Record<string, unknown> = { ...parameters };
+
+  for (const [key, value] of Object.entries(parameters)) {
+    const intended = key.replace(/M$/, '');
+
+    if (intended !== key && repaired[intended] === undefined) {
+      repaired[intended] = value;
+      delete repaired[key];
+    }
+  }
+
+  return repaired as ToolInput;
+};
+
 @Injectable()
 export class ComputerTool implements Tool {
   private readonly logger = new Logger(ComputerTool.name);
@@ -62,7 +80,7 @@ export class ComputerTool implements Tool {
     parameters: ToolInput,
     context: ToolExecutionContext,
   ): Promise<ToolOutput<ComputerToolOutput>> {
-    const input = parameters as ComputerToolInput;
+    const input = withGarbledKeysRepaired(parameters) as ComputerToolInput;
     const executionId = v4();
 
     try {

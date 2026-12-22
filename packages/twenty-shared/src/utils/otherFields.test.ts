@@ -25,6 +25,26 @@ describe('otherFields utils', () => {
     expect(result).toEqual({ inferred_salary: '15L' });
   });
 
+  it('buildOtherFieldsFromUnmapped keeps fitment keys camelCase', () => {
+    const result = buildOtherFieldsFromUnmapped([
+      { key: 'fitmentScore', value: 82 },
+      { key: 'fitment_outcome', value: 'pass' },
+      { key: 'inferredSalary', value: '15L' },
+    ]);
+
+    expect(result).toEqual({
+      fitmentScore: 82,
+      fitmentOutcome: 'pass',
+      inferred_salary: '15L',
+    });
+  });
+
+  it('mergeOtherFields writes fitment keys camelCase', () => {
+    expect(
+      mergeOtherFields({ fitmentScore: 100 }, { fitment_score: 33 }),
+    ).toEqual({ fitmentScore: 33 });
+  });
+
   it('questionTextToKey slugifies question text', () => {
     expect(questionTextToKey('What is your current and expected CTC?')).toBe(
       'what_is_your_current_and_expected_ctc',

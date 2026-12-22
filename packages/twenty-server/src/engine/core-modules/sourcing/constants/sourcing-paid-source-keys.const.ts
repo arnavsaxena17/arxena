@@ -27,4 +27,6 @@ export const SOURCING_MAX_ROWS_PER_QUERY: Readonly<Record<string, number>> = {
   harvest: 1000,
   'bright-data': 1100,
   serp: 100,
+  // Free to read, but every new person is judged
+  naukri: 2000,
 };

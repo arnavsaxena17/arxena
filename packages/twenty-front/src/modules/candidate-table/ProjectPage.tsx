@@ -23,6 +23,7 @@ import {
   selectedConversationStatusState,
   tableStateAtom,
 } from '@/candidate-table/states/states';
+import { OUTREACH_PROJECT_ID_QUERY_PARAM } from '@/outreach-home/constants/outreach-command.constants';
 import { useAtomState } from '@/ui/utilities/state/jotai/hooks/useAtomState';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
@@ -64,6 +65,7 @@ import {
   useState,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { AppPath } from 'twenty-shared/types';
 import { themeCssVariables, useTheme } from 'twenty-ui/theme-constants';
 
 import { BulkMessageModal } from '@/ui/layout/modal/components/BulkMessageModal';
@@ -824,6 +826,13 @@ export const ProjectPage: React.FC = () => {
           navigateToNextRecord={navigateToNextJob}
           hasClosePageButton={true}
           onClosePage={navigateToJobsList}
+          // This page lists saved candidates only; everyone a search read,
+          // passed or not, is on the outreach page
+          onShowSourcedPeople={() =>
+            navigate(
+              `/${AppPath.OutreachHome}?${OUTREACH_PROJECT_ID_QUERY_PARAM}=${projectId}`,
+            )
+          }
           onAddJob={openAddJobModal}
           isExtensionInstalled={isExtensionInstalled}
           isExtensionChecking={isExtensionChecking}
@@ -909,11 +918,7 @@ export const ProjectPage: React.FC = () => {
 
               <div
                 style={{
-                  position: 'fixed',
-                  bottom: 0,
-                  left: 0,
-                  width: '100%',
-                  zIndex: 1000,
+                  flexShrink: 0,
                   backgroundColor: themeCssVariables.background.primary,
                 }}
               >

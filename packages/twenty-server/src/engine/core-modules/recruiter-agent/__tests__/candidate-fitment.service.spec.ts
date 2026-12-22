@@ -124,7 +124,6 @@ describe('CandidateFitmentService.rescoreCandidate', () => {
       fitmentOutcome: 'pass',
       fitmentScore: 100,
       fitmentStage: 'conversation',
-      fitmentBasis: 'screening',
     });
   });
 

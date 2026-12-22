@@ -115,15 +115,15 @@ describe('table view cell text and matching', () => {
     expect(readCellText(candidate, 'stopChat')).toBe('Yes');
   });
 
-  it('should read a snake_cased otherFields key, as enrollment writes it', () => {
+  it('should read the camelCase fitment keys enrollment writes', () => {
     const enrolled: OutreachTabRow = {
       id: 'c2',
       source: 'crm',
       name: 'Rahul',
       otherFields: {
-        fitment_outcome: 'pass',
-        fitment_score: 82,
-        fitment_reason: 'Kiln operations',
+        fitmentOutcome: 'pass',
+        fitmentScore: 82,
+        fitmentReason: 'Kiln operations',
       },
     };
 
@@ -134,15 +134,15 @@ describe('table view cell text and matching', () => {
     );
   });
 
-  it('should prefer the camelCase key when both spellings exist', () => {
-    const both: OutreachTabRow = {
+  it('should not read a snake_case fitment key', () => {
+    const stale: OutreachTabRow = {
       id: 'c3',
       source: 'crm',
       name: 'Rahul',
-      otherFields: { fitmentScore: 90, fitment_score: 12 },
+      otherFields: { fitment_score: 12 },
     };
 
-    expect(readCellText(both, 'otherFields.fitmentScore')).toBe('90');
+    expect(readCellText(stale, 'otherFields.fitmentScore')).toBe('');
   });
 
   it('should leave the pipeline columns empty on an ephemeral row', () => {

@@ -28,6 +28,8 @@ export type FilterFieldSpec = {
   // a model that cannot answer them (decisions models answer only boolean/enum) is still
   // a valid engine for the filter.
   optional?: boolean;
+  // Text fields only: the longest answer the model may give. Default 20.
+  maxWords?: number;
 };
 
 export type FilterSubject = 'person' | 'company' | 'record';

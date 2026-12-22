@@ -17,6 +17,18 @@ export const runInChatSimulation = <T>(
     callback,
   );
 
+// A tool that answers over the server's own REST API leaves this process, so
+// the flag travels with the request. Without it a lab turn sends for real.
+export const CHAT_SIMULATION_HEADER = 'x-chat-simulation';
+
+export const chatSimulationHeaders = (): Record<string, string> => {
+  const context = storage.getStore();
+
+  return context?.active === true
+    ? { [CHAT_SIMULATION_HEADER]: context.phone ?? 'on' }
+    : {};
+};
+
 export const isChatSimulationContextActive = (): boolean =>
   storage.getStore()?.active === true;
 

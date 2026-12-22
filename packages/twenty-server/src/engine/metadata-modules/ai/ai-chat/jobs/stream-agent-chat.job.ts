@@ -185,6 +185,7 @@ export class StreamAgentChatJob {
             lastStreamError: {
               ...streamError,
               failedAt: new Date().toISOString(),
+              streamId: data.streamId,
             },
           },
         )
@@ -787,7 +788,10 @@ export class StreamAgentChatJob {
 
     // A TIME wait needs no answer, so its resume is scheduled here, while the
     // thread still holds the claim the resume will look for
-    if (isDefined(pendingToolCallPart) && isDefined(pendingToolCallPart.resumeAt)) {
+    if (
+      isDefined(pendingToolCallPart) &&
+      isDefined(pendingToolCallPart.resumeAt)
+    ) {
       await this.agentChatStreamingService
         .scheduleWaitResume({
           threadId,

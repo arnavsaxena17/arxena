@@ -104,8 +104,20 @@ export const mergeSourcingPoolFields = (
   incoming: Record<string, unknown>,
 ): Record<string, unknown> => {
   const fields: Record<string, unknown> = {};
+  const rejectedBy = (
+    previous[SOURCING_REJECTED_BY_KEY] as SourcingRejection | undefined
+  )?.by;
+  // The judge may take back its own no; a person's no stands
+  const isTakenBack =
+    rejectedBy === 'judge' && incoming.fitmentOutcome === 'pass';
+
+  if (isTakenBack) {
+    fields[SOURCING_STAGE_KEY] = undefined;
+    fields[SOURCING_REJECTED_BY_KEY] = undefined;
+  }
+
   const stage = mergeSourcingStage(
-    previous[SOURCING_STAGE_KEY],
+    isTakenBack ? undefined : previous[SOURCING_STAGE_KEY],
     incoming[SOURCING_STAGE_KEY],
   );
   const provenance = mergeSourcingProvenance(

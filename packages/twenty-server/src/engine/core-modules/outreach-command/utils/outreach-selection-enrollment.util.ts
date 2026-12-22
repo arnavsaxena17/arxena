@@ -74,12 +74,10 @@ const fitmentFields = (
   }),
 });
 
-// The judge writes camelCase keys; older rows carry the snake_case spelling.
-// Both are read so a row scored before the rename still enrolls with its score.
 export const readFitmentOutcome = (
   otherFields: Record<string, unknown>,
 ): string | undefined => {
-  const value = otherFields.fitmentOutcome ?? otherFields.fitment_outcome;
+  const value = otherFields.fitmentOutcome;
 
   return isNonEmptyString(value) ? value : undefined;
 };
@@ -87,7 +85,7 @@ export const readFitmentOutcome = (
 export const readFitmentScore = (
   otherFields: Record<string, unknown>,
 ): number | string | undefined => {
-  const value = otherFields.fitmentScore ?? otherFields.fitment_score;
+  const value = otherFields.fitmentScore;
 
   if (typeof value !== 'number' && !isNonEmptyString(value)) {
     return undefined;
@@ -101,7 +99,7 @@ export const readFitmentScore = (
 export const readFitmentReason = (
   otherFields: Record<string, unknown>,
 ): string | undefined => {
-  const value = otherFields.fitmentReason ?? otherFields.fitment_reason;
+  const value = otherFields.fitmentReason;
 
   return isNonEmptyString(value) ? value : undefined;
 };

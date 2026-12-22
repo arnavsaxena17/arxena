@@ -70,6 +70,8 @@ export type OutreachRecordTableColumn<TRow> = {
   sortValue?: (row: TRow) => string | number | null | undefined;
   // number: sorted numerically and filtered with comparison operators
   valueType?: 'text' | 'number';
+  // Off until the user adds it from Hidden fields
+  isHiddenByDefault?: boolean;
 };
 
 type SortState = { columnId: string; direction: 'asc' | 'desc' } | null;

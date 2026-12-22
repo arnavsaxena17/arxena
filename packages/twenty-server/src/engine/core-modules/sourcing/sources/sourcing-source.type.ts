@@ -1,5 +1,6 @@
 import { type OutreachEntity } from 'src/engine/core-modules/outreach-command/rows/outreach-rows.types';
 import { type NormalizedToolOutput } from 'src/engine/core-modules/outreach-command/rows/utils/outreach-rows-normalizers.util';
+import { type ResdexSearch } from 'src/engine/core-modules/sourcing/sources/utils/resdex-search.util';
 
 // What the agent asks one database for. The agent writes the query in the
 // database's own terms: keywords for a boolean keyword search, filters for a
@@ -9,6 +10,11 @@ export type SourcingSourceQuery = {
   filters?: Record<string, unknown>;
   url?: string;
   text?: string;
+  // naukri hiring: the applies folder, apply_inbox (default) or others
+  folder?: string;
+  // naukri resdex: the search form to fill and run before reading; absent,
+  // the search open in the browser is read
+  resdex?: ResdexSearch;
 };
 
 export type SourcingSourcePageRequest = {
@@ -42,6 +48,9 @@ export type SourcingSourcePage = {
   // How much the rows show: a full profile (a Naukri Hiring Excel row) is
   // judged at the profile stage, where unknown fails. Default snapshot.
   stage?: 'snapshot' | 'profile';
+  // A free list the recruiter owns (a job's applicants): read every page,
+  // whatever the judge says or the target, so every applicant is on the tab
+  readAll?: boolean;
 };
 
 // One database. Sources only fetch and normalise; dedupe, judging, the tab
@@ -49,6 +58,9 @@ export type SourcingSourcePage = {
 export type SourcingSource = {
   // The SOURCING_SOURCES key, so the brief's source pick and the budget apply
   key: string;
+  // The query is whatever search is open in the recruiter's browser, so the
+  // request alone does not identify it and cannot be matched to an earlier run
+  readsOpenPage?: boolean;
   fetchPage(request: SourcingSourcePageRequest): Promise<SourcingSourcePage>;
 };
 

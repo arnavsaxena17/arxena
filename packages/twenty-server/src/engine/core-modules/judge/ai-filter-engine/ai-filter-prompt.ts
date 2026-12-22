@@ -82,7 +82,7 @@ export const describeField = (
       : '';
   const kind =
     field.type === 'text'
-      ? 'short text, max 20 words'
+      ? `short text, max ${field.maxWords ?? 20} words`
       : field.type === 'integer'
         ? 'whole number, null when unknown'
         : field.type === 'number'
@@ -91,3 +91,12 @@ export const describeField = (
 
   return `- ${field.name}: ${kind}${options}${field.description ? `. ${field.description}` : ''}`;
 };
+
+// The whole system message one batch call sends, shared by the engine and the
+// "Judge selected" preview so the preview shows exactly what is sent
+export const buildFilterSystemPrompt = (spec: FilterSpec): string =>
+  [
+    buildInstructions(spec),
+    `Answer every record below with these fields:\n${spec.fields.map((field) => describeField(field, spec.allowUnknown === true)).join('\n')}`,
+    'Return one result per record and echo its id exactly.',
+  ].join('\n\n');

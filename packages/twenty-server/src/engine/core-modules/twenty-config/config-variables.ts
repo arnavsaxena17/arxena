@@ -865,6 +865,15 @@ export class ConfigVariables {
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.COMPUTER_CONFIG,
     description:
+      'Public URL of this server for the extension in the cloud desktop sandbox (e.g. a tunnel to a local server). The sandbox cannot reach localhost, so without it a local SERVER_URL leaves the extension unconnected (default: SERVER_URL)',
+    type: ConfigVariableType.STRING,
+  })
+  @IsOptional()
+  COMPUTER_SANDBOX_SERVER_URL?: string;
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.COMPUTER_CONFIG,
+    description:
       'E2B template used for the desktop sandbox. The arxena-desktop template includes the Arxena Chrome extension and the Naukri Launcher (default: arxena-desktop)',
     type: ConfigVariableType.STRING,
   })

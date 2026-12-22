@@ -1,3 +1,5 @@
+import { chatSimulationHeaders } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+
 const TIMEOUT_MS = 30_000;
 
 export async function executeGraphQL<T>(
@@ -14,6 +16,7 @@ export async function executeGraphQL<T>(
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiToken}`,
+        ...chatSimulationHeaders(),
       },
       body: JSON.stringify({ query, variables }),
       signal: controller.signal,

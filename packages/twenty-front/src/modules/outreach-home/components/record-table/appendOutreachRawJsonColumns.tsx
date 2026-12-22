@@ -9,6 +9,8 @@ import { type OutreachRecordTableColumn } from '@/outreach-home/components/recor
 import {
   collectRawJsonColumnIds,
   humanizeJsonKey,
+  isDefaultHiddenRawJsonColumnId,
+  PINNED_AFTER_STATUS_COLUMN_IDS,
   type OutreachTableColumnLayout,
   readRawJsonCell,
   readRawJsonValue,
@@ -128,6 +130,13 @@ const PEOPLE_FOUND_TAG_COLORS: Record<string, TagColor> = {
   'Lookup failed': 'red',
 };
 
+// As text, a score of 88 would sort above 100
+const NUMERIC_COLUMN_IDS = new Set([
+  'otherFields.fitmentScore',
+  'otherFields.inferredSalary',
+  'otherFields.inferredYearsExperience',
+]);
+
 export const appendOutreachRawJsonColumns = <TRow extends object>(
   columns: OutreachRecordTableColumn<TRow>[],
   rows: TRow[],
@@ -162,7 +171,8 @@ export const appendOutreachRawJsonColumns = <TRow extends object>(
 
       const isNumeric =
         columnId.startsWith('otherFields.') &&
-        ['number', 'integer'].includes(readAiColumnType(rows, key) ?? '');
+        (['number', 'integer'].includes(readAiColumnType(rows, key) ?? '') ||
+          NUMERIC_COLUMN_IDS.has(columnId));
       const readNumber = (row: TRow): number | null => {
         const raw = readRawJsonValue(row, columnId);
 
@@ -173,6 +183,7 @@ export const appendOutreachRawJsonColumns = <TRow extends object>(
         id: columnId,
         label: needsBag ? `${humanizeJsonKey(bag)} · ${label}` : label,
         width: 160,
+        isHiddenByDefault: isDefaultHiddenRawJsonColumnId(columnId),
         valueType: isNumeric ? ('number' as const) : ('text' as const),
         sortValue: isNumeric
           ? (row: TRow) => readNumber(row)
@@ -203,9 +214,7 @@ export const appendOutreachRawJsonColumns = <TRow extends object>(
       };
     });
 
-  // the People found columns sit right after Status, not behind every
-  // other field the row carries
-  const pinned = ['otherFields.peopleFound', 'otherFields.peopleFoundCount']
+  const pinned = PINNED_AFTER_STATUS_COLUMN_IDS
     .map((id) => jsonColumns.find((column) => column.id === id))
     .filter((column) => column !== undefined);
   const rest = jsonColumns.filter((column) => !pinned.includes(column));

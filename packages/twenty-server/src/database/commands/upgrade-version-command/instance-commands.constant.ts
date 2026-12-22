@@ -151,6 +151,7 @@ import { ScopeWhatsappPhoneBindingPerWorkspaceFastInstanceCommand } from 'src/da
 import { AddUseSystemMetaAccountToWorkspaceFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1797234480000-add-use-system-meta-account-to-workspace';
 import { CreateCredentialVaultTablesFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1797405146162-create-credential-vault-tables';
 import { CreateWhatsappLeadCoreTablesFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1797500000000-create-whatsapp-lead-core-tables';
+import { CreateOtherFieldKeyCoreTableFastInstanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-instance-command-fast-1797600000000-create-other-field-key-core-table';
 
 export const INSTANCE_COMMANDS = [
   AddViewFieldGroupIdIndexOnViewFieldFastInstanceCommand,
@@ -304,4 +305,5 @@ export const INSTANCE_COMMANDS = [
   AddUseSystemMetaAccountToWorkspaceFastInstanceCommand,
   CreateCredentialVaultTablesFastInstanceCommand,
   CreateWhatsappLeadCoreTablesFastInstanceCommand,
+  CreateOtherFieldKeyCoreTableFastInstanceCommand,
 ];

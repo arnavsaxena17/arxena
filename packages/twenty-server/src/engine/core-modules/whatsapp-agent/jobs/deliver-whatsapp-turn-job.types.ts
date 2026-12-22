@@ -11,6 +11,8 @@ export type DeliverWhatsappTurnJobData = {
   // ISO time after which the job stops waiting and gives up
   deadline: string;
   replyToMessageId: string | null;
+  // The stream of the turn being waited for; a different one means it ended
+  turnStreamId?: string | null;
   routedBy: AgentMessageRoute;
   // Simulator mode: the lab is the transport, so the reply is captured and
   // sent to the lab phone rather than a bound userWorkspace number.

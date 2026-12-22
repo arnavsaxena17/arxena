@@ -10,7 +10,7 @@ import {
   isOutreachConversationStage,
   OUTREACH_CONVERSATION_STAGE_LABELS,
 } from 'twenty-shared/arx';
-import { mergeOtherFields, toSnakeCaseKey } from 'twenty-shared/utils';
+import { mergeOtherFields, toOtherFieldsKey } from 'twenty-shared/utils';
 // import { Change } from './states/tableStateAtom';
 
 export const updateUnreadMessagesStatus = async (
@@ -692,7 +692,7 @@ const updateTableState = (
         updatedRow.otherFields = mergeOtherFields(
           updatedRow.otherFields || {},
           {
-            [toSnakeCaseKey(prop)]: newValue,
+            [toOtherFieldsKey(prop)]: newValue,
           },
         );
         updatedRawData[index] = updatedRow;

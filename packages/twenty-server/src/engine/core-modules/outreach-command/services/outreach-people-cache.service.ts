@@ -13,6 +13,9 @@ import { type OutreachCachePersonRow } from 'src/engine/core-modules/outreach-co
 import { compactPeople } from 'src/engine/core-modules/outreach-command/utils/merge-people.util';
 
 const MAX_PEOPLE_PER_PROJECT = OUTREACH_TAB_MAX_ROWS;
+const UPDATE_LOCK_TTL_MS = 30_000;
+const UPDATE_LOCK_RETRY_MS = 200;
+const UPDATE_LOCK_ATTEMPTS = 150;
 
 // The row shape is the wire shape: the realtime payload names the same type so
 // a client can apply a written row without importing server code.
@@ -140,6 +143,53 @@ export class OutreachPeopleCacheService {
       'people',
       writtenRows.length > 0 ? writtenRows : undefined,
     );
+  }
+
+  // Read, change and write the tab under a per-project lock, so two writers
+  // that each read the whole list (parallel judge chunks) cannot undo each
+  // other. A lock that never frees must not lose the write, so it goes ahead
+  // once the wait is over.
+  async update(
+    workspaceId: string,
+    projectId: string,
+    change: (people: OutreachEphemeralPerson[]) => {
+      people: OutreachEphemeralPerson[];
+      writtenRows?: OutreachEphemeralPerson[];
+    },
+  ): Promise<OutreachEphemeralPerson[]> {
+    const lockKey = `${this.cacheKey(workspaceId, projectId)}:lock`;
+    let locked = false;
+
+    for (
+      let attempt = 0;
+      attempt < UPDATE_LOCK_ATTEMPTS && !locked;
+      attempt++
+    ) {
+      locked = await this.cache
+        .acquireLock(lockKey, UPDATE_LOCK_TTL_MS)
+        .catch(() => true);
+
+      if (!locked) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, UPDATE_LOCK_RETRY_MS),
+        );
+      }
+    }
+
+    try {
+      const current = (await this.get(workspaceId, projectId))?.people ?? [];
+      const { people, writtenRows } = change(current);
+
+      await this.set(workspaceId, projectId, people, {
+        ...(writtenRows !== undefined && { writtenRows }),
+      });
+
+      return people;
+    } finally {
+      if (locked) {
+        await this.cache.releaseLock(lockKey).catch(() => undefined);
+      }
+    }
   }
 
   async delete(workspaceId: string, projectId: string): Promise<void> {

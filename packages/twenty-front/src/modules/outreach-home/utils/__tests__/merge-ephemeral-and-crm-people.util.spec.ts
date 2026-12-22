@@ -54,4 +54,31 @@ describe('mergeEphemeralAndCrmPeople', () => {
     expect(merged[0]?.stage).toBe('CONNECTION_ACCEPTED');
     expect(merged[0]?.candidateId).toBe('cand-1');
   });
+
+  it('should show a saved Naukri person once, with the current score', () => {
+    const sourced = person({
+      id: 'tab-1',
+      name: 'Asha Rao',
+      title: 'Plant Head',
+      companyName: 'Tile Works',
+      otherFields: { uniqueStringKey: 'asharao', fitmentScore: 91 },
+    });
+    const crm = person({
+      id: 'person-1',
+      candidateId: 'cand-1',
+      name: 'Asha Rao',
+      uniqueStringKey: 'asharao',
+      otherFields: { fitmentScore: 100, email_address: 'a@example.com' },
+    });
+    const other = person({ id: 'tab-2', name: 'Asha Rao' });
+    const merged = mergeEphemeralAndCrmPeople([sourced, other], [crm]);
+
+    expect(merged).toHaveLength(2);
+    expect(merged[0]).toMatchObject({
+      candidateId: 'cand-1',
+      title: 'Plant Head',
+      companyName: 'Tile Works',
+      otherFields: { fitmentScore: 91, email_address: 'a@example.com' },
+    });
+  });
 });

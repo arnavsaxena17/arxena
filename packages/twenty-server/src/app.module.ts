@@ -46,6 +46,8 @@ const MIGRATED_REST_METHODS = [
   RequestMethod.GET,
 ];
 
+import { chatSimulationMiddleware } from 'src/engine/core-modules/whatsapp-agent/chat-simulation.middleware';
+
 @Module({
   imports: [
     SentryModule.forRoot(),
@@ -112,6 +114,10 @@ export class AppModule {
   }
 
   configure(consumer: MiddlewareConsumer) {
+    consumer
+      .apply(chatSimulationMiddleware)
+      .forRoutes({ path: '*path', method: RequestMethod.ALL });
+
     consumer
       .apply(
         GraphQLHydrateRequestFromTokenMiddleware,

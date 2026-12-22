@@ -1,7 +1,7 @@
 import { IconDownload } from 'twenty-ui/icon';
 import { Button } from 'twenty-ui/input';
 import { type IconComponent } from 'twenty-ui/icon';
-import { IconAlertCircle, IconHierarchy2 } from 'twenty-ui/icon';
+import { IconAlertCircle, IconHierarchy2, IconUsers } from 'twenty-ui/icon';
 import { styled } from '@linaria/react';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 import { useLingui } from '@lingui/react/macro';
@@ -160,6 +160,7 @@ export type CandidateTablePageHeaderProps = {
   onMergeModeCancel?: () => void;
   mergeSelectedCount?: number;
   onMergeSelected?: () => void;
+  onShowSourcedPeople?: () => void;
 };
 
 export const CandidateTablePageHeader = ({
@@ -195,6 +196,7 @@ export const CandidateTablePageHeader = ({
   onMergeModeCancel,
   mergeSelectedCount = 0,
   onMergeSelected,
+  onShowSourcedPeople,
 }: CandidateTablePageHeaderProps) => {
   const [isCreditModalOpen, setIsCreditModalOpen] = useState(false);
   const { t } = useLingui();
@@ -290,6 +292,15 @@ export const CandidateTablePageHeader = ({
             onClick={onDownloadClick}
           />
         )} */}
+        {onShowSourcedPeople !== undefined && (
+          <Button
+            dataTestId="show-sourced-people"
+            title={t`All sourced people`}
+            Icon={IconUsers}
+            variant="secondary"
+            onClick={onShowSourcedPeople}
+          />
+        )}
         {hasInsufficientCredits && onAddCredits && (
           <StyledCreditsAlert onClick={onAddCredits}>
             <IconAlertCircle />

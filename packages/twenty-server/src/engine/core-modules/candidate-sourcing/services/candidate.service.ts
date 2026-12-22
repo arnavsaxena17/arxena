@@ -23,11 +23,12 @@ import {
   PersonNode,
   questionTextToKey,
   resolveIsOrgChartEnabledFromWorkspace,
-  toSnakeCaseKey,
+  toOtherFieldsKey,
   PersonCandidateDraft,
 } from 'twenty-shared';
 import { NameProcessor } from '../../workspace-modifications/object-apis/data/nameProcessor';
 
+import { isDefined } from 'twenty-shared/utils';
 import { DataProcessingUtils } from 'src/engine/core-modules/candidate-data-sources/utils/data-processing.utils';
 import {
   generateCompleteMappings,
@@ -142,6 +143,8 @@ interface ProcessingContext {
   };
   timestamp: string;
 }
+
+const CV_ATTACHMENT_CLAIM_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class CandidateService {
@@ -2009,7 +2012,7 @@ export class CandidateService {
 
       const merged = await this.otherFieldsService.patchCandidateOtherFields(
         candidateId,
-        { [toSnakeCaseKey(fieldName)]: value },
+        { [toOtherFieldsKey(fieldName)]: value },
         apiToken,
         candidate
           ? this.otherFieldsService.resolveOtherFields(candidate)
@@ -2264,8 +2267,7 @@ export class CandidateService {
         }
       }
 
-      const snakeCaseFieldName = toSnakeCaseKey(fieldName);
-      console.log('snakeCaseFieldName::', snakeCaseFieldName);
+      const otherFieldsKey = toOtherFieldsKey(fieldName);
 
       const candidateFlagFields = new Set<string>([
         ...CANDIDATE_BOOLEAN_FLAG_KEYS,
@@ -2486,7 +2488,7 @@ export class CandidateService {
         console.log('Updating as otherFields value');
         return this.updateCandidateFieldValue(
           candidateId,
-          snakeCaseFieldName,
+          otherFieldsKey,
           formattedValue,
           apiToken,
         );
@@ -5355,6 +5357,35 @@ export class CandidateService {
     return summary;
   }
 
+  private static readonly cvAttachmentClaims = new Map<string, number>();
+
+  private async hasCvAttachment(
+    candidateId: string,
+    fileName: string,
+    apiToken: string,
+  ): Promise<boolean> {
+    try {
+      const response = await this.staticGraphQLService.executeGraphQL(
+        `query FindCvAttachment($filter: AttachmentFilterInput) {
+          attachments(filter: $filter, first: 1) { edges { node { id } } }
+        }`,
+        {
+          filter: {
+            targetCandidateId: { eq: candidateId },
+            name: { eq: fileName },
+          },
+        },
+        apiToken,
+      );
+
+      return (response?.data?.attachments?.edges?.length ?? 0) > 0;
+    } catch (error) {
+      console.error('CV attachment lookup failed:', error);
+
+      return false;
+    }
+  }
+
   private async createCvAttachment(
     filePath: string,
     candidateId: string,
@@ -5370,6 +5401,28 @@ export class CandidateService {
       }
 
       const fileName = filePath.split('/').pop() || 'resume.pdf';
+
+      // arx-crx posts the same CV more than once per profile (direct and
+      // fallback paths), often under a second apart
+      const claimKey = `${candidateId}|${fileName}`;
+      const claimedAt = CandidateService.cvAttachmentClaims.get(claimKey);
+
+      if (
+        isDefined(claimedAt) &&
+        Date.now() - claimedAt < CV_ATTACHMENT_CLAIM_MS
+      ) {
+        console.log('CV attachment already being created:', claimKey);
+
+        return;
+      }
+      CandidateService.cvAttachmentClaims.set(claimKey, Date.now());
+
+      if (await this.hasCvAttachment(candidateId, fileName, apiToken)) {
+        console.log('CV attachment already exists:', claimKey);
+
+        return;
+      }
+
       const { localPath, cleanup } = await this.resolveCvFileToLocalPath(
         filePath,
         fileName,

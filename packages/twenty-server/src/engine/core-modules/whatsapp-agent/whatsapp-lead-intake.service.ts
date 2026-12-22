@@ -82,7 +82,8 @@ export class WhatsappLeadIntakeService {
     await this.logMessage({
       leadId: lead.id,
       direction: 'in',
-      body: text || (media ? `[${media.kind}: ${media.filename}]` : '[message]'),
+      body:
+        text || (media ? `[${media.kind}: ${media.filename}]` : '[message]'),
       externalMessageId: message.id ?? null,
     });
 
@@ -332,7 +333,9 @@ export class WhatsappLeadIntakeService {
     );
   }
 
-  private async findOrCreateLead(phoneE164: string): Promise<WhatsappLeadEntity> {
+  private async findOrCreateLead(
+    phoneE164: string,
+  ): Promise<WhatsappLeadEntity> {
     const existing = await this.leadRepository.findOne({
       where: { phoneE164 },
     });

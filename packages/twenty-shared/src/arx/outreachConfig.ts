@@ -6,6 +6,7 @@ import {
   parseScreeningPlan,
   resolveScreeningPlanMode,
 } from './screeningPlan';
+import { type SourcingMandate, parseSourcingMandate } from './sourcingMandate';
 export type OutreachProjectIcpSpec = {
   targetTitles: string[];
   locations: string[];
@@ -44,6 +45,9 @@ export type OutreachConfig = {
   // so a re-score at the CV or conversation stage uses the same rubric that
   // scored the snapshot. See fitmentRubric.ts.
   fitmentRubric?: FitmentRubric | null;
+  // Who the project is sourcing for, typed with the scoring ranges and
+  // anchors. See sourcingMandate.ts.
+  sourcingMandate?: SourcingMandate | null;
   // Recruiting: which conversation status closes which chat stage. A project
   // that does not set it uses the default table.
   stageTransitions?: unknown[] | null;
@@ -197,6 +201,7 @@ export const parseOutreachConfig = (value: unknown): OutreachConfig | null => {
         ? null
         : resolveScreeningPlanMode(record.screeningPlanMode),
     fitmentRubric: parseFitmentRubric(record.fitmentRubric),
+    sourcingMandate: parseSourcingMandate(record.sourcingMandate),
     stageTransitions: Array.isArray(record.stageTransitions)
       ? record.stageTransitions
       : null,

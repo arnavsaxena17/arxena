@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 
 import { randomUUID } from 'crypto';
 
@@ -44,6 +45,11 @@ import {
   type OutreachTabRow,
   OutreachTabService,
 } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
+import {
+  OUTREACH_JUDGE_RUNNER,
+  type OutreachJudgeChunkInput,
+  type OutreachJudgeRunner,
+} from 'src/engine/core-modules/outreach-command/types/outreach-judge-runner.types';
 import { type AiColumnRowScope } from 'src/engine/core-modules/outreach-command/types/ai-column-row-scope.type';
 import { isAiColumnFilled } from 'src/engine/core-modules/outreach-command/utils/ai-column-filled.util';
 import { type OutreachTableTab } from 'src/engine/core-modules/outreach-command/utils/outreach-cache-realtime.constants';
@@ -80,6 +86,16 @@ type RunState = {
   usage: OutreachAiColumnUsage | null;
   written: { ephemeralUpdated: number; crmUpdated: number };
   cancelRequested: boolean;
+  // Set for a judge run: rows go through the sourcing judge (decision-model
+  // screen, then the judge model) instead of the AI filter engine
+  judge?: Omit<
+    OutreachJudgeChunkInput,
+    'workspaceId' | 'projectId' | 'rowIds'
+  > & {
+    newlyPassed: number;
+    lostPass: number;
+    newlyPassedPeople?: string[];
+  };
   error?: string;
   startedAt: string;
   // Last time a chunk finished; a run that stops moving is stalled
@@ -94,6 +110,12 @@ const RUN_TTL_MS = 24 * 60 * 60 * 1000;
 // Rows evaluated per queue job. Small enough that other AI filtering jobs on
 // the same queue are never blocked for long, large enough to batch writes.
 const UNITS_PER_CHUNK = 20;
+// The judge screens most rows out with a cheap model and sends the rest to
+// the judge model in parallel batches, so a chunk this size takes well under
+// a minute
+const JUDGE_ROWS_PER_CHUNK = 100;
+const JUDGE_RUN_LABEL = 'Judging';
+const MAX_NEW_PASSES_KEPT = 60;
 const isStalled = (state: RunState): boolean => isChunkedRunStalled(state);
 
 const isQuotaError = (message: string | undefined): boolean =>
@@ -124,7 +146,65 @@ export class OutreachAiColumnRunService {
     @Optional()
     @InjectMessageQueue(MessageQueue.contactEnrichmentQueue)
     private readonly contactEnrichmentQueueService?: MessageQueueService,
+    @Optional()
+    private readonly moduleRef?: ModuleRef,
   ) {}
+
+  // Judges the selected people in the background, chunk by chunk, with the
+  // same progress bar and Stop as an AI column
+  async startJudgeForSelection({
+    workspaceId,
+    projectId,
+    rowIds,
+    ...judge
+  }: OutreachJudgeChunkInput): Promise<RunState> {
+    if (rowIds.length === 0) {
+      throw new Error('Select at least one person');
+    }
+
+    await this.releaseOrRefuseActiveRun(workspaceId, projectId);
+
+    const state: RunState = {
+      runId: randomUUID(),
+      workspaceId,
+      projectId,
+      tab: 'people',
+      previewId: '',
+      filter: {
+        name: JUDGE_RUN_LABEL,
+        prompt: '',
+        selectedModel: '',
+        fields: [],
+        selectedMetadataFields: [],
+      },
+      status: 'queued',
+      total: rowIds.length,
+      done: 0,
+      answered: 0,
+      failed: 0,
+      units: rowIds.map((id) => [id]),
+      unitCursor: 0,
+      precomputedIds: [],
+      failures: [],
+      usage: null,
+      written: { ephemeralUpdated: 0, crmUpdated: 0 },
+      cancelRequested: false,
+      judge: { ...judge, newlyPassed: 0, lostPass: 0 },
+      startedAt: new Date().toISOString(),
+    };
+
+    // The judge reads the rows itself; the run keeps no snapshot of them
+    await this.cache.set(this.rowsKey(state.runId), {}, RUN_TTL_MS);
+    await this.cache.set(
+      this.activeKey(workspaceId, projectId),
+      state.runId,
+      RUN_TTL_MS,
+    );
+    await this.saveAndEmit(state);
+    await this.enqueueChunk(state.runId);
+
+    return state;
+  }
 
   async startSampleLinkedinMessageForSelection({
     workspaceId,
@@ -195,27 +275,7 @@ export class OutreachAiColumnRunService {
       );
     }
 
-    const activeRunId = await this.cache.get<string>(
-      this.activeKey(workspaceId, projectId),
-    );
-    const activeRun = isDefined(activeRunId)
-      ? await this.getRun(activeRunId)
-      : undefined;
-
-    if (isDefined(activeRun) && isStalled(activeRun)) {
-      await this.finish(
-        activeRun,
-        'failed',
-        'Stalled: the background job stopped (the worker probably restarted). A new run replaced it.',
-      );
-    } else if (
-      isDefined(activeRun) &&
-      !CHUNKED_RUN_TERMINAL_STATUSES.includes(activeRun.status)
-    ) {
-      throw new Error(
-        `A column ("${activeRun.filter.name}") is already running for this project (${activeRun.done}/${activeRun.total}). Wait for it to finish or cancel it first.`,
-      );
-    }
+    await this.releaseOrRefuseActiveRun(workspaceId, projectId);
 
     const rows = await this.outreachTabService.getAll({
       workspaceId,
@@ -329,6 +389,35 @@ export class OutreachAiColumnRunService {
     return state;
   }
 
+  // One run per project at a time: a stalled one is ended, a live one refuses
+  // the new run
+  private async releaseOrRefuseActiveRun(
+    workspaceId: string,
+    projectId: string,
+  ): Promise<void> {
+    const activeRunId = await this.cache.get<string>(
+      this.activeKey(workspaceId, projectId),
+    );
+    const activeRun = isDefined(activeRunId)
+      ? await this.getRun(activeRunId)
+      : undefined;
+
+    if (isDefined(activeRun) && isStalled(activeRun)) {
+      await this.finish(
+        activeRun,
+        'failed',
+        'Stalled: the background job stopped (the worker probably restarted). A new run replaced it.',
+      );
+    } else if (
+      isDefined(activeRun) &&
+      !CHUNKED_RUN_TERMINAL_STATUSES.includes(activeRun.status)
+    ) {
+      throw new Error(
+        `A column ("${activeRun.filter.name}") is already running for this project (${activeRun.done}/${activeRun.total}). Wait for it to finish or cancel it first.`,
+      );
+    }
+  }
+
   async processChunk(runId: string): Promise<void> {
     const state = await this.getRun(runId);
 
@@ -376,6 +465,10 @@ export class OutreachAiColumnRunService {
     state: RunState,
     snapshot: RowSnapshot,
   ): Promise<void> {
+    if (isDefined(state.judge)) {
+      return this.processJudgeChunk(state, state.judge);
+    }
+
     const runId = state.runId;
     const chunkUnits = state.units.slice(
       state.unitCursor,
@@ -470,6 +563,100 @@ export class OutreachAiColumnRunService {
     await this.enqueueChunk(runId);
   }
 
+  private async processJudgeChunk(
+    state: RunState,
+    judge: NonNullable<RunState['judge']>,
+  ): Promise<void> {
+    const rowIds = state.units
+      .slice(state.unitCursor, state.unitCursor + JUDGE_ROWS_PER_CHUNK)
+      .flat();
+    const runner = this.moduleRef?.get<OutreachJudgeRunner>(
+      OUTREACH_JUDGE_RUNNER,
+      { strict: false },
+    );
+
+    if (!isDefined(runner)) {
+      await this.finish(state, 'failed', 'The judge is not available');
+
+      return;
+    }
+
+    const {
+      newlyPassed: _newlyPassed,
+      lostPass: _lostPass,
+      newlyPassedPeople: _newlyPassedPeople,
+      ...input
+    } = judge;
+    const result = await runner.judgeChunk({
+      ...input,
+      workspaceId: state.workspaceId,
+      projectId: state.projectId,
+      rowIds,
+    });
+
+    if (!isDefined(result)) {
+      await this.finish(
+        state,
+        'failed',
+        'This project has no requirement to judge against: record a brief first',
+      );
+
+      return;
+    }
+
+    state.done += rowIds.length;
+    state.answered += result.judged;
+    state.failed += result.notJudged;
+    state.unitCursor += rowIds.length;
+    judge.newlyPassed += result.newlyPassed;
+    judge.lostPass += result.lostPass;
+    judge.newlyPassedPeople = [
+      ...(judge.newlyPassedPeople ?? []),
+      ...result.newlyPassedPeople,
+    ].slice(0, MAX_NEW_PASSES_KEPT);
+
+    this.outreachCacheRealtimeService.notifyProjectCacheUpdated(
+      state.projectId,
+      'people',
+    );
+
+    // A whole chunk with no verdict means the model provider is failing (a
+    // key over its limit, say): every further chunk would fail the same way
+    if (result.judged === 0 && result.notJudged > 0) {
+      await this.finish(
+        state,
+        'failed',
+        'No verdicts in a whole chunk: the model provider is probably failing. Check the server log.',
+      );
+
+      return;
+    }
+
+    if (state.unitCursor >= state.units.length) {
+      await this.finish(state, 'completed');
+
+      return;
+    }
+
+    await this.saveAndEmit(state);
+    await this.enqueueChunk(state.runId);
+  }
+
+  // The project's queued or running run, if any
+  async getActiveRun(
+    workspaceId: string,
+    projectId: string,
+  ): Promise<RunState | undefined> {
+    const runId = await this.cache.get<string>(
+      this.activeKey(workspaceId, projectId),
+    );
+    const run = isDefined(runId) ? await this.getRun(runId) : undefined;
+
+    return isDefined(run) && !CHUNKED_RUN_TERMINAL_STATUSES.includes(run.status)
+      ? run
+      : undefined;
+  }
+
   async getRun(runId: string): Promise<RunState | undefined> {
     return this.cache.get<RunState>(this.runKey(runId));
   }
@@ -534,6 +721,15 @@ export class OutreachAiColumnRunService {
       written: state.written,
       usage: state.usage,
       failures: state.failures,
+      ...(isDefined(state.judge)
+        ? {
+            judge: {
+              newlyPassed: state.judge.newlyPassed,
+              lostPass: state.judge.lostPass,
+              newlyPassedPeople: state.judge.newlyPassedPeople ?? [],
+            },
+          }
+        : {}),
       ...(isDefined(state.error) ? { error: state.error } : {}),
     };
   }
@@ -577,6 +773,13 @@ export class OutreachAiColumnRunService {
             label: index === 0 ? state.filter.name : humanizeKey(field.name),
             type: field.type,
             ...(field.type === 'enum' ? { enumValues: field.enumValues } : {}),
+            // Marks the rubric's own verdicts, so the next rubric replaces them
+            ...(isDefined(state.filter.fitment) &&
+            state.filter.fitment.criteria.some(
+              (criterion) => criterion.key === field.name,
+            )
+              ? { fitmentCriterion: true }
+              : {}),
             model: state.filter.selectedModel,
             ranAt,
             status: answered ? 'ok' : 'failed',
@@ -745,6 +948,7 @@ export class OutreachAiColumnRunService {
     this.outreachCacheRealtimeService.notifyAiColumnProgress(state.projectId, {
       runId: state.runId,
       label: state.filter.name,
+      kind: isDefined(state.judge) ? 'judge' : 'column',
       tab: state.tab,
       status: state.status,
       total: state.total,

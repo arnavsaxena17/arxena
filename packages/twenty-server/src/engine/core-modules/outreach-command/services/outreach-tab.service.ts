@@ -12,11 +12,13 @@ import {
   type OutreachEphemeralPerson,
 } from 'src/engine/core-modules/outreach-command/services/outreach-people-cache.service';
 import { compactPeople } from 'src/engine/core-modules/outreach-command/utils/merge-people.util';
-import { normalizeLinkedinProfileKey } from 'src/engine/core-modules/outreach-command/utils/person-identity.util';
 import { resolvePeopleCompanyIds } from 'src/engine/core-modules/outreach-command/utils/resolve-people-company-ids.util';
 import { buildPeopleFoundValues } from 'src/engine/core-modules/outreach-command/utils/outreach-people-found.util';
 import { type OutreachTableTab } from 'src/engine/core-modules/outreach-command/utils/outreach-cache-realtime.constants';
 import { stripAiColumnKeys } from 'src/engine/core-modules/outreach-command/utils/strip-ai-column-keys.util';
+import { dropStaleFitmentCriteria } from 'src/engine/core-modules/outreach-command/utils/drop-stale-fitment-criteria.util';
+import { buildTabRowFinder } from 'src/engine/core-modules/outreach-command/utils/find-tab-row.util';
+import { withTabVerdict } from 'src/engine/core-modules/outreach-command/utils/with-tab-verdict.util';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 
@@ -98,6 +100,7 @@ type PersonRecord = ObjectLiteral & {
   jobCompanyName?: string | null;
   locationName?: string | null;
   linkedinLink?: { primaryLinkUrl?: string | null } | null;
+  uniqueStringKey?: string | null;
 };
 
 const MAX_PAGE_SIZE = 50;
@@ -131,7 +134,7 @@ const mergeOtherFieldValues = (
   existing: unknown,
   values: Record<string, unknown>,
 ): Record<string, unknown> => {
-  const current = toRecord(existing);
+  const current = dropStaleFitmentCriteria(toRecord(existing), values);
 
   return {
     ...current,
@@ -166,9 +169,6 @@ const companyIdentityKey = (company: {
         .replace(/[^a-z0-9]+/g, ' ')
         .trim()}`;
 };
-
-const normalizeLinkedinKey = (linkedinUrl: string): string =>
-  normalizeLinkedinProfileKey(linkedinUrl);
 
 // Merges the ephemeral Find list (Redis, per project) with the CRM records
 // that belong to the project, so AI columns see the same rows as the tabs.
@@ -338,7 +338,6 @@ export class OutreachTabService {
 
     return updated;
   }
-
 
   // Adds each row's new keys next to its existing otherFields, on the
   // ephemeral list and on the CRM candidate.
@@ -583,11 +582,6 @@ export class OutreachTabService {
     projectId: string,
   ): Promise<OutreachTabRow[]> {
     const crmRows = await this.getCrmPeople(workspaceId, projectId);
-    const crmLinkedinKeys = new Set(
-      crmRows
-        .map((row) => normalizeLinkedinKey(row.linkedinUrl ?? ''))
-        .filter(isNonEmptyString),
-    );
     const payload = await this.outreachPeopleCacheService.get(
       workspaceId,
       projectId,
@@ -595,12 +589,26 @@ export class OutreachTabService {
     // A cache written before the identity keys were shared can still hold
     // duplicates; the read path compacts them so the tab never shows two rows
     // for one person.
-    const ephemeralRows: OutreachTabRow[] = compactPeople(payload?.people ?? [])
-      .filter((person) => {
-        const key = normalizeLinkedinKey(person.linkedinUrl);
+    const people = compactPeople(payload?.people ?? []);
+    // The saved record shows the verdict the tab holds now
+    const findTabRow = buildTabRowFinder(people);
+    const savedRowIds = new Set<string>();
+    const judgedCrmRows = crmRows.map(({ uniqueStringKey, ...row }) => {
+      const tabRow = findTabRow({ ...row, uniqueStringKey });
 
-        return !(isNonEmptyString(key) && crmLinkedinKeys.has(key));
-      })
+      if (!isDefined(tabRow)) {
+        return row;
+      }
+
+      savedRowIds.add(tabRow.id);
+
+      return {
+        ...row,
+        otherFields: withTabVerdict(row.otherFields, tabRow.otherFields),
+      };
+    });
+    const ephemeralRows: OutreachTabRow[] = people
+      .filter((person) => !savedRowIds.has(person.id))
       .map((person) => ({
         id: person.id,
         source: 'ephemeral' as const,
@@ -613,7 +621,7 @@ export class OutreachTabService {
         otherFields: toRecord(person.otherFields),
       }));
 
-    return [...crmRows, ...ephemeralRows];
+    return [...judgedCrmRows, ...ephemeralRows];
   }
 
   // CRM companies tagged to the project (company.projectIds) plus the
@@ -689,7 +697,7 @@ export class OutreachTabService {
   private async getCrmPeople(
     workspaceId: string,
     projectId: string,
-  ): Promise<OutreachTabRow[]> {
+  ): Promise<(OutreachTabRow & { uniqueStringKey?: string })[]> {
     const authContext = buildSystemAuthContext(workspaceId);
 
     return this.globalWorkspaceOrmManager.executeInWorkspaceContext(
@@ -745,6 +753,7 @@ export class OutreachTabService {
           return {
             id: candidate.id,
             source: 'crm' as const,
+            uniqueStringKey: person?.uniqueStringKey ?? undefined,
             dataSource: candidate.source ?? undefined,
             name: candidate.name ?? '',
             title: person?.jobTitle ?? undefined,

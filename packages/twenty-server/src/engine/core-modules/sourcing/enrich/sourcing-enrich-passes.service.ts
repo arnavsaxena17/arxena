@@ -49,6 +49,9 @@ const TABS_PER_BATCH = 10;
 const SANDBOX_CONNECT_WAIT_MS = 20_000;
 // Seconds the extension needs per opened profile, so paging waits for it
 const SECONDS_PER_OPENED_PROFILE = 12;
+// A Resdex preview link dies some time after its search page was read, and a
+// dead link still spends a credit from the cap
+const RESDEX_LINK_FRESH_MS = 20 * 60_000;
 
 const projectLockKey = (workspaceId: string, projectId: string): string =>
   `sourcing-enrich-lock:${workspaceId}:${projectId}`;
@@ -68,6 +71,40 @@ const isNaukriRow = (row: OutreachEphemeralPerson): boolean =>
 // preview or the Hiring application
 const naukriProfileUrl = (row: OutreachEphemeralPerson): string =>
   text(row.otherFields?.hiringNaukriUrl) || text(row.otherFields?.profileUrl);
+
+const isResdexRow = (row: OutreachEphemeralPerson): boolean =>
+  dataSourceOf(row) === 'resdex_naukri';
+
+const isPassRow = (row: OutreachEphemeralPerson): boolean =>
+  text(row.otherFields?.fitmentOutcome) === 'pass';
+
+const hasFreshLink = (row: OutreachEphemeralPerson): boolean => {
+  if (!isResdexRow(row)) {
+    return true;
+  }
+
+  const readAt = Date.parse(text(row.otherFields?.profileLinkReadAt));
+
+  return !Number.isNaN(readAt) && Date.now() - readAt < RESDEX_LINK_FRESH_MS;
+};
+
+type CandidateContact = { phone: boolean; email: boolean; cv: boolean };
+
+export type PassedProfilesStatus = {
+  passes: number;
+  savedToCrm: number;
+  withPhone: number;
+  withEmail: number;
+  withCv: number;
+  withPhoneEmailAndCv: number;
+  neverOpened: number;
+  openedButMissingPhoneOrCv: number;
+  needFreshSearch: number;
+  opening: boolean;
+  resdexCreditsUsed: number;
+  resdexCreditCap: number;
+  lastNote?: string;
+};
 
 // Passing rows: saved to the CRM through upload-profiles, then their full
 // profile fetched. LinkedIn rows read the profile from a Unipile pool account
@@ -99,7 +136,7 @@ export class SourcingEnrichPassesService {
     data: SourcingEnrichPassesJobData,
     delayMs?: number,
   ): Promise<void> {
-    if (data.rowKeys.length === 0) {
+    if (data.rowKeys.length + (data.refreshKeys ?? []).length === 0) {
       return;
     }
 
@@ -146,20 +183,44 @@ export class SourcingEnrichPassesService {
     const naukriDone = new Set(
       enrichEvents.flatMap((event) => event.naukriOpened),
     );
+    const naukriOpenedUrls = new Set(
+      enrichEvents.flatMap((event) => event.naukriOpenedUrls ?? []),
+    );
+    // Only a row this project opened before is reopened, and only through a
+    // link it has not opened yet
+    const refresh = new Set(
+      (data.refreshKeys ?? []).filter((key) => naukriDone.has(key)),
+    );
     // Rows an earlier run left waiting (no live sandbox, CRM save pending)
     const carried = enrichEvents.at(-1)?.pending ?? [];
-    const wanted = new Set([...data.rowKeys, ...carried]);
+    const isPaidOnly = data.paidLimit !== undefined;
+    const wanted = new Set(
+      isPaidOnly ? refresh : [...data.rowKeys, ...refresh, ...carried],
+    );
     const tab = await this.outreachPeopleCacheService.get(
       workspaceId,
       projectId,
     );
-    const rows = (tab?.people ?? []).filter((row) => wanted.has(row.id));
+    const wantedRows = (tab?.people ?? []).filter((row) => wanted.has(row.id));
+    // A reopened profile spends a credit: only one still missing its phone or
+    // CV is worth it
+    const contacts = await this.contactsOf(
+      workspaceId,
+      wantedRows.filter((row) => refresh.has(row.id)),
+    );
+    const rows = wantedRows.filter((row) => {
+      const contact = contacts.get(row.id);
+
+      return !(refresh.has(row.id) && contact?.phone && contact.cv);
+    });
 
     if (rows.length === 0) {
       return;
     }
 
-    const toSave = rows.filter((row) => !saved.has(row.id));
+    const toSave = rows.filter(
+      (row) => !saved.has(row.id) && !refresh.has(row.id),
+    );
 
     if (toSave.length > 0) {
       const result = await this.saveOutreachPeopleToCrmService.execute({
@@ -193,27 +254,59 @@ export class SourcingEnrichPassesService {
       rows.filter(
         (row) =>
           isNaukriRow(row) &&
-          !naukriDone.has(row.id) &&
-          naukriProfileUrl(row) !== '',
+          naukriProfileUrl(row) !== '' &&
+          (!naukriDone.has(row.id) ||
+            (refresh.has(row.id) &&
+              (!isResdexRow(row) ||
+                !naukriOpenedUrls.has(naukriProfileUrl(row))))),
       ),
     );
 
-    await this.sourcingLedgerService.append(workspaceId, projectId, {
-      kind: 'enrich',
-      at: new Date().toISOString(),
-      savedToCrm: toSave.map((row) => row.id),
-      linkedinFetched,
-      naukriOpened: naukri.opened,
-      resdexCredits: naukri.resdexCredits,
-      pending: naukri.pending,
-      ...(naukri.note !== undefined && { note: naukri.note }),
-    });
+    const last = enrichEvents.at(-1);
+    // A retry that did nothing and left the same rows waiting is not news
+    const isUnchanged =
+      isDefined(last) &&
+      toSave.length + linkedinFetched.length + naukri.opened.length === 0 &&
+      last.note === naukri.note &&
+      [...last.pending].sort().join() === [...naukri.pending].sort().join();
+
+    if (!isUnchanged) {
+      await this.sourcingLedgerService.append(workspaceId, projectId, {
+        kind: 'enrich',
+        at: new Date().toISOString(),
+        savedToCrm: toSave.map((row) => row.id),
+        linkedinFetched,
+        naukriOpened: naukri.opened,
+        naukriOpenedUrls: rows
+          .filter((row) => naukri.opened.includes(row.id))
+          .map(naukriProfileUrl),
+        resdexCredits: naukri.resdexCredits,
+        // A paid-only run leaves the others waiting as they were
+        pending: isPaidOnly ? carried : naukri.pending,
+        ...(naukri.note !== undefined && { note: naukri.note }),
+      });
+    }
 
     const attempt = data.attempt ?? 0;
 
-    if (naukri.retry && naukri.pending.length > 0 && attempt < MAX_ATTEMPTS) {
+    // Every page queues a job and each carries all the waiting rows, so one
+    // retry covers them all
+    if (
+      naukri.retry &&
+      naukri.pending.length > 0 &&
+      attempt < MAX_ATTEMPTS &&
+      (isPaidOnly ||
+        (await this.cache.acquireLock(
+          `sourcing-enrich-retry:${workspaceId}:${projectId}`,
+          RETRY_DELAY_MS - 5_000,
+        )))
+    ) {
       await this.enqueue(
-        { ...data, rowKeys: naukri.pending, attempt: attempt + 1 },
+        {
+          ...data,
+          ...(!isPaidOnly && { rowKeys: naukri.pending }),
+          attempt: attempt + 1,
+        },
         RETRY_DELAY_MS,
       );
     }
@@ -310,26 +403,36 @@ export class SourcingEnrichPassesService {
       return { ...idle, pending: keys, note: 'no sandbox session' };
     }
 
-    // The paging script and the extension's tabs share one browser
-    if (isDefined(await this.cache.get(naukriSandboxPagingKey(sessionId)))) {
-      return { ...idle, pending: keys, retry: true, note: 'sandbox paging' };
-    }
-
     // Open a profile only once its Candidate exists: otherwise the extension's
     // update-contact would create a second Candidate for the same person
     const ready = await this.rowsWithCandidates(workspaceId, rows);
     const waiting = keys.filter((key) => !ready.has(key));
+    const openedBefore = new Set(
+      enrichEvents.flatMap((event) => event.naukriOpened),
+    );
+    // New passes get the credits before profiles opened once already
+    const candidates = rows
+      .filter((row) => ready.has(row.id))
+      .sort(
+        (left, right) =>
+          Number(openedBefore.has(left.id)) -
+          Number(openedBefore.has(right.id)),
+      );
+    const expired = candidates
+      .filter((row) => !hasFreshLink(row))
+      .map((row) => row.id);
 
     const brief = latestBriefForThread(events, data.threadId);
     const creditCap =
       brief?.naukriProfileCredits ?? NAUKRI_PROFILE_CREDITS_DEFAULT;
     let creditsLeft =
+      data.paidLimit ??
       creditCap -
-      enrichEvents.reduce((sum, event) => sum + event.resdexCredits, 0);
+        enrichEvents.reduce((sum, event) => sum + event.resdexCredits, 0);
     const toOpen: OutreachEphemeralPerson[] = [];
     const overCap: string[] = [];
 
-    for (const row of rows.filter((candidate) => ready.has(candidate.id))) {
+    for (const row of candidates.filter(hasFreshLink)) {
       if (dataSourceOf(row) !== 'resdex_naukri') {
         toOpen.push(row);
       } else if (creditsLeft > 0) {
@@ -340,15 +443,31 @@ export class SourcingEnrichPassesService {
       }
     }
 
+    const note = [
+      overCap.length > 0 && data.paidLimit === undefined
+        ? `Resdex credit cap (${creditCap}) reached; raise naukriProfileCredits on the brief, then call open_passed_profiles to open the rest`
+        : '',
+      expired.length > 0
+        ? `${expired.length} Resdex link(s) expired unopened; run their search again for fresh links`
+        : '',
+    ]
+      .filter(isNonEmptyString)
+      .join('. ');
+
     if (toOpen.length === 0) {
       return {
         ...idle,
-        pending: [...waiting, ...overCap],
+        pending: [...waiting, ...overCap, ...expired],
         retry: waiting.length > 0,
-        ...(overCap.length > 0 && {
-          note: `Resdex credit cap (${creditCap}) reached; raise naukriProfileCredits on the brief to open the rest`,
-        }),
+        ...(note !== '' && { note }),
       };
+    }
+
+    // The paging script and the extension's tabs share one browser. Asked only
+    // when there is someone to open: with no credits left there is nothing to
+    // wait for.
+    if (isDefined(await this.cache.get(naukriSandboxPagingKey(sessionId)))) {
+      return { ...idle, pending: keys, retry: true, note: 'sandbox paging' };
     }
 
     const connected = await this.connectSandboxExtension(
@@ -363,7 +482,9 @@ export class SourcingEnrichPassesService {
         ...idle,
         pending: keys,
         retry: true,
-        note: 'arx-crx is not connected in the sandbox browser',
+        note: /localhost|127\.0\.0\.1/.test(this.sandboxServerUrl())
+          ? `arx-crx is not connected in the sandbox browser: it is pointed at ${this.sandboxServerUrl()}, which the cloud sandbox cannot reach. Set COMPUTER_SANDBOX_SERVER_URL to a public URL of this server.`
+          : 'arx-crx is not connected in the sandbox browser',
       };
     }
 
@@ -401,17 +522,178 @@ export class SourcingEnrichPassesService {
       pending: [
         ...waiting,
         ...overCap,
+        ...expired,
         ...toOpen.filter((row) => !openedSet.has(row.id)).map((row) => row.id),
       ],
       retry: waiting.length > 0 || opened.length < toOpen.length,
-      ...(overCap.length > 0 && {
-        note: `Resdex credit cap (${creditCap}) reached; raise naukriProfileCredits on the brief to open the rest`,
-      }),
+      ...(note !== '' && { note }),
     };
   }
 
   // Seeds arx-crx with a fresh member token (access tokens last 30 minutes,
   // so every run reseeds) and waits for its socket in the sandbox room
+  // The cloud sandbox cannot reach a localhost server
+  private sandboxServerUrl(): string {
+    return (
+      this.twentyConfigService.get('COMPUTER_SANDBOX_SERVER_URL') ||
+      this.twentyConfigService.get('SERVER_URL')
+    );
+  }
+
+  // What the passes on a project still miss, and what may be opened now. The
+  // agent reads this instead of piecing it together from ledger events.
+  async status(
+    workspaceId: string,
+    projectId: string,
+    threadId?: string,
+  ): Promise<{
+    status: PassedProfilesStatus;
+    neverOpenedKeys: string[];
+    needFreshPaidRows: OutreachEphemeralPerson[];
+    needFreshRows: OutreachEphemeralPerson[];
+    reopenKeys: string[];
+  }> {
+    const [events, tab, running] = await Promise.all([
+      this.sourcingLedgerService.read(workspaceId, projectId),
+      this.outreachPeopleCacheService.get(workspaceId, projectId),
+      this.cache.get<string>(projectLockKey(workspaceId, projectId)),
+    ]);
+    const enrichEvents = events.filter(
+      (event): event is EnrichEvent => event.kind === 'enrich',
+    );
+    const opened = new Set(enrichEvents.flatMap((event) => event.naukriOpened));
+    const openedUrls = new Set(
+      enrichEvents.flatMap((event) => event.naukriOpenedUrls ?? []),
+    );
+    const passes = (tab?.people ?? []).filter(isPassRow);
+    const contacts = await this.contactsOf(workspaceId, passes);
+    const known = [...contacts.values()];
+    const openable = passes.filter(
+      (row) => isNaukriRow(row) && naukriProfileUrl(row) !== '',
+    );
+    const neverOpened = openable.filter((row) => !opened.has(row.id));
+    const incomplete = openable.filter((row) => {
+      const contact = contacts.get(row.id);
+
+      return opened.has(row.id) && !(contact?.phone && contact.cv);
+    });
+    const canReopen = (row: OutreachEphemeralPerson) =>
+      hasFreshLink(row) &&
+      (!isResdexRow(row) || !openedUrls.has(naukriProfileUrl(row)));
+    const reopen = incomplete.filter(canReopen);
+    const lastNote = enrichEvents.at(-1)?.note;
+
+    return {
+      status: {
+        passes: passes.length,
+        savedToCrm: known.length,
+        withPhone: known.filter(({ phone }) => phone).length,
+        withEmail: known.filter(({ email }) => email).length,
+        withCv: known.filter(({ cv }) => cv).length,
+        withPhoneEmailAndCv: known.filter(
+          ({ phone, email, cv }) => phone && email && cv,
+        ).length,
+        neverOpened: neverOpened.length,
+        openedButMissingPhoneOrCv: incomplete.length,
+        needFreshSearch:
+          neverOpened.filter((row) => !hasFreshLink(row)).length +
+          (incomplete.length - reopen.length),
+        opening: isDefined(running),
+        resdexCreditsUsed: enrichEvents.reduce(
+          (sum, event) => sum + event.resdexCredits,
+          0,
+        ),
+        resdexCreditCap:
+          latestBriefForThread(events, threadId)?.naukriProfileCredits ??
+          NAUKRI_PROFILE_CREDITS_DEFAULT,
+        ...(lastNote !== undefined && { lastNote }),
+      },
+      neverOpenedKeys: neverOpened.filter(hasFreshLink).map((row) => row.id),
+      reopenKeys: reopen.map((row) => row.id),
+      needFreshPaidRows: incomplete.filter(
+        (row) => isResdexRow(row) && !canReopen(row),
+      ),
+      needFreshRows: [
+        ...neverOpened.filter((row) => !hasFreshLink(row)),
+        ...incomplete.filter((row) => isResdexRow(row) && !canReopen(row)),
+      ],
+    };
+  }
+
+  private async contactsOf(
+    workspaceId: string,
+    rows: OutreachEphemeralPerson[],
+  ): Promise<Map<string, CandidateContact>> {
+    const keyByUnique = new Map(
+      rows
+        .map((row): [string, string] => [
+          text(row.otherFields?.uniqueStringKey),
+          row.id,
+        ])
+        .filter(([unique]) => unique !== ''),
+    );
+
+    if (keyByUnique.size === 0) {
+      return new Map();
+    }
+
+    return this.globalWorkspaceOrmManager.executeInWorkspaceContext(
+      async () => {
+        const bypass = { shouldBypassPermissionChecks: true } as const;
+        const personRepository =
+          await this.globalWorkspaceOrmManager.getRepository<{
+            id: string;
+            uniqueStringKey?: string | null;
+            phones?: { primaryPhoneNumber?: string | null } | null;
+            emails?: { primaryEmail?: string | null } | null;
+          }>(workspaceId, 'person', bypass);
+        const candidateRepository =
+          await this.globalWorkspaceOrmManager.getRepository<{
+            id: string;
+            peopleId?: string | null;
+          }>(workspaceId, 'candidate', bypass);
+        const attachmentRepository =
+          await this.globalWorkspaceOrmManager.getRepository<{
+            id: string;
+            targetCandidateId?: string | null;
+          }>(workspaceId, 'attachment', bypass);
+        const people = await personRepository.find({
+          where: { uniqueStringKey: In([...keyByUnique.keys()]) },
+        });
+        const candidates = await candidateRepository.find({
+          where: { peopleId: In(people.map(({ id }) => id)) },
+          select: ['id', 'peopleId'],
+        });
+        const attachments = await attachmentRepository.find({
+          where: { targetCandidateId: In(candidates.map(({ id }) => id)) },
+          select: ['id', 'targetCandidateId'],
+        });
+        const candidatesWithCv = new Set(
+          attachments.map(({ targetCandidateId }) => targetCandidateId),
+        );
+        const contacts = new Map<string, CandidateContact>();
+
+        for (const person of people) {
+          const key = keyByUnique.get(person.uniqueStringKey ?? '');
+          const own = candidates.filter(
+            ({ peopleId }) => peopleId === person.id,
+          );
+
+          if (key !== undefined && own.length > 0) {
+            contacts.set(key, {
+              phone: isNonEmptyString(person.phones?.primaryPhoneNumber),
+              email: isNonEmptyString(person.emails?.primaryEmail),
+              cv: own.some(({ id }) => candidatesWithCv.has(id)),
+            });
+          }
+        }
+
+        return contacts;
+      },
+      buildSystemAuthContext(workspaceId),
+    );
+  }
+
   private async connectSandboxExtension(
     data: SourcingEnrichPassesJobData,
     sessionId: string,
@@ -429,7 +711,7 @@ export class SourcingEnrichPassesService {
         arx_agent_mode: true,
         auth_token: token,
         workspaceMemberId,
-        origin: this.twentyConfigService.get('SERVER_URL'),
+        origin: this.sandboxServerUrl(),
         popup_data: {
           projectId: data.projectId,
           job_id: data.projectId,

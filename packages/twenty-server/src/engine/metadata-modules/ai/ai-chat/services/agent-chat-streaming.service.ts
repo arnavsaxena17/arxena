@@ -39,6 +39,7 @@ import { AgentChatStreamHeartbeatService } from 'src/engine/metadata-modules/ai/
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { scrubCredentialsFromText } from 'src/engine/core-modules/credential-vault/utils/scrub-credentials.util';
 import { AiChatFileAttachment } from 'src/engine/metadata-modules/ai/ai-chat/types/ai-chat-file-attachment.type';
+import { describeInterruptedTurn } from 'src/engine/metadata-modules/ai/ai-chat/utils/describe-interrupted-turn.util';
 import { mapErrorToStreamError } from 'src/engine/metadata-modules/ai/ai-chat/utils/map-error-to-stream-error.util';
 import {
   AiException,
@@ -50,6 +51,18 @@ import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scope
 // project thread runs for months and every turn would otherwise pay for the
 // whole history; compaction shrinks each message but never drops one.
 const MODEL_HISTORY_MESSAGE_LIMIT = 200;
+const MAX_TURN_RESUMES = 2;
+const FRESH_INTERRUPTION_MS = 10 * 60 * 1000;
+// An older message is history: answering it now would surprise the user
+const MAX_RESUME_AGE_MS = 2 * 60 * 60 * 1000;
+
+// An orderly shutdown records the interruption and lets go of the thread, so
+// nothing but this error says a message was cut off
+const isFreshInterruption = (
+  error: AgentChatThreadLastStreamError | null | undefined,
+): boolean =>
+  error?.code === AiExceptionCode.STREAM_INTERRUPTED &&
+  Date.now() - new Date(error.failedAt).getTime() < FRESH_INTERRUPTION_MS;
 
 type StreamAgentChatOptions = {
   threadId: string;
@@ -206,6 +219,28 @@ export class AgentChatStreamingService {
       browsingContext,
     });
 
+    // A crashed worker leaves its stream claimed. Every channel sends through
+    // here, so WhatsApp recovers the way the web chat does.
+    const reaped = await this.reapDeadStream({
+      thread,
+      workspaceId: workspace.id,
+    });
+
+    // The new message must not push out the one a restart cut off
+    if (
+      reaped !== null ||
+      (!isDefined(thread.activeStreamId) &&
+        isFreshInterruption(thread.lastStreamError))
+    ) {
+      await this.recoverInterruptedTurn({
+        threadId,
+        userWorkspaceId,
+        workspaceId: workspace.id,
+        hasTitle: !!thread.title,
+        deadStreamId: thread.activeStreamId ?? thread.lastStreamError?.streamId,
+      });
+    }
+
     const hasQueuedBacklog = await this.agentChatService.hasQueuedMessages({
       threadId,
       workspaceId: workspace.id,
@@ -319,16 +354,130 @@ export class AgentChatStreamingService {
     }
   }
 
+  // The one way out of a turn that died with its worker: run its message again,
+  // or, when that was tried enough, start the message queued behind it
+  async recoverInterruptedTurn({
+    threadId,
+    userWorkspaceId,
+    workspaceId,
+    hasTitle,
+    deadStreamId,
+  }: {
+    threadId: string;
+    userWorkspaceId: string;
+    workspaceId: string;
+    hasTitle: boolean;
+    deadStreamId?: string;
+  }): Promise<'resumed' | 'next'> {
+    const lastUserMessage =
+      await this.agentChatService.findLatestSentUserMessage({
+        threadId,
+        workspaceId,
+      });
+    if (
+      isDefined(lastUserMessage) &&
+      isDefined(lastUserMessage.turnId) &&
+      Date.now() - lastUserMessage.createdAt.getTime() < MAX_RESUME_AGE_MS &&
+      (await this.streamHeartbeatService.resumesOf(lastUserMessage.turnId)) <
+        MAX_TURN_RESUMES
+    ) {
+      try {
+        const { streamId, messageId } = await this.retryLastFailedTurn({
+          threadId,
+          userWorkspaceId,
+          workspace: { id: workspaceId },
+          afterRestart: true,
+        });
+
+        await this.streamHeartbeatService.countResume(lastUserMessage.turnId);
+
+        if (isDefined(deadStreamId)) {
+          await this.streamHeartbeatService.markResumed(deadStreamId, streamId);
+        }
+
+        await this.deliverToWhatsappWhenDone({
+          threadId,
+          userWorkspaceId,
+          workspaceId,
+          jobId: `deliver-resumed-${streamId}`,
+        });
+        this.logger.warn(
+          `Thread ${threadId}: a restart cut off message ${messageId}; running it again`,
+        );
+
+        return 'resumed';
+      } catch (error) {
+        this.logger.warn(
+          `Thread ${threadId}: could not run the interrupted message again: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    await this.flushNextQueuedMessage(
+      threadId,
+      userWorkspaceId,
+      workspaceId,
+      hasTitle,
+    );
+
+    return 'next';
+  }
+
+  // The stream that answers now, when a restart replaced the one asked about
+  async followResumedStream(streamId: string): Promise<string> {
+    return (await this.streamHeartbeatService.resumedAs(streamId)) ?? streamId;
+  }
+
+  async claimDelivery(messageId: string): Promise<boolean> {
+    return this.streamHeartbeatService.claimDelivery(messageId);
+  }
+
+  private async deliverToWhatsappWhenDone({
+    threadId,
+    userWorkspaceId,
+    workspaceId,
+    jobId,
+  }: {
+    threadId: string;
+    userWorkspaceId: string;
+    workspaceId: string;
+    jobId: string;
+  }): Promise<void> {
+    const thread = await this.threadRepository.findOne(workspaceId, {
+      where: { id: threadId },
+      select: ['id', 'lastBrowsingContext'],
+    });
+
+    if (thread?.lastBrowsingContext?.type !== 'whatsapp') {
+      return;
+    }
+
+    await this.messageQueueService.add<DeliverResumedWhatsappTurnJobData>(
+      DELIVER_RESUMED_WHATSAPP_TURN_JOB_NAME,
+      {
+        workspaceId,
+        userWorkspaceId,
+        threadId,
+        since: new Date().toISOString(),
+        simulation: thread.lastBrowsingContext.simulation === true,
+        phone: thread.lastBrowsingContext.phone ?? null,
+      },
+      { id: jobId },
+    );
+  }
+
   async retryLastFailedTurn({
     threadId,
     userWorkspaceId,
     workspace,
     modelId,
+    afterRestart = false,
   }: {
     threadId: string;
     userWorkspaceId: string;
-    workspace: WorkspaceEntity;
+    workspace: Pick<WorkspaceEntity, 'id'>;
     modelId?: string;
+    afterRestart?: boolean;
   }): Promise<{ streamId: string; messageId: string; turnId: string }> {
     const thread = await this.threadRepository.findOne(workspace.id, {
       where: { id: threadId, userWorkspaceId },
@@ -381,6 +530,16 @@ export class AgentChatStreamingService {
         );
       }
 
+      // Read before the unfinished answer is deleted: it names what was done
+      const interruptedNote = afterRestart
+        ? await this.describeUnfinishedAnswer(
+            threadId,
+            userWorkspaceId,
+            workspace.id,
+            lastUserMessage.id,
+          )
+        : undefined;
+
       await this.agentChatService.deleteAssistantMessagesForTurn({
         turnId: lastUserMessage.turnId,
         workspaceId: workspace.id,
@@ -412,7 +571,18 @@ export class AgentChatStreamingService {
           streamId,
           userWorkspaceId,
           workspaceId: workspace.id,
-          messages,
+          messages: isDefined(interruptedNote)
+            ? [
+                ...messages.slice(0, -1),
+                {
+                  ...retriedMessage,
+                  parts: [
+                    ...retriedMessage.parts,
+                    { type: 'text' as const, text: interruptedNote },
+                  ],
+                },
+              ]
+            : messages,
           browsingContext: thread.lastBrowsingContext ?? null,
           modelId,
           lastUserMessageText: textPart?.text ?? '',
@@ -860,6 +1030,34 @@ export class AgentChatStreamingService {
         );
       });
     await this.streamHeartbeatService.clear(streamId);
+  }
+
+  private async describeUnfinishedAnswer(
+    threadId: string,
+    userWorkspaceId: string,
+    workspaceId: string,
+    userMessageId: string,
+  ): Promise<string> {
+    const messages = await this.loadMessagesFromDB(
+      threadId,
+      userWorkspaceId,
+      workspaceId,
+    );
+    const answered = messages.findIndex(({ id }) => id === userMessageId);
+    const waiting = await this.agentChatService.getQueuedMessages({
+      threadId,
+      workspaceId,
+    });
+
+    return describeInterruptedTurn(
+      messages
+        .slice(answered + 1)
+        .filter(({ role }) => role === 'assistant')
+        .flatMap(({ parts }) => parts),
+      waiting.flatMap(({ parts }) =>
+        (parts ?? []).flatMap(({ textContent }) => textContent ?? []),
+      ),
+    );
   }
 
   private async loadMessagesFromDB(

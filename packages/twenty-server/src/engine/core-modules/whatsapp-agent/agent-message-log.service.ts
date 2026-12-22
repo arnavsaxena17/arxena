@@ -189,7 +189,11 @@ export class AgentMessageLogService {
        FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
        WHERE "clientContactId" = $1 AND "typeOfMessage" IN ($2, $3) AND "deletedAt" IS NULL
        ORDER BY "createdAt" DESC LIMIT 1`,
-      [clientContactId, CLIENT_INBOUND_MESSAGE_TYPE, CLIENT_OUTBOUND_MESSAGE_TYPE],
+      [
+        clientContactId,
+        CLIENT_INBOUND_MESSAGE_TYPE,
+        CLIENT_OUTBOUND_MESSAGE_TYPE,
+      ],
     );
 
     return rows[0] ?? null;

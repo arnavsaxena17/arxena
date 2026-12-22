@@ -10,6 +10,18 @@ import {
 } from 'src/engine/core-modules/outreach-command/services/outreach-ai-column.service';
 import { type OutreachTabRow } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
 
+// Keeps every proposed key as it is, as on a workspace with no earlier columns
+const passThroughKeyRegistry = {
+  resolve: jest.fn(
+    async ({ proposals }: { proposals: Array<{ key: string }> }) =>
+      proposals.map((proposal) => ({
+        proposedKey: proposal.key,
+        key: proposal.key,
+        matchedBy: 'new' as const,
+      })),
+  ),
+};
+
 describe('toRecordForModel', () => {
   const person: OutreachTabRow = {
     id: 'p1',
@@ -260,6 +272,7 @@ describe('fitment columns', () => {
       { getAll: jest.fn(async () => rows) } as never,
       { run } as never,
       {} as never,
+      passThroughKeyRegistry as never,
       {} as never,
     );
 

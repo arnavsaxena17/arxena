@@ -535,6 +535,46 @@ describe('run_subagent tool', () => {
       );
     });
 
+    it('continues the same subagent when a follow-up in the turn leaves out the runId', async () => {
+      const storedRun: SubagentRun = {
+        runId: 'run-1',
+        name: 'naukri-sourcer',
+        workspaceId: WORKSPACE_ID,
+        threadId: THREAD_ID,
+        modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
+        systemPrompt: 'STORED SYSTEM PROMPT',
+        grantedToolNames: ['computer'],
+        messages: [
+          { role: 'user', content: 'Find ops heads' },
+          {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Found 12, dropped 3' }],
+          },
+        ],
+        resumeCount: 0,
+        createdAt: '2026-12-19T00:00:00.000Z',
+        updatedAt: '2026-12-19T00:00:00.000Z',
+      };
+      const { store, get } = buildStore(storedRun);
+      const tool = buildTool({ subagentRunStore: store, threadId: THREAD_ID });
+
+      await execute(tool, {
+        name: 'naukri-sourcer',
+        task: 'First.',
+        resumeRunId: 'run-1',
+      });
+      get.mockClear();
+      const followUp = (await execute(tool, {
+        name: 'naukri-sourcer',
+        task: 'And the rest?',
+      })) as { result: { resumed: boolean } };
+
+      expect(get).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: 'run-1' }),
+      );
+      expect(followUp.result.resumed).toBe(true);
+    });
+
     it('refuses to resume an unknown or expired run without running anything', async () => {
       const { store } = buildStore(undefined);
 

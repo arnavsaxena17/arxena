@@ -56,6 +56,15 @@ export const mergeOutreachOtherFields = (
     mergeResultSetFields(previous, previousFields, incomingFields),
   );
 
+  // Someone two tiers both found belongs to both
+  const tiers = [previousFields.searchTier, incomingFields.searchTier]
+    .filter((tier): tier is string => typeof tier === 'string')
+    .flatMap((tier) => tier.split(', '));
+
+  if (tiers.length > 0) {
+    merged.searchTier = [...new Set(tiers)].join(', ');
+  }
+
   return Object.keys(merged).length > 0 ? merged : undefined;
 };
 

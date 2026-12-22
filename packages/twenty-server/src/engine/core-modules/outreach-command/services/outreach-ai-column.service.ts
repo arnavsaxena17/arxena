@@ -33,6 +33,8 @@ import {
   needsCostApproval,
 } from 'src/engine/core-modules/outreach-command/utils/ai-column-cost-limit.util';
 import { FilterDescriptionProcessorService } from 'src/engine/core-modules/candidate-sourcing/services/filter-description-processor.service';
+import { OtherFieldKeyRegistryService } from 'src/engine/core-modules/other-field-key/services/other-field-key-registry.service';
+import { type OtherFieldKeyResolution } from 'src/engine/core-modules/other-field-key/types/other-field-key.types';
 import {
   OUTREACH_SAMPLE_MESSAGE_COLUMN_KEY,
   OUTREACH_SAMPLE_MESSAGE_DRAFTER,
@@ -420,6 +422,7 @@ export class OutreachAiColumnService {
     private readonly outreachTabService: OutreachTabService,
     private readonly aiFilterEngineService: AiFilterEngineService,
     private readonly filterDescriptionProcessorService: FilterDescriptionProcessorService,
+    private readonly otherFieldKeyRegistryService: OtherFieldKeyRegistryService,
     // The drafter lives in ToolModule, which imports this module (cycle).
     private readonly moduleRef: ModuleRef,
     @Optional()
@@ -523,6 +526,8 @@ export class OutreachAiColumnService {
     typeWarnings: string[];
     reusedColumns: string[];
     duplicateWarnings: string[];
+    // Proposed keys the key registry folded into an existing column
+    keyRenames: string[];
     rows: OutreachAiColumnRowResult[];
     usage: OutreachAiColumnUsage;
     estimatedRunCostUsd: number | null;
@@ -576,21 +581,44 @@ export class OutreachAiColumnService {
       );
     }
 
-    const resolvedFilter =
+    const existingAiColumns = readExistingAiColumns(all);
+    const keyResolutions: OtherFieldKeyResolution[] = [];
+    const designedFilter =
       filter ??
-      (isDefined(fitment) ? buildFitmentFilter(fitment) : undefined) ??
+      (isDefined(fitment)
+        ? buildFitmentFilter({
+            ...fitment,
+            criteria: await this.reuseRegisteredCriterionKeys({
+              workspaceId,
+              tab,
+              criteria: fitment.criteria,
+              existingAiColumns,
+              keyResolutions,
+            }),
+          })
+        : undefined) ??
       (isDefined(description)
         ? await this.designFilter({
             description,
             tab,
             workspaceId,
-            existingColumns: readExistingAiColumns(all),
+            existingColumns: existingAiColumns,
           })
         : undefined);
 
-    if (!isDefined(resolvedFilter)) {
+    if (!isDefined(designedFilter)) {
       throw new Error('Pass a description of the column (or a filter).');
     }
+
+    const resolvedFilter = isDefined(designedFilter.fitment)
+      ? designedFilter
+      : await this.reuseRegisteredFieldKeys({
+          workspaceId,
+          tab,
+          filter: designedFilter,
+          existingAiColumns,
+          keyResolutions,
+        });
 
     const columnKeys = resolvedFilter.fields.map((field) => field.name);
     const unfilledForColumns = scoped.filter(
@@ -609,7 +637,7 @@ export class OutreachAiColumnService {
       resolvedFilter,
       workspaceId,
     );
-    const existingColumns = readExistingAiColumns(all);
+    const existingColumns = existingAiColumns;
     const previewId = randomUUID();
     const remaining = groupByCompany
       ? Math.max(
@@ -660,6 +688,12 @@ export class OutreachAiColumnService {
         resolvedFilter.fields.map((field) => field.name),
         existingColumns,
       ),
+      keyRenames: keyResolutions
+        .filter((resolution) => resolution.proposedKey !== resolution.key)
+        .map(
+          (resolution) =>
+            `"${resolution.proposedKey}" is written as the existing column "${resolution.key}" (${resolution.matchedBy === 'model' ? 'same fact' : 'same words'})`,
+        ),
       rows: results,
       usage,
       selection: {
@@ -681,6 +715,125 @@ export class OutreachAiColumnService {
       autoRunLimitUsd: getAiColumnAutoRunMaxUsd(),
       needsApproval: needsCostApproval({
         estimatedCostUsd: estimatedRunCostUsd,
+      }),
+    };
+  }
+
+  // Every agent-worded key goes through the workspace key registry, so the
+  // same fact asked again under a new spelling fills its existing column
+  private async resolveAgentKeys({
+    workspaceId,
+    tab,
+    proposals,
+    existingAiColumns,
+    source,
+    keyResolutions,
+  }: {
+    workspaceId: string;
+    tab: OutreachTableTab;
+    proposals: Array<{ key: string; description?: string; type?: string }>;
+    existingAiColumns: ExistingAiColumn[];
+    source: 'ai_column' | 'fitment';
+    keyResolutions: OtherFieldKeyResolution[];
+  }): Promise<Map<string, string>> {
+    const resolutions = await this.otherFieldKeyRegistryService.resolve({
+      workspaceId,
+      scope: filterSubjectFromTab(tab),
+      proposals,
+      observed: [...existingAiColumns]
+        .sort((left, right) => right.filled - left.filled)
+        .map((column) => ({
+          key: column.key,
+          label: column.label,
+          type: column.type,
+        })),
+      source,
+    });
+
+    keyResolutions.push(...resolutions);
+
+    return new Map(
+      resolutions.map((resolution) => [resolution.proposedKey, resolution.key]),
+    );
+  }
+
+  private async reuseRegisteredCriterionKeys({
+    workspaceId,
+    tab,
+    criteria,
+    existingAiColumns,
+    keyResolutions,
+  }: {
+    workspaceId: string;
+    tab: OutreachTableTab;
+    criteria: FitmentCriterion[];
+    existingAiColumns: ExistingAiColumn[];
+    keyResolutions: OtherFieldKeyResolution[];
+  }): Promise<FitmentCriterion[]> {
+    const keys = await this.resolveAgentKeys({
+      workspaceId,
+      tab,
+      proposals: criteria.map((criterion) => ({
+        key: criterion.key,
+        description: criterion.description,
+        type: 'enum',
+      })),
+      existingAiColumns,
+      source: 'fitment',
+      keyResolutions,
+    });
+
+    return criteria.map((criterion) => ({
+      ...criterion,
+      key: keys.get(criterion.key) ?? criterion.key,
+    }));
+  }
+
+  private async reuseRegisteredFieldKeys({
+    workspaceId,
+    tab,
+    filter,
+    existingAiColumns,
+    keyResolutions,
+  }: {
+    workspaceId: string;
+    tab: OutreachTableTab;
+    filter: OutreachAiColumnFilter;
+    existingAiColumns: ExistingAiColumn[];
+    keyResolutions: OtherFieldKeyResolution[];
+  }): Promise<OutreachAiColumnFilter> {
+    // The sample message column is written by code under a fixed key
+    if (isDefined(filter.sampleMessage)) {
+      return filter;
+    }
+
+    const keys = await this.resolveAgentKeys({
+      workspaceId,
+      tab,
+      proposals: filter.fields.map((field) => ({
+        key: field.name,
+        description: field.description,
+        type: field.type,
+      })),
+      existingAiColumns,
+      source: 'ai_column',
+      keyResolutions,
+    });
+    const existingByKey = new Map(
+      existingAiColumns.map((column) => [column.key, column]),
+    );
+
+    return {
+      ...filter,
+      fields: filter.fields.map((field) => {
+        const name = keys.get(field.name) ?? field.name;
+        const existing = existingByKey.get(name);
+
+        // A reused column keeps its enum values, so old and new answers
+        // read the same
+        return field.type === 'enum' && existing?.enumValues !== undefined
+          ? { ...field, name, enumValues: existing.enumValues }
+          : { ...field, name };
       }),
     };
   }

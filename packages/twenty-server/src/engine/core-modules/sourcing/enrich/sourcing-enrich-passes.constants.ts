@@ -5,6 +5,12 @@ export type SourcingEnrichPassesJobData = {
   projectId: string;
   // People-tab row keys of rows the judge passed
   rowKeys: string[];
+  // Resdex passes already saved that a new search found again: their preview
+  // link is new, and the one opened before has expired
+  refreshKeys?: string[];
+  // Reopen refreshKeys only, at most this many, outside the credit cap: the
+  // recruiter already paid for these profiles. Opens nobody else.
+  paidLimit?: number;
   threadId?: string;
   workspaceMemberId?: string;
   userId?: string;

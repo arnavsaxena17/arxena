@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import {
   ConnectedSocket,
   OnGatewayConnection,
@@ -8,8 +8,22 @@ import {
   WebSocketGateway as NestWebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
+import { type Redis } from 'ioredis';
 import { Server, Socket } from 'socket.io';
 import { AccessTokenService } from 'src/engine/core-modules/auth/token/services/access-token.service';
+import { RedisClientService } from 'src/engine/core-modules/redis-client/redis-client.service';
+
+// The socket server lives in the HTTP server process only, while sourcing
+// jobs run in the queue worker: sandbox presence is kept in Redis and the
+// worker's emits are relayed through a Redis channel
+const SANDBOX_SOCKETS_KEY_PREFIX = 'extension-socket:sandbox-sockets:';
+const SANDBOX_EMIT_CHANNEL = 'extension-socket:sandbox-emit';
+
+type SandboxEmitMessage = {
+  workspaceMemberId: string;
+  eventName: string;
+  payload: unknown;
+};
 
 type LinkedinCookieFetchHooks = {
   onConnected: (workspaceMemberId: string) => void;
@@ -26,17 +40,66 @@ type LinkedinCookieFetchHooks = {
 })
 @Injectable()
 export class ExtensionSocketGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
+  implements
+    OnGatewayInit,
+    OnGatewayConnection,
+    OnGatewayDisconnect,
+    OnModuleDestroy
 {
   @WebSocketServer() server: Server;
   private readonly logger = new Logger(ExtensionSocketGateway.name);
   private connectedClients: Map<string, Set<string>> = new Map(); // workspaceMemberId -> Set of socketIds
   private linkedinCookieFetchHooks: LinkedinCookieFetchHooks | null = null;
 
-  constructor(private readonly accessTokenService: AccessTokenService) {}
+  private sandboxEmitSubscriber: Redis | null = null;
+
+  constructor(
+    private readonly accessTokenService: AccessTokenService,
+    private readonly redisClientService: RedisClientService,
+  ) {}
 
   afterInit(server: Server) {
     this.logger.log('Extension Socket Gateway initialized');
+    void this.startSandboxBridge();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.sandboxEmitSubscriber?.quit().catch(() => undefined);
+  }
+
+  private sandboxSocketsKey(workspaceMemberId: string): string {
+    return `${SANDBOX_SOCKETS_KEY_PREFIX}${workspaceMemberId}`;
+  }
+
+  // Server side: forget sockets of an earlier server process, then relay the
+  // worker's sandbox emits to the local sockets
+  private async startSandboxBridge(): Promise<void> {
+    try {
+      const redis = this.redisClientService.getClient();
+      const staleKeys = await redis.keys(`${SANDBOX_SOCKETS_KEY_PREFIX}*`);
+
+      if (staleKeys.length > 0) {
+        await redis.del(...staleKeys);
+      }
+
+      this.sandboxEmitSubscriber = redis.duplicate();
+      this.sandboxEmitSubscriber.on('message', (_channel, message: string) => {
+        try {
+          const { workspaceMemberId, eventName, payload } = JSON.parse(
+            message,
+          ) as SandboxEmitMessage;
+
+          this.server
+            .to(this.getSandboxExtensionRoom(workspaceMemberId))
+            .emit(eventName, payload);
+        } catch (error) {
+          this.logger.error('Failed to relay a sandbox emit', error);
+        }
+      });
+      await this.sandboxEmitSubscriber.subscribe(SANDBOX_EMIT_CHANNEL);
+    } catch (error) {
+      this.logger.error('Sandbox extension Redis bridge failed to start', error);
+    }
   }
 
   private getExtensionRoom(workspaceMemberId: string): string {
@@ -134,6 +197,13 @@ export class ExtensionSocketGateway
           : this.getExtensionRoom(userId);
         await client.join(extensionRoom);
 
+        if (isSandbox) {
+          await this.redisClientService
+            .getClient()
+            .sadd(this.sandboxSocketsKey(userId), client.id)
+            .catch(() => undefined);
+        }
+
         // Emit connection established
         client.emit('connection_established', {
           clientId: client.id,
@@ -164,6 +234,11 @@ export class ExtensionSocketGateway
     const workspaceMemberId = this.removeClientFromWorkspaceMember(client.id);
 
     if (workspaceMemberId) {
+      void this.redisClientService
+        .getClient()
+        .srem(this.sandboxSocketsKey(workspaceMemberId), client.id)
+        .catch(() => undefined);
+
       const extensionRoom = this.getExtensionRoom(workspaceMemberId);
       this.logger.log(
         `Extension client ${client.id} disconnected from room: ${extensionRoom}`,
@@ -191,15 +266,20 @@ export class ExtensionSocketGateway
   }
 
   async hasSandboxExtension(workspaceMemberId: string): Promise<boolean> {
-    if (!this.server) {
-      return false;
+    if (this.server) {
+      const sockets = await this.server
+        .in(this.getSandboxExtensionRoom(workspaceMemberId))
+        .fetchSockets();
+
+      return sockets.length > 0;
     }
 
-    const sockets = await this.server
-      .in(this.getSandboxExtensionRoom(workspaceMemberId))
-      .fetchSockets();
+    const count = await this.redisClientService
+      .getClient()
+      .scard(this.sandboxSocketsKey(workspaceMemberId))
+      .catch(() => 0);
 
-    return sockets.length > 0;
+    return count > 0;
   }
 
   // false when no sandbox extension is connected: socket.io drops an emit to
@@ -213,9 +293,23 @@ export class ExtensionSocketGateway
       return false;
     }
 
-    this.server
-      .to(this.getSandboxExtensionRoom(workspaceMemberId))
-      .emit(eventName, payload);
+    if (this.server) {
+      this.server
+        .to(this.getSandboxExtensionRoom(workspaceMemberId))
+        .emit(eventName, payload);
+
+      return true;
+    }
+
+    const message: SandboxEmitMessage = {
+      workspaceMemberId,
+      eventName,
+      payload,
+    };
+
+    await this.redisClientService
+      .getClient()
+      .publish(SANDBOX_EMIT_CHANNEL, JSON.stringify(message));
 
     return true;
   }

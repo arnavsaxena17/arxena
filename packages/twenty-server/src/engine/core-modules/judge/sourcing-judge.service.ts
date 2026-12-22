@@ -1,12 +1,33 @@
 import { Injectable, Logger } from '@nestjs/common';
 
+import {
+  DEFAULT_SOURCING_SCORING,
+  SOURCING_SCORE_BANDS,
+  type SourcingScoring,
+} from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 
 import {
+  describeFitment,
   scoreFitment,
   type FitmentCriterion,
   type FitmentStage,
 } from 'src/engine/core-modules/judge/fitment-score.util';
+import {
+  rankFitment,
+  SCORE_REASON_KEY,
+  subscoresFromAnswers,
+} from 'src/engine/core-modules/judge/fitment-ranking.util';
+import {
+  extractScoringInputs,
+  type ScoringInputs,
+} from 'src/engine/core-modules/judge/scoring-inputs.util';
+import {
+  gateConstraint,
+  isCodeScoredConstraint,
+  scoreStructuredParts,
+  type StructuredPart,
+} from 'src/engine/core-modules/judge/structured-score.util';
 import {
   getFakeProfileThreshold,
   getFitmentThreshold,
@@ -15,7 +36,18 @@ import {
 import {
   JudgeService,
   type JudgementOutcome,
+  type JudgementSpec,
 } from 'src/engine/core-modules/judge/judge.service';
+import {
+  buildScreenQuestions,
+  hasTooLittleData,
+  SCREEN_MODELS,
+  screenPeople,
+} from 'src/engine/core-modules/judge/screen-people.util';
+import {
+  buildFilterSystemPrompt,
+  buildRecordText,
+} from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-prompt';
 import {
   type OutreachEntity,
   type OutreachRow,
@@ -25,13 +57,40 @@ import {
   type SourcingConstraint,
   type SourcingSpec,
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-spec.util';
+import {
+  describeNaukriFieldsForJudge,
+  isNaukriRowFields,
+  NAUKRI_JUDGE_EVIDENCE_MAX_CHARS,
+} from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
+import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 
 // People per model call: every person adds several questions
 const BATCH_SIZE = 8;
-const CONCURRENT_CALLS = 4;
+const EVIDENCE_MAX_CHARS = 1500;
+const CONCURRENT_CALLS = 8;
+
+// Deciding whether an employer is an insulator maker or a hardware shop needs
+// a model that knows companies; the decisions classifier answers "unknown"
+// there and each unknown costs a Naukri profile credit.
+// SOURCING_JUDGE_MODEL=decisions restores the classifier.
+const sourcingJudgeModel = (): string | undefined => {
+  const configured = process.env.SOURCING_JUDGE_MODEL?.trim();
+
+  return configured === 'decisions'
+    ? undefined
+    : configured || 'google/gemini-3.8-flash';
+};
+
+// A cheap decision model reads everyone first and turns away the clear misses
+// (see screenPeople). SOURCING_JUDGE_SCREEN=off sends everyone to the model.
+const isScreenOn = (): boolean =>
+  process.env.SOURCING_JUDGE_SCREEN?.trim().toLowerCase() !== 'off';
+
 const MAX_PAIRS = 60;
 const MAX_CRITERIA = 4;
 
+// Requirements the person must meet, as opposed to exclusions
+const HARD_KEY_PREFIX = 'hard_';
 const FIT_KEY = 'fits';
 const COMPANY_KEY = 'company';
 const ROLE_KEY = 'role';
@@ -96,8 +155,15 @@ export type SourcingJudgeSubject = {
   size?: string;
   // Text the subject was read from, when there is no profile
   evidence?: string;
+  // Overrides EVIDENCE_MAX_CHARS: a Naukri row's evidence is every field it
+  // holds, too long for the listing-text cap
+  evidenceMaxChars?: number;
   // The full provider record; its education and experience feed the fake check
   profile?: unknown;
+  contact?: string;
+  // The structured fields code scores and gates on (years, pay, notice, last
+  // active, location), read from the row the transformers wrote
+  inputs?: ScoringInputs;
 };
 
 // The company a person must work at, for company-anchored lookups
@@ -124,6 +190,11 @@ export type CriterionVerdict = {
 // requirement (score, outcome, failed must-haves) plus what the judge said
 // about the company, the role, the user's own criteria and the profile itself
 export type SourcingJudgement = JudgementOutcome & {
+  // What the score is made of ("Role 4/5 · Industry 5/5 · Exp 22 yrs")
+  breakdown?: string;
+  // The model's 1-5 grades, kept so a change to the weights or ranges
+  // re-ranks without judging again
+  subscores?: Record<string, number>;
   fitsSearch: boolean;
   likelyFake: boolean;
   company?: CompanyRelation;
@@ -133,6 +204,62 @@ export type SourcingJudgement = JudgementOutcome & {
   // The user's stated criteria, read from the profile or evidence; reported,
   // not scored, because a snapshot often cannot answer them
   criteria?: CriterionVerdict[];
+};
+
+export type JudgeArgs = {
+  entity: OutreachEntity;
+  subjects: SourcingJudgeSubject[];
+  spec?: SourcingSpec;
+  target?: SourcingJudgeTarget;
+  criteria?: string[];
+  checkFake?: boolean;
+  request?: string;
+  // Overrides the per-subject stage (profile when a profile is present,
+  // snapshot otherwise). Naukri profile rows arrive at the profile stage
+  // without a stored profile object.
+  stage?: FitmentStage;
+  // The cheap decision-model screen in front of the judge. Off for a hand
+  // picked selection, so every row gets the model's full reason. Defaults to
+  // SOURCING_JUDGE_SCREEN.
+  screen?: boolean;
+};
+
+export type SourcingJudgePreview = {
+  model: string;
+  threshold: number;
+  stage: FitmentStage;
+  scoreBands: typeof SOURCING_SCORE_BANDS;
+  criteria: Array<{
+    key: string;
+    description: string;
+    mustHave: boolean;
+    weight: number;
+    answeredBy: 'model' | 'code';
+  }>;
+  structured: Array<{
+    key: string;
+    field: string;
+    userWords: string;
+    weight: number;
+    range?: SourcingConstraint['range'];
+    tiers?: SourcingConstraint['tiers'];
+  }>;
+  scoring?: SourcingScoring;
+  screen: {
+    on: boolean;
+    models: Array<{ model: string; minSure: number }>;
+    questions: Record<string, unknown>;
+  };
+  systemPrompt: string;
+  records: Array<{
+    id: string;
+    name: string;
+    text: string;
+    inputs: ScoringInputs;
+    gates: Record<string, string>;
+    structured: StructuredPart[];
+    decidedByCode: boolean;
+  }>;
 };
 
 export type PersonToCompare = {
@@ -182,6 +309,9 @@ const JUDGED_FIELDS = [
   'profile',
 ];
 
+const RESDEX_PREVIEW_CONTACT =
+  'Reachable: Naukri holds the phone and email and shows them when the profile is opened';
+
 const toJudgedRecord = (
   subject: SourcingJudgeSubject,
 ): { id: string } & Record<string, unknown> => ({
@@ -192,8 +322,16 @@ const toJudgedRecord = (
   location: subject.location,
   ...(isDefined(subject.industry) && { industry: subject.industry }),
   ...(isDefined(subject.size) && { size: subject.size }),
-  evidence: (subject.evidence ?? '').slice(0, 250),
-  ...(isDefined(subject.profile) && { profile: profileBriefOf(subject) }),
+  // A Naukri Hiring row is judged on this text alone at the profile stage,
+  // where an unshown must-have fails: years, reporting line and screening
+  // answers sit past the headline, so a short cut hides them
+  evidence: (subject.evidence ?? '').slice(
+    0,
+    subject.evidenceMaxChars ?? EVIDENCE_MAX_CHARS,
+  ),
+  ...(isDefined(subject.profile)
+    ? { profile: profileBriefOf(subject) }
+    : isDefined(subject.contact) && { contact: subject.contact }),
 });
 
 // A search row as a judge subject; its key is the id the verdict comes back on
@@ -207,7 +345,21 @@ export const toSourcingJudgeSubject = (
   location: row.location || row.country,
   industry: row.industry,
   size: row.size,
-  evidence: row.about,
+  // A Naukri row is judged on every field it holds, not its short listing text
+  ...(isNaukriRowFields(row.otherFields)
+    ? {
+        evidence: describeNaukriFieldsForJudge(row.otherFields),
+        evidenceMaxChars: NAUKRI_JUDGE_EVIDENCE_MAX_CHARS,
+      }
+    : { evidence: row.about }),
+  // A Resdex preview never shows contacts, so a "contactable" must-have would
+  // leave every fitting row undecided until a paid profile open
+  ...(row.otherFields?.dataSource === 'resdex_naukri' && {
+    contact: RESDEX_PREVIEW_CONTACT,
+  }),
+  inputs: extractScoringInputs(row.otherFields, {
+    location: row.location || row.country,
+  }),
 });
 
 const describeConstraint = (constraint: SourcingConstraint): string => {
@@ -234,19 +386,27 @@ export const buildSnapshotCriteriaFromSpec = (
 
   return [
     ...spec.hard.map((constraint, index) => ({
-      key: `hard_${index}_${constraint.field}`,
+      key: `${HARD_KEY_PREFIX}${index}_${constraint.field}`,
       description: `${describeConstraint(constraint)}${
         constraint.field === 'title' ? titleRule : ''
       }`,
       mustHave: true,
       weight: 1,
     })),
-    ...spec.soft.map((constraint, index) => ({
-      key: `soft_${index}_${constraint.field}`,
-      description: describeConstraint(constraint),
-      mustHave: false,
-      weight: constraint.weight ?? 1,
-    })),
+    // A structured soft constraint with a range or tiers is scored by code
+    // (codeScoredPartsOf), so the model is not asked it
+    ...spec.soft.flatMap((constraint, index) =>
+      isCodeScoredConstraint(constraint)
+        ? []
+        : [
+            {
+              key: `soft_${index}_${constraint.field}`,
+              description: describeConstraint(constraint),
+              mustHave: false,
+              weight: constraint.weight ?? 1,
+            },
+          ],
+    ),
     ...spec.exclusions.map((constraint, index) => ({
       key: `exclude_${index}_${constraint.field}`,
       description: `Passes when this does NOT apply. ${describeConstraint(constraint)}`,
@@ -255,6 +415,54 @@ export const buildSnapshotCriteriaFromSpec = (
     })),
   ];
 };
+
+// A structured soft constraint's weight shares one scale with the scoring
+// dimensions (30, 25, 20 by default)
+const DEFAULT_STRUCTURED_WEIGHT = 10;
+
+export type CodeScoredParts = {
+  // Hard constraints code decides from the row's fields
+  gates: Array<{ key: string; constraint: SourcingConstraint }>;
+  // Soft constraints code scores for the ranking
+  parts: Array<{ key: string; constraint: SourcingConstraint; weight: number }>;
+};
+
+// Keys match buildSnapshotCriteriaFromSpec, so a gate's verdict lands on the
+// criterion the fingerprint and the score already know
+export const codeScoredPartsOf = (
+  spec: SourcingSpec | undefined,
+  entity: OutreachEntity,
+): CodeScoredParts =>
+  !isDefined(spec) || entity !== 'people'
+    ? { gates: [], parts: [] }
+    : {
+        gates: spec.hard.flatMap((constraint, index) =>
+          isCodeScoredConstraint(constraint)
+            ? [
+                {
+                  key: `${HARD_KEY_PREFIX}${index}_${constraint.field}`,
+                  constraint,
+                },
+              ]
+            : [],
+        ),
+        parts: spec.soft.flatMap((constraint, index) =>
+          isCodeScoredConstraint(constraint)
+            ? [
+                {
+                  key: `soft_${index}_${constraint.field}`,
+                  constraint,
+                  weight: constraint.weight ?? DEFAULT_STRUCTURED_WEIGHT,
+                },
+              ]
+            : [],
+        ),
+      };
+
+const emptyInputs = (): ScoringInputs => ({
+  locations: [],
+  preferredLocations: [],
+});
 
 const describeTarget = (target: SourcingJudgeTarget): string =>
   [
@@ -295,7 +503,10 @@ const userCriterionOf = (
 export class SourcingJudgeService {
   private readonly logger = new Logger(SourcingJudgeService.name);
 
-  constructor(private readonly judgeService: JudgeService) {}
+  constructor(
+    private readonly judgeService: JudgeService,
+    private readonly decisionsService: DecisionsService,
+  ) {}
 
   // Search rows against the brief's requirement, keyed by OutreachRow.key
   async judgeRows({
@@ -327,29 +538,18 @@ export class SourcingJudgeService {
   // user's extra criteria and the fake-profile flag. A subject with a profile
   // is judged at the profile stage (unknown fails), one without at the
   // snapshot stage (unknown waits for a profile fetch).
-  async judge({
+  // Everything one judgement decides before a model is called: what is
+  // scored, what the model is asked, what code answers, and the spec sent.
+  // judge() runs it; preview() shows it.
+  private plan({
     entity,
-    subjects,
     spec,
     target,
     criteria,
     checkFake = isDefined(target),
     request,
     stage,
-  }: {
-    entity: OutreachEntity;
-    subjects: SourcingJudgeSubject[];
-    spec?: SourcingSpec;
-    target?: SourcingJudgeTarget;
-    criteria?: string[];
-    checkFake?: boolean;
-    request?: string;
-    // Overrides the per-subject stage (profile when a profile is present,
-    // snapshot otherwise). Naukri profile rows arrive at the profile stage
-    // without a stored profile object.
-    stage?: FitmentStage;
-  }): Promise<Map<string, SourcingJudgement>> {
-    const judgements = new Map<string, SourcingJudgement>();
+  }: JudgeArgs) {
     const userCriteria = (criteria ?? [])
       .map((criterion) => criterion.trim())
       .filter((criterion) => criterion.length > 0)
@@ -370,47 +570,153 @@ export class SourcingJudgeService {
           ]
         : []),
     ];
+    const codeScored = codeScoredPartsOf(spec, entity);
+    const gatedKeys = new Set(codeScored.gates.map(({ key }) => key));
     const withFake = checkFake && entity === 'people';
+    // Code answers the gated criteria, so the model is not asked them
     const asked = [
-      ...scored,
+      ...scored.filter((criterion) => !gatedKeys.has(criterion.key)),
       ...userCriteria.map(userCriterionOf),
       ...(withFake ? [FAKE_CRITERION] : []),
     ];
+    const threshold = getFitmentThreshold();
+    // A target lookup asks who works there, not who is strongest
+    const withScore = entity === 'people' && !isDefined(target);
+    const scoring: SourcingScoring = spec?.scoring ?? DEFAULT_SOURCING_SCORING;
+    const judgementSpec: JudgementSpec = {
+      name: isDefined(target) ? 'People at company' : 'Sourcing snapshot',
+      subject: entity === 'people' ? 'person' : 'company',
+      stage: stage ?? 'snapshot',
+      criteria: asked,
+      request: [
+        request ?? userCriteria.join('; '),
+        target ? describeTarget(target) : '',
+      ]
+        .filter((part) => part !== '')
+        .join('\n'),
+      threshold,
+      ...(isDefined(target) || withFake
+        ? {
+            fieldThresholds: {
+              ...(isDefined(target) && { [FIT_KEY]: threshold }),
+              ...(withFake && { [FAKE_KEY]: getFakeProfileThreshold() }),
+            },
+          }
+        : {}),
+      metadataFields: JUDGED_FIELDS,
+      batchSize: BATCH_SIZE,
+      concurrency: CONCURRENT_CALLS,
+      ...(withScore && { scoring }),
+      ...(isDefined(sourcingJudgeModel()) && {
+        model: sourcingJudgeModel(),
+      }),
+    };
+    const gateVerdictsOf = (
+      subject: SourcingJudgeSubject,
+    ): Record<string, string> =>
+      Object.fromEntries(
+        codeScored.gates.map(({ key, constraint }) => [
+          key,
+          gateConstraint(constraint, subject.inputs ?? emptyInputs()),
+        ]),
+      );
+
+    return {
+      userCriteria,
+      scored,
+      asked,
+      codeScored,
+      threshold,
+      withScore,
+      scoring,
+      judgementSpec,
+      gateVerdictsOf,
+    };
+  }
+
+  // The general call. What is scored: the spec's constraints, and fit,
+  // company and role when a target is given. What is only reported: the
+  // user's extra criteria and the fake-profile flag. A subject with a profile
+  // is judged at the profile stage (unknown fails), one without at the
+  // snapshot stage (unknown waits for a profile fetch).
+  async judge(args: JudgeArgs): Promise<Map<string, SourcingJudgement>> {
+    const { subjects, target, stage, screen } = args;
+    const judgements = new Map<string, SourcingJudgement>();
+    const {
+      userCriteria,
+      scored,
+      asked,
+      codeScored,
+      threshold,
+      withScore,
+      scoring,
+      judgementSpec,
+      gateVerdictsOf,
+    } = this.plan(args);
 
     if (subjects.length === 0 || scored.length === 0) {
       return judgements;
     }
 
-    const threshold = getFitmentThreshold();
-
     try {
-      const { results } = await this.judgeService.judgeStage(
-        subjects.map(toJudgedRecord),
-        {
-          name: isDefined(target) ? 'People at company' : 'Sourcing snapshot',
-          subject: entity === 'people' ? 'person' : 'company',
-          stage: stage ?? 'snapshot',
-          criteria: asked,
-          request: [
-            request ?? userCriteria.join('; '),
-            target ? describeTarget(target) : '',
-          ]
-            .filter((part) => part !== '')
-            .join('\n'),
-          threshold,
-          ...(isDefined(target) || withFake
-            ? {
-                fieldThresholds: {
-                  ...(isDefined(target) && { [FIT_KEY]: threshold }),
-                  ...(withFake && { [FAKE_KEY]: getFakeProfileThreshold() }),
-                },
-              }
-            : {}),
-          metadataFields: JUDGED_FIELDS,
-          batchSize: BATCH_SIZE,
-          concurrency: CONCURRENT_CALLS,
-        },
+      const records = subjects.map(toJudgedRecord);
+      // A row whose structured fields fail a hard limit fails without a model
+      const gateFails = new Map<string, JudgementOutcome>();
+
+      for (const subject of subjects) {
+        const verdicts = gateVerdictsOf(subject);
+
+        if (Object.values(verdicts).includes('fail')) {
+          const fitment = scoreFitment({
+            criteria: scored,
+            verdicts,
+            stage: stage ?? 'snapshot',
+            threshold,
+          });
+
+          gateFails.set(subject.id, {
+            ...fitment,
+            verdicts,
+            reason: describeFitment(fitment, scored),
+          });
+        }
+      }
+
+      // A person with nothing to judge is not sent to the model, whose verdict
+      // would be a guess from a name
+      const tooLittleData = new Map(
+        args.entity === 'people'
+          ? records
+              .filter(
+                (record) =>
+                  !gateFails.has(record.id) && hasTooLittleData(record),
+              )
+              .map((record) => [
+                record.id,
+                this.tooLittleDataOutcome(judgementSpec, threshold),
+              ])
+          : [],
       );
+      const remaining = records.filter(
+        (record) => !gateFails.has(record.id) && !tooLittleData.has(record.id),
+      );
+      const screenedOut =
+        withScore &&
+        isDefined(judgementSpec.model) &&
+        (screen ?? isScreenOn()) &&
+        asked.some(({ key }) => key.startsWith(HARD_KEY_PREFIX))
+          ? await this.screen(remaining, judgementSpec, threshold)
+          : new Map<string, JudgementOutcome>();
+      const judged = await this.judgeService.judgeStage(
+        remaining.filter((record) => !screenedOut.has(record.id)),
+        judgementSpec,
+      );
+      const results = new Map([
+        ...gateFails,
+        ...tooLittleData,
+        ...screenedOut,
+        ...judged.results,
+      ]);
 
       for (const subject of subjects) {
         const result = results.get(subject.id);
@@ -422,12 +728,16 @@ export class SourcingJudgeService {
         judgements.set(
           subject.id,
           this.toJudgement(
-            result,
+            {
+              ...result,
+              verdicts: { ...result.verdicts, ...gateVerdictsOf(subject) },
+            },
             subject,
             scored,
             userCriteria,
             target,
             stage,
+            withScore ? { scoring, parts: codeScored.parts } : undefined,
           ),
         );
       }
@@ -438,6 +748,152 @@ export class SourcingJudgeService {
     }
 
     return judgements;
+  }
+
+  // What judge() would send, without calling a model: the criteria and what
+  // answers each, the screen's questions, the judge's system prompt and each
+  // person's record as the model reads it
+  preview(args: JudgeArgs): SourcingJudgePreview {
+    const { subjects, stage, screen } = args;
+    const {
+      scored,
+      asked,
+      codeScored,
+      threshold,
+      withScore,
+      scoring,
+      judgementSpec,
+      gateVerdictsOf,
+    } = this.plan(args);
+    const filterSpec = this.judgeService.toFilterSpec(judgementSpec);
+    const askedKeys = new Set(asked.map(({ key }) => key));
+    const screenMustHaves = asked.filter(({ key }) =>
+      key.startsWith(HARD_KEY_PREFIX),
+    );
+    const screenOn =
+      withScore &&
+      isDefined(judgementSpec.model) &&
+      (screen ?? isScreenOn()) &&
+      screenMustHaves.length > 0;
+
+    return {
+      model: judgementSpec.model ?? 'decisions',
+      threshold,
+      stage: stage ?? 'snapshot',
+      scoreBands: SOURCING_SCORE_BANDS,
+      criteria: scored.map((criterion) => ({
+        key: criterion.key,
+        description: criterion.description,
+        mustHave: criterion.mustHave,
+        weight: criterion.weight,
+        answeredBy: askedKeys.has(criterion.key) ? 'model' : 'code',
+      })),
+      structured: codeScored.parts.map(({ key, constraint, weight }) => ({
+        key,
+        field: constraint.field,
+        userWords: constraint.userWords,
+        weight,
+        ...(constraint.range !== undefined && { range: constraint.range }),
+        ...(constraint.tiers !== undefined && { tiers: constraint.tiers }),
+      })),
+      scoring: withScore ? scoring : undefined,
+      screen: {
+        on: screenOn,
+        models: SCREEN_MODELS.map(({ model, minSure }) => ({
+          model,
+          minSure,
+        })),
+        questions: screenOn ? buildScreenQuestions(screenMustHaves) : {},
+      },
+      systemPrompt: buildFilterSystemPrompt(filterSpec),
+      records: subjects.map((subject) => {
+        const record = toJudgedRecord(subject);
+        const gates = gateVerdictsOf(subject);
+
+        return {
+          id: subject.id,
+          name: subject.name,
+          text: buildRecordText(record, JUDGED_FIELDS),
+          inputs: subject.inputs ?? emptyInputs(),
+          gates,
+          structured: scoreStructuredParts(
+            codeScored.parts,
+            subject.inputs ?? emptyInputs(),
+          ),
+          // A hard limit it fails is decided by code, with no model call
+          decidedByCode: Object.values(gates).includes('fail'),
+        };
+      }),
+    };
+  }
+
+  // Every criterion unknown: at the snapshot stage that waits for a profile
+  // fetch, at a later stage, with nothing left to fetch, it fails
+  private tooLittleDataOutcome(
+    spec: JudgementSpec,
+    threshold: number,
+  ): JudgementOutcome {
+    const fitment = scoreFitment({
+      criteria: spec.criteria,
+      verdicts: {},
+      stage: spec.stage,
+      threshold,
+    });
+
+    return {
+      ...fitment,
+      verdicts: {},
+      reason:
+        fitment.outcome === 'unknown'
+          ? 'Too little data to judge; needs the full profile'
+          : 'Too little data to judge: no real title, employer or work history shown',
+    };
+  }
+
+  // The people a cheap model is sure fail a must-have, or sure show too little
+  // to judge. When it cannot answer, nobody is screened out and the model
+  // reads everyone.
+  private async screen(
+    records: Array<{ id: string } & Record<string, unknown>>,
+    spec: JudgementSpec,
+    threshold: number,
+  ): Promise<Map<string, JudgementOutcome>> {
+    const startedAt = Date.now();
+    const { sureFails, tooLittleData, unanswered, inputTokens, costUsd } =
+      await screenPeople({
+        decisionsService: this.decisionsService,
+        records,
+        mustHaves: spec.criteria.filter(({ key }) =>
+          key.startsWith(HARD_KEY_PREFIX),
+        ),
+      });
+
+    this.logger.log(
+      `Screened ${records.length} people in ${Date.now() - startedAt} ms (${inputTokens} tokens, $${costUsd.toFixed(4)}): ${sureFails.size} clearly fail, ${tooLittleData.size} too little data, ${records.length - sureFails.size - tooLittleData.size} go to ${spec.model}${unanswered > 0 ? `, ${unanswered} of them unanswered by the screen` : ''}`,
+    );
+
+    return new Map([
+      ...[...tooLittleData].map(
+        (id) => [id, this.tooLittleDataOutcome(spec, threshold)] as const,
+      ),
+      ...[...sureFails].map(([id, verdicts]) => {
+        const fitment = scoreFitment({
+          criteria: spec.criteria,
+          verdicts,
+          stage: spec.stage,
+          threshold,
+        });
+
+        return [
+          id,
+          {
+            ...fitment,
+            verdicts,
+            reason: describeFitment(fitment, spec.criteria),
+          },
+        ] as const;
+      }),
+    ]);
   }
 
   // Rows the model says are the same person, as duplicate id -> kept id. Only
@@ -549,7 +1005,10 @@ export class SourcingJudgeService {
     scored: FitmentCriterion[],
     userCriteria: string[],
     target: SourcingJudgeTarget | undefined,
-    stage?: FitmentStage,
+    stage: FitmentStage | undefined,
+    ranking:
+      | { scoring: SourcingScoring; parts: CodeScoredParts['parts'] }
+      | undefined,
   ): SourcingJudgement {
     const fitment = scoreFitment({
       criteria: scored,
@@ -579,10 +1038,41 @@ export class SourcingJudgeService {
     const answers = result.answers ?? {};
     const answerOf = (key: string): string =>
       String(answers[key] ?? '').toLowerCase();
+    const rank = isDefined(ranking)
+      ? rankFitment({
+          result: fitment,
+          subscores: subscoresFromAnswers(answers, ranking.scoring),
+          structured: scoreStructuredParts(
+            ranking.parts,
+            subject.inputs ?? emptyInputs(),
+          ),
+          scoring: ranking.scoring,
+        })
+      : undefined;
+    const scoreReason =
+      typeof answers[SCORE_REASON_KEY] === 'string'
+        ? String(answers[SCORE_REASON_KEY]).trim()
+        : '';
+    const reason = isDefined(rank)
+      ? // The rule's own percentage would contradict the ranked score
+        result.reason
+          .replace(/ \(\d+% against \d+%\)/, '')
+          .concat(
+            fitment.outcome !== 'fail' && scoreReason !== ''
+              ? ` Ranked on: ${scoreReason}`
+              : '',
+          )
+      : result.reason;
 
     return {
       ...result,
       ...fitment,
+      reason,
+      ...(isDefined(rank) && {
+        score: rank.score,
+        breakdown: rank.breakdown,
+        subscores: rank.subscores,
+      }),
       fitsSearch: isDefined(target)
         ? result.verdicts[FIT_KEY] !== 'fail'
         : fitment.outcome !== 'fail',

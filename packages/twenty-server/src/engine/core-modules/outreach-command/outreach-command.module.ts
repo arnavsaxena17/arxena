@@ -83,9 +83,11 @@ import { ProcessOutreachAiColumnChunkJob } from 'src/engine/core-modules/outreac
 import { OutreachAiColumnRunService } from 'src/engine/core-modules/outreach-command/services/outreach-ai-column-run.service';
 import { OutreachTableViewService } from 'src/engine/core-modules/outreach-command/services/outreach-table-view.service';
 import { OutreachAiColumnService } from 'src/engine/core-modules/outreach-command/services/outreach-ai-column.service';
+import { OtherFieldKeyModule } from 'src/engine/core-modules/other-field-key/other-field-key.module';
 import { ChatTabWritesService } from 'src/engine/core-modules/outreach-command/services/chat-tab-writes.service';
 import { SourcingBudgetService } from 'src/engine/core-modules/outreach-command/services/sourcing-budget.service';
 import { SourcingLedgerService } from 'src/engine/core-modules/outreach-command/services/sourcing-ledger.service';
+import { ProjectSourcingMandateService } from 'src/engine/core-modules/outreach-command/services/project-sourcing-mandate.service';
 import { OutreachTabService } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
 import { UndoChatOutreachService } from 'src/engine/core-modules/outreach-command/services/undo-chat-outreach.service';
 import { OutreachPeopleCacheService } from 'src/engine/core-modules/outreach-command/services/outreach-people-cache.service';
@@ -133,6 +135,7 @@ import { OutreachCacheRealtimeModule } from 'src/engine/core-modules/outreach-co
     UnipilePoolModule,
     EnvironmentModule,
     FeatureFlagModule,
+    OtherFieldKeyModule,
     FileModule,
     ApplicationModule,
     ApifyModule,
@@ -169,6 +172,7 @@ import { OutreachCacheRealtimeModule } from 'src/engine/core-modules/outreach-co
     OutreachTabService,
     UndoChatOutreachService,
     SourcingLedgerService,
+    ProjectSourcingMandateService,
     SourcingBudgetService,
     ChatTabWritesService,
     OutreachAiColumnService,
@@ -268,6 +272,7 @@ import { OutreachCacheRealtimeModule } from 'src/engine/core-modules/outreach-co
     OutreachTabService,
     UndoChatOutreachService,
     SourcingLedgerService,
+    ProjectSourcingMandateService,
     SourcingBudgetService,
     ChatTabWritesService,
     OutreachAiColumnService,

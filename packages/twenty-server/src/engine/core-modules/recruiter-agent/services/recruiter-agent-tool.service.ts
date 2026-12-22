@@ -113,7 +113,7 @@ const notifyRecruiterSchema = z.object({
     .string()
     .uuid()
     .optional()
-    .describe('Project thread to send on; omit for the desk thread'),
+    .describe('Project thread to send on; omit for the project of this chat'),
 });
 
 const readAttachmentTextSchema = z.object({
@@ -1069,7 +1069,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       notify_recruiter: {
         description:
-          'Send the recruiter one short WhatsApp line on the project thread (or the desk thread when no projectId is given). Use it to pre-inform about a scheduled wake-up, report back from one, or send a short progress update (what you are about to do or what you found).',
+          'Send the recruiter one short WhatsApp line on the project thread (the project of this chat when no projectId is given, else the desk thread). Use it to pre-inform about a scheduled wake-up, report back from one, or send a short progress update (what you are about to do or what you found).',
         inputSchema: notifyRecruiterSchema,
         execute: async (input: z.infer<typeof notifyRecruiterSchema>) => {
           if (!context.userWorkspaceId) {
@@ -1080,7 +1080,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
             const result = await this.whatsappAgentService.notifyRecruiter({
               workspaceId: context.workspaceId,
               userWorkspaceId: context.userWorkspaceId,
-              projectId: input.projectId ?? null,
+              projectId: input.projectId ?? context.projectId ?? null,
               text: input.text,
             });
 

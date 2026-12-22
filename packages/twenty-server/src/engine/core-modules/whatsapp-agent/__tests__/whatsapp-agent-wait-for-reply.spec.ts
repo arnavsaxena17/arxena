@@ -148,6 +148,7 @@ describe('WhatsappAgentService.waitForReply', () => {
       kind: 'reply',
       text: 'Here is the profile.',
       files: [],
+      messageId: 'assistant-message-id',
     });
   });
 
@@ -197,6 +198,7 @@ describe('WhatsappAgentService.waitForReply', () => {
           mimeType: 'image/png',
         },
       ],
+      messageId: 'assistant-message-id',
     });
   });
 
@@ -218,5 +220,142 @@ describe('WhatsappAgentService.waitForReply', () => {
     expect(outcome.kind).toBe('proposal');
     expect(outcome.text).toContain('Start a candidate chat with Rohit Ner.');
     expect(outcome.text).toContain('1) Approve');
+  });
+
+  // A worker crash leaves the stream claimed. A message sent just after it is
+  // queued behind the dead turn, and nothing else would ever start it.
+  it('recovers the dead turn once it is cleared', async () => {
+    const service = buildService(
+      queryFor({
+        activeStreamId: 'dead-stream',
+        pendingToolCallId: null,
+        parts: [],
+      }),
+    );
+    const streaming = {
+      reapDeadStream: jest
+        .fn()
+        .mockResolvedValueOnce({ code: 'STREAM_INTERRUPTED' })
+        .mockResolvedValue(null),
+      recoverInterruptedTurn: jest.fn().mockResolvedValue('resumed'),
+      followResumedStream: jest.fn(async (id: string) => id),
+    };
+
+    Object.assign(service, { agentChatStreamingService: streaming });
+
+    const pending = (
+      service.waitForReply as (args: Record<string, unknown>) => Promise<{
+        kind: string;
+      }>
+    )({
+      threadId,
+      since: new Date(),
+      timeoutMs: 5000,
+      recoverFor: { workspaceId: 'workspace', userWorkspaceId: 'member' },
+    });
+
+    await jest.advanceTimersByTimeAsync(10000);
+    await pending;
+
+    expect(streaming.recoverInterruptedTurn).toHaveBeenCalledTimes(1);
+    expect(streaming.recoverInterruptedTurn).toHaveBeenCalledWith({
+      threadId,
+      userWorkspaceId: 'member',
+      workspaceId: 'workspace',
+      hasTitle: true,
+      deadStreamId: 'dead-stream',
+    });
+  });
+
+  // The next queued message starts within milliseconds, so the thread never
+  // looks idle and the finished answer used to be held back.
+  it('returns the finished answer when the next queued turn has taken over', async () => {
+    const service = buildService(
+      queryFor({
+        activeStreamId: 'next-turn',
+        pendingToolCallId: null,
+        parts: [{ type: 'text', textContent: 'Both searches are done.' }],
+      }),
+    );
+    Object.assign(service, {
+      agentChatStreamingService: {
+        followResumedStream: jest.fn(async (id: string) => id),
+      },
+    });
+
+    const pending = (
+      service.waitForReply as (args: Record<string, unknown>) => Promise<{
+        kind: string;
+        text?: string;
+      }>
+    )({ threadId, since: new Date(), turnStreamId: 'this-turn' });
+
+    await jest.advanceTimersByTimeAsync(2000);
+
+    expect(await pending).toMatchObject({
+      kind: 'reply',
+      text: 'Both searches are done.',
+    });
+  });
+
+  it('keeps waiting while the same turn is still writing', async () => {
+    const service = buildService(
+      queryFor({
+        activeStreamId: 'this-turn',
+        pendingToolCallId: null,
+        parts: [{ type: 'text', textContent: 'Partial' }],
+      }),
+    );
+    const pending = (
+      service.waitForReply as (args: Record<string, unknown>) => Promise<{
+        kind: string;
+      }>
+    )({
+      threadId,
+      since: new Date(),
+      timeoutMs: 5000,
+      turnStreamId: 'this-turn',
+    });
+
+    await jest.advanceTimersByTimeAsync(10000);
+
+    expect(await pending).toEqual({
+      kind: 'timeout',
+      isDead: false,
+      turnStreamId: 'this-turn',
+    });
+  });
+
+  // After a restart the turn runs again on a new stream. Its half-written text
+  // must not go out as the answer.
+  it('waits for the stream that replaced its own after a restart', async () => {
+    const service = buildService(
+      queryFor({
+        activeStreamId: 'second-try',
+        pendingToolCallId: null,
+        parts: [{ type: 'text', textContent: 'Half an ans' }],
+      }),
+    );
+
+    Object.assign(service, {
+      agentChatStreamingService: {
+        followResumedStream: jest.fn().mockResolvedValue('second-try'),
+      },
+    });
+
+    const pending = (
+      service.waitForReply as (args: Record<string, unknown>) => Promise<{
+        kind: string;
+      }>
+    )({
+      threadId,
+      since: new Date(),
+      turnStreamId: 'first-try',
+      timeoutMs: 5000,
+    });
+
+    await jest.advanceTimersByTimeAsync(10000);
+
+    expect(await pending).toMatchObject({ kind: 'timeout', isDead: false });
   });
 });

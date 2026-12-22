@@ -1,0 +1,105 @@
+import { type OutreachEphemeralPerson } from 'src/engine/core-modules/outreach-command/services/outreach-people-cache.service';
+import { buildFindAgainSearches } from 'src/engine/core-modules/sourcing/enrich/build-find-again-searches.util';
+
+const row = (
+  overrides: Partial<OutreachEphemeralPerson>,
+  otherFields: Record<string, unknown> = {},
+) =>
+  ({
+    id: 'row',
+    name: 'Asha Verma',
+    title: 'Plant Head',
+    companyName: 'Kiln Works Pvt. Ltd.',
+    ...overrides,
+    otherFields: { inferredYearsExperience: 20, ...otherFields },
+  }) as OutreachEphemeralPerson;
+
+describe('buildFindAgainSearches', () => {
+  it('should search one person by employer, title and years, never by name', () => {
+    const searches = buildFindAgainSearches(
+      [
+        row(
+          {},
+          {
+            experience: [
+              { company: 'Kiln Works Pvt Ltd' },
+              { company: 'Old Tiles Limited' },
+            ],
+            education: [{ institute: 'IIT (BHU)' }],
+          },
+        ),
+      ],
+      1,
+    );
+
+    expect(searches).toEqual([
+      {
+        keywords: '"Kiln Works"',
+        designation: '"Plant Head"',
+        minExperience: 19,
+        maxExperience: 21,
+        people: 1,
+        narrowWith: ['Old Tiles', 'IIT BHU'],
+      },
+    ]);
+    expect(JSON.stringify(searches)).not.toContain('Asha');
+  });
+
+  it('should share a search between people with similar years', () => {
+    const searches = buildFindAgainSearches(
+      [
+        row({ companyName: 'A' }, { inferredYearsExperience: 30 }),
+        row({ companyName: 'B' }, { inferredYearsExperience: 16 }),
+        row(
+          { companyName: 'C', title: 'GM Operations' },
+          { inferredYearsExperience: 18 },
+        ),
+      ],
+      2,
+    );
+
+    expect(searches).toEqual([
+      {
+        keywords: '("B" OR "C")',
+        designation: '("Plant Head" OR "GM Operations")',
+        minExperience: 15,
+        maxExperience: 19,
+        people: 2,
+      },
+      expect.objectContaining({ keywords: '"A"', people: 1 }),
+    ]);
+  });
+
+  it('should leave the title filter out when one of them has no title', () => {
+    expect(
+      buildFindAgainSearches(
+        [row({ companyName: 'A' }), row({ companyName: 'B', title: '' })],
+        2,
+      )[0].designation,
+    ).toBe('');
+  });
+
+  it('should drop the town from an employer and read jobs saved as objects', () => {
+    expect(
+      buildFindAgainSearches(
+        [
+          row(
+            { companyName: 'Aditya Birla Insulators,Rishra' },
+            {
+              experience: [{ company: { name: 'Old Tiles Ltd., Morbi' } }],
+              education: [{ institute: { name: 'JNTU' } }],
+            },
+          ),
+        ],
+        1,
+      )[0],
+    ).toMatchObject({
+      keywords: '"Aditya Birla Insulators"',
+      narrowWith: ['Old Tiles', 'JNTU'],
+    });
+  });
+
+  it('should skip a person with nothing to search on', () => {
+    expect(buildFindAgainSearches([row({ companyName: '' })], 1)).toEqual([]);
+  });
+});

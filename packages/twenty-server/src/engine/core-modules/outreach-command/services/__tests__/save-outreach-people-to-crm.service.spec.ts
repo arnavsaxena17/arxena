@@ -20,7 +20,7 @@ const person = (
 describe('SaveOutreachPeopleToCrmService', () => {
   const tabPeople = [
     person('r1', { dataSource: 'resdex_naukri', fitmentOutcome: 'pass' }),
-    person('r2', { dataSource: 'resdex_naukri', fitment_outcome: 'fail' }),
+    person('r2', { dataSource: 'resdex_naukri', fitmentOutcome: 'fail' }),
     person('r3', { dataSource: 'hiring_naukri', fitmentOutcome: 'unknown' }),
     person('l1', {}, 'https://www.linkedin.com/in/someone'),
   ];

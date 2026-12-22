@@ -38,11 +38,12 @@ export const parseJsonPath = (path: string): Accessor[] => {
     return [];
   }
 
-  if (!rest.startsWith('$')) {
-    throw new JsonPathError('Path must start with "$"');
-  }
-
-  rest = rest.slice(1);
+  // "result.rows" can only mean "$.result.rows"
+  rest = rest.startsWith('$')
+    ? rest.slice(1)
+    : /^[.[]/.test(rest)
+      ? rest
+      : `.${rest}`;
 
   const accessors: Accessor[] = [];
 

@@ -2725,6 +2725,7 @@ export const graphqlToFetchAllCandidateDataWithFieldValues = `
           outreachProspectEnrichment
           people {
             id
+            uniqueStringKey
             name {
               firstName
               lastName

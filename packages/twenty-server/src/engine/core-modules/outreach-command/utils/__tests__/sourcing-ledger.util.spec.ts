@@ -64,7 +64,7 @@ describe('computeSourcingFunnel', () => {
     expect(funnel.awaitingProfile).toBe(2);
   });
 
-  it('should read the snake-case key that CRM-backed rows carry', () => {
+  it('should not count a snake_case fitment_outcome', () => {
     const funnel = computeSourcingFunnel([
       row('a', 'u1', {
         fitment_outcome: 'pass',
@@ -72,7 +72,7 @@ describe('computeSourcingFunnel', () => {
       }),
     ]);
 
-    expect(funnel.qualified).toBe(1);
+    expect(funnel.qualified).toBe(0);
   });
 
   it('should count a qualified row only when it is contactable', () => {

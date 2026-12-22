@@ -24,9 +24,11 @@ const FILTER = {
 const setup = ({
   rows,
   evaluate,
+  judgeChunk,
 }: {
   rows: OutreachTabRow[];
   evaluate?: jest.Mock;
+  judgeChunk?: jest.Mock;
 }) => {
   const store = new Map<string, unknown>();
   const cache = {
@@ -88,6 +90,11 @@ const setup = ({
     tab as never,
     realtime as never,
     tableView as never,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { get: jest.fn(() => ({ judgeChunk })) } as never,
   );
 
   return { service, queue, tab, realtime, column, store, tableView };
@@ -432,5 +439,98 @@ describe('OutreachAiColumnRunService', () => {
 
     expect(finished?.status).toBe('failed');
     expect(finished?.error).toContain('invalid input syntax');
+  });
+
+  describe('judge mode', () => {
+    const ids = Array.from({ length: 150 }, (_, index) => `p${index}`);
+    const startJudge = (service: OutreachAiColumnRunService) =>
+      service.startJudgeForSelection({
+        workspaceId: 'ws',
+        projectId: 'project',
+        rowIds: ids,
+        savePassesToCrm: false,
+      });
+
+    it('should judge the selection in chunks of 100 and finish', async () => {
+      const judgeChunk = jest.fn(
+        async ({ rowIds }: { rowIds: string[]; savePassesToCrm: boolean }) => ({
+          judged: rowIds.length,
+          notJudged: 0,
+          newlyPassed: 1,
+          lostPass: 0,
+          newlyPassedPeople: [`${rowIds[0]} | CEO | Acme`],
+        }),
+      );
+      const { service, queue, realtime } = setup({ rows: [], judgeChunk });
+      const started = await startJudge(service);
+
+      expect(queue.add).toHaveBeenCalledTimes(1);
+
+      await service.processChunk(started.runId);
+      expect(judgeChunk.mock.calls[0][0].rowIds).toHaveLength(100);
+      expect(judgeChunk.mock.calls[0][0].savePassesToCrm).toBe(false);
+      expect((await service.getRun(started.runId))?.status).toBe('running');
+
+      await service.processChunk(started.runId);
+      expect(judgeChunk.mock.calls[1][0].rowIds).toEqual(ids.slice(100));
+
+      const finished = await service.getRun(started.runId);
+
+      expect(finished?.status).toBe('completed');
+      expect(finished?.done).toBe(150);
+      expect(finished?.judge?.newlyPassed).toBe(2);
+      expect(finished?.judge?.newlyPassedPeople).toEqual([
+        'p0 | CEO | Acme',
+        'p100 | CEO | Acme',
+      ]);
+      expect(realtime.notifyAiColumnProgress).toHaveBeenLastCalledWith(
+        'project',
+        expect.objectContaining({ kind: 'judge', label: 'Judging' }),
+      );
+    });
+
+    it('should stop when a whole chunk gets no verdict', async () => {
+      const judgeChunk = jest.fn(async ({ rowIds }: { rowIds: string[] }) => ({
+        judged: 0,
+        notJudged: rowIds.length,
+        newlyPassed: 0,
+        lostPass: 0,
+        newlyPassedPeople: [],
+      }));
+      const { service } = setup({ rows: [], judgeChunk });
+      const started = await startJudge(service);
+
+      await service.processChunk(started.runId);
+
+      const finished = await service.getRun(started.runId);
+
+      expect(finished?.status).toBe('failed');
+      expect(finished?.error).toContain('model provider');
+    });
+
+    it('should fail when the project has no requirement', async () => {
+      const judgeChunk = jest.fn(async () => undefined);
+      const { service } = setup({ rows: [], judgeChunk });
+      const started = await startJudge(service);
+
+      await service.processChunk(started.runId);
+
+      expect((await service.getRun(started.runId))?.error).toContain(
+        'no requirement',
+      );
+    });
+
+    it('should refuse to start while another run is active', async () => {
+      const { service } = setup({ rows: [buildRow('a')] });
+
+      await service.startRun({
+        workspaceId: 'ws',
+        projectId: 'project',
+        tab: 'people',
+        previewId: 'preview-1',
+      });
+
+      await expect(startJudge(service)).rejects.toThrow('already running');
+    });
   });
 });

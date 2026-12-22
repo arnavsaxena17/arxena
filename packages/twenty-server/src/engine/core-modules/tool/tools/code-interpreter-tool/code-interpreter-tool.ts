@@ -221,7 +221,11 @@ export class CodeInterpreterTool implements Tool {
         message:
           result.exitCode === 0
             ? 'Code executed successfully'
-            : 'Code execution failed',
+            : /No such file.*\/home\/user\//.test(
+                  `${result.error ?? ''}${result.stderr ?? ''}`,
+                )
+              ? 'Code execution failed: that file is not in the sandbox. Pass it in this call as files: [{ fileId, filename }], with the fileId from its outputRef.'
+              : 'Code execution failed',
         stdout: result.stdout,
         stderr: result.stderr,
         exitCode: result.exitCode,

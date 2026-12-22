@@ -93,9 +93,7 @@ describe('WhatsappLaneIdentityService', () => {
       .mockResolvedValueOnce(userWorkspace);
     dataSource.query
       .mockResolvedValueOnce([{ id: workspaceId }])
-      .mockResolvedValueOnce([
-        { userId: null, workspaceMemberId: 'member-1' },
-      ])
+      .mockResolvedValueOnce([{ userId: null, workspaceMemberId: 'member-1' }])
       .mockResolvedValueOnce([{ userId: 'user-1' }]);
 
     const identity = await service.resolveClient({

@@ -222,7 +222,10 @@ export class AgentChatService {
       .leftJoin('thread.messages', 'message')
       .where(
         'thread.userWorkspaceId = :userWorkspaceId AND thread.workspaceId = :workspaceId',
-        { userWorkspaceId, workspaceId },
+        {
+          userWorkspaceId,
+          workspaceId,
+        },
       )
       .groupBy('thread.id')
       .orderBy('last_message_at', 'DESC', 'NULLS LAST')
@@ -264,7 +267,10 @@ export class AgentChatService {
       .select('MAX(message.createdAt)', 'last_message_at')
       .where(
         'message.threadId = :threadId AND message.workspaceId = :workspaceId',
-        { threadId, workspaceId },
+        {
+          threadId,
+          workspaceId,
+        },
       )
       .getRawOne<{ last_message_at: Date | null }>();
 
@@ -389,7 +395,7 @@ export class AgentChatService {
   }: {
     threadId: string;
     workspaceId: string;
-  }): Promise<Pick<AgentMessageEntity, 'id' | 'turnId'> | null> {
+  }): Promise<Pick<AgentMessageEntity, 'id' | 'turnId' | 'createdAt'> | null> {
     return this.messageRepository.findOne(workspaceId, {
       where: {
         threadId,
@@ -397,7 +403,7 @@ export class AgentChatService {
         status: AgentMessageStatus.SENT,
       },
       order: { createdAt: 'DESC', id: 'DESC' },
-      select: ['id', 'turnId'],
+      select: ['id', 'turnId', 'createdAt'],
     });
   }
 

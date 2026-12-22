@@ -40,7 +40,9 @@ describe('WhatsappLeadIntakeService', () => {
       create: jest.fn((message) => message),
     };
     sender = {
-      sendText: jest.fn().mockResolvedValue([{ text: 'sent', messageId: 'm1' }]),
+      sendText: jest
+        .fn()
+        .mockResolvedValue([{ text: 'sent', messageId: 'm1' }]),
     };
     decisionsService = {
       isConfigured: jest.fn().mockReturnValue(false),
