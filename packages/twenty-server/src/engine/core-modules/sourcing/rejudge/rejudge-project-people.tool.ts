@@ -36,6 +36,12 @@ const RejudgeProjectPeopleInputZodSchema = z.object({
     .describe(
       'With run. passes (default): must-haves were added, tightened or only reworded. passes_and_unknown: also the undecided rows. unjudged: only rows never judged, such as people copied from another project. hunted: everyone find_people_by_company added who does not pass yet, on their public work history; also after fetch_linkedin_profiles read more of it. all: the recruiter dropped or loosened a must-have, so failed rows may now pass; slow on a large tab.',
     ),
+  force: z
+    .boolean()
+    .optional()
+    .describe(
+      "With run. true judges every row in the scope again, including rows already judged under the current must-haves: use after the rows' evidence changed (headline, skills, last active filled in), not the criteria. Costs a model call per row; check first and tell the recruiter how many rows it covers.",
+    ),
 });
 
 const describeJudgeRun = (run: RunSummary): string => {
@@ -115,6 +121,7 @@ Uses the evidence already on the tab: no search, no Naukri credits. currentPasse
         workspaceId,
         projectId,
         scope: parsed.data.scope ?? 'passes',
+        force: parsed.data.force === true,
         threadId,
         workspaceMemberId,
         userId,
@@ -189,6 +196,7 @@ Uses the evidence already on the tab: no search, no Naukri credits. currentPasse
     workspaceId,
     projectId,
     scope,
+    force,
     threadId,
     workspaceMemberId,
     userId,
@@ -196,6 +204,7 @@ Uses the evidence already on the tab: no search, no Naukri credits. currentPasse
     workspaceId: string;
     projectId: string;
     scope: RejudgeScope;
+    force: boolean;
     threadId?: string;
     workspaceMemberId?: string;
     userId?: string;
@@ -218,6 +227,7 @@ Uses the evidence already on the tab: no search, no Naukri credits. currentPasse
         projectId,
         threadId,
         scope,
+        { force },
       );
 
       if (!isDefined(rowIds)) {

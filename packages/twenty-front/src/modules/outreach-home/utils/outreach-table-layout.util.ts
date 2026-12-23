@@ -368,14 +368,15 @@ export const OUTREACH_INTERNAL_OTHER_FIELD_KEYS: ReadonlySet<string> = new Set([
   'sourceCompanyId',
   'copiedFromProjectId',
   'fitmentCriteria',
-  // Fitment shows as outcome, score and reason; these back the ranking and
-  // rejudge on the server only. Basis and scored-at are no longer written but
-  // older rows still carry them.
-  'fitmentBreakdown',
+  // Fitment shows as outcome, score, reason and breakdown; these back the
+  // ranking and rejudge on the server only. Basis, scored-at and grades are no
+  // longer written but older rows still carry them; grades was an earlier
+  // 5-grade ranking that the breakdown replaced, so showing it misleads.
   'fitmentSubscores',
   'fitmentPreviousOutcome',
   'fitmentBasis',
   'fitmentScoredAt',
+  'fitmentGrades',
   // The old sourcing judge's verdict, replaced by fitmentOutcome
   'judgeOutcome',
   // Which tier of the search found the row; the agent reads it, the table

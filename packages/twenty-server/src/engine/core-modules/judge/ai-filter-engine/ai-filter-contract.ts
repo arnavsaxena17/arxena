@@ -63,6 +63,9 @@ export type FilterSpec = {
   // get wrong (a missed fit vs a wrong "fake profile"). Wins over
   // probabilityThreshold for the fields it names.
   probabilityThresholds?: Record<string, number>;
+  // How long a reasoning model on OpenRouter thinks before answering. Omit for
+  // the model's own default.
+  reasoningEffort?: 'low' | 'medium' | 'high';
 };
 
 export type FilterAnswerValue = boolean | string | number;
@@ -93,7 +96,10 @@ export type FilterRunStats = {
   groundedSearchCostUsd: number;
   // Web lookups answered per provider of the chain, to report which one ran
   webSearchProviders: Partial<Record<WebSearchProviderId, number>>;
-  // Estimated from list prices. null for decisions, which the gateway bills.
+  // What OpenRouter reported charging, summed over the calls
+  billedCostUsd: number;
+  // The billed cost when OpenRouter reports one, else estimated from list
+  // prices. null for decisions, which the gateway bills.
   estimatedCostUsd: number | null;
 };
 

@@ -70,6 +70,11 @@ export const SOURCING_SCORING_DIMENSION_KEYS = [
   'role_level',
   'industry_closeness',
   'scale',
+  'level_credibility',
+  'employer_calibre',
+  'career_trajectory',
+  'career_stability',
+  'education_tier',
 ] as const;
 
 export type SourcingScoringDimensionKey =
@@ -82,7 +87,19 @@ export type SourcingScoringDimension = {
   anchors: { high: string; mid: string; low: string };
 };
 
+// The level of the role being hired for; it picks the default weights.
+// Title taxonomy std_grade values map onto it (toSourcingRoleGrade).
+export const SOURCING_ROLE_GRADES = ['leadership', 'mid', 'entry'] as const;
+
+export type SourcingRoleGrade = (typeof SOURCING_ROLE_GRADES)[number];
+
+// The mandate's own choices. Any dimension it leaves out keeps the grade's
+// default weight and anchors; weight 0 turns a dimension off.
 export type SourcingScoring = {
+  grade?: SourcingRoleGrade;
+  // Title taxonomy std_function_root (sales, engineering, ...); picks the
+  // default anchors
+  functionRoot?: string;
   dimensions: SourcingScoringDimension[];
 };
 
@@ -94,36 +111,154 @@ export const SOURCING_SCORE_BANDS = {
   pass: { min: 60, max: 100 },
 } as const;
 
-export const DEFAULT_SOURCING_SCORING: SourcingScoring = {
-  dimensions: [
-    {
-      key: 'role_level',
-      weight: 30,
-      anchors: {
-        high: 'already holds the role asked for, or one above it, at a comparable employer',
-        mid: 'one step below the role asked for',
-        low: 'two or more steps below, or a title larger than the pay and scope show',
-      },
-    },
-    {
-      key: 'industry_closeness',
-      weight: 25,
-      anchors: {
-        high: 'works in exactly the industry and function asked for now, with years in it',
-        mid: 'an adjacent industry now, or the exact one in the previous job',
-        low: 'only a thin link to the industry',
-      },
-    },
-    {
-      key: 'scale',
-      weight: 20,
-      anchors: {
-        high: 'runs a large operation: a whole plant or several sites, large headcount or budget',
-        mid: 'one mid-size unit or a large department',
-        low: 'a line, a shift or a small workshop',
-      },
-    },
-  ],
+const DIMENSION_ANCHORS: Record<
+  SourcingScoringDimensionKey,
+  SourcingScoringDimension['anchors']
+> = {
+  role_level: {
+    high: 'already holds the role asked for, or one above it, at a comparable employer',
+    mid: 'one step below the role asked for',
+    low: 'two or more steps below the role asked for',
+  },
+  industry_closeness: {
+    high: 'works in exactly the industry and function asked for now, with years in it',
+    mid: 'an adjacent industry now, or the exact one in the previous job',
+    low: 'only a thin link to the industry',
+  },
+  scale: {
+    high: 'runs a large operation: a whole plant or several sites, large headcount or budget',
+    mid: 'one mid-size unit or a large department',
+    low: 'a line, a shift or a small workshop',
+  },
+  level_credibility: {
+    high: 'the level is backed by years and scope; pay below the budget is explained by a long stay (5+ years) at one employer',
+    mid: "level, years and pay fit the role's budget",
+    low: 'the title runs ahead of the years and pay, with no long tenure to explain the gap',
+  },
+  employer_calibre: {
+    high: 'current or recent employers lead their field, compete directly with the hiring company, or are of the same tier',
+    mid: 'known mid-tier employers',
+    low: 'small or little-known employers with no sign of comparable standards',
+  },
+  career_trajectory: {
+    high: 'steady step-ups: a promotion or a larger role with each move',
+    mid: 'mostly lateral moves, or growth that has slowed',
+    low: 'flat for years, or moves into smaller roles',
+  },
+  career_stability: {
+    high: 'stays of 3 or more years in recent roles; short stints only early in the career',
+    mid: 'one recent stay under 2 years, or several short ones early on',
+    low: 'two or more recent stays under 2 years: switching every year or so',
+  },
+  education_tier: {
+    high: 'a top-tier institute for the field, or the institutes the mandate names',
+    mid: 'a recognised college with a relevant degree',
+    low: 'no relevant degree shown, or one from a little-known institution',
+  },
+};
+
+// Anchors written for one function root, over the defaults above. Empty for
+// now: every root uses the defaults until projects show what fits each.
+// Keys are lowercase std_function_root values, e.g.
+// sales: { scale: { high: '...', mid: '...', low: '...' } }
+const FUNCTION_ROOT_ANCHORS: Record<
+  string,
+  Partial<
+    Record<SourcingScoringDimensionKey, SourcingScoringDimension['anchors']>
+  >
+> = {};
+
+// Weights by role grade, out of 100. Leadership leans on scale and staying
+// power, entry on education; mid sits in between.
+const GRADE_WEIGHTS: Record<
+  SourcingRoleGrade,
+  Record<SourcingScoringDimensionKey, number>
+> = {
+  leadership: {
+    role_level: 20,
+    industry_closeness: 15,
+    scale: 15,
+    level_credibility: 10,
+    employer_calibre: 10,
+    career_trajectory: 10,
+    career_stability: 15,
+    education_tier: 5,
+  },
+  mid: {
+    role_level: 25,
+    industry_closeness: 20,
+    scale: 10,
+    level_credibility: 15,
+    employer_calibre: 10,
+    career_trajectory: 10,
+    career_stability: 5,
+    education_tier: 5,
+  },
+  entry: {
+    role_level: 20,
+    industry_closeness: 20,
+    scale: 5,
+    level_credibility: 10,
+    employer_calibre: 10,
+    career_trajectory: 5,
+    career_stability: 5,
+    education_tier: 25,
+  },
+};
+
+const DEFAULT_ROLE_GRADE: SourcingRoleGrade = 'mid';
+
+export const defaultSourcingScoring = (
+  grade: SourcingRoleGrade = DEFAULT_ROLE_GRADE,
+  functionRoot?: string,
+): SourcingScoring => ({
+  grade,
+  ...(functionRoot !== undefined && { functionRoot }),
+  dimensions: SOURCING_SCORING_DIMENSION_KEYS.map((key) => ({
+    key,
+    weight: GRADE_WEIGHTS[grade][key],
+    anchors:
+      FUNCTION_ROOT_ANCHORS[functionRoot ?? '']?.[key] ??
+      DIMENSION_ANCHORS[key],
+  })),
+});
+
+export const DEFAULT_SOURCING_SCORING: SourcingScoring =
+  defaultSourcingScoring();
+
+// Title taxonomy std_grade (ceo, leadership, senior, mid, entry, intern) or a
+// role grade itself
+export const toSourcingRoleGrade = (
+  value: unknown,
+): SourcingRoleGrade | undefined => {
+  const grade = typeof value === 'string' ? value.trim().toLowerCase() : '';
+
+  return ['ceo', 'leadership', 'senior'].includes(grade)
+    ? 'leadership'
+    : grade === 'mid'
+      ? 'mid'
+      : ['entry', 'intern'].includes(grade)
+        ? 'entry'
+        : undefined;
+};
+
+// What the judge grades: the grade's defaults, with the mandate's own weights
+// and anchors over them. A dimension weighted 0 is not asked at all.
+export const mergeSourcingScoring = (
+  scoring: SourcingScoring | undefined,
+): SourcingScoring => {
+  const base = defaultSourcingScoring(scoring?.grade, scoring?.functionRoot);
+
+  return {
+    ...base,
+    dimensions: base.dimensions
+      .map(
+        (dimension) =>
+          scoring?.dimensions.find(({ key }) => key === dimension.key) ??
+          dimension,
+      )
+      .filter((dimension) => dimension.weight > 0),
+  };
 };
 
 export type SourcingMandate = {
@@ -291,44 +426,53 @@ const withoutWeight = ({
 export const parseSourcingScoring = (
   value: unknown,
 ): SourcingScoring | undefined => {
-  if (!isRecord(value) || !Array.isArray(value.dimensions)) {
+  if (!isRecord(value)) {
     return undefined;
   }
 
-  const dimensions = value.dimensions.flatMap(
-    (item): SourcingScoringDimension[] => {
-      if (!isRecord(item)) {
-        return [];
-      }
+  const grade = toSourcingRoleGrade(value.grade);
+  const functionRoot = readText(value.functionRoot).toLowerCase();
+  // A dimension's missing weight or anchor comes from this grade and root
+  const defaults = defaultSourcingScoring(grade, functionRoot || undefined);
+  const dimensions = (
+    Array.isArray(value.dimensions) ? value.dimensions : []
+  ).flatMap((item): SourcingScoringDimension[] => {
+    if (!isRecord(item)) {
+      return [];
+    }
 
-      const key = readText(item.key);
-      const fallback = DEFAULT_SOURCING_SCORING.dimensions.find(
-        (dimension) => dimension.key === key,
-      );
+    const key = readText(item.key);
+    const fallback = defaults.dimensions.find(
+      (dimension) => dimension.key === key,
+    );
 
-      if (fallback === undefined) {
-        return [];
-      }
+    if (fallback === undefined) {
+      return [];
+    }
 
-      const weight = asFiniteNumber(item.weight);
-      const anchors = isRecord(item.anchors) ? item.anchors : {};
+    const weight = asFiniteNumber(item.weight);
+    const anchors = isRecord(item.anchors) ? item.anchors : {};
 
-      return [
-        {
-          key: fallback.key,
-          weight:
-            weight !== undefined && weight >= 0 ? weight : fallback.weight,
-          anchors: {
-            high: readText(anchors.high) || fallback.anchors.high,
-            mid: readText(anchors.mid) || fallback.anchors.mid,
-            low: readText(anchors.low) || fallback.anchors.low,
-          },
+    return [
+      {
+        key: fallback.key,
+        weight: weight !== undefined && weight >= 0 ? weight : fallback.weight,
+        anchors: {
+          high: readText(anchors.high) || fallback.anchors.high,
+          mid: readText(anchors.mid) || fallback.anchors.mid,
+          low: readText(anchors.low) || fallback.anchors.low,
         },
-      ];
-    },
-  );
+      },
+    ];
+  });
 
-  return dimensions.length > 0 ? { dimensions } : undefined;
+  return dimensions.length > 0 || grade !== undefined || functionRoot !== ''
+    ? {
+        ...(grade !== undefined && { grade }),
+        ...(functionRoot !== '' && { functionRoot }),
+        dimensions,
+      }
+    : undefined;
 };
 
 // A mandate with neither who nor a must-have is not a mandate
@@ -380,4 +524,4 @@ export const parseSourcingMandate = (
 
 export const resolveSourcingScoring = (
   mandate: Pick<SourcingMandate, 'scoring'> | null | undefined,
-): SourcingScoring => mandate?.scoring ?? DEFAULT_SOURCING_SCORING;
+): SourcingScoring => mergeSourcingScoring(mandate?.scoring);

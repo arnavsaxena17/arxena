@@ -97,4 +97,98 @@ describe('mergePeople', () => {
 
     expect(mergePeople([harvestRow], [webRow])).toHaveLength(2);
   });
+  it('should merge two rows of one name when the sources write the employer differently', () => {
+    const linkedinRow = buildPerson({
+      id: 'linkedin-row',
+      name: 'Dr Gobinda Pahari',
+      title: 'Plant Head',
+      companyName: 'Aditya Birla Insulators (Aditya Birla)',
+      linkedinUrl: 'https://www.linkedin.com/in/dr-gobinda-pahari-29416455',
+    });
+    const naukriRow = buildPerson({
+      id: 'naukri-row',
+      name: 'Dr Gobinda Pahari',
+      title: 'Vice President, Site Head & Factory Manager',
+      companyName: 'ADITYA BIRLA INSULATORS',
+    });
+
+    const merged = mergePeople([linkedinRow], [naukriRow]);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toEqual(
+      expect.objectContaining({
+        id: 'linkedin-row',
+        linkedinUrl: 'https://www.linkedin.com/in/dr-gobinda-pahari-29416455',
+      }),
+    );
+  });
+
+  it('should collapse three rows of one person whose employer grows longer', () => {
+    const merged = mergePeople(
+      [
+        buildPerson({
+          id: 'a',
+          name: 'Tanmoy Bandopadhyay',
+          companyName: 'Orient Electric Limited Kolkata',
+        }),
+        buildPerson({
+          id: 'b',
+          name: 'Tanmoy Bandopadhyay',
+          companyName: 'Orient Electric',
+        }),
+        buildPerson({
+          id: 'c',
+          name: 'Tanmoy Bandopadhyay',
+          companyName: 'Orient Electric Limited a CK Birla Group Co.',
+        }),
+      ],
+      [],
+    );
+
+    expect(merged.map((person) => person.id)).toEqual(['a']);
+  });
+
+  it('should keep one name apart at two different companies of one industry', () => {
+    const merged = mergePeople(
+      [
+        buildPerson({
+          id: 'shree',
+          name: 'Dinesh Kumar',
+          companyName: 'Shree Cement Limited',
+        }),
+      ],
+      [
+        buildPerson({
+          id: 'shivam',
+          name: 'Dinesh Kumar',
+          companyName: 'Shivam Cement Limited',
+        }),
+      ],
+    );
+
+    expect(merged).toHaveLength(2);
+  });
+
+  it('should keep matching employers apart when the profile URLs differ', () => {
+    const merged = mergePeople(
+      [
+        buildPerson({
+          id: 'first',
+          name: 'Rahul Sharma',
+          companyName: 'Calderys',
+          linkedinUrl: 'https://www.linkedin.com/in/rahul-sharma-1',
+        }),
+      ],
+      [
+        buildPerson({
+          id: 'second',
+          name: 'Rahul Sharma',
+          companyName: 'Calderys India Refractories',
+          linkedinUrl: 'https://www.linkedin.com/in/rahul-sharma-2',
+        }),
+      ],
+    );
+
+    expect(merged).toHaveLength(2);
+  });
 });

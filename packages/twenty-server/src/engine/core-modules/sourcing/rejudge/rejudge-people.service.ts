@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import {
-  DEFAULT_SOURCING_SCORING,
+  mergeSourcingScoring,
   SOURCING_SCORE_BANDS,
   toFitmentPercent,
   type SourcingMandate,
@@ -456,6 +456,7 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
     projectId: string,
     threadId: string | undefined,
     scope: RejudgeScope,
+    options: { force?: boolean } = {},
   ): Promise<string[] | undefined> {
     const criteria = await this.criteriaOf(workspaceId, projectId, threadId);
 
@@ -465,9 +466,13 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
 
     const everyone = await this.peopleOf(workspaceId, projectId);
 
-    return this.wantedRows(everyone, criteria.fingerprint, scope).map(
-      (row) => row.id,
-    );
+    return this.wantedRows(
+      everyone,
+      criteria.fingerprint,
+      scope,
+      undefined,
+      options.force === true,
+    ).map((row) => row.id);
   }
 
   private wantedRows(
@@ -475,6 +480,9 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
     fingerprint: string,
     scope: RejudgeScope,
     selected?: Set<string>,
+    // Every row in the scope, including those already judged under these
+    // must-haves: after their evidence changed, not the criteria
+    force = false,
   ): OutreachEphemeralPerson[] {
     // A hand-picked selection is judged whatever its verdict and criteria
     const candidates = isDefined(selected)
@@ -484,9 +492,16 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
             stageOf(row) !== undefined &&
             !isRejectedByPerson(row),
         )
-      : scope === 'hunted'
-        ? this.huntedRows(everyone, fingerprint)
-        : this.staleRows(everyone, fingerprint);
+      : force
+        ? everyone.filter(
+            (row) =>
+              stageOf(row) !== undefined &&
+              !isRejectedByPerson(row) &&
+              (scope !== 'hunted' || isFoundByLookup(row.otherFields)),
+          )
+        : scope === 'hunted'
+          ? this.huntedRows(everyone, fingerprint)
+          : this.staleRows(everyone, fingerprint);
 
     return (
       candidates
@@ -806,7 +821,7 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
       return undefined;
     }
 
-    const scoring = criteria.spec.scoring ?? DEFAULT_SOURCING_SCORING;
+    const scoring = mergeSourcingScoring(criteria.spec.scoring);
     const { parts } = codeScoredPartsOf(criteria.spec, 'people');
     const threshold = getFitmentThreshold();
     let rescored = 0;

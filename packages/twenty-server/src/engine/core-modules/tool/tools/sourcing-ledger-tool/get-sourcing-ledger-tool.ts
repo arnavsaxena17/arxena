@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { isNonEmptyString } from '@sniptt/guards';
 import {
   SOURCING_CONSTRAINT_FIELDS,
+  SOURCING_ROLE_GRADES,
   SOURCING_SCORING_DIMENSION_KEYS,
 } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
@@ -103,6 +104,19 @@ const SpecZodSchema = z
       .optional(),
     scoring: z
       .object({
+        grade: z
+          .enum(SOURCING_ROLE_GRADES)
+          .optional()
+          .describe(
+            "The role's level; picks the default weights. Map the title taxonomy std_grade: ceo, leadership, senior -> leadership; mid -> mid; entry, intern -> entry.",
+          ),
+        functionRoot: z
+          .string()
+          .max(60)
+          .optional()
+          .describe(
+            "The role's title taxonomy std_function_root (sales, engineering, ...); picks the default anchors for that function.",
+          ),
         dimensions: z
           .array(
             z.object({
@@ -123,11 +137,15 @@ const SpecZodSchema = z
                 .optional(),
             }),
           )
-          .max(3),
+          .max(SOURCING_SCORING_DIMENSION_KEYS.length)
+          .optional()
+          .describe(
+            'Only the dimensions this mandate changes; the rest keep the grade defaults. Weight 0 turns one off.',
+          ),
       })
       .optional()
       .describe(
-        'How passes are ranked: the model grades role_level, industry_closeness and scale 1 to 5 against these anchors. Defaults apply when left out.',
+        `How passes are ranked: the model grades ${SOURCING_SCORING_DIMENSION_KEYS.join(', ')} 1 to 5 against their anchors, weighted by the role grade's defaults unless overridden here.`,
       ),
   })
   .describe(

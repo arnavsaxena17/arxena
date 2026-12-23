@@ -101,6 +101,11 @@ describe('subscoresFromAnswers', () => {
       'score_role_level',
       'score_industry_closeness',
       'score_scale',
+      'score_level_credibility',
+      'score_employer_calibre',
+      'score_career_trajectory',
+      'score_career_stability',
+      'score_education_tier',
       'score_reason',
     ]);
     expect(fields.every((field) => field.optional === true)).toBe(true);

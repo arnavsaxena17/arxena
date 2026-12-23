@@ -553,6 +553,10 @@ export class OutreachAiColumnRunService {
       'journey',
     );
 
+    if (await this.keepStopped(state)) {
+      return;
+    }
+
     if (state.unitCursor >= state.units.length) {
       await this.finish(state, 'completed');
 
@@ -632,6 +636,10 @@ export class OutreachAiColumnRunService {
       return;
     }
 
+    if (await this.keepStopped(state)) {
+      return;
+    }
+
     if (state.unitCursor >= state.units.length) {
       await this.finish(state, 'completed');
 
@@ -640,6 +648,26 @@ export class OutreachAiColumnRunService {
 
     await this.saveAndEmit(state);
     await this.enqueueChunk(state.runId);
+  }
+
+  // Stop finishes the stored run while a chunk is still working, and the
+  // chunk's own copy still says running: saving it would undo the stop and
+  // queue the next chunk. Keep the stop, adding what this chunk wrote.
+  private async keepStopped(state: RunState): Promise<boolean> {
+    const stored = await this.getRun(state.runId);
+
+    if (stored?.status !== 'cancelled') {
+      return false;
+    }
+
+    state.status = 'cancelled';
+    state.finishedAt = stored.finishedAt;
+    await this.saveAndEmit(state);
+    this.logger.log(
+      `AI column run ${state.runId} stopped after its chunk: answered=${state.answered} failed=${state.failed} total=${state.total}`,
+    );
+
+    return true;
   }
 
   // The project's queued or running run, if any

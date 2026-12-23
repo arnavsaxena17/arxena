@@ -90,6 +90,27 @@ export const scoreRange = (
   return 1;
 };
 
+// Days since last seen to a score, in the steps Naukri's "Active in" offers:
+// the more recent, the likelier a switch and the truer the profile
+const FRESHNESS_STEPS: Array<[maxDays: number, score: number]> = [
+  [7, 1],
+  [15, 0.9],
+  [30, 0.8],
+  [90, 0.6],
+  [180, 0.4],
+  [365, 0.25],
+  [1095, 0.1],
+];
+
+export const scoreFreshness = (days: number): number =>
+  FRESHNESS_STEPS.find(([maxDays]) => days <= maxDays)?.[1] ?? 0.05;
+
+// last_active with no range is the default freshness part: scored in steps
+const isFreshnessConstraint = (
+  constraint: Pick<SourcingConstraint, 'field' | 'range'>,
+): boolean =>
+  constraint.field === 'last_active' && constraint.range === undefined;
+
 const matchesAny = (places: string[], terms: string[]): boolean =>
   places.some((place) => {
     const lower = place.toLowerCase();
@@ -136,6 +157,12 @@ export const scoreConstraint = (
   constraint: Pick<SourcingConstraint, 'field' | 'range' | 'tiers'>,
   inputs: ScoringInputs,
 ): number | undefined => {
+  if (isFreshnessConstraint(constraint)) {
+    return inputs.lastActiveDays === undefined
+      ? undefined
+      : scoreFreshness(inputs.lastActiveDays);
+  }
+
   if (isRangeField(constraint.field) && constraint.range !== undefined) {
     const value = valueOf(constraint.field, inputs);
 
@@ -221,7 +248,10 @@ export const scoreStructuredParts = (
   inputs: ScoringInputs,
 ): StructuredPart[] =>
   constraints
-    .filter(({ constraint }) => isCodeScoredConstraint(constraint))
+    .filter(
+      ({ constraint }) =>
+        isCodeScoredConstraint(constraint) || isFreshnessConstraint(constraint),
+    )
     .map(({ key, constraint, weight }) => {
       const score = scoreConstraint(constraint, inputs);
 

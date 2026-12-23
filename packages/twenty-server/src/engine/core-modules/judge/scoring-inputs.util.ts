@@ -4,6 +4,7 @@
 // Naukri Resdex and Hiring rows carry inferredYearsExperience (years),
 // inferredSalary and expectedSalary (rupees a year, 0 when unknown),
 // noticePeriod ("2 Months", "15 Days or less"), lastActive (an ISO date),
+// profileUpdated (Resdex's last modified, "10 Dec 2026"),
 // locationName and preferredLocations ("Pune, Mumbai"). LinkedIn rows carry
 // experienceYears, currentTenureMonths and location or city.
 
@@ -125,10 +126,13 @@ export const extractScoringInputs = (
     .find((value) => value !== undefined && value >= 0);
   const pay = parsePayLakh(fields.inferredSalary);
   const notice = parseNoticeDays(fields.noticePeriod ?? fields.notice_period);
-  const lastActive = parseDaysSince(
-    fields.lastActive ?? fields.last_seen,
-    options.now,
-  );
+  // Updating a profile is activity too: the fresher of the two dates counts
+  const activeDays = [
+    parseDaysSince(fields.lastActive ?? fields.last_seen, options.now),
+    parseDaysSince(fields.profileUpdated, options.now),
+  ].filter((days): days is number => days !== undefined);
+  const lastActive =
+    activeDays.length > 0 ? Math.min(...activeDays) : undefined;
   const locations = [
     textOf(fields.locationName),
     textOf(fields.location),

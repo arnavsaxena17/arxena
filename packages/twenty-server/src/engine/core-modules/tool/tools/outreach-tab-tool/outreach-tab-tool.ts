@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
 import { isNonEmptyString } from '@sniptt/guards';
 
@@ -23,8 +23,6 @@ import { type Tool } from 'src/engine/core-modules/tool/types/tool.type';
 
 @Injectable()
 export class OutreachTabTool implements Tool {
-  private readonly logger = new Logger(OutreachTabTool.name);
-
   description = `Export, dedupe or prune a project's Companies / People tab. The tab is the only result store; there is no list. actions: export (CSV of the whole tab), dedupe (collapse duplicate People rows, then compare with the CRM; mark rows inCrm, or remove them), remove (drop exact rows by id, including a single ephemeral Find row). Pass projectId (or use the project the user is on) and tab. Never read the whole tab into the conversation.`;
 
   inputSchema = OutreachTabToolInputZodSchema;
@@ -66,11 +64,6 @@ export class OutreachTabTool implements Tool {
       tab: input.tab,
     });
     const listRows = outreachTabRowsToListRows(entity, rows);
-
-    this.logger.log(`rows from outreach tab tool: ${JSON.stringify(rows)}`);
-    this.logger.log(
-      `listRows from outreach tab tool: ${JSON.stringify(listRows)}`,
-    );
 
     if (input.action === 'export') {
       const file = await this.exportService.export({

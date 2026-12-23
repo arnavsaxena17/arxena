@@ -66,6 +66,14 @@ const DEFAULT_WEB_CONCURRENCY = 32;
 const WEB_SEARCH_CALL_USD = 0.025;
 
 // USD per 1M tokens (input, output).
+// What OpenRouter charged for one call. Its usage block carries the cost; the
+// OpenAI types do not know the field
+const billedCostOf = (usage: unknown): number => {
+  const cost = (usage as { cost?: unknown } | null | undefined)?.cost;
+
+  return typeof cost === 'number' && Number.isFinite(cost) ? cost : 0;
+};
+
 const PRICE_PER_MILLION_TOKENS: Record<string, [number, number]> = {
   'gpt-6-luna': [0.15, 0.6],
   'gpt-4o': [2.5, 10],
@@ -292,17 +300,20 @@ export class AiFilterEngineService {
 
   private async lookUpEmployers(names: string[]): Promise<Map<string, string>> {
     try {
-      const completion = await this.getOpenRouterClient().chat.completions.create(
-        {
-          model: employerFactsModel(),
-          messages: [{ role: 'user', content: buildEmployerFactsPrompt(names) }],
-          response_format: { type: 'json_object' },
-          max_tokens: 4000,
-          // OpenRouter's reasoning control; not in the OpenAI types
-          ...({ reasoning: { effort: 'low' } } as Record<string, unknown>),
-        },
-        { timeout: 30_000 },
-      );
+      const completion =
+        await this.getOpenRouterClient().chat.completions.create(
+          {
+            model: employerFactsModel(),
+            messages: [
+              { role: 'user', content: buildEmployerFactsPrompt(names) },
+            ],
+            response_format: { type: 'json_object' },
+            max_tokens: 4000,
+            // OpenRouter's reasoning control; not in the OpenAI types
+            ...({ reasoning: { effort: 'low' } } as Record<string, unknown>),
+          },
+          { timeout: 30_000 },
+        );
 
       return parseEmployerFacts(
         completion.choices[0]?.message?.content ?? '',
@@ -358,6 +369,7 @@ export class AiFilterEngineService {
       webSearchCalls: 0,
       groundedSearches: 0,
       groundedSearchCostUsd: 0,
+      billedCostUsd: 0,
       webSearchProviders: {},
       estimatedCostUsd: null,
     };
@@ -465,8 +477,16 @@ export class AiFilterEngineService {
     }
 
     stats.durationMs = Date.now() - startedAt;
+    // OpenRouter says what it charged for each call; the price table only
+    // covers models that do not
     stats.estimatedCostUsd =
-      engine === 'decisions' ? null : this.estimateCostUsd(stats);
+      engine === 'decisions'
+        ? null
+        : stats.billedCostUsd > 0
+          ? Number(
+              (stats.billedCostUsd + stats.groundedSearchCostUsd).toFixed(6),
+            )
+          : this.estimateCostUsd(stats);
 
     return {
       verdicts: records.map(
@@ -776,6 +796,7 @@ export class AiFilterEngineService {
       );
 
       stats.inputTokens += response.usage?.input_tokens ?? 0;
+      stats.billedCostUsd += billedCostOf(response.usage);
       stats.outputTokens += response.usage?.output_tokens ?? 0;
       stats.webSearchCalls += response.output.filter(
         (item) => item.type === 'web_search_call',
@@ -792,6 +813,13 @@ export class AiFilterEngineService {
         ...(usesOpenRouter(stats.model) && {
           max_tokens: OPENROUTER_MAX_ANSWER_TOKENS,
         }),
+        // OpenRouter's reasoning control; not in the OpenAI types
+        ...(usesOpenRouter(stats.model) &&
+          spec.reasoningEffort !== undefined &&
+          ({ reasoning: { effort: spec.reasoningEffort } } as Record<
+            string,
+            unknown
+          >)),
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: user },
@@ -804,6 +832,7 @@ export class AiFilterEngineService {
     );
 
     stats.inputTokens += completion.usage?.prompt_tokens ?? 0;
+    stats.billedCostUsd += billedCostOf(completion.usage);
     stats.outputTokens += completion.usage?.completion_tokens ?? 0;
 
     return completion.choices[0]?.message?.content;
@@ -998,6 +1027,7 @@ export class AiFilterEngineService {
       );
 
       stats.inputTokens += completion.usage?.prompt_tokens ?? 0;
+      stats.billedCostUsd += billedCostOf(completion.usage);
       stats.outputTokens += completion.usage?.completion_tokens ?? 0;
 
       const content = completion.choices[0]?.message?.content;
@@ -1043,6 +1073,7 @@ export class AiFilterEngineService {
     );
 
     stats.inputTokens += completion.usage?.prompt_tokens ?? 0;
+    stats.billedCostUsd += billedCostOf(completion.usage);
     stats.outputTokens += completion.usage?.completion_tokens ?? 0;
 
     return (completion.choices[0]?.message?.content ?? '')

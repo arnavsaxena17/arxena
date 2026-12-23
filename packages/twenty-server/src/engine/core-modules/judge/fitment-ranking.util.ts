@@ -10,9 +10,9 @@ import { type StructuredPart } from 'src/engine/core-modules/judge/structured-sc
 
 // Must-haves decide who passes; they cannot rank the people who do, since
 // everyone who meets them all would score the same. The ranking is a weighted
-// mix of the dimensions the model grades 1 to 5 (role level, industry
-// closeness, scale) and the structured fields code scores against the
-// mandate's ranges (years, pay, notice, last active, location). Code, not the
+// mix of the dimensions the model grades 1 to 5 (role level, industry,
+// scale, credibility, employers, trajectory, stability, education) and the
+// structured fields code scores against the mandate's ranges (years, pay, notice, last active, location). Code, not the
 // model, adds them up and places the total in the band of the outcome.
 
 const MAX_GRADE = 5;
@@ -24,6 +24,11 @@ const DIMENSION_LABELS: Record<SourcingScoringDimensionKey, string> = {
   role_level: 'Role',
   industry_closeness: 'Industry',
   scale: 'Scale',
+  level_credibility: 'Credibility',
+  employer_calibre: 'Employers',
+  career_trajectory: 'Trajectory',
+  career_stability: 'Stability',
+  education_tier: 'Education',
 };
 
 export const scoreFieldOf = (key: SourcingScoringDimensionKey): string =>

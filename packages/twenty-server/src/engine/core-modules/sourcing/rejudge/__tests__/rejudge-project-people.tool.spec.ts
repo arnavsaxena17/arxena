@@ -68,6 +68,7 @@ describe('RejudgeProjectPeopleTool', () => {
       'project',
       'thread-1',
       'passes',
+      { force: false },
     );
     expect(runs.startJudgeForSelection).toHaveBeenCalledWith(
       expect.objectContaining({ rowIds: ['a', 'b'], savePassesToCrm: true }),
@@ -81,6 +82,20 @@ describe('RejudgeProjectPeopleTool', () => {
         remainingInScope: 0,
       },
     });
+  });
+
+  it('should pass force through to the rows it picks', async () => {
+    const { tool, rejudge } = setup();
+
+    await tool.execute({ action: 'run', scope: 'all', force: true }, CONTEXT);
+
+    expect(rejudge.rowIdsInScope).toHaveBeenCalledWith(
+      'ws',
+      'project',
+      'thread-1',
+      'all',
+      { force: true },
+    );
   });
 
   it('should wait on a judge run already going instead of starting another', async () => {

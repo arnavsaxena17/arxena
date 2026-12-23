@@ -1,4 +1,5 @@
 import { screenPeople } from 'src/engine/core-modules/judge/screen-people.util';
+import { JudgeService } from 'src/engine/core-modules/judge/judge.service';
 import {
   buildSnapshotCriteriaFromSpec,
   SourcingJudgeService,
@@ -197,8 +198,148 @@ describe('SourcingJudgeService screening', () => {
     const { evaluate } = await judgeWith([]);
     const [{ state, questions }] = evaluate.mock.calls[0];
 
-    expect(Object.keys(questions)).toEqual(['hard_0_title', 'enough_data']);
+    expect(Object.keys(questions)).toEqual([
+      'hard_0_title',
+      'soft_0_industry',
+      'exclude_0_company',
+      'enough_data',
+      'grade_role_level',
+      'grade_industry_closeness',
+      'grade_scale',
+      'grade_level_credibility',
+      'grade_employer_calibre',
+      'grade_career_trajectory',
+      'grade_career_stability',
+      'grade_education_tier',
+    ]);
     expect(state.person).not.toHaveProperty('name');
+  });
+
+  it('should ask only the hard requirements when screen passes are off', async () => {
+    process.env.SOURCING_JUDGE_SCREEN_PASS = 'off';
+
+    try {
+      const { evaluate } = await judgeWith([]);
+
+      expect(Object.keys(evaluate.mock.calls[0][0].questions)).toEqual([
+        'hard_0_title',
+        'enough_data',
+      ]);
+    } finally {
+      delete process.env.SOURCING_JUDGE_SCREEN_PASS;
+    }
+  });
+
+  describe('screen passes', () => {
+    const met = (probability: number) => ({
+      type: 'choice',
+      choice: probability >= 0.5 ? 'met' : 'maybe',
+      probabilities: {
+        met: probability,
+        maybe: 1 - probability,
+        missed: 0,
+      },
+    });
+    const sureOf: Record<string, number> = {
+      sure: 0.9,
+      'unsure-exclusion': 0.9,
+      unsure: 0.5,
+    };
+    const evaluate = jest.fn(
+      async ({ state }: { state: { person: { title: string } } }) => {
+        const title = state.person.title;
+
+        return {
+          model: '',
+          answers: {
+            hard_0_title: met(sureOf[title] ?? 0),
+            soft_0_industry: met(0.9),
+            exclude_0_company: met(title === 'unsure-exclusion' ? 0.4 : 0.9),
+            enough_data: {
+              type: 'choice',
+              choice: 'enough',
+              probabilities: { enough: 1, thin: 0 },
+            },
+            grade_role_level: {
+              type: 'score',
+              score: 3.2,
+              probabilities: {},
+            },
+            grade_industry_closeness: {
+              type: 'score',
+              score: 2,
+              probabilities: {},
+            },
+          },
+          usage: { inputTokens: 10, costUsd: 0.0001 },
+        };
+      },
+    );
+    const judgeStage = jest.fn(
+      async (rows: Array<{ id: string }>, _spec: unknown) => ({
+        results: new Map(
+          rows.map(({ id }) => [
+            id,
+            {
+              verdicts: {
+                hard_0_title: 'pass',
+                soft_0_industry: 'pass',
+                exclude_0_company: 'pass',
+              },
+              reason: '',
+            },
+          ]),
+        ),
+        stats: {},
+      }),
+    );
+    const subjects = ['sure', 'unsure-exclusion', 'unsure'].map((id) => ({
+      id,
+      name: id,
+      title: id,
+      company: 'y',
+      location: '',
+    }));
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+    });
+
+    it('should settle people sure to meet every must-have, with grades, and send the rest on', async () => {
+      const judgements = await new SourcingJudgeService(
+        { judgeStage } as never,
+        { evaluate } as never,
+        noEmployerFacts,
+      ).judge({ entity: 'people', subjects, spec, stage: 'profile' });
+
+      expect(judgeStage.mock.calls[0][0].map(({ id }) => id)).toEqual([
+        'unsure-exclusion',
+        'unsure',
+      ]);
+      expect(judgements.get('sure')).toMatchObject({
+        outcome: 'pass',
+        subscores: { role_level: 4, industry_closeness: 3 },
+      });
+      expect(judgements.get('sure')?.reason).toContain(
+        'google/gemini-decision-2 screen',
+      );
+    });
+
+    it('should not settle anyone when the judgement asks more than the brief', async () => {
+      await new SourcingJudgeService(
+        { judgeStage } as never,
+        { evaluate } as never,
+        noEmployerFacts,
+      ).judge({
+        entity: 'people',
+        subjects,
+        spec,
+        stage: 'profile',
+        criteria: ['Speaks Tamil'],
+      });
+
+      expect(judgeStage.mock.calls[0][0]).toHaveLength(3);
+    });
   });
 
   it('should use the second model when the first fails, and stop trying it', async () => {
@@ -226,7 +367,7 @@ describe('SourcingJudgeService screening', () => {
     const screening = screenPeople({
       decisionsService: { evaluate } as never,
       records: [{ id: 'sure', title: 'sure' }],
-      mustHaves: buildSnapshotCriteriaFromSpec(spec, 'people').slice(0, 1),
+      criteria: buildSnapshotCriteriaFromSpec(spec, 'people').slice(0, 1),
     });
 
     await jest.advanceTimersByTimeAsync(10_000);
@@ -310,7 +451,7 @@ describe('SourcingJudgeService screening', () => {
     await screenPeople({
       decisionsService: { evaluate } as never,
       records: [{ id: 'a', title: 'Plant Head', company: 'Kuvag' }],
-      mustHaves: buildSnapshotCriteriaFromSpec(spec, 'people').slice(0, 1),
+      criteria: buildSnapshotCriteriaFromSpec(spec, 'people').slice(0, 1),
       employersById: new Map([['a', ['Kuvag', 'Unlisted Co']]]),
       employerFacts: new Map([['Kuvag', 'Composite polymer insulators']]),
     });
@@ -339,5 +480,34 @@ describe('toSourcingJudgeSubject employers', () => {
         },
       } as never).employers,
     ).toEqual(['Kuvag India', 'Deccan Enterprises']);
+  });
+});
+
+describe('JudgeService reasoning effort', () => {
+  const judgementSpec = {
+    name: 'Sourcing snapshot',
+    subject: 'person' as const,
+    stage: 'profile' as const,
+    criteria: buildSnapshotCriteriaFromSpec(spec, 'people'),
+    metadataFields: ['title'],
+    model: 'google/gemini-3.8-flash',
+  };
+
+  afterEach(() => {
+    delete process.env.SOURCING_JUDGE_REASONING;
+  });
+
+  it('should ask the judge model for low reasoning by default', () => {
+    expect(
+      new JudgeService({} as never).toFilterSpec(judgementSpec).reasoningEffort,
+    ).toBe('low');
+  });
+
+  it('should let the environment raise the reasoning effort', () => {
+    process.env.SOURCING_JUDGE_REASONING = 'high';
+
+    expect(
+      new JudgeService({} as never).toFilterSpec(judgementSpec).reasoningEffort,
+    ).toBe('high');
   });
 });

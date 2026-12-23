@@ -1,9 +1,11 @@
 import {
   gateConstraint,
+  scoreFreshness,
   scoreRange,
   scoreStructuredParts,
   scoreTiers,
 } from 'src/engine/core-modules/judge/structured-score.util';
+import { codeScoredPartsOf } from 'src/engine/core-modules/judge/sourcing-judge.service';
 import { extractScoringInputs } from 'src/engine/core-modules/judge/scoring-inputs.util';
 
 describe('scoreRange', () => {
@@ -140,5 +142,70 @@ describe('extractScoringInputs', () => {
     );
 
     expect(part).toMatchObject({ value: 0.5, missing: true, label: 'Notice' });
+  });
+});
+
+describe('freshness', () => {
+  const now = new Date('2026-12-23T00:00:00Z');
+  const freshness = {
+    key: 'default_last_active',
+    constraint: { field: 'last_active' as const },
+    weight: 10,
+  };
+
+  it('should score more recent activity higher, in steps', () => {
+    expect(scoreFreshness(3)).toBe(1);
+    expect(scoreFreshness(15)).toBe(0.9);
+    expect(scoreFreshness(60)).toBe(0.6);
+    expect(scoreFreshness(400)).toBe(0.1);
+    expect(scoreFreshness(2000)).toBe(0.05);
+  });
+
+  it('should use the fresher of last active and last modified', () => {
+    const inputs = extractScoringInputs(
+      { lastActive: '2026-06-01', profileUpdated: '13 Dec 2026' },
+      { now },
+    );
+    const [part] = scoreStructuredParts([freshness], inputs);
+
+    expect(inputs.lastActiveDays).toBe(10);
+    expect(part).toMatchObject({ value: 0.9, missing: false, label: 'Active' });
+  });
+
+  it('should stay neutral when the row has no date', () => {
+    const [part] = scoreStructuredParts(
+      [freshness],
+      extractScoringInputs({}, { now }),
+    );
+
+    expect(part).toMatchObject({ value: 0.5, missing: true });
+  });
+
+  it('should add freshness by default but not over a last_active rule', () => {
+    const spec = { hard: [], soft: [], exclusions: [] };
+    const keysOf = (parts: Array<{ key: string }>) =>
+      parts.map(({ key }) => key);
+
+    expect(keysOf(codeScoredPartsOf(spec as never, 'people').parts)).toContain(
+      'default_last_active',
+    );
+    expect(
+      keysOf(
+        codeScoredPartsOf(
+          {
+            ...spec,
+            soft: [
+              {
+                field: 'last_active',
+                userWords: 'active in 30 days',
+                normalized: [],
+                range: { max: 30 },
+              },
+            ],
+          } as never,
+          'people',
+        ).parts,
+      ),
+    ).not.toContain('default_last_active');
   });
 });

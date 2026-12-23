@@ -263,6 +263,7 @@ describe('fitment columns', () => {
         webSearchCalls: 0,
         groundedSearches: 0,
         groundedSearchCostUsd: 0,
+        billedCostUsd: 0,
         webSearchProviders: {},
         estimatedCostUsd: null,
       },

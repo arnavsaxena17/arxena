@@ -28,6 +28,16 @@ import {
 } from 'src/engine/core-modules/judge/judge-prompt';
 import { DECISION_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
 
+// Gemini 3.8 Flash must reason, and at its default it spends most of a call's
+// cost thinking. Low gave the same accuracy at about a third of the cost when
+// it was measured on employer facts (22 Dec 2026).
+// SOURCING_JUDGE_REASONING=medium or high raises it.
+const judgeReasoningEffort = (): 'low' | 'medium' | 'high' => {
+  const configured = process.env.SOURCING_JUDGE_REASONING?.trim().toLowerCase();
+
+  return configured === 'medium' || configured === 'high' ? configured : 'low';
+};
+
 export type JudgementSpec = {
   name: string;
   subject: FilterSubject;
@@ -97,6 +107,7 @@ export class JudgeService {
           webSearchCalls: 0,
           groundedSearches: 0,
           groundedSearchCostUsd: 0,
+          billedCostUsd: 0,
           webSearchProviders: {},
           estimatedCostUsd: null,
         },
@@ -188,6 +199,7 @@ export class JudgeService {
       ...(spec.concurrency !== undefined && {
         concurrency: spec.concurrency,
       }),
+      reasoningEffort: judgeReasoningEffort(),
     };
   }
 }

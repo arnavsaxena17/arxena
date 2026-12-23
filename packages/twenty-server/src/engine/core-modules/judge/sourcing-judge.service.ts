@@ -1,8 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import {
-  DEFAULT_SOURCING_SCORING,
   SOURCING_SCORE_BANDS,
+  mergeSourcingScoring,
+  type SourcingConstraintRange,
   type SourcingScoring,
 } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
@@ -36,12 +37,14 @@ import {
 import {
   JudgeService,
   type JudgementOutcome,
+  type JudgementRun,
   type JudgementSpec,
 } from 'src/engine/core-modules/judge/judge.service';
 import {
   buildScreenQuestions,
   hasTooLittleData,
   SCREEN_MODELS,
+  type ScreenPass,
   screenPeople,
 } from 'src/engine/core-modules/judge/screen-people.util';
 import {
@@ -87,6 +90,33 @@ const sourcingJudgeModel = (): string | undefined => {
 // (see screenPeople). SOURCING_JUDGE_SCREEN=off sends everyone to the model.
 const isScreenOn = (): boolean =>
   process.env.SOURCING_JUDGE_SCREEN?.trim().toLowerCase() !== 'off';
+
+// The screen also settles the people it is sure meet every must-have, with
+// grades for the ranking. SOURCING_JUDGE_SCREEN_PASS=off leaves every pass to
+// the judge model.
+const isScreenPassOn = (): boolean =>
+  process.env.SOURCING_JUDGE_SCREEN_PASS?.trim().toLowerCase() !== 'off';
+
+// The brief's own requirements, which the screen can answer. A user's extra
+// criterion, a company target or the fake check is left to the judge model,
+// so a judgement with any of those cannot be settled as a pass by the screen.
+const SPEC_CRITERION_KEY = /^(hard|soft|exclude)_/;
+
+const screenPlanOf = (
+  asked: FitmentCriterion[],
+): { criteria: FitmentCriterion[]; canPass: boolean } => {
+  const canPass =
+    isScreenPassOn() && asked.every(({ key }) => SPEC_CRITERION_KEY.test(key));
+
+  // Turning people away needs only the hard requirements: exclusions alone
+  // ruled out 0.3% of a search
+  return {
+    canPass,
+    criteria: canPass
+      ? asked
+      : asked.filter(({ key }) => key.startsWith(HARD_KEY_PREFIX)),
+  };
+};
 
 const MAX_PAIRS = 60;
 const MAX_CRITERIA = 4;
@@ -355,9 +385,9 @@ const employersOfRow = (row: OutreachRow): string[] => {
       })
     : [];
 
-  return [...new Set([row.companyName ?? '', ...past].map((name) => name.trim()))].filter(
-    isRealEmployerName,
-  );
+  return [
+    ...new Set([row.companyName ?? '', ...past].map((name) => name.trim())),
+  ].filter(isRealEmployerName);
 };
 
 // A search row as a judge subject; its key is the id the verdict comes back on
@@ -401,6 +431,49 @@ const describeConstraint = (constraint: SourcingConstraint): string => {
   return `${constraint.field}: ${constraint.userWords}${range}${
     expansions.length > 0 ? ` (also counts: ${expansions.join(', ')})` : ''
   }`;
+};
+
+const describeRange = ({ min, max }: SourcingConstraintRange): string =>
+  min !== undefined && max !== undefined
+    ? `${min} to ${max}`
+    : max !== undefined
+      ? `up to ${max}`
+      : `at least ${min}`;
+
+// Level credibility weighs years and pay against this role, not the market,
+// so its middle anchor carries the budget the mandate gives
+export const withRoleBudget = (
+  scoring: SourcingScoring,
+  spec: Pick<SourcingSpec, 'hard' | 'soft'> | undefined,
+): SourcingScoring => {
+  const budget = [...(spec?.hard ?? []), ...(spec?.soft ?? [])].flatMap(
+    ({ field, range }) =>
+      (field === 'salary' || field === 'experience_years') &&
+      (range?.min !== undefined || range?.max !== undefined)
+        ? [
+            field === 'salary'
+              ? `pay ${describeRange(range)} lakh a year`
+              : `${describeRange(range)} years of experience`,
+          ]
+        : [],
+  );
+
+  return budget.length === 0
+    ? scoring
+    : {
+        ...scoring,
+        dimensions: scoring.dimensions.map((dimension) =>
+          dimension.key === 'level_credibility'
+            ? {
+                ...dimension,
+                anchors: {
+                  ...dimension.anchors,
+                  mid: `${dimension.anchors.mid} (this role: ${budget.join(', ')})`,
+                },
+              }
+            : dimension,
+        ),
+      };
 };
 
 // The brief's typed requirement as fitment criteria: hard constraints and
@@ -447,6 +520,18 @@ export const buildSnapshotCriteriaFromSpec = (
 // dimensions (30, 25, 20 by default)
 const DEFAULT_STRUCTURED_WEIGHT = 10;
 
+// Every people project ranks on how recently the person was active, unless
+// the mandate says something about last_active itself
+const DEFAULT_FRESHNESS_PART: CodeScoredParts['parts'][number] = {
+  key: 'default_last_active',
+  constraint: {
+    field: 'last_active',
+    userWords: 'Recently active or profile recently updated',
+    normalized: [],
+  },
+  weight: DEFAULT_STRUCTURED_WEIGHT,
+};
+
 export type CodeScoredParts = {
   // Hard constraints code decides from the row's fields
   gates: Array<{ key: string; constraint: SourcingConstraint }>;
@@ -473,17 +558,24 @@ export const codeScoredPartsOf = (
               ]
             : [],
         ),
-        parts: spec.soft.flatMap((constraint, index) =>
-          isCodeScoredConstraint(constraint)
-            ? [
-                {
-                  key: `soft_${index}_${constraint.field}`,
-                  constraint,
-                  weight: constraint.weight ?? DEFAULT_STRUCTURED_WEIGHT,
-                },
-              ]
-            : [],
-        ),
+        parts: [
+          ...spec.soft.flatMap((constraint, index) =>
+            isCodeScoredConstraint(constraint)
+              ? [
+                  {
+                    key: `soft_${index}_${constraint.field}`,
+                    constraint,
+                    weight: constraint.weight ?? DEFAULT_STRUCTURED_WEIGHT,
+                  },
+                ]
+              : [],
+          ),
+          ...([...spec.hard, ...spec.soft, ...spec.exclusions].some(
+            (constraint) => constraint.field === 'last_active',
+          )
+            ? []
+            : [DEFAULT_FRESHNESS_PART]),
+        ],
       };
 
 const emptyInputs = (): ScoringInputs => ({
@@ -610,7 +702,7 @@ export class SourcingJudgeService {
     const threshold = getFitmentThreshold();
     // A target lookup asks who works there, not who is strongest
     const withScore = entity === 'people' && !isDefined(target);
-    const scoring: SourcingScoring = spec?.scoring ?? DEFAULT_SOURCING_SCORING;
+    const scoring = withRoleBudget(mergeSourcingScoring(spec?.scoring), spec);
     const judgementSpec: JudgementSpec = {
       name: isDefined(target) ? 'People at company' : 'Sourcing snapshot',
       subject: entity === 'people' ? 'person' : 'company',
@@ -733,12 +825,20 @@ export class SourcingJudgeService {
         isDefined(judgementSpec.model) &&
         (screen ?? isScreenOn()) &&
         asked.some(({ key }) => key.startsWith(HARD_KEY_PREFIX))
-          ? await this.screen(remaining, judgementSpec, threshold, subjects)
+          ? await this.screen(
+              remaining,
+              judgementSpec,
+              threshold,
+              subjects,
+              screenPlanOf(asked),
+            )
           : new Map<string, JudgementOutcome>();
-      const judged = await this.judgeService.judgeStage(
-        remaining.filter((record) => !screenedOut.has(record.id)),
-        judgementSpec,
-      );
+      const toJudge = remaining.filter((record) => !screenedOut.has(record.id));
+      const judged = await this.judgeService.judgeStage(toJudge, judgementSpec);
+
+      if (toJudge.length > 0) {
+        this.logJudgeRun(toJudge.length, judged);
+      }
       const results = new Map([
         ...gateFails,
         ...tooLittleData,
@@ -795,14 +895,12 @@ export class SourcingJudgeService {
     } = this.plan(args);
     const filterSpec = this.judgeService.toFilterSpec(judgementSpec);
     const askedKeys = new Set(asked.map(({ key }) => key));
-    const screenMustHaves = asked.filter(({ key }) =>
-      key.startsWith(HARD_KEY_PREFIX),
-    );
+    const screenPlan = screenPlanOf(asked);
     const screenOn =
       withScore &&
       isDefined(judgementSpec.model) &&
       (screen ?? isScreenOn()) &&
-      screenMustHaves.length > 0;
+      asked.some(({ key }) => key.startsWith(HARD_KEY_PREFIX));
 
     return {
       model: judgementSpec.model ?? 'decisions',
@@ -831,7 +929,12 @@ export class SourcingJudgeService {
           model,
           minSure,
         })),
-        questions: screenOn ? buildScreenQuestions(screenMustHaves) : {},
+        questions: screenOn
+          ? buildScreenQuestions(
+              screenPlan.criteria,
+              screenPlan.canPass ? judgementSpec.scoring : undefined,
+            )
+          : {},
       },
       systemPrompt: buildFilterSystemPrompt(filterSpec),
       records: subjects.map((subject) => {
@@ -878,6 +981,27 @@ export class SourcingJudgeService {
     };
   }
 
+  // One line per batch the judge model read, so its spend shows next to the
+  // screen's
+  private logJudgeRun(
+    people: number,
+    { results, stats }: Partial<JudgementRun>,
+  ): void {
+    if (!isDefined(stats)) {
+      return;
+    }
+
+    const billed = (stats.billedCostUsd ?? 0) > 0;
+    const cost =
+      typeof stats.estimatedCostUsd === 'number'
+        ? `$${stats.estimatedCostUsd.toFixed(4)}${billed ? '' : ' estimated'}`
+        : 'billed by the gateway';
+
+    this.logger.log(
+      `Judged ${people} people with ${stats.model} in ${stats.durationMs} ms: ${stats.calls} calls, ${stats.inputTokens} in / ${stats.outputTokens} out tokens, ${cost}, ${results?.size ?? 0} answered${stats.retriedRecords > 0 ? `, ${stats.retriedRecords} retried alone` : ''}`,
+    );
+  }
+
   // The people a cheap model is sure fail a must-have, or sure show too little
   // to judge. When it cannot answer, nobody is screened out and the model
   // reads everyone.
@@ -886,6 +1010,7 @@ export class SourcingJudgeService {
     spec: JudgementSpec,
     threshold: number,
     subjects: SourcingJudgeSubject[],
+    plan: { criteria: FitmentCriterion[]; canPass: boolean },
   ): Promise<Map<string, JudgementOutcome>> {
     const startedAt = Date.now();
     const screenedIds = new Set(records.map(({ id }) => id));
@@ -900,22 +1025,32 @@ export class SourcingJudgeService {
     const employerFacts = await this.aiFilterEngineService.describeEmployers(
       [...employersById.values()].flat(),
     );
-    const { sureFails, tooLittleData, unanswered, inputTokens, costUsd } =
-      await screenPeople({
-        decisionsService: this.decisionsService,
-        records,
-        employersById,
-        employerFacts,
-        mustHaves: spec.criteria.filter(({ key }) =>
-          key.startsWith(HARD_KEY_PREFIX),
-        ),
-      });
+    const {
+      sureFails,
+      surePasses,
+      tooLittleData,
+      unanswered,
+      inputTokens,
+      costUsd,
+    } = await screenPeople({
+      decisionsService: this.decisionsService,
+      records,
+      employersById,
+      employerFacts,
+      criteria: plan.criteria,
+      canPass: plan.canPass,
+      scoring: spec.scoring,
+    });
+    const passes = this.screenPassOutcomes(surePasses, spec, threshold);
+    const toModel =
+      records.length - sureFails.size - tooLittleData.size - passes.size;
 
     this.logger.log(
-      `Screened ${records.length} people in ${Date.now() - startedAt} ms (${inputTokens} tokens, $${costUsd.toFixed(4)}): ${sureFails.size} clearly fail, ${tooLittleData.size} too little data, ${records.length - sureFails.size - tooLittleData.size} go to ${spec.model}${unanswered > 0 ? `, ${unanswered} of them unanswered by the screen` : ''}`,
+      `Screened ${records.length} people in ${Date.now() - startedAt} ms (${inputTokens} tokens, $${costUsd.toFixed(4)}): ${sureFails.size} clearly fail, ${passes.size} clearly pass, ${tooLittleData.size} too little data, ${toModel} go to ${spec.model}${unanswered > 0 ? `, ${unanswered} of them unanswered by the screen` : ''}`,
     );
 
     return new Map([
+      ...passes,
       ...[...tooLittleData].map(
         (id) => [id, this.tooLittleDataOutcome(spec, threshold)] as const,
       ),
@@ -937,6 +1072,39 @@ export class SourcingJudgeService {
         ] as const;
       }),
     ]);
+  }
+
+  // A person the screen is sure meets every must-have is settled only when the
+  // score rule passes them too: an unknown nice-to-have at a later stage can
+  // still drop them under the bar, and the judge model reads them instead
+  private screenPassOutcomes(
+    surePasses: Map<string, ScreenPass>,
+    spec: JudgementSpec,
+    threshold: number,
+  ): Map<string, JudgementOutcome> {
+    const outcomes = new Map<string, JudgementOutcome>();
+
+    for (const [id, { verdicts, answers, model }] of surePasses) {
+      const fitment = scoreFitment({
+        criteria: spec.criteria,
+        verdicts,
+        stage: spec.stage,
+        threshold,
+      });
+
+      if (fitment.outcome !== 'pass') {
+        continue;
+      }
+
+      outcomes.set(id, {
+        ...fitment,
+        verdicts,
+        answers,
+        reason: `${describeFitment(fitment, spec.criteria)}. Settled by the ${model} screen`,
+      });
+    }
+
+    return outcomes;
   }
 
   // Rows the model says are the same person, as duplicate id -> kept id. Only

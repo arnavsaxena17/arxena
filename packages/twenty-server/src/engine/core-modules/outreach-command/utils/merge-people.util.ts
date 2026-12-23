@@ -3,12 +3,14 @@ import { createHash } from 'crypto';
 import { isNonEmptyString } from '@sniptt/guards';
 
 import { type OutreachEphemeralPerson } from 'src/engine/core-modules/outreach-command/services/outreach-people-cache.service';
+import { createEmployersMatch } from 'src/engine/core-modules/outreach-command/utils/employer-match.util';
 import { mergeOutreachOtherFields } from 'src/engine/core-modules/outreach-command/utils/merge-outreach-other-fields.util';
 import { isDeprioritisedPerson } from 'src/engine/core-modules/outreach-command/utils/outreach-people-deprioritisation.util';
 import {
   isOpaqueLinkedinId,
   linkedinUrlsAreComparable,
   normalizeCompanyName,
+  normalizePersonName,
   personIdentityKey,
   personIdentityKeys,
 } from 'src/engine/core-modules/outreach-command/utils/person-identity.util';
@@ -54,6 +56,41 @@ const chooseLinkedinUrl = (previous: string, incoming: string): string => {
   }
 
   return previous;
+};
+
+// Same full name, spaces ignored: "M.chiranjeevi" and "M. Chiranjeevi". Short
+// names are left out: they are too common to bucket on.
+const personNameBucketKey = (name: string): string => {
+  const key = normalizePersonName(name).replace(/ /g, '');
+
+  return key.length >= 4 ? key : '';
+};
+
+const removeAnchor = (
+  anchorsByGroup: Map<string, string[]>,
+  anchor: string,
+) => {
+  for (const [group, anchors] of anchorsByGroup) {
+    const remaining = anchors.filter((entry) => entry !== anchor);
+
+    if (remaining.length === 0) {
+      anchorsByGroup.delete(group);
+    } else if (remaining.length !== anchors.length) {
+      anchorsByGroup.set(group, remaining);
+    }
+  }
+};
+
+const addAnchor = (
+  anchorsByGroup: Map<string, string[]>,
+  group: string,
+  anchor: string,
+) => {
+  const anchors = anchorsByGroup.get(group) ?? [];
+
+  if (!anchors.includes(anchor)) {
+    anchorsByGroup.set(group, [...anchors, anchor]);
+  }
 };
 
 const mergePerson = (
@@ -191,6 +228,16 @@ export const mergePeople = (
   const keysByAnchor = new Map<string, Set<string>>();
   const anchorByKey = new Map<string, string>();
   const anchorsByCompany = new Map<string, string[]>();
+  const anchorsByName = new Map<string, string[]>();
+  // Every way a merged row's employer was written, so a third row can match
+  // any of them: "Orient Electric" bridges "…Limited Kolkata" and "…CK Birla"
+  const employersByAnchor = new Map<string, Set<string>>();
+  // Sources write one employer many ways ("Aditya Birla Insulators (Aditya
+  // Birla)" on LinkedIn, "ADITYA BIRLA INSULATORS" on Naukri), so two rows with
+  // the same name are also compared on a fuzzy employer match
+  const employersMatch = createEmployersMatch(
+    [...existing, ...incoming].map((person) => person.companyName),
+  );
   let sequence = 0;
 
   const unregister = (anchor: string) => {
@@ -201,23 +248,22 @@ export const mergePeople = (
     }
 
     keysByAnchor.delete(anchor);
-
-    for (const [company, anchors] of anchorsByCompany) {
-      const remaining = anchors.filter((entry) => entry !== anchor);
-
-      if (remaining.length === 0) {
-        anchorsByCompany.delete(company);
-      } else {
-        anchorsByCompany.set(company, remaining);
-      }
-    }
+    employersByAnchor.delete(anchor);
+    removeAnchor(anchorsByCompany, anchor);
+    removeAnchor(anchorsByName, anchor);
   };
 
   const register = (
     anchor: string,
     person: OutreachEphemeralPerson,
     inheritedKeys: Iterable<string> = [],
+    inheritedEmployers: Iterable<string> = [],
   ) => {
+    employersByAnchor.set(
+      anchor,
+      new Set([person.companyName, ...inheritedEmployers]),
+    );
+
     const keys = keysByAnchor.get(anchor) ?? new Set<string>();
 
     for (const key of personIdentityKeys(person)) {
@@ -234,11 +280,16 @@ export const mergePeople = (
 
     keysByAnchor.set(anchor, keys);
 
-    const company = normalizeCompanyName(person.companyName);
-    const anchors = anchorsByCompany.get(company) ?? [];
+    addAnchor(
+      anchorsByCompany,
+      normalizeCompanyName(person.companyName),
+      anchor,
+    );
 
-    if (!anchors.includes(anchor)) {
-      anchorsByCompany.set(company, [...anchors, anchor]);
+    const nameKey = personNameBucketKey(person.name);
+
+    if (nameKey !== '') {
+      addAnchor(anchorsByName, nameKey, anchor);
     }
   };
 
@@ -278,7 +329,35 @@ export const mergePeople = (
       },
     );
 
-    return spellingMatch === undefined ? [] : [spellingMatch];
+    if (spellingMatch !== undefined) {
+      return [spellingMatch];
+    }
+
+    // The same name at an employer written another way. Comparable, different
+    // profile URLs still keep two people apart.
+    const nameKey = personNameBucketKey(person.name);
+    const employerMatch =
+      nameKey === ''
+        ? undefined
+        : (anchorsByName.get(nameKey) ?? []).find((anchor) => {
+            const other = rows.get(anchor);
+
+            if (other === undefined) {
+              return false;
+            }
+
+            if (
+              linkedinUrlsAreComparable(other.linkedinUrl, person.linkedinUrl)
+            ) {
+              return false;
+            }
+
+            return [
+              ...(employersByAnchor.get(anchor) ?? [other.companyName]),
+            ].some((employer) => employersMatch(employer, person.companyName));
+          });
+
+    return employerMatch === undefined ? [] : [employerMatch];
   };
 
   const add = (person: OutreachEphemeralPerson, isIncoming: boolean) => {
@@ -296,6 +375,10 @@ export const mergePeople = (
     // The earliest row keeps its id and its place in the list
     const anchor = matches[0];
     const inheritedKeys = new Set<string>(personIdentityKeys(person));
+    const inheritedEmployers = new Set<string>([
+      person.companyName,
+      ...(employersByAnchor.get(anchor) ?? []),
+    ]);
     let merged = rows.get(anchor) ?? person;
 
     for (const key of keysByAnchor.get(anchor) ?? []) {
@@ -314,6 +397,10 @@ export const mergePeople = (
         inheritedKeys.add(key);
       }
 
+      for (const employer of employersByAnchor.get(otherAnchor) ?? []) {
+        inheritedEmployers.add(employer);
+      }
+
       unregister(otherAnchor);
       rows.delete(otherAnchor);
       merged = mergePerson(merged, other, false);
@@ -322,7 +409,7 @@ export const mergePeople = (
     merged = mergePerson(merged, person, isIncoming);
     unregister(anchor);
     rows.set(anchor, merged);
-    register(anchor, merged, inheritedKeys);
+    register(anchor, merged, inheritedKeys, inheritedEmployers);
   };
 
   existing.forEach((person) => add(person, false));

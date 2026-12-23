@@ -4,7 +4,7 @@ import { isNonEmptyString } from '@sniptt/guards';
 // "Jubilant FoodWorks" and "Jubilant FoodWorks Ltd." are one company. Only
 // entity suffixes are listed here — words such as "Group" or "Holdings" can
 // name a different company and must stay part of the key.
-const COMPANY_LEGAL_SUFFIXES = new Set([
+export const COMPANY_LEGAL_SUFFIXES = new Set([
   'ltd',
   'limited',
   'pvt',

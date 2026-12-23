@@ -489,6 +489,37 @@ describe('OutreachAiColumnRunService', () => {
       );
     });
 
+    it('should not judge another chunk when stopped while a chunk runs', async () => {
+      let stop: () => Promise<unknown> = async () => undefined;
+      const judgeChunk = jest.fn(async ({ rowIds }: { rowIds: string[] }) => {
+        // Stop arrives while the model is still answering this chunk
+        await stop();
+
+        return {
+          judged: rowIds.length,
+          notJudged: 0,
+          newlyPassed: 0,
+          lostPass: 1,
+          newlyPassedPeople: [],
+        };
+      });
+      const { service, queue } = setup({ rows: [], judgeChunk });
+      const started = await startJudge(service);
+
+      stop = () => service.cancelRun(started.runId);
+      await service.processChunk(started.runId);
+
+      const stopped = await service.getRun(started.runId);
+
+      expect(stopped?.status).toBe('cancelled');
+      expect(stopped?.done).toBe(100);
+      expect(stopped?.judge?.lostPass).toBe(1);
+      expect(queue.add).toHaveBeenCalledTimes(1);
+
+      await service.processChunk(started.runId);
+      expect(judgeChunk).toHaveBeenCalledTimes(1);
+    });
+
     it('should stop when a whole chunk gets no verdict', async () => {
       const judgeChunk = jest.fn(async ({ rowIds }: { rowIds: string[] }) => ({
         judged: 0,

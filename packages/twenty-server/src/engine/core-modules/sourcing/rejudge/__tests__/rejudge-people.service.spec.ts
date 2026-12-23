@@ -302,6 +302,31 @@ describe('RejudgePeopleService', () => {
     expect(tab()[0].otherFields).toMatchObject({ fitmentOutcome: 'fail' });
   });
 
+  it('should take rows already judged under these must-haves only when forced', async () => {
+    const { service } = setup(
+      [
+        person('a', {}),
+        person('b', {}),
+        person('declined', {
+          fitmentOutcome: 'fail',
+          sourcingRejectedBy: { by: 'recruiter' },
+        }),
+      ],
+      { a: 'fail', b: 'fail' },
+    );
+
+    await service.run({ ...RUN, scope: 'all' });
+
+    expect(await service.rowIdsInScope('w', 'p', 'thread-1', 'all')).toEqual(
+      [],
+    );
+    expect(
+      await service.rowIdsInScope('w', 'p', 'thread-1', 'all', {
+        force: true,
+      }),
+    ).toEqual(['a', 'b']);
+  });
+
   it('should judge hunted people again and leave a thin profile undecided', async () => {
     const hunted = (id: string, fields: Record<string, unknown>) =>
       person(id, {

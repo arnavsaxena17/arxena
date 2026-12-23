@@ -32123,6 +32123,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"fuzzball@npm:^2.2.6":
+  version: 2.2.6
+  resolution: "fuzzball@npm:2.2.6"
+  dependencies:
+    heap: "npm:>=0.2.0"
+    lodash: "npm:^4.17.21"
+    setimmediate: "npm:^1.0.5"
+  checksum: 10c0/85ecbd13ebb17c7e023a6231ddac1589a8287ff51dfa79f165037e88ce05c761a75776ba0e5f9c325e13c201f8167c053b73e167e9a5709de94790ba6fa456d9
+  languageName: node
+  linkType: hard
+
 "fuzzy@npm:^0.1.3":
   version: 0.1.3
   resolution: "fuzzy@npm:0.1.3"
@@ -33671,6 +33682,13 @@ __metadata:
   version: 4.0.3
   resolution: "headers-polyfill@npm:4.0.3"
   checksum: 10c0/53e85b2c6385f8d411945fb890c5369f1469ce8aa32a6e8d28196df38568148de640c81cf88cbc7c67767103dd9acba48f4f891982da63178fc6e34560022afe
+  languageName: node
+  linkType: hard
+
+"heap@npm:>=0.2.0":
+  version: 0.2.7
+  resolution: "heap@npm:0.2.7"
+  checksum: 10c0/341c5d51ae13dc8346c371a8a69c57c972fcb9a3233090d3dd5ba29d483d6b5b4e75492443cbfeacd46608bb30e6680f646ffb7a6205900221735587d07a79b6
   languageName: node
   linkType: hard
 
@@ -51176,6 +51194,7 @@ __metadata:
     form-data: "npm:^4.0.6"
     formidable: "npm:^2.1.5"
     fuse.js: "npm:^7.1.0"
+    fuzzball: "npm:^2.2.6"
     fuzzy: "npm:^0.1.3"
     gaxios: "npm:7.1.5"
     google-auth-library: "npm:^10.7.0"
