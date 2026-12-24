@@ -1,3 +1,6 @@
+import { SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
+import { SOURCING_SEARCH_TOOL_NAMES } from 'src/engine/core-modules/sourcing/constants/sourcing-search-tools.const';
+
 export const NAUKRI_MFA_TOOL_NAMES: readonly string[] = [
   'start_naukri_mfa_login',
   'check_naukri_mfa_login',
@@ -11,7 +14,9 @@ export const NAUKRI_MFA_TOOL_NAMES: readonly string[] = [
 export const SOURCING_TOOL_NAMES: readonly string[] = [
   ...NAUKRI_MFA_TOOL_NAMES,
   // Search
-  'run_sourcing_query',
+  ...SOURCING_SEARCH_TOOL_NAMES,
+  // Finds saved lead and account lists, and the names LinkedIn knows
+  SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME,
   'open_passed_profiles',
   'rejudge_project_people',
   'merge_project_people',

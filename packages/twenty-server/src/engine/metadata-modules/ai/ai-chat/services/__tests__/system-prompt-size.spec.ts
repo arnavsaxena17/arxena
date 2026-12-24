@@ -20,9 +20,9 @@ const SYSTEM_PROMPT_TOKEN_BUDGET = 5_200;
 
 // What load_skills returns when the model names a skill and no sections. Only
 // skills with parts differ from their whole content, which
-// skill-content-integrity.spec.ts already budgets. Measured 10_085 and 2_251.
+// skill-content-integrity.spec.ts already budgets. Measured 4_231 and 2_251.
 const DEFAULT_LOAD_TOKEN_BUDGETS: Record<string, number> = {
-  sourcing: 20_500,
+  sourcing: 4_600,
   'ai-filter-enrich': 2_400,
 };
 

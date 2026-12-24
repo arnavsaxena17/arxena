@@ -73,7 +73,11 @@ describe('library entry', () => {
 
   it('answers a route in process, without calling the server over HTTP', async () => {
     let fetchCalls = 0;
-    const requests: Array<{ pathPrefix: string; endpoint: string; body?: unknown }> = [];
+    const requests: Array<{
+      pathPrefix: string;
+      endpoint: string;
+      body?: unknown;
+    }> = [];
 
     globalThis.fetch = (async () => {
       fetchCalls += 1;
@@ -87,25 +91,22 @@ describe('library entry', () => {
         restTransport: async (request) => {
           requests.push(request);
 
-          return request.pathPrefix === 'bright-data/business-search'
+          return request.pathPrefix === 'harvest-search'
             ? { handled: true, data: { success: true, message: 'in process' } }
             : { handled: false };
         },
       },
       'execute_tool',
       {
-        toolName: 'search_bright_data_business',
-        arguments: { entity: 'people', query: 'CEO of Acme', autoExecute: true },
+        toolName: 'search_harvest_leads',
+        arguments: { currentJobTitles: ['CEO'] },
       },
     );
 
     assert.equal(readText(result).message, 'in process');
     assert.equal(fetchCalls, 0);
-    assert.equal(requests[0].endpoint, 'people');
-    assert.deepEqual(
-      { query: (requests[0].body as { query: string }).query },
-      { query: 'CEO of Acme' },
-    );
+    assert.equal(requests[0].endpoint, 'leads');
+    assert.match(JSON.stringify(requests[0].body), /CEO/);
   });
 
   it('falls back to HTTP for a route the transport does not answer', async () => {
@@ -114,15 +115,17 @@ describe('library entry', () => {
     globalThis.fetch = (async () => {
       fetchCalls += 1;
 
-      return new Response(JSON.stringify({ success: true, message: 'over http' }));
+      return new Response(
+        JSON.stringify({ success: true, message: 'over http' }),
+      );
     }) as typeof fetch;
 
     const result = await callArxenaTool(
       { ...CONFIG, restTransport: async () => ({ handled: false }) },
       'execute_tool',
       {
-        toolName: 'search_bright_data_business',
-        arguments: { entity: 'people', query: 'CEO of Acme' },
+        toolName: 'search_harvest_leads',
+        arguments: { currentJobTitles: ['CEO'] },
       },
     );
 

@@ -9,6 +9,9 @@ import { OutreachTabController } from 'src/engine/core-modules/arxena-tools/cont
 import { ArxenaToolProvider } from 'src/engine/core-modules/arxena-tools/providers/arxena-tool.provider';
 import { ArxenaInProcessRestTransportService } from 'src/engine/core-modules/arxena-tools/services/arxena-in-process-rest-transport.service';
 import { ArxenaMcpBridgeService } from 'src/engine/core-modules/arxena-tools/services/arxena-mcp-bridge.service';
+import { LinkedInSearchModule } from 'src/engine/core-modules/linkedin-search/linkedin-search.module';
+import { OrgChartModule } from 'src/engine/core-modules/org-chart/org-chart.module';
+import { SearchToolAvailabilityService } from 'src/engine/core-modules/arxena-tools/services/search-tool-availability.service';
 import { SourcingModule } from 'src/engine/core-modules/sourcing/sourcing.module';
 import { ToolModule } from 'src/engine/core-modules/tool/tool.module';
 import { TwentyConfigModule } from 'src/engine/core-modules/twenty-config/twenty-config.module';
@@ -26,6 +29,9 @@ import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/
     OutreachCommandModule,
     // SourcingService records search rows into the tab and the ledger
     SourcingModule,
+    // The LinkedIn and Harvest searches the library tools read pages from
+    LinkedInSearchModule,
+    OrgChartModule,
   ],
   controllers: [
     ArxenaSearchToolsConfigController,
@@ -36,6 +42,7 @@ import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/
     ArxenaMcpBridgeService,
     ArxenaToolProvider,
     ArxenaInProcessRestTransportService,
+    SearchToolAvailabilityService,
   ],
   exports: [ArxenaToolProvider, ArxenaMcpBridgeService],
 })

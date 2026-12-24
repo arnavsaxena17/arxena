@@ -139,7 +139,11 @@ describe('run_subagent tool', () => {
     expect(generateText.mock.calls[0][0].system).toContain('FIND PEOPLE RULES');
     expect(getToolsByName).toHaveBeenCalledWith(
       expect.arrayContaining([
-        'run_sourcing_query',
+        'search_naukri_resdex',
+        'search_linkedin_sales_navigator_people',
+        'search_linkedin_parameters',
+        'search_harvest_leads',
+        'search_bright_data_people',
         'fetch_linkedin_profiles',
         'computer',
         'start_naukri_mfa_login',
@@ -240,7 +244,7 @@ describe('run_subagent tool', () => {
     });
 
     expect(getToolsByName).toHaveBeenCalledWith(
-      expect.arrayContaining(['find_people', 'run_sourcing_query']),
+      expect.arrayContaining(['find_people', 'search_naukri_resdex']),
       expect.anything(),
       expect.objectContaining({ spillLargeOutput: true }),
     );

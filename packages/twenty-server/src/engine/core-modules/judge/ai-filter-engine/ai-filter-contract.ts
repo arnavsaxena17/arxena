@@ -66,6 +66,9 @@ export type FilterSpec = {
   // How long a reasoning model on OpenRouter thinks before answering. Omit for
   // the model's own default.
   reasoningEffort?: 'low' | 'medium' | 'high';
+  // Ask OpenRouter to cache the system prompt, which every batch of a run
+  // repeats. Only the records are then paid at the full input price.
+  cacheSystemPrompt?: boolean;
 };
 
 export type FilterAnswerValue = boolean | string | number;
@@ -89,6 +92,8 @@ export type FilterRunStats = {
   durationMs: number;
   // Summed from the OpenAI usage block; decisions models report none here.
   inputTokens: number;
+  // The part of inputTokens the provider read from its cache
+  cachedInputTokens?: number;
   outputTokens: number;
   webSearchCalls: number;
   // Cheap search lookups (Perplexity / Google SERP) that replaced a paid web search call

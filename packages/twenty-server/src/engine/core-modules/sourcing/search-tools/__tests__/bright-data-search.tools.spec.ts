@@ -1,6 +1,10 @@
 import { BrightDataFilterError } from 'src/engine/core-modules/bright-data/services/bright-data-business-search.service';
-import { BrightDataSource } from 'src/engine/core-modules/sourcing/sources/bright-data.source';
-import { SourcingQueryRefusedError } from 'src/engine/core-modules/sourcing/sources/sourcing-source.type';
+import {
+  brightDataReader,
+  buildBrightDataSearchTools,
+} from 'src/engine/core-modules/sourcing/search-tools/bright-data-search.tools';
+import { runSearchTool } from 'src/engine/core-modules/sourcing/search-tools/run-search-tool.util';
+import { SourcingQueryRefusedError } from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
 
 const documents = Array.from({ length: 3 }, (_, index) => ({
   brightId: `b-${index}`,
@@ -12,7 +16,10 @@ const documents = Array.from({ length: 3 }, (_, index) => ({
   },
 }));
 
-const buildSource = (matched = 5000) => {
+const buildSource = (
+  matched = 5000,
+  variant: 'filters' | 'instant' = 'filters',
+) => {
   const page = async () => ({
     reqId: 'r1',
     matched,
@@ -28,7 +35,7 @@ const buildSource = (matched = 5000) => {
     searchFilters: jest.fn(page),
   };
 
-  return { source: new BrightDataSource(service as never), service };
+  return { source: brightDataReader(service as never, { variant }), service };
 };
 
 const request = {
@@ -38,7 +45,7 @@ const request = {
   context: { workspaceId: 'workspace-1', projectId: 'project-1' },
 };
 
-describe('BrightDataSource', () => {
+describe('brightDataReader', () => {
   it('should send filters to searchFilters paged by offset', async () => {
     const { source, service } = buildSource();
 
@@ -84,11 +91,11 @@ describe('BrightDataSource', () => {
   });
 
   it('should run a literal as an instant lookup', async () => {
-    const { source, service } = buildSource();
+    const { source, service } = buildSource(1, 'instant');
 
     const page = await source.fetchPage({
       ...request,
-      query: { url: 'stripe.com' },
+      query: { text: 'stripe.com' },
       entity: 'company',
     });
 
@@ -97,5 +104,66 @@ describe('BrightDataSource', () => {
     );
     expect(page.nextPageToken).toBeUndefined();
     expect(page.variant).toBe('instant');
+  });
+});
+
+describe('search_bright_data_people input', () => {
+  const run = async (parameters: Record<string, unknown>) => {
+    const runQuery = jest.fn(
+      async (_input: Record<string, unknown>) => ({ newRows: 1 }) as never,
+    );
+    const definition = buildBrightDataSearchTools({} as never)[0];
+    const output = await runSearchTool({
+      definition,
+      parameters,
+      context: { workspaceId: 'workspace-1', projectId: 'project-1' },
+      sourcingService: { runQuery: runQuery as never },
+    });
+
+    return { output, runQuery };
+  };
+
+  it('should pass typed fields as filters and leave empty ones out', async () => {
+    const { output, runQuery } = await run({
+      titles: ['Plant Head'],
+      cities: [],
+      skills: null,
+      want: 25,
+    });
+
+    expect(output.success).toBe(true);
+    expect(runQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolName: 'search_bright_data_people',
+        query: { filters: { titles: ['Plant Head'] } },
+        want: 25,
+      }),
+    );
+  });
+
+  it('should name the real fields when one is guessed', async () => {
+    const { output, runQuery } = await run({ jobTitle: 'Plant Head' });
+
+    expect(output.error).toContain('titles');
+    expect(output.error).toContain('Nothing was fetched');
+    expect(runQuery).not.toHaveBeenCalled();
+  });
+
+  it('should refuse exclusions that would be ignored', async () => {
+    const { output } = await run({
+      excludeTitleWords: ['assistant'],
+      countryCodes: ['IN'],
+    });
+
+    expect(output.error).toContain('send titles');
+  });
+
+  it('should send only the id when resuming', async () => {
+    const { runQuery } = await run({ resumeQueryId: 'query-1' });
+
+    expect(runQuery.mock.calls[0][0]).toMatchObject({
+      resumeQueryId: 'query-1',
+    });
+    expect(runQuery.mock.calls[0][0]).not.toHaveProperty('query');
   });
 });

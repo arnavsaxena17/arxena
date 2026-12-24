@@ -1,17 +1,5 @@
 import { isNonEmptyString } from '@sniptt/guards';
 
-import {
-  GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME,
-  RUN_SOURCING_QUERY_TOOL_NAME,
-  SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
-  SEARCH_HARVEST_ACCOUNTS_TOOL_NAME,
-  SEARCH_HARVEST_LEADS_TOOL_NAME,
-  SEARCH_LINKEDIN_COMPANIES_TOOL_NAME,
-  SEARCH_LINKEDIN_CONTINUE_TOOL_NAME,
-  SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME,
-  SEARCH_LINKEDIN_PEOPLE_TOOL_NAME,
-  SEARCH_SERP_TOOL_NAME,
-} from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
 import { SOURCING_SOURCES } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/sourcing-sources.constant';
 
 // The sources the user is asked to pick from at the start of a run. Others
@@ -28,33 +16,6 @@ const CHOOSABLE_SOURCE_KEYS = [
   'wikidata',
   'naukri',
 ];
-
-// Tools a source entry does not list for learn_tools but that still call it
-// The per-source search tools run_sourcing_query replaced are listed here:
-// they are no longer learned from a source, but internal and REST callers
-// still run them, so the budget and the source pick must still see them.
-const EXTRA_TOOLS_BY_SOURCE: Record<string, string[]> = {
-  harvest: [SEARCH_HARVEST_LEADS_TOOL_NAME, SEARCH_HARVEST_ACCOUNTS_TOOL_NAME],
-  'bright-data': [SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME],
-  serp: [SEARCH_SERP_TOOL_NAME],
-  linkedin: [
-    SEARCH_LINKEDIN_PEOPLE_TOOL_NAME,
-    SEARCH_LINKEDIN_COMPANIES_TOOL_NAME,
-    SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME,
-    GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME,
-    SEARCH_LINKEDIN_CONTINUE_TOOL_NAME,
-    'search_linkedin_from_url',
-    'search_linkedin_jobs',
-    'search_linkedin_posts',
-    'list_linkedin_relations',
-  ],
-  apollo: ['fetch_contacts_from_apollo'],
-  naukri: ['save_naukri_profile'],
-  'internal-index': [
-    'search_org_charts_by_country',
-    'search_org_charts_by_function',
-  ],
-};
 
 // Contact reveal changes who is reachable, not who is found, and these
 // providers are not on the list the user picks from, so the pick cannot refuse
@@ -88,31 +49,16 @@ const SOURCE_KEY_BY_PEOPLE_API_DATA_SOURCE: Record<string, string> = {
 // auto resolves at call time to the member's Unipile seat, else the index
 const PEOPLE_API_AUTO_SOURCE_KEYS = ['linkedin', 'internal-index'];
 
-const buildSourceKeyByToolName = (): Map<string, string> => {
-  const map = new Map<string, string>();
-  // run_sourcing_query is learned under every source; sourceKeysOfCall reads
-  // its source from the arguments instead
-
-  for (const source of SOURCING_SOURCES) {
-    if (!CHOOSABLE_SOURCE_KEYS.includes(source.key)) {
-      continue;
-    }
-
-    for (const toolName of [
-      ...(source.people?.learnTools ?? []),
-      ...(source.companies?.learnTools ?? []),
-      ...(EXTRA_TOOLS_BY_SOURCE[source.key] ?? []),
-    ]) {
-      if (toolName !== RUN_SOURCING_QUERY_TOOL_NAME) {
-        map.set(toolName, source.key);
-      }
-    }
-  }
-
-  return map;
-};
-
-const SOURCE_KEY_BY_TOOL_NAME = buildSourceKeyByToolName();
+const SOURCE_KEY_BY_TOOL_NAME = new Map<string, string>(
+  SOURCING_SOURCES.filter((source) =>
+    CHOOSABLE_SOURCE_KEYS.includes(source.key),
+  ).flatMap((source) =>
+    source.toolNames.map((toolName): [string, string] => [
+      toolName,
+      source.key,
+    ]),
+  ),
+);
 
 export const sourceKeyOfTool = (toolName: string): string | undefined =>
   SOURCE_KEY_BY_TOOL_NAME.get(toolName);
@@ -122,12 +68,6 @@ export const sourceKeysOfCall = (
   toolName: string,
   args: Record<string, unknown> | undefined,
 ): string[] => {
-  // One tool for every source: the source is an argument. A cursor call
-  // carries its source inside the cursor, which run_sourcing_query checks.
-  if (toolName === RUN_SOURCING_QUERY_TOOL_NAME) {
-    return typeof args?.source === 'string' ? [args.source] : [];
-  }
-
   if (!PEOPLE_API_TOOL_NAMES.includes(toolName)) {
     const sourceKey = sourceKeyOfTool(toolName);
 

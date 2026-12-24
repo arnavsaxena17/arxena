@@ -1,5 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
+import { createHash } from 'crypto';
+
 import { Sema } from 'async-sema';
 import { OpenAI } from 'openai';
 
@@ -26,6 +28,8 @@ import {
   buildFilterSystemPrompt,
   buildInstructions,
   buildRecordText,
+  enumOptionsOf,
+  repeatPromptForCache,
 } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-prompt';
 import {
   buildEmployerFactsPrompt,
@@ -105,6 +109,23 @@ const OPENAI_MODEL_ALIASES: Record<string, string> = {
 // a bare OpenAI id (gpt-…) goes to OpenAI
 const usesOpenRouter = (model: string): boolean =>
   model.includes('/') || model === 'deepseek';
+
+// The mark makes Gemini and Claude cache the system prompt; other models cache
+// on their own or ignore it. The session id keeps a run's calls on one
+// provider, since caches are not shared.
+const buildCachedSystemPrompt = (system: string) => ({
+  message: {
+    role: 'system' as const,
+    content: [
+      {
+        type: 'text' as const,
+        text: system,
+        cache_control: { type: 'ephemeral' },
+      },
+    ],
+  },
+  sessionId: createHash('sha256').update(system).digest('hex'),
+});
 
 const clamp = (value: number | undefined, fallback: number, max: number) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 1
@@ -697,10 +718,7 @@ export class AiFilterEngineService {
               : field.type === 'enum'
                 ? {
                     type: 'string',
-                    enum: [
-                      ...(field.enumValues ?? []),
-                      ...(allowUnknown ? ['unknown'] : []),
-                    ],
+                    enum: enumOptionsOf(field, allowUnknown),
                   }
                 : { type: 'string' };
     }
@@ -806,10 +824,15 @@ export class AiFilterEngineService {
       return response.output_text;
     }
 
+    const cached =
+      spec.cacheSystemPrompt === true && usesOpenRouter(stats.model)
+        ? buildCachedSystemPrompt(repeatPromptForCache(system, stats.model))
+        : undefined;
     const completion = await this.withOptionalTemperature((temperature) =>
       this.getChatClient(stats.model).chat.completions.create({
         model: stats.model,
         ...(temperature !== undefined && { temperature }),
+        ...(cached !== undefined && { session_id: cached.sessionId }),
         ...(usesOpenRouter(stats.model) && {
           max_tokens: OPENROUTER_MAX_ANSWER_TOKENS,
         }),
@@ -821,7 +844,7 @@ export class AiFilterEngineService {
             unknown
           >)),
         messages: [
-          { role: 'system', content: system },
+          cached?.message ?? { role: 'system', content: system },
           { role: 'user', content: user },
         ],
         response_format: {
@@ -834,6 +857,9 @@ export class AiFilterEngineService {
     stats.inputTokens += completion.usage?.prompt_tokens ?? 0;
     stats.billedCostUsd += billedCostOf(completion.usage);
     stats.outputTokens += completion.usage?.completion_tokens ?? 0;
+    stats.cachedInputTokens =
+      (stats.cachedInputTokens ?? 0) +
+      (completion.usage?.prompt_tokens_details?.cached_tokens ?? 0);
 
     return completion.choices[0]?.message?.content;
   }

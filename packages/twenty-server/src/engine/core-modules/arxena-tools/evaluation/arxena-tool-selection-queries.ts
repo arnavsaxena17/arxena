@@ -17,7 +17,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Find VPs of Sales at Series B SaaS companies in the US',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'search_people',
     ],
   },
@@ -88,12 +88,6 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: ['search_companies_index', 'find_companies'],
   },
   {
-    id: 's9',
-    persona: 'sales',
-    query: 'Continue the LinkedIn people search',
-    expectedToolHints: ['search_linkedin_continue'],
-  },
-  {
     id: 's9b',
     persona: 'sales',
     query: 'Fetch my last 20 LinkedIn connections',
@@ -132,7 +126,10 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     id: 'r1',
     persona: 'recruiting',
     query: 'Create a shortlist for this project',
-    expectedToolHints: ['list_candidates_for_project', 'update_candidate_status'],
+    expectedToolHints: [
+      'list_candidates_for_project',
+      'update_candidate_status',
+    ],
   },
   {
     id: 'r2',
@@ -152,7 +149,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 11: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -164,7 +161,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 12: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -176,7 +173,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 13: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -188,7 +185,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 14: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -200,7 +197,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 15: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -212,7 +209,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 16: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -224,7 +221,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 17: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -236,7 +233,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 18: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -248,7 +245,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 19: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -260,7 +257,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 20: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -272,7 +269,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 21: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -284,7 +281,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 22: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -296,7 +293,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 23: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -308,7 +305,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 24: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -320,7 +317,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 25: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -332,7 +329,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 26: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -344,7 +341,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 27: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -356,7 +353,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 28: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -368,7 +365,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 29: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -380,7 +377,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 30: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -392,7 +389,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 31: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -404,7 +401,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 32: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -416,7 +413,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 33: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -428,7 +425,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 34: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',
@@ -440,7 +437,7 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Sales prospecting scenario 35: research accounts and contacts',
     expectedToolHints: [
       'search_apollo_people',
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       'list_org_chart_positions',
       'get_org_chart',
       'search_people',

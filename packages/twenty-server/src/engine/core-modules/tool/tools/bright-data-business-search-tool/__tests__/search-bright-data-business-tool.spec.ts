@@ -40,6 +40,7 @@ const buildTool = () => {
     tool: new SearchBrightDataBusinessTool(
       sourcingService as never,
       plannerService as never,
+      { isConfigured: () => true } as never,
     ),
     sourcingService,
     plannerService,
@@ -61,7 +62,7 @@ describe('SearchBrightDataBusinessTool', () => {
     expect(sourcingService.runQuery).not.toHaveBeenCalled();
   });
 
-  it('should run structured filters as one run_sourcing_query call', async () => {
+  it('should run structured filters as one query', async () => {
     const { tool, sourcingService, plannerService } = buildTool();
 
     const output = await tool.execute(
@@ -72,7 +73,8 @@ describe('SearchBrightDataBusinessTool', () => {
     expect(plannerService.planShardFilters).not.toHaveBeenCalled();
     expect(sourcingService.runQuery).toHaveBeenCalledWith(
       expect.objectContaining({
-        source: 'bright-data',
+        toolName: 'search_bright_data_business',
+        reader: expect.objectContaining({ variant: 'filters' }),
         entity: 'people',
         query: { filters: { titles: ['cfo'] } },
         context: expect.objectContaining({ projectId: 'project-1' }),
@@ -155,7 +157,7 @@ describe('SearchBrightDataBusinessTool', () => {
 
     expect(sourcingService.runQuery).toHaveBeenCalledWith(
       expect.objectContaining({
-        variant: 'instant',
+        reader: expect.objectContaining({ variant: 'instant' }),
         query: { text: 'stripe.com' },
       }),
     );

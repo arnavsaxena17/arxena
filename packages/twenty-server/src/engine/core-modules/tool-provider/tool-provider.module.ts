@@ -75,7 +75,7 @@ import { ToolRegistryService } from './services/tool-registry.service';
     WebhookModule,
     UserRoleModule,
     ArxenaToolsModule,
-    // RunSourcingQueryTool, the one search tool the agent gets
+    // SourcingSearchToolsService: the Naukri, Bright Data, Google and web searches
     SourcingModule,
     McpFederationModule,
     TypeOrmModule.forFeature([UserEntity]),

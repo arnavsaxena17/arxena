@@ -1,14 +1,16 @@
 import { MCP_TOOL_DESCRIPTIONS } from 'src/engine/core-modules/arxena-tools/constants/mcp-tool-descriptions.const';
 import assert from 'node:assert/strict';
 
-
 import { resetSearchToolsConfigCacheForTests } from '../../api/search-tools-config';
 import { type ArxenaConfig } from '../../config';
 import { type McpTool } from '../../types/tool-types';
 import { buildMetaTools, resolveSurfaceTools } from '../meta-tools';
 import { searchFetchTools } from '../search-fetch-tools';
 
-const CONFIG: ArxenaConfig = { apiToken: 'token', baseUrl: 'http://server.test' };
+const CONFIG: ArxenaConfig = {
+  apiToken: 'token',
+  baseUrl: 'http://server.test',
+};
 
 const originalFetch = globalThis.fetch;
 
@@ -45,7 +47,7 @@ describe('meta-tools provider flags', () => {
     mockServerFlags({ isSearchApolloPeopleEnabled: false });
     const tools = buildMetaTools([
       buildFakeTool('search_apollo_people'),
-      buildFakeTool('search_linkedin_people'),
+      buildFakeTool('search_linkedin_classic_people'),
     ]);
     const executeTool = findMetaTool(tools, 'execute_tool');
 
@@ -54,12 +56,12 @@ describe('meta-tools provider flags', () => {
       CONFIG,
     )) as { success?: boolean };
     const enabled = (await executeTool.handler(
-      { toolName: 'search_linkedin_people', arguments: {} },
+      { toolName: 'search_linkedin_classic_people', arguments: {} },
       CONFIG,
     )) as { ran?: string };
 
     assert.equal(disabled.success, false);
-    assert.equal(enabled.ran, 'search_linkedin_people');
+    assert.equal(enabled.ran, 'search_linkedin_classic_people');
   });
 });
 
@@ -72,10 +74,12 @@ describe('library tool surface', () => {
       { metaToolsOnly: true },
     );
 
-    assert.deepEqual(
-      listed.map((tool) => tool.definition.name).sort(),
-      ['execute_tool', 'fetch', 'learn_tools', 'search'],
-    );
+    assert.deepEqual(listed.map((tool) => tool.definition.name).sort(), [
+      'execute_tool',
+      'fetch',
+      'learn_tools',
+      'search',
+    ]);
   });
 
   it('uses the shared MCP tool descriptions for the generic tools', () => {
@@ -84,7 +88,10 @@ describe('library tool surface', () => {
     for (const tool of tools) {
       const name = tool.definition.name as keyof typeof MCP_TOOL_DESCRIPTIONS;
 
-      assert.ok(name in MCP_TOOL_DESCRIPTIONS, `${name} missing from twenty-shared`);
+      assert.ok(
+        name in MCP_TOOL_DESCRIPTIONS,
+        `${name} missing from twenty-shared`,
+      );
       assert.equal(
         tool.definition.description,
         MCP_TOOL_DESCRIPTIONS[name],

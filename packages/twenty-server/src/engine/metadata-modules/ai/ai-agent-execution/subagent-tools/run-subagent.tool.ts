@@ -112,7 +112,7 @@ const runSubagentInputSchema = z.object({
     .array(z.string())
     .optional()
     .describe(
-      'Sections to load for multipart skills. The sourcing skill currently loads as a whole.',
+      'Extra sections of the sourcing skill to start with, one per source the task will use: naukri, linkedin, harvest, bright-data, web, target-hunt. Pass it when the sources are known; the subagent loads any other section itself.',
     ),
   toolNames: z
     .array(z.string())
@@ -317,7 +317,7 @@ export const createRunSubagentTool = ({
 
   return {
     description:
-      'Delegate a self-contained job to a focused subagent that runs its own tool loop and returns only its final answer. Use it to keep long or narrow work (multi-step sourcing, bulk data work, focused research) out of this conversation, and to run independent jobs side by side. The subagent cannot ask the user questions, so put every needed fact in `task`; ask the user first if anything is unclear. It can send the recruiter short progress lines and screenshots directly with `notify_recruiter` and `send_whatsapp_file`. The result carries a `runId`: pass it as `resumeRunId` to send a follow-up to the same subagent instead of starting over. A subagent starts with the sourcing skill and the sourcing tools; use `skillSections` only for a multipart skill and `toolNames` for additional grants.',
+      'Delegate a self-contained job to a focused subagent that runs its own tool loop and returns only its final answer. Use it to keep long or narrow work (multi-step sourcing, bulk data work, focused research) out of this conversation, and to run independent jobs side by side. The subagent cannot ask the user questions, so put every needed fact in `task`; ask the user first if anything is unclear. It can send the recruiter short progress lines and screenshots directly with `notify_recruiter` and `send_whatsapp_file`. The result carries a `runId`: pass it as `resumeRunId` to send a follow-up to the same subagent instead of starting over. A subagent starts with the sourcing skill and the sourcing tools; use `skillSections` to start it with the guide for each source the task names, and `toolNames` for additional grants.',
     inputSchema: runSubagentInputSchema,
     execute: async (
       parameters: RunSubagentInput,
@@ -345,6 +345,11 @@ export const createRunSubagentTool = ({
                 runId: resumeRunId,
               })
             : undefined;
+
+        // Its prompt and history call a search tool that no longer exists
+        if (storedRun?.grantedToolNames.includes('run_sourcing_query')) {
+          storedRun = undefined;
+        }
 
         if (!isDefined(storedRun)) {
           return {

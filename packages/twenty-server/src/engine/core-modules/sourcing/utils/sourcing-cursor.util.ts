@@ -1,5 +1,5 @@
 import { type OutreachEntity } from 'src/engine/core-modules/outreach-command/rows/outreach-rows.types';
-import { type SourcingSourceQuery } from 'src/engine/core-modules/sourcing/sources/sourcing-source.type';
+import { type SourcingQuery } from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
 
 // Everything needed to fetch the next page, so the agent passes one opaque
 // string instead of offsets, page numbers or provider cursors
@@ -7,7 +7,7 @@ export type SourcingCursorState = {
   source: string;
   entity: OutreachEntity;
   variant?: string;
-  query: SourcingSourceQuery;
+  query: SourcingQuery;
   pageToken: string | number;
   // Rows this query has fetched over earlier calls, for fetchableRemaining
   fetchedSoFar?: number;

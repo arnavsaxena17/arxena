@@ -68,7 +68,7 @@ import { MapTargetSeatsTool } from 'src/engine/core-modules/sourcing/target-hunt
 import { MergeProjectPeopleTool } from 'src/engine/core-modules/sourcing/merge-projects/merge-project-people.tool';
 import { RejudgeProjectPeopleTool } from 'src/engine/core-modules/sourcing/rejudge/rejudge-project-people.tool';
 import { OpenPassedProfilesTool } from 'src/engine/core-modules/sourcing/enrich/open-passed-profiles.tool';
-import { RunSourcingQueryTool } from 'src/engine/core-modules/sourcing/run-sourcing-query.tool';
+import { SourcingSearchToolsService } from 'src/engine/core-modules/sourcing/search-tools/sourcing-search-tools.service';
 import { WriteLinkedinUrlTool } from 'src/engine/core-modules/tool/tools/write-linkedin-url-tool/write-linkedin-url-tool';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 import { type ToolExecutionContext } from 'src/engine/core-modules/tool/types/tool-execution-context.type';
@@ -106,7 +106,7 @@ export class ActionToolProvider implements ToolProvider {
     private readonly writeLinkedinUrlTool: WriteLinkedinUrlTool,
     private readonly getProjectCostsTool: GetProjectCostsTool,
     private readonly getSourcingLedgerTool: GetSourcingLedgerTool,
-    private readonly runSourcingQueryTool: RunSourcingQueryTool,
+    private readonly sourcingSearchToolsService: SourcingSearchToolsService,
     private readonly openPassedProfilesTool: OpenPassedProfilesTool,
     private readonly rejudgeProjectPeopleTool: RejudgeProjectPeopleTool,
     private readonly mergeProjectPeopleTool: MergeProjectPeopleTool,
@@ -157,7 +157,7 @@ export class ActionToolProvider implements ToolProvider {
       ['write_linkedin_url', this.writeLinkedinUrlTool],
       ['get_project_costs', this.getProjectCostsTool],
       ['get_sourcing_ledger', this.getSourcingLedgerTool],
-      ['run_sourcing_query', this.runSourcingQueryTool],
+      ...this.sourcingSearchToolsService.listConfigured(),
       ['open_passed_profiles', this.openPassedProfilesTool],
       ['rejudge_project_people', this.rejudgeProjectPeopleTool],
       ['merge_project_people', this.mergeProjectPeopleTool],
@@ -416,14 +416,19 @@ export class ActionToolProvider implements ToolProvider {
       ),
     );
 
-    descriptors.push(
-      this.buildDescriptor(
-        'run_sourcing_query',
-        this.runSourcingQueryTool,
-        includeSchemas,
-        context.locale,
-      ),
-    );
+    for (const [
+      toolName,
+      searchTool,
+    ] of this.sourcingSearchToolsService.listConfigured()) {
+      descriptors.push(
+        this.buildDescriptor(
+          toolName,
+          searchTool,
+          includeSchemas,
+          context.locale,
+        ),
+      );
+    }
 
     descriptors.push(
       this.buildDescriptor(

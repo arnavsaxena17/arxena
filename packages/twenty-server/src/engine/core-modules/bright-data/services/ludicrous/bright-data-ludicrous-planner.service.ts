@@ -80,8 +80,8 @@ export class BrightDataLudicrousPlannerService {
 
   // The natural-language request as shard filters, nothing fetched or
   // stored: the planner's model reads the sentence and code owns the title,
-  // industry and company filters it was given. run_sourcing_query and the
-  // Bright Data tool run these filters through the shared sourcing pipeline.
+  // industry and company filters it was given. The Bright
+  // Data workflow tool runs these filters through the shared sourcing pipeline.
   async planShardFilters(
     input: BrightDataLudicrousEstimateInput,
   ): Promise<BrightDataLudicrousPlanLlmOutput> {

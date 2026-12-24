@@ -114,8 +114,8 @@ describe('selectSkillSections', () => {
 describe('sourcing skill', () => {
   const full = getSkillContent('sourcing');
   it('should include source and scoring guidance in the full skill', () => {
-    expect(full).toContain('## Sources');
-    expect(full).toContain('### Naukri');
+    expect(full).toContain('## Choose the source');
+    expect(full).toContain('## Source: Naukri');
     expect(full).toContain('## Scoring');
     expect(full).toContain('Unknown is not a pass for a must-have');
   });

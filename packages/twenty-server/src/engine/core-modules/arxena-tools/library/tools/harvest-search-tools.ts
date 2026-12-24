@@ -1,65 +1,46 @@
-import {
-  SEARCH_HARVEST_ACCOUNTS_TOOL_NAME,
-  SEARCH_HARVEST_LEADS_TOOL_NAME,
-} from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
+import { toToolJsonSchema } from 'src/engine/core-modules/record-crud/utils/to-tool-json-schema.util';
 
 import { callRestAPI } from '../api/rest-client';
-import { McpTool } from '../types/tool-types';
-import { descriptorToInputSchema } from '../utils/input-schema';
-import {
-  SEARCH_HARVEST_ACCOUNTS_INPUT_DESCRIPTOR,
-  SEARCH_HARVEST_LEADS_INPUT_DESCRIPTOR,
-} from '../utils/McpToolSchemas';
+import { LIBRARY_SEARCH_TOOL_SCHEMAS } from '../schemas';
+import { type McpTool } from '../types/tool-types';
 
-type HarvestSearchArgs = {
-  searchParameters?: Record<string, unknown>;
-  page?: number;
-  limit?: number;
-};
+const READ_FIRST =
+  'Read the harvest section of the sourcing skill before your first call.';
 
-// Results route into an outreach list (and the project tab with projectId);
-// the list records the spend
-export const harvestSearchTools: McpTool[] = [
+const HARVEST_SEARCHES = [
   {
+    name: 'search_harvest_leads',
+    endpoint: 'leads',
+    description: `${READ_FIRST} Search people with Sales Navigator filters through Harvest; no LinkedIn seat needed. $0.004 per record, 1,000 per search. Writes the People tab and returns counts, never rows.`,
+  },
+  {
+    name: 'search_harvest_accounts',
+    endpoint: 'accounts',
+    description: `${READ_FIRST} Search companies with Sales Navigator filters through Harvest (size and growth, revenue, department size, hiring); no LinkedIn seat needed. $0.004 per record, 1,000 per search. Writes the Companies tab and returns counts, never rows.`,
+  },
+] as const;
+
+// Reads one page. ArxenaToolProvider checks the input, pages the search and
+// sends the rows to the project tab.
+export const harvestSearchTools: McpTool[] = HARVEST_SEARCHES.map(
+  ({ name, endpoint, description }) => ({
     definition: {
-      name: SEARCH_HARVEST_LEADS_TOOL_NAME,
-      description:
-        'Paid ($0.004 per record) LinkedIn Sales Navigator people search through Harvest; no LinkedIn seat needed. Pass queries[i].searchParameters from generate_linkedin_query_set with provider harvest. Writes the project tab (projectId required) and returns counts, costUsd and paging.nextPage.',
-      inputSchema: descriptorToInputSchema(
-        SEARCH_HARVEST_LEADS_INPUT_DESCRIPTOR,
-      ),
+      name,
+      description,
+      inputSchema: toToolJsonSchema(
+        LIBRARY_SEARCH_TOOL_SCHEMAS[name],
+      ) as McpTool['definition']['inputSchema'],
     },
     handler: async (args, config) => {
-      const { searchParameters, page, limit } = args as HarvestSearchArgs;
+      const { page, limit, ...searchParameters } = args;
 
       return callRestAPI(
         config.baseUrl,
         config.apiToken,
         'harvest-search',
-        'leads',
+        endpoint,
         { searchParameters, page, limit },
       );
     },
-  },
-  {
-    definition: {
-      name: SEARCH_HARVEST_ACCOUNTS_TOOL_NAME,
-      description:
-        'Paid ($0.004 per record) LinkedIn Sales Navigator company search through Harvest: headcount and growth, revenue, department headcount, hiring. Pass queries[i].searchParameters from generate_linkedin_query_set with provider harvest and category companies. Writes the project tab (projectId required) and returns counts, costUsd and paging.nextPage.',
-      inputSchema: descriptorToInputSchema(
-        SEARCH_HARVEST_ACCOUNTS_INPUT_DESCRIPTOR,
-      ),
-    },
-    handler: async (args, config) => {
-      const { searchParameters, page, limit } = args as HarvestSearchArgs;
-
-      return callRestAPI(
-        config.baseUrl,
-        config.apiToken,
-        'harvest-search',
-        'accounts',
-        { searchParameters, page, limit },
-      );
-    },
-  },
-];
+  }),
+);

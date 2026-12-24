@@ -38,14 +38,16 @@ import {
   resolveSourcingSpec,
   type SourcingSpec,
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-spec.util';
+import { SOURCING_MAX_PAGES_WITHOUT_PASS } from 'src/engine/core-modules/sourcing/constants/sourcing-advice.const';
+import {
+  SOURCING_SEARCH_TOOLS,
+  searchToolMatches,
+} from 'src/engine/core-modules/sourcing/constants/sourcing-search-tools.const';
 import {
   SOURCING_COST_PER_RECORD_USD,
   SOURCING_MAX_ROWS_PER_QUERY,
   SOURCING_PAID_SOURCE_KEYS,
 } from 'src/engine/core-modules/sourcing/constants/sourcing-paid-source-keys.const';
-import { BrightDataSource } from 'src/engine/core-modules/sourcing/sources/bright-data.source';
-import { HarvestSource } from 'src/engine/core-modules/sourcing/sources/harvest.source';
-import { LinkedinSource } from 'src/engine/core-modules/sourcing/sources/linkedin.source';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
@@ -53,19 +55,12 @@ import {
   SOURCING_ENRICH_PASSES_JOB_NAME,
   type SourcingEnrichPassesJobData,
 } from 'src/engine/core-modules/sourcing/enrich/sourcing-enrich-passes.constants';
-import { NaukriSource } from 'src/engine/core-modules/sourcing/sources/naukri.source';
-import { SerpSource } from 'src/engine/core-modules/sourcing/sources/serp.source';
-import { WebLlmSource } from 'src/engine/core-modules/sourcing/sources/web-llm.source';
 import {
   SourcingQueryRefusedError,
-  type SourcingSource,
-  type SourcingSourcePage,
-  type SourcingSourceQuery,
-} from 'src/engine/core-modules/sourcing/sources/sourcing-source.type';
-import {
-  describeResdexSearch,
-  resdexSearchRefusal,
-} from 'src/engine/core-modules/sourcing/sources/utils/resdex-search.util';
+  type SourcingPage,
+  type SourcingPageReader,
+  type SourcingQuery,
+} from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
 import {
   buildSourcingAdvice,
   computeSourcingPrecision,
@@ -79,6 +74,7 @@ import {
   isShuttingDown,
   watchForShutdown,
 } from 'src/engine/core-modules/sourcing/utils/worker-shutdown.util';
+import { matchRowsToTab } from 'src/engine/core-modules/sourcing/utils/match-rows-to-tab.util';
 import { readCurrentVerdicts } from 'src/engine/core-modules/sourcing/utils/read-current-verdicts.util';
 import { sourceRefusalForKey } from 'src/engine/core-modules/tool-provider/utils/sourcing-source-guard.util';
 import { WriteSearchRowsToProjectTabService } from 'src/engine/core-modules/tool/tools/outreach-tab-tool/write-search-rows-to-project-tab.service';
@@ -93,19 +89,25 @@ export type SourcingSearchContext = {
 };
 
 export type RunSourcingQueryInput = {
-  // The SOURCING_SOURCES key of the database to query
-  source?: string;
+  // The tool's name, for refusals and the budget message
+  toolName: string;
+  // How the calling tool reads one page of its database
+  reader: SourcingPageReader;
+  // Needed only when the reader does not fix it
   entity?: OutreachEntity;
-  // classic | sales_navigator | recruiter for LinkedIn; omitted, the seat picks
-  variant?: string;
-  query?: SourcingSourceQuery;
-  // From the previous call's result: fetches that query's next page, and
-  // replaces source, entity, variant and query
+  query?: SourcingQuery;
+  // From the previous call's result: fetches that query's next page. Server
+  // callers only; an agent resumes by id.
   cursor?: string;
   // A queryId from the ledger: resumes that query from its saved cursor
   resumeQueryId?: string;
   // Rows asked for per page; how many pages run is the judge's call
   want?: number;
+  // The most pages this call may read; absent, the judge alone decides
+  maxPages?: number;
+  // False leaves passes on the tab: no CRM save, no profile opened. Absent, a
+  // resumed query keeps what it was started with; a new one saves.
+  savePasses?: boolean;
   // The most this call may spend
   maxUsd?: number;
   // Why the agent ran this query; kept with the search for the report
@@ -131,8 +133,12 @@ const READ_ALL_MAX_ROWS_PER_QUERY = 5000;
 
 export type SourcingStopReason =
   | 'no_pass_on_page'
+  // Several pages in a row with undecided people and no pass
+  | 'only_undecided'
   | 'target_met'
   | 'row_cap'
+  // The caller's own maxPages; resume to read on
+  | 'page_cap'
   | 'exhausted'
   // The worker is restarting: the cursor carries on from here
   | 'interrupted'
@@ -159,6 +165,7 @@ type RecordRowsOptions = {
   cursor?: string;
   pagesLeft?: number | null;
   tier?: string;
+  savePasses?: boolean;
 };
 
 type JudgedCounts = { pass: number; unknown: number; fail: number };
@@ -215,19 +222,7 @@ export class SourcingService {
     @Optional()
     private readonly sourcingJudgeService?: SourcingJudgeService,
     @Optional()
-    linkedinSource?: LinkedinSource,
-    @Optional()
-    harvestSource?: HarvestSource,
-    @Optional()
-    brightDataSource?: BrightDataSource,
-    @Optional()
-    serpSource?: SerpSource,
-    @Optional()
-    webLlmSource?: WebLlmSource,
-    @Optional()
     private readonly projectFitmentRubricService?: ProjectFitmentRubricService,
-    @Optional()
-    naukriSource?: NaukriSource,
     @Optional()
     @InjectMessageQueue(MessageQueue.contactEnrichmentQueue)
     private readonly enrichQueue?: MessageQueueService,
@@ -235,22 +230,7 @@ export class SourcingService {
     private readonly outreachPeopleCacheService?: OutreachPeopleCacheService,
     @Optional()
     private readonly projectSourcingMandateService?: ProjectSourcingMandateService,
-  ) {
-    this.sources = new Map(
-      [
-        linkedinSource,
-        harvestSource,
-        brightDataSource,
-        serpSource,
-        webLlmSource,
-        naukriSource,
-      ]
-        .filter(isDefined)
-        .map((source) => [source.key, source]),
-    );
-  }
-
-  private readonly sources: Map<string, SourcingSource>;
+  ) {}
 
   // The per-tool search path: the caller already ran the provider. Undefined
   // when the tool is not a search source or its output is not recognised, so
@@ -282,8 +262,8 @@ export class SourcingService {
         return this.missingProjectResult(normalized, parsed);
       }
 
-      // Judged against the brief like run_sourcing_query, so a search run by
-      // tool name reports the same quality numbers
+      // Judged against the brief like a paged search, so it reports the same
+      // quality numbers
       const events = await this.sourcingLedgerService.read(
         context.workspaceId,
         projectId,
@@ -329,7 +309,7 @@ export class SourcingService {
   async runQuery(
     input: RunSourcingQueryInput,
   ): Promise<Record<string, unknown>> {
-    const { context } = input;
+    const { context, reader, toolName } = input;
     const projectId = context.projectId ?? '';
 
     watchForShutdown();
@@ -347,6 +327,7 @@ export class SourcingService {
       projectId,
     );
     let cursorText = input.cursor;
+    let savePasses = input.savePasses ?? true;
 
     if (isNonEmptyString(input.resumeQueryId)) {
       const saved = events
@@ -368,6 +349,7 @@ export class SourcingService {
       }
 
       cursorText = saved.cursor;
+      savePasses = input.savePasses ?? saved.savePasses ?? true;
     }
 
     const resumed = isNonEmptyString(cursorText)
@@ -381,16 +363,19 @@ export class SourcingService {
       };
     }
 
-    const sourceKey = resumed?.source ?? input.source ?? '';
-    const entity = resumed?.entity ?? input.entity;
-    const query = resumed?.query ?? input.query ?? {};
-    const source = this.sources.get(sourceKey);
+    if (resumed !== undefined && !searchToolMatches(reader, resumed)) {
+      const owner = SOURCING_SEARCH_TOOLS.find((spec) =>
+        searchToolMatches(spec, resumed),
+      );
 
-    if (!isDefined(source)) {
       return {
-        error: `Unknown source "${sourceKey}". Available: ${[...this.sources.keys()].join(', ')}.`,
+        error: `That query was not run with ${toolName}. Resume it with ${owner?.name ?? `the ${resumed.source} search tool`}.`,
       };
     }
+
+    const { sourceKey } = reader;
+    const entity = resumed?.entity ?? reader.entity ?? input.entity;
+    const query = resumed?.query ?? input.query ?? {};
 
     if (entity !== 'people' && entity !== 'company') {
       return { error: 'entity must be "people" or "company".' };
@@ -415,21 +400,15 @@ export class SourcingService {
       return { error: refusal };
     }
 
-    // A typed Resdex search is checked before the browser is touched: a bad
-    // Boolean or a minimum below the brief's costs nothing to refuse
-    if (
-      sourceKey === 'naukri' &&
-      isDefined(query.resdex) &&
-      !isDefined(resumed)
-    ) {
-      const resdexRefusal = resdexSearchRefusal(query.resdex, spec);
+    const queryRefusal = isDefined(resumed)
+      ? null
+      : (reader.refuseQuery?.(query, spec) ?? null);
 
-      if (isDefined(resdexRefusal)) {
-        return { error: resdexRefusal, refused: true };
-      }
+    if (queryRefusal !== null) {
+      return { error: queryRefusal, refused: true };
     }
 
-    let variant = resumed?.variant ?? input.variant;
+    let variant = resumed?.variant ?? reader.variant;
     let pageToken = resumed?.pageToken;
     const pageFingerprint = () =>
       fingerprintQuery(
@@ -440,7 +419,7 @@ export class SourcingService {
       .filter(isSearchEvent)
       .find((event) => event.fingerprint === pageFingerprint());
 
-    if (isDefined(earlier) && source.readsOpenPage !== true) {
+    if (isDefined(earlier) && reader.readsOpenPage !== true) {
       return this.repeatResult(
         earlier,
         events,
@@ -463,12 +442,14 @@ export class SourcingService {
     const pages: Array<Record<string, unknown>> = [];
     const newEvents: SearchEvent[] = [];
     const ignored = new Set<string>();
+    const resolvedNames = new Set<string>();
     let fetchedTotal = resumed?.fetchedSoFar ?? 0;
     let providerTotal: number | null = null;
     let spentUsd = 0;
     let stopReason: SourcingStopReason | undefined;
     let stopDetail: string | undefined;
     let lastPageLimit = pageWant;
+    let pagesWithoutPass = 0;
 
     for (let page = 0; stopReason === undefined; page += 1) {
       const capRemaining = maxRows - fetchedTotal;
@@ -512,7 +493,7 @@ export class SourcingService {
           workspaceId,
           projectId,
           estimatedUsd: limit * costPerRecord,
-          tool: `run_sourcing_query (${sourceKey})`,
+          tool: toolName,
         });
 
         if (!budget.allowed) {
@@ -527,9 +508,9 @@ export class SourcingService {
       }
 
       const fingerprint = pageFingerprint();
-      let fetched: SourcingSourcePage;
+      let fetched: SourcingPage;
       const fetchPage = () =>
-        source.fetchPage({
+        reader.fetchPage({
           entity,
           variant,
           query,
@@ -545,11 +526,10 @@ export class SourcingService {
         });
 
       try {
-        // A dropped connection to the sandbox must not end a long search. Only
-        // Naukri: reading its result page again costs nothing.
+        // A dropped connection to the sandbox must not end a long search
         fetched = await fetchPage().catch((error: unknown) => {
           if (
-            sourceKey === 'naukri' &&
+            reader.retryDroppedConnection === true &&
             error instanceof Error &&
             /fetch failed|ECONNRESET|socket hang up/i.test(error.message)
           ) {
@@ -591,6 +571,7 @@ export class SourcingService {
       providerTotal ??= fetched.providerTotal;
       variant = fetched.variant ?? variant;
       fetched.ignoredParameters?.forEach((parameter) => ignored.add(parameter));
+      fetched.resolvedNames?.forEach((name) => resolvedNames.add(name));
       fetchedTotal += rows.length;
       spentUsd += fetched.costUsd;
       pageToken = fetched.nextPageToken;
@@ -623,14 +604,12 @@ export class SourcingService {
           label:
             // The open page names itself by a session id, which tells the agent
             // nothing about what was searched when it plans the next one
-            (source.readsOpenPage === true &&
+            (reader.readsOpenPage === true &&
               [
                 [input.tier, input.rationale]
                   .filter(isNonEmptyString)
                   .join(': '),
-                isDefined(query.resdex)
-                  ? `[${describeResdexSearch(query.resdex)}]`
-                  : undefined,
+                reader.describeQuery?.(query),
               ]
                 .filter(isNonEmptyString)
                 .join(' ')) ||
@@ -663,6 +642,7 @@ export class SourcingService {
           resultSetId,
           ...(cursor !== undefined && { cursor }),
           pagesLeft: position.pagesLeft,
+          savePasses,
         },
       );
 
@@ -687,6 +667,11 @@ export class SourcingService {
         context.threadId,
       );
 
+      if (input.maxPages !== undefined && page + 1 >= input.maxPages) {
+        stopReason = 'page_cap';
+        break;
+      }
+
       // A job's applicants are read to the end: free, and the recruiter wants
       // every one of them on the tab, judged
       if (readAll) {
@@ -698,7 +683,7 @@ export class SourcingService {
         break;
       }
 
-      if (source.readsOpenPage === true) {
+      if (reader.readsOpenPage === true) {
         const repeated =
           page === 0 && !isDefined(resumed)
             ? this.findRepeatedSearch(events, event, variant)
@@ -733,6 +718,21 @@ export class SourcingService {
       ) {
         // Rows without a verdict may hold passes: the page proves nothing yet
         stopReason = unjudgedOf(event) > 0 ? 'unjudged' : 'no_pass_on_page';
+        break;
+      }
+
+      if (event.judged.pass > 0) {
+        pagesWithoutPass = 0;
+      } else if (event.newUnique > 0) {
+        pagesWithoutPass += 1;
+      }
+
+      // A caller that named a number of pages gets them
+      if (
+        input.maxPages === undefined &&
+        pagesWithoutPass >= SOURCING_MAX_PAGES_WITHOUT_PASS
+      ) {
+        stopReason = 'only_undecided';
       }
     }
 
@@ -754,6 +754,7 @@ export class SourcingService {
       stopReason: stopReason ?? 'interrupted',
       stopDetail,
       ignoredParameters: [...ignored],
+      resolvedNames: [...resolvedNames],
       // The last page's own cursor: none once that page exhausted the query
       cursor: newEvents.at(-1)?.cursor,
       workspaceId,
@@ -825,6 +826,7 @@ export class SourcingService {
       stopReason: 'batch',
       stopDetail: undefined,
       ignoredParameters: [],
+      resolvedNames: [],
       cursor: undefined,
       workspaceId: context.workspaceId,
       projectId: context.projectId,
@@ -923,6 +925,7 @@ export class SourcingService {
     stopReason: SourcingStopReason;
     stopDetail: string | undefined;
     ignoredParameters: string[];
+    resolvedNames: string[];
     cursor: string | undefined;
     workspaceId: string;
     projectId: string;
@@ -1035,6 +1038,9 @@ export class SourcingService {
       ...(input.ignoredParameters.length > 0 && {
         ignoredParameters: input.ignoredParameters,
       }),
+      ...(input.resolvedNames.length > 0 && {
+        resolvedNames: input.resolvedNames,
+      }),
       ...(input.cursor !== undefined && { cursor: input.cursor }),
       stopReason: input.stopReason,
       ...(input.stopDetail !== undefined && { stopDetail: input.stopDetail }),
@@ -1048,6 +1054,10 @@ export class SourcingService {
         capped: position.capped,
         remainingToTarget: progress.remainingToTarget,
         stopReason: input.stopReason,
+      }),
+      ...(newEvents.at(-1)?.savePasses === false && {
+        passesNotSaved:
+          'savePasses was false: passes are on the tab only, not in the CRM, and no profile was opened. save_people_to_crm saves them once the recruiter agrees.',
       }),
       nextStep: last.nextStep,
     };
@@ -1077,20 +1087,30 @@ export class SourcingService {
       : undefined;
     // Searches overlap, and judging a person twice on the same criteria only
     // costs money: a verdict the tab already holds is used as it is
-    const known =
+    const tabPeople =
       options.judge && normalized.entity === 'people'
-        ? readCurrentVerdicts({
-            people:
-              (
-                await this.outreachPeopleCacheService?.get(
-                  workspaceId,
-                  projectId,
-                )
-              )?.people ?? [],
-            criteriaFingerprint,
-            stage: options.stage ?? 'snapshot',
-          })
-        : new Map<string, JudgementOutcome>();
+        ? ((await this.outreachPeopleCacheService?.get(workspaceId, projectId))
+            ?.people ?? [])
+        : [];
+    const known = readCurrentVerdicts({
+      people: tabPeople,
+      criteriaFingerprint,
+      stage: options.stage ?? 'snapshot',
+    });
+
+    // Someone decided from another database keeps that result: this snapshot
+    // may show less (no years on LinkedIn) and would undo it. An undecided
+    // person is judged again, since a second source may settle it.
+    if (known.size > 0) {
+      for (const [rowKey, tabId] of matchRowsToTab(tabPeople, uniqueRows)) {
+        const verdict = known.get(tabId);
+
+        if (isDefined(verdict) && verdict.outcome !== 'unknown') {
+          known.set(rowKey, verdict);
+        }
+      }
+    }
+
     const newVerdicts =
       options.judge && isDefined(options.spec)
         ? await this.judgeRows(
@@ -1170,6 +1190,7 @@ export class SourcingService {
       .map((row) => row.key);
 
     if (
+      options.savePasses !== false &&
       normalized.entity === 'people' &&
       passKeys.length + refreshKeys.length > 0
     ) {
@@ -1235,6 +1256,7 @@ export class SourcingService {
       ...(verdicts.size > 0 && { judged, qualifiedNew }),
       ...(options.cursor !== undefined && { cursor: options.cursor }),
       ...(options.pagesLeft !== undefined && { pagesLeft: options.pagesLeft }),
+      ...(options.savePasses === false && { savePasses: false }),
       // Progress toward a target is counted per thread, so a new chat in a
       // project that already holds rows does not start at its target
       ...(context.threadId !== undefined && { threadId: context.threadId }),

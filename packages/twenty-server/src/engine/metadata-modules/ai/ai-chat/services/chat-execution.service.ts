@@ -32,7 +32,7 @@ import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-op
 import { type CodeExecutionStreamEmitter } from 'src/engine/core-modules/tool-provider/interfaces/code-execution-stream-emitter.type';
 
 import {
-  getAgentHiddenSearchToolNames,
+  getDisabledSearchToolNames,
   resolveSearchToolsConfig,
 } from 'src/engine/core-modules/arxena-tools/utils/search-tools-config.util';
 import { CodeInterpreterService } from 'src/engine/core-modules/code-interpreter/code-interpreter.service';
@@ -323,10 +323,8 @@ export class ChatExecutionService {
     const searchToolsConfig = resolveSearchToolsConfig(
       this.twentyConfigService,
     );
-    // Disabled and superseded search tools: the agent searches through
-    // run_sourcing_query
     const disabledSearchToolNames = new Set(
-      getAgentHiddenSearchToolNames(searchToolsConfig),
+      getDisabledSearchToolNames(searchToolsConfig),
     );
     // Sourcing runs in the sourcing subagent, so the main agent cannot learn,
     // execute or browse the sourcing tools itself

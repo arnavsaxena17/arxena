@@ -1,4 +1,4 @@
-import { WebLlmSource } from 'src/engine/core-modules/sourcing/sources/web-llm.source';
+import { buildWebSearchTools } from 'src/engine/core-modules/sourcing/search-tools/web-search.tools';
 
 const buildSource = (content: string) => {
   const service = {
@@ -11,7 +11,7 @@ const buildSource = (content: string) => {
     })),
   };
 
-  return { source: new WebLlmSource(service as never), service };
+  return { source: buildWebSearchTools(service as never)[0].reader, service };
 };
 
 const request = {
@@ -21,7 +21,7 @@ const request = {
   context: { workspaceId: 'workspace-1', projectId: 'project-1' },
 };
 
-describe('WebLlmSource', () => {
+describe('buildWebSearchTools', () => {
   it('should keep only entries a page names, with the page as evidence', async () => {
     const { source, service } = buildSource(
       JSON.stringify({

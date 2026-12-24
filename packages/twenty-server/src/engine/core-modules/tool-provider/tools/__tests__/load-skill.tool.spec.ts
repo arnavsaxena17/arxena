@@ -52,40 +52,36 @@ describe('load_skills', () => {
   it('should load the default sections when no sections are requested', async () => {
     const result = await buildTool().execute({ skillNames: ['search'] });
 
-    expect(result.skills[0].content).toContain('## People');
-    expect(result.skills[0].content).toContain('## Companies');
-    expect(result.skills[0].content).not.toContain('## People by company');
+    expect(result.skills[0].content).toContain('# Sourcing Skill');
+    expect(result.skills[0].content).toContain('## Scoring');
+    expect(result.skills[0].content).not.toContain('## Source:');
     expect(result.skills[0].availableSections).toEqual(
       getSkillFrontMatter('sourcing')?.parts,
     );
   });
 
-  it('should add the sections a requested section requires', async () => {
+  it.each([
+    ['naukri', '## Source: Naukri'],
+    ['linkedin', '## Source: LinkedIn'],
+    ['harvest', '## Source: Harvest'],
+    ['bright-data', '## Source: Bright Data'],
+    ['web', '## Source: Google'],
+  ])('should add only the %s section', async (section, heading) => {
     const result = await buildTool().execute({
       skillNames: ['sourcing'],
-      sections: ['people'],
+      sections: [section],
     });
+    const { content } = result.skills[0];
 
-    expect(result.skills[0].content).toContain(
-      '## Source: Bright Data, people',
-    );
-    expect(result.skills[0].content).not.toContain('## Source: LinkedIn');
-  });
-
-  it('should load only the requested sections', async () => {
-    const result = await buildTool().execute({
-      skillNames: ['search'],
-      sections: ['people'],
-    });
-
-    expect(result.skills[0].content).toContain('## People');
-    expect(result.skills[0].content).not.toContain('## People by company');
+    expect(content).toContain('# Sourcing Skill');
+    expect(content).toContain(heading);
+    expect(content.match(/^## Source:/gm)).toHaveLength(1);
   });
 
   it('should name sections that do not exist', async () => {
     const result = await buildTool().execute({
       skillNames: ['search'],
-      sections: ['people', 'nope'],
+      sections: ['linkedin', 'nope'],
     });
 
     expect(result.message).toContain('Unknown sections: nope');

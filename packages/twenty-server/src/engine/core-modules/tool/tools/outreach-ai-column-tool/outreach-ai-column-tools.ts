@@ -140,7 +140,7 @@ ${
 `
     : ''
 }
-Verbs: search_* / find_people_by_company / run_sourcing_query WRITE rows to the tab; this tool READS it; get_sourcing_ledger reports yield (found → deduped → qualified), not rows.`;
+Verbs: search_* / find_people_by_company WRITE rows to the tab; this tool READS it; get_sourcing_ledger reports yield (found → deduped → qualified), not rows.`;
 
 @Injectable()
 export class GetOutreachTabTool implements Tool {

@@ -9,7 +9,7 @@ import { type SourcingLedgerEvent } from 'src/engine/core-modules/outreach-comma
 // Paid sources keep a list 30 days; the ledger that explains it lives as long
 const LEDGER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 // Room for a run's checkpoints next to the brief and the scoring events.
-// run_sourcing_query records one search event per page, so the oldest
+// A sourcing search records one search event per page, so the oldest
 // searches are dropped first: a brief or a score must never age out.
 const MAX_EVENTS = 500;
 // The server and the worker both append

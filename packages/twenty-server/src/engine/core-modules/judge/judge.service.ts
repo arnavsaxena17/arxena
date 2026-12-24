@@ -200,6 +200,7 @@ export class JudgeService {
         concurrency: spec.concurrency,
       }),
       reasoningEffort: judgeReasoningEffort(),
+      cacheSystemPrompt: true,
     };
   }
 }

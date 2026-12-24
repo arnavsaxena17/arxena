@@ -76,7 +76,7 @@ describe('normalizeToolOutputToTabRows', () => {
 
   it('should use the public LinkedIn url for people, not the lead link', () => {
     const normalized = normalizeToolOutputToTabRows(
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       {},
       {
         items: [
@@ -100,7 +100,7 @@ describe('normalizeToolOutputToTabRows', () => {
 
   it('should route a pasted company search url into a company list', () => {
     const normalized = normalizeToolOutputToTabRows(
-      'search_linkedin_from_url',
+      'search_linkedin_sales_navigator_companies',
       { url: 'https://www.linkedin.com/sales/search/company?page=3' },
       {
         result: {
@@ -401,7 +401,7 @@ describe('buildEmptyTabShape', () => {
 
   it('ignores request metadata arrays on a zero-result response', () => {
     const shape = buildEmptyTabShape(
-      'search_linkedin_people',
+      'search_linkedin_sales_navigator_people',
       {
         searchParameters: {
           role: { include: ['14'] },

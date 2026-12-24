@@ -13,22 +13,17 @@ export {
 } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
 
 import {
-  GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME,
   SEARCH_APOLLO_COMPANIES_TOOL_NAME,
   SEARCH_APOLLO_PEOPLE_TOOL_NAME,
   SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
   SEARCH_COMPANIES_INDEX_TOOL_NAME,
   SEARCH_EXA_APP_TOOL_NAME,
   SEARCH_FIND_CANDIDATE_INTERNAL_TOOL_NAME,
-  SEARCH_HARVEST_ACCOUNTS_TOOL_NAME,
-  SEARCH_HARVEST_LEADS_TOOL_NAME,
-  SEARCH_LINKEDIN_COMPANIES_TOOL_NAME,
-  SEARCH_LINKEDIN_CONTINUE_TOOL_NAME,
-  SEARCH_LINKEDIN_PEOPLE_TOOL_NAME,
   SEARCH_PEOPLE_INDEX_TOOL_NAME,
   SEARCH_SERP_TOOL_NAME,
   SEARCH_WIKIDATA_COMPANIES_TOOL_NAME,
 } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
+import { SOURCING_SEARCH_TOOLS } from 'src/engine/core-modules/sourcing/constants/sourcing-search-tools.const';
 
 export type SearchToolsConfig = {
   isSearchApolloPeopleEnabled: boolean;
@@ -53,6 +48,11 @@ export const ALL_SEARCH_TOOLS_ENABLED: SearchToolsConfig = {
   isSearchWikidataCompaniesEnabled: true,
   isSearchBrightDataEnabled: true,
 };
+
+const searchToolNamesOf = (sourceKey: string): string[] =>
+  SOURCING_SEARCH_TOOLS.filter((tool) => tool.sourceKey === sourceKey).map(
+    (tool) => tool.name,
+  );
 
 export const getDisabledSearchToolNames = (
   config: SearchToolsConfig,
@@ -80,7 +80,7 @@ export const getDisabledSearchToolNames = (
   }
 
   if (!config.isSearchSerpEnabled) {
-    disabledToolNames.push(SEARCH_SERP_TOOL_NAME);
+    disabledToolNames.push(SEARCH_SERP_TOOL_NAME, ...searchToolNamesOf('serp'));
   }
 
   if (!config.isSearchCompaniesIndexEnabled) {
@@ -92,37 +92,14 @@ export const getDisabledSearchToolNames = (
   }
 
   if (!config.isSearchBrightDataEnabled) {
-    disabledToolNames.push(SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME);
+    disabledToolNames.push(
+      SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
+      ...searchToolNamesOf('bright-data'),
+    );
   }
 
   return disabledToolNames;
 };
-
-// Per-source search tools that run_sourcing_query replaces. They stay
-// callable (REST, workflows, internal callers) but no agent catalog lists
-// them, so an agent has one way to search and every search is deduped,
-// judged and recorded the same way.
-export const SOURCING_QUERY_SUPERSEDED_TOOL_NAMES: readonly string[] = [
-  SEARCH_LINKEDIN_PEOPLE_TOOL_NAME,
-  SEARCH_LINKEDIN_COMPANIES_TOOL_NAME,
-  SEARCH_LINKEDIN_CONTINUE_TOOL_NAME,
-  'search_linkedin_from_url',
-  GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME,
-  SEARCH_HARVEST_LEADS_TOOL_NAME,
-  SEARCH_HARVEST_ACCOUNTS_TOOL_NAME,
-  SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
-  // google_serp_search and search_linkedin_parameters stay listed: research,
-  // org-structure and outreach skills use them for lookups that are not lists
-];
-
-// What agent catalogs hide: disabled tools plus the superseded ones. Calls
-// are gated by getDisabledSearchToolNames alone.
-export const getAgentHiddenSearchToolNames = (
-  config: SearchToolsConfig,
-): string[] => [
-  ...getDisabledSearchToolNames(config),
-  ...SOURCING_QUERY_SUPERSEDED_TOOL_NAMES,
-];
 
 export const isSearchToolEnabled = (
   toolName: string,
@@ -135,7 +112,7 @@ export const buildExcludedToolNamesSet = (
 ): Set<string> => {
   return new Set([
     ...baseExcludedToolNames,
-    ...getAgentHiddenSearchToolNames(config),
+    ...getDisabledSearchToolNames(config),
   ]);
 };
 

@@ -65,7 +65,9 @@ const SKILL_TOKEN_BUDGETS: Record<string, number> = {
   // count note). Raised to 22_100 for the ARX::GET_STORAGE extension bridge
   // note in sourcing-naukri. Raised to 22_300 for the want: 160 paging note
   // and the Naukri snapshot -> profile re-score loop.
-  sourcing: 22_300,
+  // Lowered to 15_500 when the text split into a core plus one section per
+  // source; a run loads the core, scoring and the sources it uses.
+  sourcing: 15_500,
   outreach: 4_700,
   'workflow-building': 4_500,
   'ai-filter-enrich': 3_200,
@@ -154,6 +156,8 @@ const APP_TOOL_NAMES = [
 // Backticked names that look like tools but are not tool names
 const NON_TOOL_NAMES: Record<string, string> = {
   linkedin_followers: 'a Bright Data field name',
+  find_again: 'an open_passed_profiles action',
+  linkedin_search: 'a candidate source value',
 };
 
 const TOOL_LIKE_NAME = /`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`/g;

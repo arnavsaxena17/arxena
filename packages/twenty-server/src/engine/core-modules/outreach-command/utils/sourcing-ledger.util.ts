@@ -472,7 +472,7 @@ export type SourcingLedgerEvent =
       newUnique: number;
       alreadyKnown: number;
       spentUsd: number;
-      // Set by run_sourcing_query; absent on events written before it
+      // Set by SourcingService.runQuery; absent on events written before it
       queryId?: string;
       // fingerprintQuery of the tool and its arguments, paging included, so a
       // rerun of the same page is a repeat and the next page is not
@@ -492,6 +492,9 @@ export type SourcingLedgerEvent =
       cursor?: string;
       // Provider pages left after this one, when the provider says its total
       pagesLeft?: number | null;
+      // Set when the search was told to leave its passes on the tab, so
+      // resuming it does not start saving them
+      savePasses?: false;
       // The chat that ran the search. Progress toward a target is counted per
       // thread, so a new chat in a project with earlier rows does not start
       // already at its target. Absent on events written before it.
@@ -574,8 +577,7 @@ export type SourcingFunnel = {
 const outcomeOf = (
   row: OutreachTabRow,
 ): 'pass' | 'unknown' | 'fail' | undefined => {
-  const value =
-    row.otherFields.fitmentOutcome;
+  const value = row.otherFields.fitmentOutcome;
 
   return value === 'pass' || value === 'unknown' || value === 'fail'
     ? value

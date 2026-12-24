@@ -72,13 +72,25 @@ export const buildInstructions = (
     .filter(Boolean)
     .join('\n\n');
 
+// The answers an enum field accepts. A field that already lists "unknown" does
+// not get it twice.
+export const enumOptionsOf = (
+  field: FilterFieldSpec,
+  allowUnknown: boolean,
+): string[] => [
+  ...new Set([
+    ...(field.enumValues ?? []),
+    ...(allowUnknown ? ['unknown'] : []),
+  ]),
+];
+
 export const describeField = (
   field: FilterFieldSpec,
   allowUnknown = false,
 ): string => {
   const options =
     field.type === 'enum' && field.enumValues
-      ? ` (one of: ${[...field.enumValues, ...(allowUnknown ? ['unknown'] : [])].join(', ')})`
+      ? ` (one of: ${enumOptionsOf(field, allowUnknown).join(', ')})`
       : '';
   const kind =
     field.type === 'text'
@@ -100,3 +112,22 @@ export const buildFilterSystemPrompt = (spec: FilterSpec): string =>
     `Answer every record below with these fields:\n${spec.fields.map((field) => describeField(field, spec.allowUnknown === true)).join('\n')}`,
     'Return one result per record and echo its id exactly.',
   ].join('\n\n');
+
+// Gemini caches a prompt of 4,096 tokens or more, and a cached token costs a
+// tenth. Sending a shorter prompt twice or three times is therefore cheaper
+// than sending it once at full price. Below a third of the minimum the copies
+// cost about what they save. 18,500 characters is 4,300 tokens or more.
+const GEMINI_CACHE_MIN_CHARS = 18_500;
+const MAX_PROMPT_COPIES = 3;
+
+export const repeatPromptForCache = (system: string, model: string): string => {
+  const copies = Math.ceil(GEMINI_CACHE_MIN_CHARS / Math.max(system.length, 1));
+
+  return model.startsWith('google/gemini') &&
+    copies > 1 &&
+    copies <= MAX_PROMPT_COPIES
+    ? Array.from({ length: copies }, () => system).join(
+        '\n\nThe same instructions again:\n\n',
+      )
+    : system;
+};

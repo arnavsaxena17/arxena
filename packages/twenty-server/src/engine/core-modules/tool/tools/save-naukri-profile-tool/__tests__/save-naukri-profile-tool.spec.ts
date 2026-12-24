@@ -134,30 +134,6 @@ describe('SaveNaukriProfileTool', () => {
     expect(output.message).toContain('projectId');
   });
 
-  it('should run fromOpenSearch as a naukri resdex query', async () => {
-    const runQuery = jest
-      .fn()
-      .mockResolvedValue({ ...runResult, pagesFetched: 2 });
-    const tool = buildTool({ runQuery });
-
-    const output = await tool.execute(
-      {
-        dataSource: 'resdex_naukri',
-        fromOpenSearch: { tabUrlContains: 'sid=42' },
-      },
-      context,
-    );
-
-    expect(runQuery).toHaveBeenCalledWith(
-      expect.objectContaining({
-        source: 'naukri',
-        variant: 'resdex',
-        query: { url: 'sid=42' },
-      }),
-    );
-    expect(output.success).toBe(true);
-  });
-
   it('should warn when a raw batch has exactly 40 rows', async () => {
     const output = await buildTool().execute(
       {

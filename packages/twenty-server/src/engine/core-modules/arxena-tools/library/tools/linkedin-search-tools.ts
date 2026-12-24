@@ -1,12 +1,8 @@
 import {
-  GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME,
-  SEARCH_LINKEDIN_COMPANIES_TOOL_NAME,
-  SEARCH_LINKEDIN_CONTINUE_TOOL_NAME,
+  SEARCH_LINKEDIN_CLASSIC_JOBS_TOOL_NAME,
   SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME,
-  SEARCH_LINKEDIN_PEOPLE_TOOL_NAME,
 } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
 
-import { collectLinkedinSearchPages } from '../utils/collect-linkedin-search-pages';
 import {
   CHECK_CONTACT_AVAILABILITY_FROM_APOLLO_INPUT_DESCRIPTOR,
   CHECK_CONTACT_AVAILABILITY_FROM_ARXENA_INPUT_DESCRIPTOR,
@@ -26,14 +22,9 @@ import {
   GENERATE_LINKEDIN_QUERY_AGENT3_INPUT_DESCRIPTOR,
   GENERATE_LINKEDIN_QUERY_AGENT4_INPUT_DESCRIPTOR,
   GENERATE_LINKEDIN_QUERY_BATCH_INPUT_DESCRIPTOR,
-  GENERATE_LINKEDIN_QUERY_SET_INPUT_DESCRIPTOR,
   GET_CONTACT_ENRICHMENT_JOB_INPUT_DESCRIPTOR,
-  SEARCH_LINKEDIN_COMPANIES_INPUT_DESCRIPTOR,
-  SEARCH_LINKEDIN_CONTINUE_INPUT_DESCRIPTOR,
-  SEARCH_LINKEDIN_FROM_URL_INPUT_DESCRIPTOR,
   SEARCH_LINKEDIN_JOBS_INPUT_DESCRIPTOR,
   SEARCH_LINKEDIN_PARAMETERS_INPUT_DESCRIPTOR,
-  SEARCH_LINKEDIN_PEOPLE_INPUT_DESCRIPTOR,
   SEARCH_LINKEDIN_POSTS_INPUT_DESCRIPTOR,
   LIST_LINKEDIN_RELATIONS_INPUT_DESCRIPTOR,
 } from '../utils/McpToolSchemas';
@@ -41,10 +32,7 @@ import {
 import { callRestAPI, callRestAPIGet } from '../api/rest-client';
 import { McpTool } from '../types/tool-types';
 import { descriptorToInputSchema } from '../utils/input-schema';
-import {
-  isSalesNavCompanySearchUrl,
-  parseSalesNavCompanyUrl,
-} from '../utils/sales-nav-company-url';
+import { linkedinListSearchTools } from './linkedin-list-search-tools';
 
 const LINKEDIN_PARAMETER_TYPE_MAP: Record<string, string> = {
   LOCATION: 'LOCATION',
@@ -111,178 +99,13 @@ const buildLinkedInSearchQueryParams = (args: {
 export const linkedinSearchTools: McpTool[] = [
   // ==================== LinkedIn Search Tools ====================
 
+  ...linkedinListSearchTools,
+
   {
     definition: {
-      name: SEARCH_LINKEDIN_PEOPLE_TOOL_NAME,
+      name: SEARCH_LINKEDIN_CLASSIC_JOBS_TOOL_NAME,
       description:
-        "Search LinkedIn profiles (people) via Unipile. For a brief, pass one entry of generate_linkedin_query_set's queries[].searchParameters with the searchType it returned. searchType is optional: omitted, it is the account's best seat; a seat the account lacks is rejected with the modes it has. Use search_linkedin_continue for the next page.",
-      inputSchema: (() => {
-        const baseSchema = descriptorToInputSchema(
-          SEARCH_LINKEDIN_PEOPLE_INPUT_DESCRIPTOR,
-        );
-        return {
-          ...baseSchema,
-          properties: {
-            ...baseSchema.properties,
-            searchType: {
-              ...baseSchema.properties.searchType,
-              enum: ['classic', 'sales_navigator', 'recruiter'],
-            },
-          },
-        };
-      })(),
-    },
-    handler: async (args, config) => {
-      const {
-        searchType,
-        searchParameters,
-        url,
-        query,
-        account_id,
-        cursor,
-        limit,
-      } = args as {
-        searchType: string;
-        searchParameters?: Record<string, unknown>;
-        url?: string;
-        query?: string;
-        account_id?: string;
-        cursor?: string;
-        limit?: number;
-      };
-
-      if (url?.trim()) {
-        return callRestAPI(
-          config.baseUrl,
-          config.apiToken,
-          'linkedin-search',
-          'search/url',
-          { url: url.trim() },
-          buildLinkedInSearchQueryParams({ account_id, cursor, limit }),
-        );
-      }
-
-      // When the assistant passes `query` without `searchParameters`, treat the
-      // query as a keywords string for the direct LinkedIn search endpoints.
-      const effectiveSearchParameters: Record<string, unknown> | undefined =
-        searchParameters ??
-        (query
-          ? {
-              keywords: query,
-            }
-          : undefined);
-
-      // Otherwise use direct LinkedIn search
-      if (!effectiveSearchParameters) {
-        throw new Error(
-          'Either searchParameters or query must be provided',
-        );
-      }
-
-      // The server defaults searchType to the account's seat and rejects a
-      // mode the account does not have
-      return callRestAPI(
-        config.baseUrl,
-        config.apiToken,
-        'linkedin-search',
-        'search/auto/people',
-        {
-          ...(searchType ? { searchType } : {}),
-          searchParameters: effectiveSearchParameters,
-        },
-        buildLinkedInSearchQueryParams({ account_id, cursor, limit }),
-      );
-    },
-  },
-
-  {
-    definition: {
-      name: SEARCH_LINKEDIN_COMPANIES_TOOL_NAME,
-      description:
-        "Search for companies on LinkedIn (classic or sales_navigator). For a brief, pass one entry of generate_linkedin_query_set's queries[].searchParameters (category companies). searchType is optional: omitted, it is the account's best seat; a seat the account lacks is rejected.",
-      inputSchema: (() => {
-        const baseSchema = descriptorToInputSchema(
-          SEARCH_LINKEDIN_COMPANIES_INPUT_DESCRIPTOR,
-        );
-        return {
-          ...baseSchema,
-          properties: {
-            ...baseSchema.properties,
-            searchType: {
-              ...baseSchema.properties.searchType,
-              enum: ['classic', 'sales_navigator'],
-            },
-          },
-        };
-      })(),
-    },
-    handler: async (args, config) => {
-      const { searchType, searchParameters, url, account_id, cursor, limit } =
-        args as {
-          searchType: string;
-          searchParameters?: Record<string, unknown>;
-          url?: string;
-          account_id?: string;
-          cursor?: string;
-          limit?: number;
-        };
-
-      if (url?.trim()) {
-        const trimmedUrl = url.trim();
-
-        // Parse Sales Nav company URLs into a structured payload: Unipile echoes
-        // it as config.params on every page, so all pages land in one list
-        // (a raw URL search echoes config.url instead).
-        if (isSalesNavCompanySearchUrl(trimmedUrl)) {
-          const { payload, unsupportedFilters } =
-            parseSalesNavCompanyUrl(trimmedUrl);
-
-          if (unsupportedFilters.length === 0) {
-            const { api: _api, category: _category, ...body } = payload;
-
-            return callRestAPI(
-              config.baseUrl,
-              config.apiToken,
-              'linkedin-search',
-              'search/sales-navigator/companies',
-              body,
-              buildLinkedInSearchQueryParams({ account_id, cursor, limit }),
-            );
-          }
-        }
-
-        return callRestAPI(
-          config.baseUrl,
-          config.apiToken,
-          'linkedin-search',
-          'search/url',
-          { url: trimmedUrl },
-          buildLinkedInSearchQueryParams({ account_id, cursor, limit }),
-        );
-      }
-
-      if (!searchParameters) {
-        throw new Error('Either url or searchParameters must be provided');
-      }
-
-      return callRestAPI(
-        config.baseUrl,
-        config.apiToken,
-        'linkedin-search',
-        'search/auto/companies',
-        {
-          ...(searchType ? { searchType } : {}),
-          searchParameters,
-        },
-        buildLinkedInSearchQueryParams({ account_id, cursor, limit }),
-      );
-    },
-  },
-
-  {
-    definition: {
-      name: 'search_linkedin_jobs',
-      description: 'Search for jobs on LinkedIn using classic search.',
+        'Search LinkedIn job adverts with a classic search. Returns the adverts; writes nothing to the project tab.',
       inputSchema: descriptorToInputSchema(
         SEARCH_LINKEDIN_JOBS_INPUT_DESCRIPTOR,
       ),
@@ -310,7 +133,7 @@ export const linkedinSearchTools: McpTool[] = [
     definition: {
       name: 'search_linkedin_posts',
       description:
-        'Search LinkedIn posts via Unipile (classic API). Pass searchParameters; use search_linkedin_continue for pagination.',
+        'Search LinkedIn posts via Unipile (classic API). Pass searchParameters; pass the returned cursor for the next page.',
       inputSchema: descriptorToInputSchema(
         SEARCH_LINKEDIN_POSTS_INPUT_DESCRIPTOR,
       ),
@@ -331,85 +154,6 @@ export const linkedinSearchTools: McpTool[] = [
         searchParameters,
         buildLinkedInSearchQueryParams({ account_id, cursor, limit }),
       );
-    },
-  },
-
-  {
-    definition: {
-      name: 'search_linkedin_from_url',
-      description:
-        'Search LinkedIn profiles/results by pasting a LinkedIn search URL from the browser (classic, Sales Navigator, or Recruiter). Returns the same result shape as search_linkedin_people.',
-      inputSchema: descriptorToInputSchema(
-        SEARCH_LINKEDIN_FROM_URL_INPUT_DESCRIPTOR,
-      ),
-    },
-    handler: async (args, config) => {
-      const { url, account_id, cursor, limit } = args as {
-        url: string;
-        account_id?: string;
-        cursor?: string;
-        limit?: number;
-      };
-
-      if (!url?.trim()) {
-        throw new Error('url is required');
-      }
-
-      return callRestAPI(
-        config.baseUrl,
-        config.apiToken,
-        'linkedin-search',
-        'search/url',
-        { url },
-        buildLinkedInSearchQueryParams({ account_id, cursor, limit }),
-      );
-    },
-  },
-
-  {
-    definition: {
-      name: SEARCH_LINKEDIN_CONTINUE_TOOL_NAME,
-      description:
-        'Fetch the next page of LinkedIn search results (profiles, companies, etc.) using the cursor from a prior search_linkedin_* response. Pass maxPages (up to 50) to follow the cursor on the server and get all those pages in this one call; the rows go to the list as one batch. Use it for any search longer than a page: one call with maxPages 40 replaces 40 model steps. The result says how many pages were read and why it stopped (autoContinue), plus the cursor to carry on from.',
-      inputSchema: descriptorToInputSchema(
-        SEARCH_LINKEDIN_CONTINUE_INPUT_DESCRIPTOR,
-      ),
-    },
-    handler: async (args, config) => {
-      const { cursor, account_id, limit, maxPages, maxRows } = args as {
-        cursor: string;
-        account_id?: string;
-        limit?: number;
-        maxPages?: number;
-        maxRows?: number;
-      };
-
-      if (!cursor?.trim()) {
-        throw new Error('cursor is required');
-      }
-
-      const fetchPage = (pageCursor: string) =>
-        callRestAPI(
-          config.baseUrl,
-          config.apiToken,
-          'linkedin-search',
-          'search/continue',
-          { cursor: pageCursor },
-          buildLinkedInSearchQueryParams({ account_id, limit }),
-        );
-
-      if (!maxPages || maxPages <= 1) {
-        return fetchPage(cursor);
-      }
-
-      return (
-        await collectLinkedinSearchPages({
-          firstCursor: cursor,
-          fetchPage,
-          maxPages,
-          maxRows,
-        })
-      ).response;
     },
   },
 
@@ -451,7 +195,7 @@ export const linkedinSearchTools: McpTool[] = [
     definition: {
       name: SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME,
       description:
-        "Get LinkedIn search parameters (locations, industries, companies, schools, job titles, skills). For Sales Navigator: use LEAD_LISTS / ACCOUNT_LISTS to list the connected account's people and company lists (keywords optional — omit to return all), then pass returned ids into search_linkedin_people lead_lists or search_linkedin_companies account_lists.",
+        "Get LinkedIn search parameters (locations, industries, companies, schools, job titles, skills). For Sales Navigator: use LEAD_LISTS / ACCOUNT_LISTS to list the connected account's people and company lists (keywords optional — omit to return all), then pass returned ids into search_linkedin_sales_navigator_people lead_lists or search_linkedin_sales_navigator_companies account_lists.",
       inputSchema: (() => {
         const baseSchema = descriptorToInputSchema(
           SEARCH_LINKEDIN_PARAMETERS_INPUT_DESCRIPTOR,
@@ -523,115 +267,6 @@ export const linkedinSearchTools: McpTool[] = [
   },
 
   // ==================== LinkedIn Query Generation Tools ====================
-
-  {
-    definition: {
-      name: GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME,
-      description:
-        "Generate LinkedIn searches from a natural-language brief: builds the query set (term limits enforced), then maps it for the provider. unipile (default): the searchType's shape with facet ids resolved for this account; pass each queries[i].searchParameters with that searchType to search_linkedin_people (or search_linkedin_companies). harvest: Harvest Sales Navigator filters; pass each to the returned tool (search_harvest_leads or search_harvest_accounts). Call once per unique rawRequirement.",
-      inputSchema: (() => {
-        const baseSchema = descriptorToInputSchema(
-          GENERATE_LINKEDIN_QUERY_SET_INPUT_DESCRIPTOR,
-        );
-        return {
-          ...baseSchema,
-          properties: {
-            ...baseSchema.properties,
-            category: {
-              ...baseSchema.properties.category,
-              enum: ['people', 'companies'],
-            },
-            provider: {
-              ...baseSchema.properties.provider,
-              enum: ['unipile', 'harvest'],
-            },
-            searchType: {
-              ...baseSchema.properties.searchType,
-              enum: ['classic', 'sales_navigator', 'recruiter'],
-            },
-          },
-        };
-      })(),
-    },
-    handler: async (args, config) => {
-      const {
-        rawRequirement,
-        category,
-        provider,
-        searchType,
-        account_id,
-        queryIpLocation,
-        model,
-        temperature,
-        verbose,
-      } = args as {
-        rawRequirement: string;
-        category?: 'people' | 'companies';
-        provider?: 'unipile' | 'harvest';
-        searchType?: string;
-        account_id?: string;
-        queryIpLocation?: string;
-        model?: string;
-        temperature?: number;
-        verbose?: boolean;
-      };
-
-      const generated = (await callRestAPI(
-        config.baseUrl,
-        config.apiToken,
-        'linkedin-query-generation',
-        'generate',
-        {
-          rawRequirement,
-          queryIpLocation,
-          model,
-          temperature,
-          verbose,
-        },
-      )) as Record<string, unknown>;
-
-      const querySet = generated?.final_query_set;
-      if (!querySet) {
-        return generated;
-      }
-
-      // A missing LinkedIn account or an unavailable searchType must not
-      // lose the generated query set, so the error travels with it
-      try {
-        const parameters = (
-          provider === 'harvest'
-            ? await callRestAPI(
-                config.baseUrl,
-                config.apiToken,
-                'harvest-search',
-                'query-set/parameters',
-                { querySet, category: category ?? 'people' },
-              )
-            : await callRestAPI(
-                config.baseUrl,
-                config.apiToken,
-                'linkedin-search',
-                'query-set/parameters',
-                {
-                  querySet,
-                  category: category ?? 'people',
-                  ...(searchType ? { searchType } : {}),
-                  requirement: rawRequirement,
-                },
-                account_id ? { account_id } : undefined,
-              )
-        ) as Record<string, unknown>;
-
-        return { ...generated, ...parameters };
-      } catch (error) {
-        return {
-          ...generated,
-          searchParametersError:
-            error instanceof Error ? error.message : String(error),
-        };
-      }
-    },
-  },
 
   {
     definition: {

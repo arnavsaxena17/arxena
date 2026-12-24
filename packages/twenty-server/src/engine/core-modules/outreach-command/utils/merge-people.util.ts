@@ -66,6 +66,32 @@ const personNameBucketKey = (name: string): string => {
   return key.length >= 4 ? key : '';
 };
 
+const cityOf = (person: OutreachEphemeralPerson): string => {
+  const location = person.otherFields?.locationName;
+
+  return typeof location === 'string'
+    ? normalizePersonName(location.split(',')[0])
+    : '';
+};
+
+// Without an employer a name alone is not an identity: "Rahul Singh" is many
+// people. The same name in the same city, or one row read twice, still is one.
+const isSamePersonWithoutEmployer = (
+  first: OutreachEphemeralPerson,
+  second: OutreachEphemeralPerson,
+): boolean => {
+  if (normalizePersonName(first.name) !== normalizePersonName(second.name)) {
+    return false;
+  }
+
+  const firstCity = cityOf(first);
+  const secondCity = cityOf(second);
+
+  return firstCity !== '' && secondCity !== ''
+    ? firstCity === secondCity
+    : first.id === second.id;
+};
+
 const removeAnchor = (
   anchorsByGroup: Map<string, string[]>,
   anchor: string,
@@ -325,7 +351,9 @@ export const mergePeople = (
           return false;
         }
 
-        return personNamesRoughlyMatch(other.name, person.name);
+        return company === ''
+          ? isSamePersonWithoutEmployer(other, person)
+          : personNamesRoughlyMatch(other.name, person.name);
       },
     );
 

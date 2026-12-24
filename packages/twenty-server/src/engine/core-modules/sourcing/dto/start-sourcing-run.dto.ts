@@ -1,8 +1,8 @@
 import { IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 
+// LinkedIn and Harvest tools run for a signed-in member, which an eval run
+// does not have
 export const SOURCING_EVAL_SOURCES = [
-  'linkedin',
-  'harvest',
   'bright-data',
   'serp',
   'web-llm',
@@ -12,7 +12,7 @@ export class StartSourcingRunDto {
   @IsString()
   peopleQuery!: string;
 
-  // The source the run starts with
+  // The source the run searches
   @IsOptional()
   @IsIn(SOURCING_EVAL_SOURCES)
   source?: (typeof SOURCING_EVAL_SOURCES)[number];

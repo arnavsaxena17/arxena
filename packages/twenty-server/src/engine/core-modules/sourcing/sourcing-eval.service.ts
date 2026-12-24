@@ -1,9 +1,10 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
-import { stepCountIs, tool, type ModelMessage } from 'ai';
+import { stepCountIs, type ModelMessage, type ToolSet } from 'ai';
 import { isDefined } from 'twenty-shared/utils';
 
-import { RunSourcingQueryTool } from 'src/engine/core-modules/sourcing/run-sourcing-query.tool';
+import { SOURCING_SEARCH_TOOLS } from 'src/engine/core-modules/sourcing/constants/sourcing-search-tools.const';
+import { SourcingSearchToolsService } from 'src/engine/core-modules/sourcing/search-tools/sourcing-search-tools.service';
 import {
   SourcingRunStore,
   type AgentRunState,
@@ -13,6 +14,7 @@ import {
   renderTraceEvent,
   type TraceEvent,
 } from 'src/engine/core-modules/sourcing/trace';
+import { type ToolInput } from 'src/engine/core-modules/tool/types/tool-input.type';
 import {
   AiSdkExecutionService,
   runGenerateText,
@@ -28,18 +30,18 @@ const DEFAULT_SOURCING_MODEL_ID =
 
 const systemPrompt = (targetResults: number) =>
   `You are a sourcing engineer at Arxena. A recruiter needs ${targetResults} qualified results for
-a requirement. Collect them with run_sourcing_query, from the provided sources.
+a requirement. Collect them with the search tools you have.
 
 Rules:
 - Say in one short sentence what you are about to do and why.
-- Write query in the source's own terms. Probe with want about 25, read the result, then follow
-  its advice: page on with the cursor, refine, broaden or switch source.
+- Probe with want about 25, read the result, then follow its advice: page on with resumeQueryId,
+  refine or broaden.
 - Never repeat a query and page you already ran.
 - Stop when a result's progress shows remainingToTarget 0, or its advice is stop.`;
 
 type QueryProgress = { qualified?: number; remainingToTarget?: number | null };
 
-// Runs the agent loop against the real run_sourcing_query tool on one
+// Runs the agent loop against one source's real search tools on one
 // project, with a trace of every step: the harness for comparing query
 // strategies (agent-written queries, generators, skill wording) on real briefs.
 // It spends real money on paid sources.
@@ -49,7 +51,7 @@ export class SourcingEvalService {
 
   constructor(
     private readonly store: SourcingRunStore,
-    private readonly runSourcingQueryTool: RunSourcingQueryTool,
+    private readonly sourcingSearchToolsService: SourcingSearchToolsService,
     @Optional()
     private readonly aiModelRegistryService?: AiModelRegistryService,
     @Optional()
@@ -75,7 +77,7 @@ export class SourcingEvalService {
     const prompt = `Requirement: ${peopleQuery}
     Results needed: ${targetResults}
 
-    Collect ${targetResults} qualified results for that requirement. Start with ${targetSource}.`;
+    Collect ${targetResults} qualified results for that requirement.`;
 
     const state: AgentRunState = {
       runId,
@@ -88,15 +90,24 @@ export class SourcingEvalService {
     await this.store.save(state);
 
     let progress: QueryProgress = {};
-    const tools = {
-      run_sourcing_query: tool({
-        description: this.runSourcingQueryTool.description,
-        inputSchema: this.runSourcingQueryTool.inputSchema,
-        execute: async (input) => {
-          const output = await this.runSourcingQueryTool.execute(
-            input as Record<string, unknown>,
-            { workspaceId, projectId },
-          );
+    const configuredTools = this.sourcingSearchToolsService.listConfigured();
+    const tools: ToolSet = {};
+
+    for (const { name, sourceKey } of SOURCING_SEARCH_TOOLS) {
+      const searchTool = configuredTools.get(name);
+
+      if (sourceKey !== targetSource || searchTool === undefined) {
+        continue;
+      }
+
+      tools[name] = {
+        description: searchTool.description,
+        inputSchema: searchTool.inputSchema as ToolSet[string]['inputSchema'],
+        execute: async (input: ToolInput) => {
+          const output = await searchTool.execute(input, {
+            workspaceId,
+            projectId,
+          });
           const result = output.result as
             | { progress?: QueryProgress }
             | undefined;
@@ -105,8 +116,13 @@ export class SourcingEvalService {
 
           return output;
         },
-      }),
-    };
+      };
+    }
+
+    if (Object.keys(tools).length === 0) {
+      throw new Error(`No configured search tool for source ${targetSource}`);
+    }
+
     let toolCallCount = 0;
     const budget = TOOL_CALL_BUDGET;
 

@@ -324,12 +324,4 @@ describe('NaukriSource typed Resdex search', () => {
       /Naukri offered: Bhopalpattnam \| Bhopal Division/,
     );
   });
-
-  it('should refuse a typed search on the hiring variant', async () => {
-    const { source } = build(jest.fn());
-
-    await expect(
-      source.fetchPage({ ...request, variant: 'hiring' } as never),
-    ).rejects.toThrow(/variant resdex/);
-  });
 });

@@ -612,8 +612,8 @@ const userCriterionOf = (
 });
 
 // The one judge for sourcing. Every path that decides whether a person or a
-// company fits asks it the same way: run_sourcing_query and the per-tool
-// search path (the brief's requirement), find_people_by_company and
+// company fits asks it the same way: the sourcing search tools and the
+// per-tool search path (the brief's requirement), find_people_by_company and
 // fetch_linkedin_profiles (a target company and role), the Bright Data
 // natural-language search (the planner's relevance criteria). It also
 // decides when two rows are the same person. A batch the model fails on is
@@ -998,7 +998,7 @@ export class SourcingJudgeService {
         : 'billed by the gateway';
 
     this.logger.log(
-      `Judged ${people} people with ${stats.model} in ${stats.durationMs} ms: ${stats.calls} calls, ${stats.inputTokens} in / ${stats.outputTokens} out tokens, ${cost}, ${results?.size ?? 0} answered${stats.retriedRecords > 0 ? `, ${stats.retriedRecords} retried alone` : ''}`,
+      `Judged ${people} people with ${stats.model} in ${stats.durationMs} ms: ${stats.calls} calls, ${stats.inputTokens} in (${stats.cachedInputTokens ?? 0} cached) / ${stats.outputTokens} out tokens, ${cost}, ${results?.size ?? 0} answered${stats.retriedRecords > 0 ? `, ${stats.retriedRecords} retried alone` : ''}`,
     );
   }
 

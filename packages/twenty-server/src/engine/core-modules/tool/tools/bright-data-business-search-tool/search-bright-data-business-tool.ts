@@ -2,8 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { isNonEmptyString } from '@sniptt/guards';
 
+import { SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
 import { BRIGHT_DATA_COST_PER_RECORD_USD } from 'src/engine/core-modules/bright-data/ludicrous/constants/bright-data-ludicrous-pricing.const';
+import { BrightDataBusinessSearchService } from 'src/engine/core-modules/bright-data/services/bright-data-business-search.service';
 import { BrightDataLudicrousPlannerService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-ludicrous-planner.service';
+import { brightDataReader } from 'src/engine/core-modules/sourcing/search-tools/bright-data-search.tools';
 import { SourcingService } from 'src/engine/core-modules/sourcing/sourcing.service';
 import {
   SearchBrightDataBusinessToolInputZodSchema,
@@ -19,7 +22,7 @@ const PROBE_ROWS = 25;
 const INSTANT_DEFAULT_ROWS = 10;
 // Spend cap for a fetch whose caller named none
 const DEFAULT_FETCH_BUDGET_USD = 1;
-// run_sourcing_query fetches at most this many rows a call
+// SourcingService.runQuery fetches at most this many rows a call
 const MAX_ROWS_PER_CALL = 200;
 
 type QueryResult = Record<string, unknown>;
@@ -28,9 +31,9 @@ const numberOf = (result: QueryResult, key: string): number =>
   typeof result[key] === 'number' ? (result[key] as number) : 0;
 
 // Bright Data Business Search for workflows and REST callers. It runs on the
-// same pipeline as run_sourcing_query (dedupe against the tab and the CRM,
+// same pipeline as the agent's search tools (dedupe against the tab and the CRM,
 // the snapshot judge, the tab, the ledger, the budget): this tool only turns
-// its older inputs into run_sourcing_query calls. A natural-language request
+// its older inputs into runQuery calls. A natural-language request
 // goes through the planner's filter step, one call per planned slice.
 @Injectable()
 export class SearchBrightDataBusinessTool implements Tool {
@@ -41,13 +44,14 @@ export class SearchBrightDataBusinessTool implements Tool {
 - query with mode ludicrous (default): a natural-language set ("CFOs of fintechs in Bengaluru"). It is turned into filter slices and each slice is fetched in order.
 - mode instant: one website, LinkedIn URL or short literal; a website or URL is cut to the exact match.
 Without execute or autoExecute a ludicrous call is a probe of about ${PROBE_ROWS} rows. With either, it fetches up to targetCount inside maxBudgetUsd (default $${DEFAULT_FETCH_BUDGET_USD}).
-Results carry counts, the judge's precision and fail reasons, never the records. Agents use run_sourcing_query with source "bright-data" instead.`;
+Results carry counts, the judge's precision and fail reasons, never the records. Agents use search_bright_data_people, search_bright_data_companies and lookup_bright_data instead.`;
 
   inputSchema = SearchBrightDataBusinessToolInputZodSchema;
 
   constructor(
     private readonly sourcingService: SourcingService,
     private readonly plannerService: BrightDataLudicrousPlannerService,
+    private readonly brightDataBusinessSearchService: BrightDataBusinessSearchService,
   ) {}
 
   async execute(
@@ -221,8 +225,11 @@ Results carry counts, the judge's precision and fail reasons, never the records.
     input: SearchBrightDataBusinessToolInput,
     projectId: string,
     context: ToolExecutionContext,
-    request: {
-      variant?: string;
+    {
+      variant = 'filters',
+      ...request
+    }: {
+      variant?: 'filters' | 'instant';
       query?: { text?: string; filters?: Record<string, unknown> };
       cursor?: string;
       want: number;
@@ -230,7 +237,11 @@ Results carry counts, the judge's precision and fail reasons, never the records.
     },
   ): Promise<QueryResult> {
     return this.sourcingService.runQuery({
-      source: 'bright-data',
+      toolName: SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
+      reader: brightDataReader(this.brightDataBusinessSearchService, {
+        entity: input.entity,
+        variant,
+      }),
       entity: input.entity,
       ...request,
       rationale: isNonEmptyString(input.query)
@@ -246,7 +257,7 @@ Results carry counts, the judge's precision and fail reasons, never the records.
   }
 
   // Workflow steps read count, spentUsd and summary from earlier versions of
-  // this tool; the run_sourcing_query fields come alongside
+  // this tool; the runQuery fields come alongside
   private withLegacyFields(
     last: QueryResult,
     results: QueryResult[],

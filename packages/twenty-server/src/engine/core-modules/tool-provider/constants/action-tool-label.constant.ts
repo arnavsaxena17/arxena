@@ -27,7 +27,13 @@ export const ACTION_TOOL_IDS = [
   'read_project_people',
   'read_project_companies',
   'find_people_by_company',
-  'run_sourcing_query',
+  'search_naukri_resdex',
+  'read_naukri_applicants',
+  'search_bright_data_people',
+  'search_bright_data_companies',
+  'lookup_bright_data',
+  'search_google_list',
+  'search_web_list',
   'open_passed_profiles',
   'rejudge_project_people',
   'merge_project_people',
@@ -112,8 +118,26 @@ export const ACTION_TOOL_LABELS: Record<ActionToolId, ActionToolLabel> = {
   find_people_by_company: {
     label: i18nLabel(msg`Find People By Company`),
   },
-  run_sourcing_query: {
-    label: i18nLabel(msg`Search a Database`),
+  search_naukri_resdex: {
+    label: i18nLabel(msg`Search Naukri Resdex`),
+  },
+  read_naukri_applicants: {
+    label: i18nLabel(msg`Read Naukri Applicants`),
+  },
+  search_bright_data_people: {
+    label: i18nLabel(msg`Search Bright Data People`),
+  },
+  search_bright_data_companies: {
+    label: i18nLabel(msg`Search Bright Data Companies`),
+  },
+  lookup_bright_data: {
+    label: i18nLabel(msg`Look Up in Bright Data`),
+  },
+  search_google_list: {
+    label: i18nLabel(msg`Search Google`),
+  },
+  search_web_list: {
+    label: i18nLabel(msg`Search the Web`),
   },
   map_target_seats: {
     label: i18nLabel(msg`Map Target Seats`),

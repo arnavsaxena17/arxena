@@ -314,9 +314,17 @@ const EMPTY_LIST_SHAPES: Record<
 > = {
   search_apollo_companies: { source: 'apollo', entity: 'company' },
   search_apollo_people: { source: 'apollo', entity: 'people' },
-  search_linkedin_companies: { source: 'linkedin', entity: 'company' },
-  search_linkedin_people: { source: 'linkedin', entity: 'people' },
-  search_linkedin_from_url: { source: 'linkedin', entity: 'people' },
+  search_linkedin_classic_people: { source: 'linkedin', entity: 'people' },
+  search_linkedin_sales_navigator_people: {
+    source: 'linkedin',
+    entity: 'people',
+  },
+  search_linkedin_recruiter_people: { source: 'linkedin', entity: 'people' },
+  search_linkedin_classic_companies: { source: 'linkedin', entity: 'company' },
+  search_linkedin_sales_navigator_companies: {
+    source: 'linkedin',
+    entity: 'company',
+  },
   search_harvest_leads: { source: 'harvest', entity: 'people' },
   search_harvest_accounts: { source: 'harvest', entity: 'company' },
   search_people_index: { source: 'other', entity: 'people' },
@@ -388,8 +396,6 @@ export const buildEmptyTabShape = (
       };
 };
 
-
-
 type TabRowNormalizerInput = {
   toolName: string;
   args: Record<string, unknown>;
@@ -455,7 +461,7 @@ const normalizeLinkedinSearch: TabRowNormalizer = ({
   // A pasted search URL can be a people or a company search, so the result
   // items decide
   const isCompany =
-    toolName === 'search_linkedin_companies' ||
+    toolName.endsWith('_companies') ||
     records.some((record) => record.type === 'COMPANY');
   const rows = compact(
     records.map(isCompany ? fromLinkedinCompany : fromLinkedinPerson),
@@ -605,10 +611,11 @@ const normalizeWikidataCompanies: TabRowNormalizer = ({
 export const TAB_ROW_NORMALIZERS: Record<string, TabRowNormalizer> = {
   search_apollo_companies: normalizeApolloCompanies,
   search_apollo_people: normalizeApolloPeople,
-  search_linkedin_companies: normalizeLinkedinSearch,
-  search_linkedin_people: normalizeLinkedinSearch,
-  search_linkedin_from_url: normalizeLinkedinSearch,
-  search_linkedin_continue: normalizeLinkedinSearch,
+  search_linkedin_classic_people: normalizeLinkedinSearch,
+  search_linkedin_sales_navigator_people: normalizeLinkedinSearch,
+  search_linkedin_recruiter_people: normalizeLinkedinSearch,
+  search_linkedin_classic_companies: normalizeLinkedinSearch,
+  search_linkedin_sales_navigator_companies: normalizeLinkedinSearch,
   search_harvest_leads: normalizeHarvestSearch,
   search_harvest_accounts: normalizeHarvestSearch,
   app_exa_web_search: normalizeExaWebSearch,

@@ -259,7 +259,7 @@ export const unipileControllersTools: McpTool[] = [
   },
   postUnipileTool(
     'linkedin_unipile_get_profile',
-    'Retrieve one LinkedIn profile by identifier (/in/slug) or provider_id. Pass linkedin_api=sales_navigator (or recruiter) to fetch product-specific provider_id. For Sales Navigator chats: (1) classic fetch by slug, (2) SN refetch with classic provider_id + linkedin_api=sales_navigator, (3) linkedin_unipile_list_attendee_chats with SN provider_id. For searching many profiles use search_linkedin_people.',
+    'Retrieve one LinkedIn profile by identifier (/in/slug) or provider_id. Pass linkedin_api=sales_navigator (or recruiter) to fetch product-specific provider_id. For Sales Navigator chats: (1) classic fetch by slug, (2) SN refetch with classic provider_id + linkedin_api=sales_navigator, (3) linkedin_unipile_list_attendee_chats with SN provider_id. For searching many profiles use the search_linkedin_*_people tools.',
     'linkedin-unipile',
     'profile',
     LINKEDIN_UNIPILE_GET_PROFILE_INPUT_DESCRIPTOR,

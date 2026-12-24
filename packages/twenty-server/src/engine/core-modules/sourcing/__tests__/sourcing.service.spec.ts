@@ -9,8 +9,12 @@ import {
   SourcingService,
   type RunSourcingQueryInput,
 } from 'src/engine/core-modules/sourcing/sourcing.service';
+import { encodeSourcingCursor } from 'src/engine/core-modules/sourcing/utils/sourcing-cursor.util';
 import { isShuttingDown } from 'src/engine/core-modules/sourcing/utils/worker-shutdown.util';
-import { SourcingQueryRefusedError } from 'src/engine/core-modules/sourcing/sources/sourcing-source.type';
+import {
+  type SourcingPageReader,
+  SourcingQueryRefusedError,
+} from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
 
 jest.mock(
   'src/engine/core-modules/sourcing/utils/worker-shutdown.util',
@@ -72,6 +76,9 @@ const outcome = (
   verdicts: {},
   reason: value === 'pass' ? 'CEO' : 'not a CEO',
 });
+
+// The reader of the service built last, which run() passes like a tool does
+let currentReader: SourcingPageReader;
 
 const buildService = (
   events: SourcingLedgerEvent[] = [smallBrief],
@@ -145,7 +152,7 @@ const buildService = (
 
       return {
         normalized: normalizeToolOutputToTabRows(
-          'search_linkedin_people',
+          'search_linkedin_classic_people',
           { keywords: 'ceo' },
           {
             items: linkedinItems(page),
@@ -159,14 +166,16 @@ const buildService = (
       };
     },
   );
-  const source: {
-    key: string;
-    fetchPage: typeof fetchPage;
-    readsOpenPage?: boolean;
-  } = {
-    key: 'linkedin',
+  const source: SourcingPageReader = {
+    sourceKey: 'linkedin',
+    entity: 'people',
+    variant: 'classic',
     fetchPage,
   };
+
+  currentReader = source;
+
+  const enrichQueue = { add: jest.fn(async () => undefined) };
   const rubric = { save: jest.fn(async () => null) };
   const service = new SourcingService(
     ledger as never,
@@ -174,12 +183,8 @@ const buildService = (
     budget as never,
     dedupe as never,
     judge as never,
-    source as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
     rubric as never,
+    enrichQueue as never,
   );
 
   return {
@@ -191,6 +196,7 @@ const buildService = (
     judge,
     fetchPage,
     rubric,
+    enrichQueue,
     events,
   };
 };
@@ -200,8 +206,8 @@ const run = (
   input: Partial<RunSourcingQueryInput> = {},
 ) =>
   service.runQuery({
-    source: 'linkedin',
-    entity: 'people',
+    toolName: 'search_linkedin_classic_people',
+    reader: currentReader,
     query: { keywords: 'ceo' },
     want: 5,
     context: {
@@ -462,6 +468,105 @@ describe('SourcingService.runQuery', () => {
     expect(result.cursor).toBeUndefined();
   });
 
+  it('should stop at the page limit it was given and stay resumable', async () => {
+    const { service } = buildService([withTarget(900)], {
+      passOnPage: () => true,
+    });
+
+    const result = await run(service, { maxPages: 2 });
+
+    expect(result).toMatchObject({ stopReason: 'page_cap', pagesFetched: 2 });
+    expect(result.cursor).toBeDefined();
+  });
+
+  describe('pages of undecided people', () => {
+    const undecidedExceptPage = (passingPage?: number) => {
+      const built = buildService([withTarget(900)], { lastPage: 8 });
+      let page = 0;
+
+      built.judge.judgeRows.mockImplementation(async ({ rows }) => {
+        page += 1;
+
+        return new Map(
+          rows.map((row) => [
+            row.key,
+            outcome(page === passingPage ? 'pass' : 'unknown'),
+          ]),
+        );
+      });
+
+      return built;
+    };
+
+    it('should stop after three in a row without a pass and stay resumable', async () => {
+      const { service } = undecidedExceptPage();
+
+      const result = await run(service);
+
+      expect(result).toMatchObject({
+        stopReason: 'only_undecided',
+        pagesFetched: 3,
+        advice: { next: 'refine' },
+      });
+      expect(result.cursor).toBeDefined();
+    });
+
+    it('should start counting again after a page with a pass', async () => {
+      const { service } = undecidedExceptPage(3);
+
+      const result = await run(service);
+
+      expect(result).toMatchObject({
+        stopReason: 'only_undecided',
+        pagesFetched: 6,
+      });
+    });
+
+    it('should read every page the caller asked for', async () => {
+      const { service } = undecidedExceptPage();
+
+      const result = await run(service, { maxPages: 5 });
+
+      expect(result).toMatchObject({ stopReason: 'page_cap', pagesFetched: 5 });
+    });
+  });
+
+  describe('saving passes to the CRM', () => {
+    it('should queue passes for saving by default', async () => {
+      const { service, enrichQueue } = buildService();
+
+      const result = await run(service);
+
+      expect(enrichQueue.add).toHaveBeenCalledTimes(1);
+      expect(result.passesNotSaved).toBeUndefined();
+    });
+
+    it('should leave passes on the tab when savePasses is false', async () => {
+      const { service, enrichQueue, writeService } = buildService();
+
+      const result = await run(service, { savePasses: false });
+
+      expect(writeService.write).toHaveBeenCalledTimes(1);
+      expect(result.judged).toMatchObject({ pass: 3 });
+      expect(enrichQueue.add).not.toHaveBeenCalled();
+      expect(String(result.passesNotSaved)).toContain('save_people_to_crm');
+    });
+
+    it('should keep the setting when the query is resumed', async () => {
+      const { service, enrichQueue } = buildService([smallBrief], {
+        passOnPage: () => true,
+      });
+      const first = await run(service, { savePasses: false });
+
+      await run(service, {
+        query: undefined,
+        resumeQueryId: first.queryId as string,
+      });
+
+      expect(enrichQueue.add).not.toHaveBeenCalled();
+    });
+  });
+
   it('should read on without a time or page limit up to the row cap', async () => {
     const { service } = buildService([withTarget(900)], {
       passOnPage: () => true,
@@ -552,6 +657,8 @@ describe('SourcingService.runQuery', () => {
 
     const first = await run(service);
     const resumed = await service.runQuery({
+      toolName: 'search_linkedin_classic_people',
+      reader: currentReader,
       resumeQueryId: first.queryId as string,
       context: {
         workspaceId: 'workspace-1',
@@ -568,6 +675,8 @@ describe('SourcingService.runQuery', () => {
     const { service } = buildService();
 
     const result = await service.runQuery({
+      toolName: 'search_linkedin_classic_people',
+      reader: currentReader,
       resumeQueryId: 'missing',
       context: { workspaceId: 'workspace-1', projectId: 'project-1' },
     });
@@ -599,11 +708,37 @@ describe('SourcingService.runQuery', () => {
     expect(fetchPage).not.toHaveBeenCalled();
   });
 
-  it('should reject an unknown source', async () => {
-    const { service } = buildService();
+  it('should refuse to resume a query with another tool and name the right one', async () => {
+    const { service, fetchPage } = buildService();
+    const first = await run(service);
 
-    const result = await run(service, { source: 'nowhere' });
+    const result = await run(service, {
+      toolName: 'search_harvest_leads',
+      reader: { ...currentReader, sourceKey: 'harvest', variant: undefined },
+      query: undefined,
+      resumeQueryId: first.queryId as string,
+    });
 
-    expect(result.error).toContain('Available: linkedin');
+    expect(result.error).toContain('search_linkedin_classic_people');
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('should resume a cursor saved by run_sourcing_query', async () => {
+    const { service, fetchPage } = buildService();
+
+    const result = await run(service, {
+      query: undefined,
+      cursor: encodeSourcingCursor({
+        source: 'linkedin',
+        entity: 'people',
+        variant: 'classic',
+        query: { keywords: 'ceo' },
+        pageToken: 'page-3',
+        fetchedSoFar: 10,
+      }),
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(fetchPage.mock.calls[0][0].pageToken).toBe('page-3');
   });
 });

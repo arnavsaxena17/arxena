@@ -15,13 +15,10 @@ export const SEARCH_COMPANIES_INDEX_TOOL_NAME = 'search_companies_index';
 export const SEARCH_WIKIDATA_COMPANIES_TOOL_NAME = 'search_wikidata_companies';
 export const SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME =
   'search_bright_data_business';
-export const SEARCH_LINKEDIN_PEOPLE_TOOL_NAME = 'search_linkedin_people';
-export const SEARCH_LINKEDIN_COMPANIES_TOOL_NAME = 'search_linkedin_companies';
-export const SEARCH_LINKEDIN_CONTINUE_TOOL_NAME = 'search_linkedin_continue';
 export const SEARCH_LINKEDIN_PARAMETERS_TOOL_NAME =
   'search_linkedin_parameters';
-export const GENERATE_LINKEDIN_QUERY_SET_TOOL_NAME =
-  'generate_linkedin_query_set';
+export const SEARCH_LINKEDIN_CLASSIC_JOBS_TOOL_NAME =
+  'search_linkedin_classic_jobs';
 export const SEARCH_HARVEST_LEADS_TOOL_NAME = 'search_harvest_leads';
 export const SEARCH_HARVEST_ACCOUNTS_TOOL_NAME = 'search_harvest_accounts';
 // Export or dedupe a project tab. Named for the verb, not the UI tab, so it
@@ -34,5 +31,3 @@ export const READ_PROJECT_PEOPLE_TOOL_NAME = 'read_project_people';
 export const READ_PROJECT_COMPANIES_TOOL_NAME = 'read_project_companies';
 export const RESOLVE_COMPANY_FROM_RAW_NAME_TOOL_NAME =
   'resolve_company_from_raw_name';
-// The one search tool the agent uses; served by RunSourcingQueryTool
-export const RUN_SOURCING_QUERY_TOOL_NAME = 'run_sourcing_query';

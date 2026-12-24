@@ -4,8 +4,12 @@ import {
 } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-catalog.const';
 import assert from 'node:assert/strict';
 
+import {
+  getSkillContent,
+  listSkillNames,
+} from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 
-import { getSkillContent, listSkillNames } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
+import { SOURCING_SEARCH_TOOL_NAMES } from 'src/engine/core-modules/sourcing/constants/sourcing-search-tools.const';
 
 import { allTools } from '../index';
 
@@ -36,6 +40,8 @@ describe('outreach catalog vs MCP handlers', () => {
     const knownNames = new Set([
       ...allTools.map((tool) => tool.definition.name),
       ...ARXENA_TOOL_CATALOG.map((entry) => entry.name),
+      // Some search tools are Nest tools with no MCP handler
+      ...SOURCING_SEARCH_TOOL_NAMES,
     ]);
     const toolNamePattern = /`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`/g;
     const unknownReferences: string[] = [];

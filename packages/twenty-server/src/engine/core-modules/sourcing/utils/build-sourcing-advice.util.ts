@@ -22,7 +22,7 @@ export type SourcingAdviceInput = {
   capped: boolean;
   // Null when the run has no target
   remainingToTarget: number | null;
-  // Why run_sourcing_query stopped paging, when it did
+  // Why the search stopped paging, when it did
   stopReason?: string;
 };
 
@@ -63,6 +63,13 @@ export const buildSourcingAdvice = (
     return {
       next: 'refine',
       why: 'The last page had no row that passed or might pass, so later pages are unlikely to. Tighten the query using the fail reasons, or switch source.',
+    };
+  }
+
+  if (input.stopReason === 'only_undecided') {
+    return {
+      next: 'refine',
+      why: 'Several pages in a row had undecided people and no pass. Check the query first: a missing industry, product or place filter is the usual cause. If the people look right, fetch the undecided profiles, or resume this query.',
     };
   }
 

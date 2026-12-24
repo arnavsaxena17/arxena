@@ -64,6 +64,9 @@ describe('search-tools-config.util', () => {
       expect(getDisabledSearchToolNames(config)).toEqual([
         SEARCH_EXA_APP_TOOL_NAME,
         SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
+        'search_bright_data_people',
+        'search_bright_data_companies',
+        'lookup_bright_data',
       ]);
     }
   });
@@ -90,9 +93,13 @@ describe('search-tools-config.util', () => {
       SEARCH_FIND_CANDIDATE_INTERNAL_TOOL_NAME,
       SEARCH_EXA_APP_TOOL_NAME,
       SEARCH_SERP_TOOL_NAME,
+      'search_google_list',
       SEARCH_COMPANIES_INDEX_TOOL_NAME,
       SEARCH_WIKIDATA_COMPANIES_TOOL_NAME,
       SEARCH_BRIGHT_DATA_BUSINESS_TOOL_NAME,
+      'search_bright_data_people',
+      'search_bright_data_companies',
+      'lookup_bright_data',
     ]);
   });
 

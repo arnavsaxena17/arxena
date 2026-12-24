@@ -111,6 +111,48 @@ describe('AiFilterEngineService', () => {
     });
   });
 
+  describe('system prompt caching', () => {
+    it('should mark only the system prompt for caching and count cached tokens', async () => {
+      const { service, create } = buildEngine();
+
+      create.mockImplementation(async ({ messages }) => ({
+        ...openAiReply(messages[1].content),
+        usage: {
+          prompt_tokens: 5000,
+          completion_tokens: 10,
+          prompt_tokens_details: { cached_tokens: 4200 },
+        },
+      }));
+
+      const { stats } = await service.run(
+        people(4),
+        baseSpec({ batchSize: 2, cacheSystemPrompt: true }),
+      );
+      const [first, second] = create.mock.calls.map(([request]) => request);
+
+      expect(first.messages[0].content[0].cache_control).toEqual({
+        type: 'ephemeral',
+      });
+      expect(first.messages[0].content[0].text).not.toContain('Person 0');
+      expect(first.messages[1].content).toContain('Person 0');
+      expect(second.messages[0]).toEqual(first.messages[0]);
+      expect(second.session_id).toBe(first.session_id);
+      expect(stats.cachedInputTokens).toBe(8400);
+    });
+
+    it('should send a plain system prompt when caching is not asked for', async () => {
+      const { service, create } = buildEngine();
+
+      create.mockImplementation(async ({ messages }) =>
+        openAiReply(messages[1].content),
+      );
+      await service.run(people(1), baseSpec());
+
+      expect(typeof create.mock.calls[0][0].messages[0].content).toBe('string');
+      expect(create.mock.calls[0][0].session_id).toBeUndefined();
+    });
+  });
+
   describe('OpenAI adapter', () => {
     it('sends records in batches and answers every record', async () => {
       const { service, create } = buildEngine();

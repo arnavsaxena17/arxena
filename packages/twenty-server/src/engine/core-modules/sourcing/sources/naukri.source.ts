@@ -13,10 +13,9 @@ import {
 } from 'src/engine/core-modules/sourcing/enrich/sourcing-enrich-passes.constants';
 import {
   SourcingQueryRefusedError,
-  type SourcingSource,
-  type SourcingSourcePage,
-  type SourcingSourcePageRequest,
-} from 'src/engine/core-modules/sourcing/sources/sourcing-source.type';
+  type SourcingPage,
+  type SourcingPageRequest,
+} from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
 import { naukriDraftToOutreachRow } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
 import { NaukriSandboxBrowserService } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-sandbox-browser.service';
 import { NaukriSessionGuardService } from 'src/engine/core-modules/sourcing/sources/naukri-session-guard.service';
@@ -146,7 +145,7 @@ export const resdexSearchFailureMessage = ({
     return `${hint}${detail !== undefined ? ` ("${detail}")` : ''}.${choices} Nothing was read.`;
   }
 
-  return `Could not fill the Resdex form (${error}${detail !== undefined ? `: ${detail}` : ''}; done: ${(steps ?? []).join(', ') || 'nothing'}). Nothing was read. Retry once; if it fails again, fill the form with the computer tool and call again without query.resdex.`;
+  return `Could not fill the Resdex form (${error}${detail !== undefined ? `: ${detail}` : ''}; done: ${(steps ?? []).join(', ') || 'nothing'}). Nothing was read. Retry once; if it fails again, fill the form with the computer tool and call search_naukri_resdex again with no search fields.`;
 };
 
 // The recruiter's own Naukri session in the computer sandbox: Resdex reads the
@@ -160,13 +159,8 @@ const searchGroupKey = (filter: string): string =>
   `naukri-search-group:${filter}`;
 
 @Injectable()
-export class NaukriSource implements SourcingSource {
-  readonly key = 'naukri';
+export class NaukriSource {
   private readonly logger = new Logger(NaukriSource.name);
-
-  // A new Resdex search or a filtered applies list has the same request as the
-  // last one; only the page tells them apart, and rows dedupe on the tab
-  readonly readsOpenPage = true;
 
   constructor(
     private readonly naukriSandboxBrowserService: NaukriSandboxBrowserService,
@@ -181,31 +175,16 @@ export class NaukriSource implements SourcingSource {
   waitBetweenPages = (): Promise<void> =>
     new Promise((resolve) => setTimeout(resolve, 1000 + Math.random() * 3000));
 
-  async fetchPage(
-    request: SourcingSourcePageRequest,
-  ): Promise<SourcingSourcePage> {
+  isConfigured(): boolean {
+    return this.naukriSandboxBrowserService.isEnabled();
+  }
+
+  async fetchPage(request: SourcingPageRequest): Promise<SourcingPage> {
+    // Queries saved before the variant was fixed by the tool may lack one
     const variant: NaukriVariant =
       request.variant === 'hiring' ? 'hiring' : 'resdex';
 
-    if (request.variant !== undefined && request.variant !== variant) {
-      throw new SourcingQueryRefusedError(
-        `Unknown naukri variant "${request.variant}". Use resdex or hiring.`,
-      );
-    }
-
-    if (request.query.resdex !== undefined && variant !== 'resdex') {
-      throw new SourcingQueryRefusedError(
-        'query.resdex is a Resdex search: use it with variant resdex.',
-      );
-    }
-
-    if (request.entity !== 'people') {
-      throw new SourcingQueryRefusedError(
-        'Naukri holds people only. Use another source for companies.',
-      );
-    }
-
-    if (!this.naukriSandboxBrowserService.isEnabled()) {
+    if (!this.isConfigured()) {
       throw new SourcingQueryRefusedError(
         'Naukri needs the computer sandbox. Open Naukri with the computer tool and log in first.',
       );
@@ -234,7 +213,7 @@ export class NaukriSource implements SourcingSource {
       variant === 'resdex' && request.pageToken === undefined
         ? request.query.resdex
         : undefined;
-    const fetchFirstOrNext = async (): Promise<SourcingSourcePage> =>
+    const fetchFirstOrNext = async (): Promise<SourcingPage> =>
       this.fetchPageWithRetries(
         variant,
         pageNo,
@@ -268,7 +247,7 @@ export class NaukriSource implements SourcingSource {
   private async runResdexSearch(
     search: ResdexSearch,
     sessionId: string | undefined,
-    request: SourcingSourcePageRequest,
+    request: SourcingPageRequest,
   ): Promise<string | undefined> {
     const result = await this.naukriSandboxBrowserService.runResdexSearch(
       search,
@@ -332,8 +311,8 @@ export class NaukriSource implements SourcingSource {
     pageNo: number,
     tabUrlContains: string | undefined,
     sessionId: string | undefined,
-    request: SourcingSourcePageRequest,
-  ): Promise<SourcingSourcePage> {
+    request: SourcingPageRequest,
+  ): Promise<SourcingPage> {
     for (let attempt = 1; ; attempt += 1) {
       try {
         // Each retry can take minutes; the lock must outlive the attempt
@@ -373,7 +352,7 @@ export class NaukriSource implements SourcingSource {
   // The address to open when the search's tab is gone
   private async savedSearchUrl(
     tabUrlContains: string | undefined,
-    request: SourcingSourcePageRequest,
+    request: SourcingPageRequest,
   ): Promise<string | undefined> {
     const saved =
       tabUrlContains !== undefined
@@ -389,9 +368,9 @@ export class NaukriSource implements SourcingSource {
     pageNo: number,
     tabUrlContains: string | undefined,
     sessionId: string | undefined,
-    request: SourcingSourcePageRequest,
+    request: SourcingPageRequest,
     reload: boolean,
-  ): Promise<SourcingSourcePage> {
+  ): Promise<SourcingPage> {
     // The Others folder has no Excel and no page-size control: the list is
     // replayed at 160 rows a page, so the page-size check does not apply
     if (variant === 'hiring' && request.query.folder === 'others') {
@@ -463,8 +442,8 @@ export class NaukriSource implements SourcingSource {
     pageNo: number,
     tabUrlContains: string | undefined,
     sessionId: string | undefined,
-    request: SourcingSourcePageRequest,
-  ): Promise<SourcingSourcePage> {
+    request: SourcingPageRequest,
+  ): Promise<SourcingPage> {
     const capture = await this.naukriSandboxBrowserService.captureResdexPage(
       {
         pageNo,
@@ -525,8 +504,8 @@ export class NaukriSource implements SourcingSource {
     pageNo: number,
     tabUrlContains: string | undefined,
     sessionId: string | undefined,
-    request: SourcingSourcePageRequest,
-  ): Promise<SourcingSourcePage> {
+    request: SourcingPageRequest,
+  ): Promise<SourcingPage> {
     const download = await this.naukriSandboxBrowserService.downloadHiringPage(
       { pageNo, tabUrlContains },
       sessionId,
@@ -588,8 +567,8 @@ export class NaukriSource implements SourcingSource {
     pageNo: number,
     tabUrlContains: string | undefined,
     sessionId: string | undefined,
-    request: SourcingSourcePageRequest,
-  ): Promise<SourcingSourcePage> {
+    request: SourcingPageRequest,
+  ): Promise<SourcingPage> {
     const capture = await this.naukriSandboxBrowserService.captureHiringInbox(
       { pageNo, folder, tabUrlContains },
       sessionId,
@@ -632,7 +611,7 @@ export class NaukriSource implements SourcingSource {
   // An expired session is logged back in from the stored credential; only an
   // MFA prompt is handed to the recruiter
   private async loggedOutMessage(
-    request: SourcingSourcePageRequest,
+    request: SourcingPageRequest,
   ): Promise<string> {
     const relogin = await this.naukriSessionGuardService
       .relogin({
@@ -677,7 +656,7 @@ export class NaukriSource implements SourcingSource {
   private async transform(
     profiles: Record<string, unknown>[],
     dataSource: 'resdex_naukri' | 'hiring_naukri',
-    request: SourcingSourcePageRequest,
+    request: SourcingPageRequest,
   ): Promise<PersonCandidateDraft[]> {
     if (profiles.length === 0) {
       return [];

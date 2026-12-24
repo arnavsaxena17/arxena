@@ -5,7 +5,7 @@ import { repairToolCall } from 'src/engine/metadata-modules/ai/ai-agent/utils/re
 const buildToolCall = (overrides: Record<string, unknown> = {}) => ({
   type: 'tool-call' as const,
   toolCallId: 'call_1',
-  toolName: 'run_sourcing_query',
+  toolName: 'search_bright_data_people',
   input: JSON.stringify({ source: 'bright-data', entity: 'people' }),
   ...overrides,
 });
@@ -22,7 +22,7 @@ describe('repairToolCall', () => {
       tools,
       inputSchema: () => null,
       error: new NoSuchToolError({
-        toolName: 'run_sourcing_query',
+        toolName: 'search_bright_data_people',
         availableTools: ['execute_tool', 'learn_tools'],
       }),
       model: {} as never,
@@ -33,7 +33,7 @@ describe('repairToolCall', () => {
       toolCallId: 'call_1',
       toolName: 'execute_tool',
       input: JSON.stringify({
-        toolName: 'run_sourcing_query',
+        toolName: 'search_bright_data_people',
         arguments: { source: 'bright-data', entity: 'people' },
       }),
     });
@@ -44,7 +44,7 @@ describe('repairToolCall', () => {
       toolCall: buildToolCall(),
       tools: { learn_tools: { inputSchema: {} } },
       inputSchema: () => null,
-      error: new NoSuchToolError({ toolName: 'run_sourcing_query' }),
+      error: new NoSuchToolError({ toolName: 'search_bright_data_people' }),
       model: {} as never,
     });
 
@@ -56,7 +56,7 @@ describe('repairToolCall', () => {
       toolCall: buildToolCall({ input: '"not-an-object"' }),
       tools,
       inputSchema: () => null,
-      error: new NoSuchToolError({ toolName: 'run_sourcing_query' }),
+      error: new NoSuchToolError({ toolName: 'search_bright_data_people' }),
       model: {} as never,
     });
 

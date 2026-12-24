@@ -1,5 +1,5 @@
-import { SerpSource } from 'src/engine/core-modules/sourcing/sources/serp.source';
-import { SourcingQueryRefusedError } from 'src/engine/core-modules/sourcing/sources/sourcing-source.type';
+import { buildGoogleSearchTools } from 'src/engine/core-modules/sourcing/search-tools/google-search.tools';
+import { SourcingQueryRefusedError } from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
 
 const items = [
   {
@@ -20,7 +20,10 @@ const buildSource = () => {
     searchGoogle: jest.fn(async () => ({ searchUrl: 'u', items })),
   };
 
-  return { source: new SerpSource(service as never), service };
+  return {
+    source: buildGoogleSearchTools(service as never)[0].reader,
+    service,
+  };
 };
 
 const request = {
@@ -30,7 +33,7 @@ const request = {
   context: { workspaceId: 'workspace-1', projectId: 'project-1' },
 };
 
-describe('SerpSource', () => {
+describe('buildGoogleSearchTools', () => {
   it('should keep only LinkedIn profile results as people', async () => {
     const { source, service } = buildSource();
 

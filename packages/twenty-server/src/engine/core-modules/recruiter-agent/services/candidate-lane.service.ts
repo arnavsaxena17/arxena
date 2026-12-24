@@ -8,25 +8,25 @@ import { InjectDataSource } from '@nestjs/typeorm';
 
 import { randomUUID } from 'crypto';
 import {
+  buildCandidateLaneEventId,
   type CandidateAwaitingHuman,
   type CandidateBookedSlot,
   type CandidateConversationStatus,
   type CandidateFlags,
   type CandidateInterviewRound,
+  type CandidateInterviewSlot,
   type CandidateLaneEventAttention,
   type CandidateLaneEventKind,
   type CandidateLaneTurn,
   type CandidateStatusSource,
-  isCandidateConversationStatus,
-  type CandidateInterviewSlot,
   type CandidateWakeUp,
   type CandidateWakeUpKind,
-  buildCandidateLaneEventId,
+  isCandidateConversationStatus,
   mergeCandidateFlags,
+  type MessagingChannel,
   parseCandidateFlags,
   type ScreeningPlan,
   type ScreeningResult,
-  type MessagingChannel,
 } from 'twenty-shared/arx';
 import {
   DataSource,
@@ -45,7 +45,6 @@ import {
   capSimulationDelay,
   isChatSimulationEnabled,
 } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
-import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
@@ -67,7 +66,6 @@ import {
   getCandidateLane,
   registerCandidateLane,
 } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
-import { computeNightBefore } from 'src/engine/core-modules/recruiter-agent/utils/compute-night-before.util';
 import {
   buildWakeUpPrompt,
   findBookedSlotConflict,
@@ -75,6 +73,8 @@ import {
   isSlotOffered,
   validateInterviewSlots,
 } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
+import { computeNightBefore } from 'src/engine/core-modules/recruiter-agent/utils/compute-night-before.util';
+import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
@@ -534,7 +534,6 @@ export class CandidateLaneService
         queued++;
       }
     }
-
     return queued;
   }
 

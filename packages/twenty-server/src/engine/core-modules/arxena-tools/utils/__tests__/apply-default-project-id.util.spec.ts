@@ -11,7 +11,7 @@ describe('applyDefaultProjectId', () => {
     ).toEqual({ personTitles: ['cto'], projectId: 'project-1' });
     expect(
       applyDefaultProjectId(
-        'search_bright_data_business',
+        'search_harvest_leads',
         { query: 'qsr' },
         'project-1',
       ),
@@ -21,7 +21,7 @@ describe('applyDefaultProjectId', () => {
   it('should replace a projectId that differs from the browsing context', () => {
     expect(
       applyDefaultProjectId(
-        'search_linkedin_people',
+        'search_linkedin_classic_people',
         { projectId: 'project-2' },
         'project-1',
       ),
@@ -32,7 +32,11 @@ describe('applyDefaultProjectId', () => {
     const args = { projectId: 'project-1' };
 
     expect(
-      applyDefaultProjectId('search_linkedin_people', args, 'project-1'),
+      applyDefaultProjectId(
+        'search_linkedin_classic_people',
+        args,
+        'project-1',
+      ),
     ).toBe(args);
   });
 
@@ -47,8 +51,8 @@ describe('applyDefaultProjectId', () => {
   it('should leave args alone when there is no project in context', () => {
     const args = { query: 'qsr' };
 
-    expect(
-      applyDefaultProjectId('search_bright_data_business', args, undefined),
-    ).toBe(args);
+    expect(applyDefaultProjectId('search_harvest_leads', args, undefined)).toBe(
+      args,
+    );
   });
 });

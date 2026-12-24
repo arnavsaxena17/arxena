@@ -97,6 +97,39 @@ describe('mergePeople', () => {
     expect(merged).toHaveLength(2);
   });
 
+  it('keeps namesakes without an employer apart unless the city agrees', () => {
+    const at = (name: string, locationName: string, linkedinUrl = '') => ({
+      ...person(name, '', linkedinUrl),
+      otherFields: { locationName },
+    });
+    const url = 'https://www.linkedin.com/in/satyendra-kumar-pandey-0067333a';
+
+    expect(
+      mergePeople(
+        [at('Satyendra Kumar', 'Meerut')],
+        [at('Satyendra Kumar Pandey', 'India', url)],
+      ),
+    ).toHaveLength(2);
+    expect(
+      mergePeople(
+        [at('Rahul Singh', 'Delhi')],
+        [at('Rahul Singh', 'Aurangabad, Maharashtra, India', url)],
+      ),
+    ).toHaveLength(2);
+    expect(
+      mergePeople(
+        [at('Rahul Singh', 'Aurangabad')],
+        [at('Rahul Singh', 'Aurangabad, Maharashtra, India', url)],
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('merges a row without an employer when it is read again', () => {
+    expect(
+      mergePeople([person('Kavin Gill', '')], [person('Kavin Gill', '')]),
+    ).toHaveLength(1);
+  });
+
   it('keeps ids unique', () => {
     const first = person('A B', 'Co', 'https://in.linkedin.com/in/a-b-1');
     const second = {

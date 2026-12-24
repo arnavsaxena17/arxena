@@ -19,6 +19,7 @@ import { FilterDescriptionProcessorService } from 'src/engine/core-modules/candi
 import { JDParserService } from 'src/engine/core-modules/candidate-sourcing/services/jd-parser.service';
 import { LinkedInSearchController } from 'src/engine/core-modules/linkedin-search/controllers/linkedin-search.controller';
 import { LinkedInHtmlParserService } from 'src/engine/core-modules/linkedin-search/services/linkedin-html-parser.service';
+import { LinkedinNamedSearchService } from 'src/engine/core-modules/linkedin-search/services/linkedin-named-search.service';
 import { LinkedInSearchService } from 'src/engine/core-modules/linkedin-search/services/linkedin-search.service';
 import { LinkedInSessionTrackerService } from 'src/engine/core-modules/linkedin-search/services/linkedin-session-tracker.service';
 import { UnipileSearchAccountResolver } from 'src/engine/core-modules/linkedin-search/services/unipile-search-account.resolver';
@@ -62,6 +63,7 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
   controllers: [LinkedInSearchController],
   providers: [
     LinkedInSearchService,
+    LinkedinNamedSearchService,
     UnipileV2AccountResolver,
     UnipileSearchAccountResolver,
     LinkedInSessionTrackerService,
@@ -78,6 +80,7 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
   ],
   exports: [
     LinkedInSearchService,
+    LinkedinNamedSearchService,
     UnipileSearchAccountResolver,
     LinkedInSessionTrackerService,
     LinkedinParameterResolver,

@@ -2652,7 +2652,7 @@ export class ConfigVariables {
     type: ConfigVariableType.BOOLEAN,
   })
   @IsOptional()
-  // Off until Exa is wired into run_sourcing_query; set true to expose the
+  // Off until Exa is one of the sourcing search tools; set true to expose the
   // app's tool to the agent again
   IS_SEARCH_EXA_ENABLED = false;
 
@@ -2686,7 +2686,7 @@ export class ConfigVariables {
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.ARXENA,
     description:
-      'Include search_bright_data_business in Ask AI tool catalog and search skill (also requires BRIGHT_DATA_API_KEY; REST API and standalone MCP server are unaffected)',
+      'Include the Bright Data search tools for the sourcing agent and search skill (also requires BRIGHT_DATA_API_KEY; REST API and standalone MCP server are unaffected)',
     type: ConfigVariableType.BOOLEAN,
   })
   @IsOptional()

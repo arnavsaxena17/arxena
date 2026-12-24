@@ -10,15 +10,19 @@ import { isDefined } from 'twenty-shared/utils';
 
 import { applyDefaultProjectId } from 'src/engine/core-modules/arxena-tools/utils/apply-default-project-id.util';
 import {
-  getAgentHiddenSearchToolNames,
+  getDisabledSearchToolNames,
   isSearchToolEnabled,
   resolveSearchToolsConfig,
 } from 'src/engine/core-modules/arxena-tools/utils/search-tools-config.util';
+import { isLibrarySearchToolName } from 'src/engine/core-modules/arxena-tools/library/schemas';
+import { SearchToolAvailabilityService } from 'src/engine/core-modules/arxena-tools/services/search-tool-availability.service';
+import { buildLibrarySearchDefinition } from 'src/engine/core-modules/arxena-tools/utils/library-search-definition.util';
 import { ArxenaInProcessRestTransportService } from 'src/engine/core-modules/arxena-tools/services/arxena-in-process-rest-transport.service';
 import { ArxenaMcpBridgeService } from 'src/engine/core-modules/arxena-tools/services/arxena-mcp-bridge.service';
 
 import { SourcingBudgetService } from 'src/engine/core-modules/outreach-command/services/sourcing-budget.service';
 import { SOURCING_PAID_SOURCE_KEYS } from 'src/engine/core-modules/sourcing/constants/sourcing-paid-source-keys.const';
+import { runSearchTool } from 'src/engine/core-modules/sourcing/search-tools/run-search-tool.util';
 import { SourcingService } from 'src/engine/core-modules/sourcing/sourcing.service';
 import { sourceKeyOfTool } from 'src/engine/core-modules/tool-provider/utils/sourcing-source-guard.util';
 import { ApiKeyService } from 'src/engine/core-modules/api-key/services/api-key.service';
@@ -80,6 +84,7 @@ export class ArxenaToolProvider implements ToolProvider {
     private readonly apiKeyService: ApiKeyService,
     private readonly sourcingService: SourcingService,
     private readonly arxenaInProcessRestTransportService: ArxenaInProcessRestTransportService,
+    private readonly searchToolAvailabilityService: SearchToolAvailabilityService,
     @Optional()
     private readonly sourcingBudgetService?: SourcingBudgetService,
   ) {}
@@ -132,14 +137,16 @@ export class ArxenaToolProvider implements ToolProvider {
     const searchToolsConfig = resolveSearchToolsConfig(
       this.twentyConfigService,
     );
-    // Catalog only: superseded tools stay callable, they are just not listed
     const disabledSearchToolNames = new Set(
-      getAgentHiddenSearchToolNames(searchToolsConfig),
+      getDisabledSearchToolNames(searchToolsConfig),
     );
+    const unavailableSearchToolNames =
+      await this.searchToolAvailabilityService.listUnavailable(context);
     const catalogEntries = ARXENA_TOOL_CATALOG.filter(
       (entry) =>
         !ARXENA_INTERNAL_TOOL_NAMES.has(entry.name) &&
-        !disabledSearchToolNames.has(entry.name),
+        !disabledSearchToolNames.has(entry.name) &&
+        !unavailableSearchToolNames.has(entry.name),
     );
 
     let schemaByName = new Map<string, object>();
@@ -220,6 +227,25 @@ export class ArxenaToolProvider implements ToolProvider {
         message: 'Missing API token for Arxena tool execution',
         error: 'UNAUTHORIZED',
       };
+    }
+
+    // Pages, dedupes, judges and budgets itself
+    if (isLibrarySearchToolName(toolName)) {
+      return runSearchTool({
+        definition: buildLibrarySearchDefinition(toolName, (name, pageArgs) =>
+          this.callArxenaHandler(apiToken, name, pageArgs, context),
+        ),
+        parameters: args,
+        context: {
+          workspaceId: context.workspaceId,
+          projectId: context.projectId,
+          threadId: context.threadId,
+          userId: context.userId,
+          workspaceMemberId:
+            context.actorContext?.workspaceMemberId ?? undefined,
+        },
+        sourcingService: this.sourcingService,
+      });
     }
 
     const sourceKey = sourceKeyOfTool(toolName);
@@ -311,7 +337,9 @@ export class ArxenaToolProvider implements ToolProvider {
         workspaceId: context.workspaceId,
         userId: context.userId,
         userWorkspaceId: context.userWorkspaceId,
+        workspaceMemberId: context.actorContext?.workspaceMemberId ?? undefined,
         projectId: context.projectId,
+        threadId: context.threadId,
       }),
     );
     const text = extractTextFromMcpResult(result);

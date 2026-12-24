@@ -1,6 +1,8 @@
 import {
   buildInstructions,
   buildRecordText,
+  enumOptionsOf,
+  repeatPromptForCache,
 } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-prompt';
 
 describe('ai filter prompt', () => {
@@ -35,5 +37,40 @@ describe('ai filter prompt', () => {
         keepField: 'fit',
       }),
     ).not.toContain('Campaign context');
+  });
+});
+
+describe('repeatPromptForCache', () => {
+  const GEMINI = 'google/gemini-3.8-flash';
+
+  it('should repeat a short prompt until Gemini can cache it', () => {
+    const system = 'a'.repeat(9_900);
+    const repeated = repeatPromptForCache(system, GEMINI);
+
+    expect(repeated.split(system)).toHaveLength(3);
+    expect(repeated.length).toBeGreaterThan(18_500);
+  });
+
+  it('should leave a prompt alone when repeating does not pay', () => {
+    const long = 'a'.repeat(20_000);
+    const tiny = 'a'.repeat(1_000);
+    const short = 'a'.repeat(9_900);
+
+    expect(repeatPromptForCache(long, GEMINI)).toBe(long);
+    expect(repeatPromptForCache(tiny, GEMINI)).toBe(tiny);
+    expect(repeatPromptForCache(short, 'deepseek/deepseek-v4.1-flash')).toBe(
+      short,
+    );
+  });
+});
+
+describe('enumOptionsOf', () => {
+  it('should not list unknown twice', () => {
+    expect(
+      enumOptionsOf(
+        { name: 'fit', type: 'enum', enumValues: ['pass', 'fail', 'unknown'] },
+        true,
+      ),
+    ).toEqual(['pass', 'fail', 'unknown']);
   });
 });

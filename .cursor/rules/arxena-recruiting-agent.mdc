@@ -68,8 +68,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 ### `core-modules/sourcing/` — sourcing engine
 
 - `sourcing.service.ts`: `recordRows`, `judgeRows`, `stampRow`, `progressOf`.
-- `run-sourcing-query.tool.ts`: single search tool (`source: linkedin|harvest|bright-data|serp|web-llm`, `entity: people|company`).
-- `sources/`: adapters. `sourcing.module.ts`.
+- `search-tools/`: per-database search tools; `sources/`: Naukri reader and page types. `sourcing.module.ts`.
 - `sourcing.controller.ts` (`POST runs`, `GET runs/:runId/trace`), `sourcing-eval.service.ts`, `sourcing-run.store.ts` (Redis 24h).
 - `constants/sourcing-paid-source-keys.const.ts`: `SOURCING_PAID_SOURCE_KEYS`, `SOURCING_COST_PER_RECORD_USD`, `SOURCING_MAX_ROWS_PER_QUERY`.
 - See **Sourcing stack** below for the full flow, adapters, query generation, taxonomy and arxena-site.
@@ -119,7 +118,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 - `contents/*.md`: skill markdown (`sourcing.md` + parts, `hiring-funnel.md`, `outreach.md`, `validate-profiles.md`, …).
 - `contents/fragments/`: shared fragments.
-- `create-standard-flat-skill-metadata.util.ts`, `sourcing-sources.constant.ts`, `render-sourcing-sources.util.ts`.
+- `create-standard-flat-skill-metadata.util.ts`, `sourcing-sources.constant.ts`.
 - `__tests__/skill-content-integrity.spec.ts`, `skill-library.spec.ts`.
 
 ### `core-modules/workspace-modifications/`
@@ -166,7 +165,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 ### Sourcing
 
-`run_sourcing_query` → `SourcingService.recordRows` → `judgeRows` → `stampRow` → tab rows (Redis ephemeral) → `read_project_people` / `read_project_companies` → `upload_profiles_to_crm` (Person + Candidate) / `save_companies_to_crm` (Companies only).
+search tool → `SourcingService.runQuery` → `recordRows` → `judgeRows` → `stampRow` → tab rows (Redis ephemeral) → `read_project_people` / `read_project_companies` → `upload_profiles_to_crm` (Person + Candidate) / `save_companies_to_crm` (Companies only).
 `find_people_by_company`: one person per company × role pair, cascade cheapest-first, chunked background run (`FindPeopleRunService`), `pilotSize` 10.
 `fetch_linkedin_profiles`: profile fetch + resolve.
 `get_sourcing_ledger`: brief + funnel + budget + advice.
@@ -174,37 +173,38 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 ## Sourcing stack
 
-### `run_sourcing_query` — the single search tool
+### One search tool per database
 
-`core-modules/sourcing/run-sourcing-query.tool.ts`. One query against one database; rows never come back (counts + summary only).
+The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARCH_TOOLS`: name, source key, entity, variant). Rows never come back, only counts and advice.
 
-- Input: `projectId?`, `source` enum `linkedin|harvest|bright-data|serp|web-llm`, `entity` enum `people|company`, `variant?` (linkedin: `classic|sales_navigator|recruiter`; bright-data: `instant`), `query?` `{keywords?, filters?, url?, text?}`, `cursor?`, `want?` (1–200, default 25), `maxUsd?`, `rationale` (required).
-- Output: `fetched, duplicates, newRows, alreadyOnTab, alreadyInCrm, judged, qualifiedNew, precision, topFailReasons, sample, providerTotal, fetchableRemaining, capped, cursor, progress, spend, advice (continue|refine|broaden|switch_source|stop)`.
-- `SourcingService.runQuery` (`sourcing.service.ts`, 919 lines): decode cursor → resolve source from `this.sources` map → validate entity → require `projectId` → read ledger + `latestBriefForThread` → `resolveSourcingSpec(brief)` → `sourceRefusalForKey(sourceKey, brief?.sources)` → fingerprint repeat check (`repeatResult` spends nothing) → cost/want calc (`maxUsd` lowers `want`) → `SourcingBudgetService.check` for paid sources → `fetchPages` (up to `MAX_PAGES_PER_CALL=10`) → `recordRows` (dedupe, `findCrmKeys`, `judgeRows`, `stampRow`, `writeSearchRowsToProjectTabService.write`, ledger append, `recordSpend`) → `progressOf` → `buildSourcingAdvice`.
+| Tools | Defined in | Page fetch |
+| --- | --- | --- |
+| `search_linkedin_classic_people`, `search_linkedin_sales_navigator_people`, `search_linkedin_recruiter_people`, `search_linkedin_classic_companies`, `search_linkedin_sales_navigator_companies` | `arxena-tools/library/tools/linkedin-list-search-tools.ts`, schemas in `library/schemas/` | library handler via `buildLibrarySearchDefinition` |
+| `search_harvest_leads`, `search_harvest_accounts` | `arxena-tools/library/tools/harvest-search-tools.ts` | same |
+| `search_bright_data_people`, `search_bright_data_companies`, `lookup_bright_data` | `sourcing/search-tools/bright-data-search.tools.ts` | `brightDataReader` |
+| `search_google_list`, `search_web_list` | `sourcing/search-tools/{google,web}-search.tools.ts` | same file |
+| `search_naukri_resdex`, `read_naukri_applicants` | `sourcing/search-tools/naukri-search.tools.ts` | `NaukriSource` |
+
+- `search_linkedin_classic_jobs` returns adverts directly; it does not write the tab.
+- Each tool validates its own strict input, then `runSearchTool` calls `SourcingService.runQuery({ toolName, reader, query, … })`. A reader only fetches and normalises one page (`sources/sourcing-page.type.ts`); paging, dedupe, judging, budget and ledger belong to `SourcingService`.
+- Paging stops on a page with no pass and no undecided, after 3 pages in a row without a pass (`only_undecided`; not for Naukri, and not when `maxPages` is given), at the target, the row cap or the end.
+- Passes are saved to the CRM and their profiles fetched by a background job. `savePasses: false` on a search leaves them on the tab only; it is kept on the ledger, so a resumed query does not start saving.
+- Shared fields: `projectId`, `resumeQueryId`, `want`, `maxUsd` (paid only), `tier`, `rationale` (optional). Resuming with another tool is refused and names the right one. Cursors keep the old `{source, entity, variant, query}` shape, so older queries still resume.
+- LinkedIn fields take names: `LinkedinNamedSearchService` resolves them to ids and refuses an unknown name before searching.
+- `SearchToolAvailabilityService` hides LinkedIn modes the seat lacks and unconfigured providers.
+- `search_bright_data_business` is only a workflow action and REST route now.
 - Constants: `DEFAULT_WANT=25`, `MAX_WANT=200`, `MAX_PAGES_PER_CALL=10`, `SAMPLE_SIZE=5`, `TOP_FAIL_REASONS=3`.
 - `stampRow` writes `otherFields`: `inCrm`, `fitmentOutcome`, `fitmentScore` (0..100 via `toFitmentPercent`), `fitmentReason`, `fitmentStage:'snapshot'`, `fitmentScoredAt`, `judgeOutcome` (`qualified|unknown|to_confirm|fail`), and on fail `sourcingStage:'rejected'` + `sourcingRejectedBy`.
 - `progressOf` counts `qualifiedNew` from search events filtered by `threadId`; target from `spec.target.count ?? briefTarget`.
 - `recordSearchResults` is the per-tool path (legacy tools still write tab via `normalizeToolOutputToTabRows`).
-- `sourcing.controller.ts` (`@Controller('sourcing')`): `POST runs` (eval run: `peopleQuery`, `workspaceId`, `projectId`, `targetResults`, `source` default `linkedin`), `GET runs/:runId/trace`. `SourcingRunStore` keeps run state + trace in Redis (24h TTL). `SourcingEvalService.startRun` drives a `generateText` loop with `prepareStep`/`onStepFinish` and wait/resume rounds.
+- `sourcing.controller.ts` (`@Controller('sourcing')`): `POST runs` (eval run: `peopleQuery`, `workspaceId`, `projectId`, `targetResults`, `source` one of `bright-data`, `serp`, `web-llm`), `GET runs/:runId/trace`. `SourcingRunStore` keeps run state + trace in Redis (24h TTL). `SourcingEvalService.startRun` drives a `generateText` loop with `prepareStep`/`onStepFinish` and wait/resume rounds.
 
-### Source adapters (`sourcing/sources/`)
-
-`SourcingSource` interface: `{ key, fetchPage(request) }` → `{ normalized, providerTotal, nextPageToken?, costUsd, variant?, ignoredParameters? }`. Sources only fetch + normalise; dedupe/judge/tab/ledger belong to `SourcingService`. `SourcingQueryRefusedError` = query refused as written (message says how to fix).
-
-| Key | Adapter | Variants | Cost | Max rows | Normalizer |
-| --- | --- | --- | --- | --- | --- |
-| `linkedin` | `LinkedInSearchService` + `UnipileSearchAccountResolver.resolveForMember` | `classic`, `sales_navigator`, `recruiter` | free | 1,000 | `search_linkedin_people\|companies\|from_url` |
-| `harvest` | `HarvestLinkedinService.searchSalesNavigator({kind:'leads'\|'accounts', searchParameters, page, limit})` | — | $0.004/record | 2,500 | `search_harvest_leads\|accounts` |
-| `bright-data` | `BrightDataBusinessSearchService` | `instant` (literal URL/text/keywords, max 25 rows, filters by domain/LinkedIn URL) or `filters` (ludicrous, offset-paged, max 1,100) | $0.002/record | 1,100 | `fromBrightDataDocument` |
-| `serp` | `BrightDataSerpService.searchGoogle` | — | $0.0015/request | 100 (10/page) | `fromSerpPeopleResult` / `fromSerpCompanyResult` |
-| `web-llm` | `ArxWebSearchService.completeStructured` (Perplexity Sonar) | — | — | 20 | `buildOutreachRow(entity,'web_llm',...)`; each row needs `sourceUrl` |
+### Sources: cost and limits
 
 - `SOURCING_PAID_SOURCE_KEYS = {bright-data, harvest, apollo, serp}`; `SOURCING_COST_PER_RECORD_USD = {bright-data:0.002, harvest:0.004, serp:0.0015/10}`; `SOURCING_MAX_ROWS_PER_QUERY = {linkedin:1000, harvest:2500, bright-data:1100, serp:100}`.
-- `SOURCING_SOURCES` (skill constant, 12 entries): ranked bright-data (1), serp (2), linkedin (3), harvest (4), apollo (5); unranked web-llm, exa, wikidata, internal-index, google-maps, raw-name-resolver, naukri.
-- `CHOOSABLE_SOURCE_KEYS` (guard) = internal-index, bright-data, serp, web-llm, harvest, linkedin, apollo, exa, wikidata.
-- `sourceRefusalForKey` refuses a source not in `brief.sources`; `sourceKeysOfCall` maps tool names to source keys (incl. `EXTRA_TOOLS_BY_SOURCE` for legacy tools); `SOURCE_GUARD_EXEMPT_TOOLS` for contact reveal / Google Maps.
-- `workspace-manager/twenty-standard-application/utils/skill-metadata/sourcing-source-capabilities.constant.ts` (`SOURCE_CAPABILITIES`, 469 lines): per source × entity `searchable` / `notSearchable` / `returns`, canonical field names (`currentTitle`, `currentCompany`, `companyHeadcount`, `location`, `seniority`, `function`, `industry`, `yearsExperience`, `pastOwner`, `pastTitle`, `certifications`, `skills`; company: `employees`, `annualRevenue`, `industry`, `hqLocation`, `officesLocation`, `keywords`, `departmentHeadcount`, `hiring`, `organizationType`, `foundedYear`, `fundingStage`, `fundingRaised`, `followers`, `sizeExact`). `LINKEDIN_HEADCOUNT_BANDS = 1-10, 11-50, 51-200, 201-500, 501-1000, 1001-5000, 5001-10000, 10001+`.
-- `render-sourcing-sources.util.ts` renders `{{sources: key entity}}`, `{{fact: key.name}}`, `{{source: key entity}}` into skill markdown; `SOURCING_ALWAYS_LEARNED_TOOLS = {people:['read_project_people'], companies:['read_project_companies']}`.
+- `SOURCING_SOURCES` (`skill-metadata/sourcing-sources.constant.ts`): 12 sources as `{ key, label, toolNames }`; the source guard and the ledger read it.
+- `CHOOSABLE_SOURCE_KEYS` (guard) = internal-index, bright-data, serp, web-llm, harvest, linkedin, apollo, exa, wikidata, naukri.
+- `sourceRefusalForKey` refuses a source not in `brief.sources`; `sourceKeysOfCall` maps tool names to source keys (from `SOURCING_SOURCES.toolNames`); `SOURCE_GUARD_EXEMPT_TOOLS` for contact reveal / Google Maps.
 
 ### Bright Data ludicrous
 
@@ -263,19 +263,19 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 - `BaseDataSourceTransformerService` abstract: `transformToUserProfile`, `getDataSourceIdentifier`, `createBaseUserProfile`.
 - `ApifyService` (`apify/`): `APIFY_API_TOKEN`, `ensureActorExists`, run/dataset helpers; used by `LinkedInSearchService` (Apify company profile scraper actor `LINKEDIN_COMPANY_PROFILE_SCRAPER_ACTOR_ID`) and `SearchCrunchbaseCompaniesService` (default actor `BBfgvSNWcySEk1jQO`).
 - Naukri via `extension-bridge` (browser extension): tools `resdex_download_cv`, `resdex_open_tabs`, `resdex_fetch_and_send_profiles`, `resdex_crawl`, `hiring_naukri_crawl`, `hiring_naukri_fetch_and_send_profiles`, `rms_naukri_crawl`, `rms_naukri_fetch_and_send_profiles`, `naukri_update_contact`, `naukri_upload_profiles`; also `linkedin_send_message`, `linkedin_send_connection_request`, `linkedin_get_unread_messages`, `linkedin_fetch_cookies`, `whatsapp_send_message`, `whatsapp_send_attachment`.
-- Crunchbase: `SearchCrunchbaseCompaniesService` (Apify actor, cookies via `crunchbase-cookies.controller.ts`), not a `run_sourcing_query` source.
+- Crunchbase: `SearchCrunchbaseCompaniesService` (Apify actor, cookies via `crunchbase-cookies.controller.ts`), not a sourcing search tool.
 - `serp-company-search/` (`SerpCompanySearchService`, `linkedin-company-from-serp.util.ts`).
 
 ### Sourcing subagent vs main agent
 
-- `SOURCING_TOOL_NAMES` (`tool-provider/constants/sourcing-tool-names.const.ts`): `run_sourcing_query`, `find_people_by_company`, `search_apollo_people`, `search_apollo_companies`, `search_people_index`, `search_companies_index`, `search_wikidata_companies`, `search_bright_data_business`, `local_businesses`, `find_candidate_in_arxena_internal`, `fetch_linkedin_profiles`, `resolve_linkedin_url`, `write_linkedin_url`, `resolve_company_from_raw_name`, `preview_ai_column`, `run_ai_column`, `get_ai_column_run_status`, `cancel_ai_column_run`, `remove_ai_column`, `preview_sample_message_column`, `read_project_people`, `read_project_companies`, `export_or_dedupe_project_tab`, `get_sourcing_ledger`, `get_project_costs`.
+- `SOURCING_TOOL_NAMES` (`tool-provider/constants/sourcing-tool-names.const.ts`): every name in `SOURCING_SEARCH_TOOL_NAMES`, `search_linkedin_parameters`, the Naukri login tools, project-people tools, `find_people_by_company`, `search_companies_index`, `local_businesses`, profile fetch, scoring columns, tab reads, ledger and cost. Apollo, `search_people_index`, Wikidata and `search_bright_data_business` are commented out, so the subagent does not get them.
 - `run_subagent` (`ai-agent-execution/subagent-tools/run-subagent.tool.ts`, 341 lines): `RUN_SUBAGENT_TOOL_NAME='run_subagent'`; `SUBAGENT_DEFAULT_SKILL_NAMES=['sourcing']`; `SUBAGENT_DEFAULT_TOOL_NAMES=[...SOURCING_TOOL_NAMES]`; `SUBAGENT_MAX_RESULT_CHARS=20_000`; input `{name, task, systemPrompt?, skillNames?, skillSections?, toolNames?, maxSteps? (1–100)}`; returns `{text, toolNamesCalled}`; nested `generateText` loop, no recursion, no `ask_question`.
 - Main agent never calls sourcing tools directly; `sourcing.md` says "Delegate: you never source directly" — one `run_subagent` per project, `maxSteps: 100`, `skillSections`, `toolNames` for write step (`upload_profiles_to_crm`, `save_companies_to_crm`, `start_candidate_stage`).
 - `sourcing.md` front matter: `priority: 20`, `subagentOnly: true`, `parts: [companies, people, industry-search, industry-labels, requirements, scoring, rubrics, query-planning]`, `defaultSections: [people, companies]`.
 - `outreach-command/utils/sourcing-spec.util.ts`: `SourcingConstraintField` (title, seniority, function, industry, company, company_type, location, skill, certification, experience_years, salary, age, keyword, other); `SourcingSpecDraft {hard, soft, exclusions, normalized{titles, industries}, target{count,precisionFloor?}, budgetUsd?, queryType?, precisionVsRecall?}`; `sourcingSpecFromParsedRequirement` (identity constraints hard; skills/certs hard only for high_precision; pay/age soft); `normalizeSourcingSpecDraft` (accepts model-written strings/numbers, keeps only present fields so a later brief refines without restating).
 - `outreach-command/utils/sourcing-ledger.util.ts` (1007 lines): `SourcingBrief`, `SourcingRequestType`, `SourcingCoverage='best_effort'|'exhaustive'`, `SourcingUniverse`, `SourcingQueryPlan`, `SourcingPersona='sales'|'exec_search'`, `SourcingTargetType`, `SourcingConfidence`, `SOURCING_PLAN_DEFAULTS`, `mergeSourcingBrief`, `latestBriefForThread`, `SourcingLedgerEvent` (search/brief/checkpoint), `computeSourcingFunnel`, `computePairFunnel`, `computeSourcingFrontier`, `summarizePairStates`.
 - `find_people_by_company` (`find-people-by-company-tool.ts`, 1634 lines): `FindPeopleCascadeService` (cascade: earlier run → Bright Data → Google/pages/leadership page → Harvest), `FindPeopleRunService` (chunked background run), `ProcessFindPeopleChunkJob`, `FindPeopleGoogleSearchService`, `FindPeopleSerpSourcesService`, `find-people-confidence.util.ts`, `find-people-progress.util.ts`. Terminal states: `found | none_found | ambiguous | unresolvable | excluded`. `otherFieldsOf` writes confidence/freshness/rungUsed/evidence/sourceCompanyId/Name/foundVia. `pilotSize` 10, `fromProject`, `onlyViewMatches`, `onlyFailed`, `rerunFound`, `roles`, `criteria`, `maxRung`, `minConfidence`, `target`, `waitSeconds`, `runId`, `cancel`.
-- `sourcing.module.ts` imports: AiBillingModule, JudgeModule, OutreachCommandModule, ToolModule, LinkedInSearchModule, OrgChartModule, BrightDataModule, ArxWebSearchModule; providers: SourcingService, SourcingEvalService, SourcingRunStore, 5 sources, RunSourcingQueryTool, SearchBrightDataBusinessTool.
+- `sourcing.module.ts`: `SourcingSearchToolsService` builds the native search tools; `NaukriSource` is the only source class. LinkedIn and Harvest search run through `ArxenaToolProvider`, so `OrgChartModule` is imported by `arxena-tools.module.ts`, not here.
 - `candidate-search.module.ts` imports TitleTaxonomyModule, BillingModule, CandidateAvatarModule, CandidateDataSourcesModule, EnvironmentModule, LinkedInSearchModule, UnipilePoolModule, WorkspaceModificationsModule, WorkspaceCacheStorageModule, AiBillingModule, AiModelsModule, CandidateSourcingModule, GraphQLExecutionModule; controllers CandidateSearchController, ApolloSearchController.
 - `candidate-search.controller.ts`: `@Controller('candidate-search')` `GET parameters/:type`, `POST resolve-parameters`, `POST search-from-file`, `GET linkedin-request-status`, `GET cache/results`, `POST expand-companies`, `POST expand-job-titles`.
 - `search-intent-router.prompt.ts`: routes to `open_market` vs `employer_scoped` (primary_employer_name).
@@ -288,22 +288,16 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 ### Skill docs (sourcing)
 
-- `sourcing.md`: vocabulary (Search/Snapshot/Profile fetch/Evidence level/Later check/Enrichment), funnel order, intake gate (Cheap/Expensive × Clear/Ambiguous), "Delegate: you never source directly", "Be fast (inside the subagent)", Plan table (request → section → default source), Learn, Execute (Provider, Source order, Results and write contract).
-- `sourcing-people.md`: what each source returns/filters, provider map, learn_tools, people constraints, job title search table (Bright Data `titles`/`pastTitle`; Sales Nav `role:{include}`; Harvest `currentJobTitles`; Recruiter `scope:"CURRENT"`; Classic keywords flaky; Google; Apollo), education/alumni/years (profile-stage criterion, not filter), job title rules, People by company (company × role pair, pilotSize 10, `fromProject`, `onlyViewMatches`, `rerunFound`, `onlyFailed`).
-- `sourcing-requirements.md`: brief fields, coverage (best_effort/exhaustive), data sources table (bright-data, serp, harvest, linkedin, apollo/exa/wikidata), match words to filter, by kind of request table, ambiguous terms, title that is not the job, several requirements (one project per role), age/later checks/conflicts.
-- `sourcing-query-planning.md`: build queries (carrier/fences), dipstick, probe then scale, large lists, keep aggregate clean, evidence.
-- `sourcing-scoring.md`: rubric first, score snapshots (`preview_ai_column`/`run_ai_column` with `fitment:{stage:'snapshot',criteria}`), fetch profiles for undecided, enrich, score full profiles (`stage:'profile'`, `rerunAll:true`), read yield, re-score on evidence change; what needs a yes.
-- `sourcing-companies.md`: provider map, returns, filters, learn_tools, companies constraints, Places on a map (`local_businesses`, `app_plan_local_business_city_coverage`, `app_fetch_and_upsert_local_businesses`, `resolve_company_from_raw_name`, `run_sourcing_query` bright-data instant).
-- `sourcing-rubrics.md`: 5 archetypes (`title-led`, `company-led`, `skill-led`, `scale-led`, `candidate-led`), 3–6 criteria, one primary + at most one secondary; rank by scope not title.
-- `sourcing-industry-search.md`: map segment → every industry label (incl. parent/sibling + V1 label), label alone is weak evidence (pair with product words), ask sub-segments when parent named, channels/attributes are not industries; cheapest-first source order (internal-index → bright-data → harvest/sales nav → apollo/exa/wikidata); by kind of search table (companies in industry, people whose employer is in industry, peers of named company, peers of client for a hire, adjacent industries, industry + size/revenue).
-- `render-sourcing-sources.util.ts` (303 lines): renders `{{sources: ...}}`, `{{fact: key.name}}`, `{{source: key entity}}`; `renderSourcingFacts`, `renderSourcingSourceNames`, `renderSourcingSources`; `SOURCING_ALWAYS_LEARNED_TOOLS = {people:['read_project_people'], companies:['read_project_companies']}`.
+- `sourcing.md` is a short core; `sourcing-{scoring,naukri,linkedin,harvest,bright-data,web,target-hunt}.md` are sections loaded with `load_skills(["sourcing"], sections: [...])`. Default: core plus scoring (about 4,200 tokens).
+- Each source section covers when to use it, when not to, building the query, too many or too few results, limits and cost, and a worked example. Field rules live in the tool schema, not the skill.
+- Workspaces store skill text: after editing a skill, existing workspaces need a sync command (`StandardSkillSyncService`).
 
 ## Skills and prompts
 
 ### Skills
 
 - Markdown in `skill-metadata/contents/`, front matter `description`, `priority`, `routes`, `parts`, `requires`, `defaultSections`.
-- `sourcing.md` is composite with `parts:` (companies, people, industry-search, industry-labels, requirements, scoring, rubrics, query-planning).
+- `sourcing.md` is composite with `parts:` (scoring, naukri, linkedin, harvest, bright-data, web, target-hunt).
 - `load_skills` returns requested sections + `requires`; `learn_tools` returns compact call contracts; `execute_tool` dispatches.
 - `skill.service.ts` `readSkill()` overlays code content; `removedSkills` filters.
 - `skill-content-integrity.spec.ts` checks tool names + token budgets.
@@ -328,7 +322,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 - `DEFAULT_WHATSAPP_GRAPH_VERSION = 'v27.0'` is used by both the message sender and the template sender.
 - `code_interpreter` descriptor is commented out in `action-tool.provider.ts` — unreachable by any agent.
 - `computer` only when `COMPUTER_ENABLED` + `COMPUTER_TOOL` permission; subagent gets no `loadImage`.
-- `run_sourcing_query` has 5 adapters (`linkedin`, `harvest`, `bright-data`, `serp`, `web-llm`); `SOURCING_SOURCES` lists 12 entries, `CHOOSABLE_SOURCE_KEYS` 9.
+- `SOURCING_SOURCES` lists 12 sources (`key`, `label`, `toolNames`), `CHOOSABLE_SOURCE_KEYS` 10.
 - `find_people_by_company` is `.strict()`; `roles` default `['CEO','Managing Director','Founder']`; `perCompanyUsd = perPairUsd * roles.length`.
 - `upload_profiles_to_crm` writes Person + Candidate together; `save_companies_to_crm` writes Companies only; `save_outreach_targets_to_crm` was deleted.
 - `read_project_people` / `read_project_companies` were renamed from `get_outreach_tab`; `export_or_dedupe_project_tab` from `outreach_tab`.

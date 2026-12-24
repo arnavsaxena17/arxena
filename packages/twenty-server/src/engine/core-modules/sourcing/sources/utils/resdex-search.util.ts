@@ -149,7 +149,7 @@ export const resdexSearchRefusal = (
   const designation = search.designation?.trim() ?? '';
 
   if (keywords === '' && designation === '') {
-    return 'query.resdex needs keywords or designation (a title Boolean in designation for a role search).';
+    return 'The search needs keywords or designation (a title Boolean in designation for a role search).';
   }
 
   const problems = [

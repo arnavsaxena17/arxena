@@ -20,6 +20,10 @@ import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
 
 import { WorkspaceMemberUnipileService } from '../../arx-chat/services/workspace-member-unipile.service';
 import { WorkspaceQueryService } from '../../workspace-modifications/workspace-modifications.service';
+import {
+  LinkedinNamedSearchService,
+  LinkedinUnknownNameError,
+} from '../services/linkedin-named-search.service';
 import { LinkedInSearchService } from '../services/linkedin-search.service';
 import { LinkedInSearchParameterType } from '../types/linkedin-search-parameter.type';
 import {
@@ -62,6 +66,7 @@ export class LinkedInSearchController {
     private readonly workspaceQueryService: WorkspaceQueryService,
     private readonly workspaceMemberUnipileService: WorkspaceMemberUnipileService,
     private readonly linkedinParameterResolver: LinkedinParameterResolver,
+    private readonly linkedinNamedSearchService: LinkedinNamedSearchService,
   ) {}
 
   /**
@@ -272,9 +277,10 @@ export class LinkedInSearchController {
     );
 
     try {
-      return await this.linkedInSearchService.searchPeopleAuto({
+      return await this.linkedinNamedSearchService.search({
         accountId: resolvedAccountId,
         mode,
+        category: 'people',
         searchParameters: body?.searchParameters,
         cursor,
         limit,
@@ -283,6 +289,9 @@ export class LinkedInSearchController {
       this.logger.error(`LinkedIn ${mode} people search failed`, error);
       if (error instanceof HttpException) {
         throw error;
+      }
+      if (error instanceof LinkedinUnknownNameError) {
+        throw new HttpException(error.message, HttpStatus.BAD_REQUEST);
       }
       throw new HttpException(
         error.message || `LinkedIn ${mode} people search failed`,
@@ -319,9 +328,10 @@ export class LinkedInSearchController {
     );
 
     try {
-      return await this.linkedInSearchService.searchCompaniesAuto({
+      return await this.linkedinNamedSearchService.search({
         accountId: resolvedAccountId,
         mode,
+        category: 'companies',
         searchParameters: body?.searchParameters,
         cursor,
         limit,
@@ -330,6 +340,9 @@ export class LinkedInSearchController {
       this.logger.error(`LinkedIn ${mode} company search failed`, error);
       if (error instanceof HttpException) {
         throw error;
+      }
+      if (error instanceof LinkedinUnknownNameError) {
+        throw new HttpException(error.message, HttpStatus.BAD_REQUEST);
       }
       throw new HttpException(
         error.message || `LinkedIn ${mode} company search failed`,

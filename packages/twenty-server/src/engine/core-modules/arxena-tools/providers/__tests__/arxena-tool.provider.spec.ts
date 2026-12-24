@@ -29,7 +29,16 @@ const buildProvider = () => {
 
   const sourcingLedgerService = {
     append: jest.fn(async () => undefined),
-    read: jest.fn(async () => []),
+    read: jest.fn(async () => [
+      {
+        kind: 'brief',
+        at: '2026-12-01T00:00:00.000Z',
+        requestType: 'population',
+        who: 'CEOs',
+        criteria: [],
+        assumptions: [],
+      },
+    ]),
   };
   const writeService = {
     write: jest.fn(
@@ -52,6 +61,7 @@ const buildProvider = () => {
     apiKeyService as never,
     new SourcingService(sourcingLedgerService as never, writeService as never),
     { forContext: jest.fn(() => undefined) } as never,
+    { listUnavailable: jest.fn(async () => new Set()) } as never,
   );
 
   return {
@@ -188,7 +198,7 @@ describe('ArxenaToolProvider tab routing', () => {
     current_positions: [{ role: 'CEO', company: `Company ${index}` }],
   }));
 
-  it('should write LinkedIn people results to the tab and return counts', async () => {
+  it('should page a LinkedIn search through the tab and return counts', async () => {
     const { provider, arxenaMcpBridgeService, writeService } = buildProvider();
 
     arxenaMcpBridgeService.callTool.mockResolvedValueOnce({
@@ -197,8 +207,7 @@ describe('ArxenaToolProvider tab routing', () => {
           type: 'text',
           text: JSON.stringify({
             items: linkedinItems,
-            cursor: 'full-cursor',
-            paging: { total_count: 1805 },
+            paging: { total_count: 5 },
             config: { params: { category: 'people', keywords: 'ceo' } },
           }),
         },
@@ -206,55 +215,35 @@ describe('ArxenaToolProvider tab routing', () => {
     });
 
     const output = await provider.executeStaticTool(
-      'search_linkedin_people',
-      { searchType: 'classic' },
+      'search_linkedin_classic_people',
+      { keywords: 'ceo', want: 5 },
       apiKeyContext,
     );
-    const result = output.result as Record<string, unknown>;
 
+    expect(arxenaMcpBridgeService.callTool).toHaveBeenCalledWith(
+      'api-key-token',
+      undefined,
+      'search_linkedin_classic_people',
+      { keywords: 'ceo', limit: 5 },
+      undefined,
+    );
     expect(writeService.write).toHaveBeenCalledTimes(1);
-    expect(result.written).toBe(5);
-    expect(result.newRows).toBe(5);
-    expect(result.resultSetId).toBe('result-set-1');
-    expect(result.cursor).toBe('full-cursor');
+    expect(output.result).toMatchObject({ newRows: 5, providerTotal: 5 });
     expect(JSON.stringify(output)).not.toContain('Person 1');
-    expect(JSON.stringify(output).length).toBeLessThan(1500);
   });
 
-  it('should write every page of one search to the same project tab', async () => {
-    const { provider, arxenaMcpBridgeService, writeService } = buildProvider();
-    const page = (cursor: string) => ({
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify({
-            items: linkedinItems,
-            cursor,
-            config: { params: { category: 'people', keywords: 'ceo' } },
-          }),
-        },
-      ],
-    });
+  it('should refuse an unknown search field before calling LinkedIn', async () => {
+    const { provider, arxenaMcpBridgeService } = buildProvider();
 
-    arxenaMcpBridgeService.callTool
-      .mockResolvedValueOnce(page('a'))
-      .mockResolvedValueOnce(page('b'));
-
-    await provider.executeStaticTool(
-      'search_linkedin_people',
-      {},
-      apiKeyContext,
-    );
-    await provider.executeStaticTool(
-      'search_linkedin_continue',
-      { cursor: 'a' },
+    const output = await provider.executeStaticTool(
+      'search_linkedin_classic_people',
+      { job_title: 'ceo' },
       apiKeyContext,
     );
 
-    const [first, second] = writeService.write.mock.calls;
-
-    expect(first[0].projectId).toBe('project-1');
-    expect(second[0].projectId).toBe('project-1');
+    expect(output.success).toBe(false);
+    expect(output.error).toContain('advanced_keywords');
+    expect(arxenaMcpBridgeService.callTool).not.toHaveBeenCalled();
   });
 
   it('should leave output untouched for tools that are not search sources', async () => {

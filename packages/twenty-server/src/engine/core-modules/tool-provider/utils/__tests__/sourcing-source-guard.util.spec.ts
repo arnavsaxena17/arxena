@@ -1,4 +1,5 @@
 import { ARXENA_TOOL_CATALOG } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-catalog.const';
+import { SOURCING_SEARCH_TOOLS } from 'src/engine/core-modules/sourcing/constants/sourcing-search-tools.const';
 import {
   SOURCE_GUARD_EXEMPT_TOOLS,
   sourceKeyOfTool,
@@ -15,7 +16,7 @@ describe('sourcing source guard', () => {
     expect(sourceKeyOfTool('search_bright_data_business')).toBe('bright-data');
     expect(sourceKeyOfTool('google_serp_search')).toBe('serp');
     expect(sourceKeyOfTool('search_harvest_leads')).toBe('harvest');
-    expect(sourceKeyOfTool('search_linkedin_continue')).toBe('linkedin');
+    expect(sourceKeyOfTool('search_linkedin_parameters')).toBe('linkedin');
     expect(sourceKeyOfTool('search_companies_index')).toBe('internal-index');
   });
 
@@ -29,13 +30,16 @@ describe('sourcing source guard', () => {
 
   it('should restrict nothing without a source choice', () => {
     expect(
-      sourceRefusalFor('search_linkedin_people', undefined),
+      sourceRefusalFor('search_linkedin_classic_people', undefined),
     ).toBeUndefined();
   });
 
   it('should refuse a source the user did not pick and allow one they did', () => {
     expect(
-      sourceRefusalFor('search_linkedin_people', ['bright-data', 'serp']),
+      sourceRefusalFor('search_linkedin_classic_people', [
+        'bright-data',
+        'serp',
+      ]),
     ).toMatch(/LinkedIn \/ Unipile was not picked/);
     expect(
       sourceRefusalFor('search_bright_data_business', ['bright-data']),
@@ -44,8 +48,8 @@ describe('sourcing source guard', () => {
 
   it('should guard the LinkedIn seat tools', () => {
     for (const toolName of [
-      'search_linkedin_from_url',
-      'search_linkedin_jobs',
+      'search_linkedin_recruiter_people',
+      'search_linkedin_classic_jobs',
       'search_linkedin_posts',
       'list_linkedin_relations',
     ]) {
@@ -87,22 +91,11 @@ describe('sourcing source guard', () => {
     expect(unguarded).toEqual([]);
   });
 
-  it("should read run_sourcing_query's source from its arguments", () => {
-    expect(
-      sourceKeysOfCall('run_sourcing_query', { source: 'harvest' }),
-    ).toEqual(['harvest']);
-    expect(sourceKeysOfCall('run_sourcing_query', { cursor: 'abc' })).toEqual(
-      [],
-    );
-    expect(
-      sourceRefusalFor('run_sourcing_query', ['linkedin'], {
-        source: 'harvest',
-      }),
-    ).toContain('Harvest was not picked');
-    expect(
-      sourceRefusalFor('run_sourcing_query', ['harvest'], {
-        source: 'harvest',
-      }),
-    ).toBeUndefined();
+  it('should guard every search tool under its own source', () => {
+    for (const { name, sourceKey } of SOURCING_SEARCH_TOOLS) {
+      expect(sourceKeysOfCall(name, {})).toEqual([sourceKey]);
+      expect(sourceRefusalFor(name, ['apollo'])).toContain('was not picked');
+      expect(sourceRefusalFor(name, [sourceKey])).toBeUndefined();
+    }
   });
 });
