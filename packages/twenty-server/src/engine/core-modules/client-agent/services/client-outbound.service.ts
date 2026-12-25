@@ -387,11 +387,10 @@ export class ClientOutboundService {
       id: string;
       name: string | null;
       searchName: string | null;
-      jobCode: string | null;
       clientRequirements: string | null;
       clientBrief: string | null;
     }> = await this.dataSource.query(
-      `SELECT p.id, p.name, p."searchName", p."jobCode", p."clientRequirements", p."clientBrief"
+      `SELECT p.id, p.name, p."searchName", p."clientRequirements", p."clientBrief"
        FROM "${schema}"."_project" p
        WHERE p.id = $1 AND p."deletedAt" IS NULL
          AND (
@@ -443,7 +442,6 @@ export class ClientOutboundService {
       label:
         project.searchName?.trim() ||
         project.name?.trim() ||
-        project.jobCode ||
         project.id,
       clientRequirements: project.clientRequirements,
       clientBrief: project.clientBrief,

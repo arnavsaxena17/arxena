@@ -143,7 +143,6 @@ export class ChatControls {
             whatappUpdateMessageObj?.candidateProfile?.project?.company
               ?.descriptionOneliner ||
             '',
-          jobCode: whatappUpdateMessageObj?.candidateProfile?.project?.jobCode,
           jobLocation:
             whatappUpdateMessageObj?.candidateProfile?.project?.jobLocation,
           videoInterviewLink: videoInterviewLink,

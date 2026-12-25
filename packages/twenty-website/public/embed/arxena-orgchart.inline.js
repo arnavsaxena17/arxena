@@ -409,7 +409,6 @@ mutation UpdateOneChatMessage($idToUpdate: ID!, $input: ChatMessageUpdateInput!)
                 companyId
                 searchName
                 jobLocation
-                jobCode
                 talentConsiderations
                 companyDetails
                 pathPosition
@@ -1042,7 +1041,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
           jobLocation
           googleSheetId
           createdAt
-          jobCode
           isActive
         }
       }
@@ -1099,7 +1097,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -1117,7 +1114,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         id
         recruiterId
         createdAt
-        jobCode
         jobLocation
         assistantThreads {
           edges{
@@ -1171,7 +1167,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -1189,7 +1184,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         id
         recruiterId
         createdAt
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -1227,7 +1221,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -1271,7 +1264,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
           }
         }
         name
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -1309,7 +1301,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -1328,7 +1319,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         recruiterId
         createdAt
         name
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -1366,7 +1356,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -1426,7 +1415,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
                 }
             }
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -1464,7 +1452,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -1524,7 +1511,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
                 }
             }
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -1562,7 +1548,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -1622,7 +1607,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
                 }
             }
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -1660,7 +1644,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -1708,7 +1691,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
                 }
             }
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -1818,7 +1800,6 @@ query FindManyWorkspaceMembers($filter: WorkspaceMemberFilterInput, $orderBy: [W
         recruiterId
         arxenaSiteId
         createdAt
-        jobCode
         searchName
         reportsTo
         reportees
@@ -2664,7 +2645,6 @@ candidate(filter: {id: {eq: $objectRecordId}}) {
                        createdAt
                        updatedAt
                        companyDetails
-                       jobCode
                        recruiterId
                        company{
                         name
@@ -2759,7 +2739,6 @@ candidate(filter: {id: {eq: $objectRecordId}}) {
                        id
                        isActive
                        jobLocation
-                       jobCode
                        recruiterId
 
                        companies{
@@ -3197,7 +3176,6 @@ fragment ParticipantFragment on TimelineThreadParticipant {
             id
             name
             jobLocation
-            jobCode
             isActive
             googleSheetId
             recruiterId
@@ -3840,7 +3818,6 @@ mutation UpdateOneChatMessage($idToUpdate: ID!, $input: ChatMessageUpdateInput!)
                 companyId
                 searchName
                 jobLocation
-                jobCode
                 talentConsiderations
                 companyDetails
                 pathPosition
@@ -4473,7 +4450,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
           jobLocation
           googleSheetId
           createdAt
-          jobCode
           isActive
         }
       }
@@ -4530,7 +4506,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -4548,7 +4523,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         id
         recruiterId
         createdAt
-        jobCode
         jobLocation
         assistantThreads {
           edges{
@@ -4602,7 +4576,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -4620,7 +4593,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         id
         recruiterId
         createdAt
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -4658,7 +4630,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -4702,7 +4673,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
           }
         }
         name
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -4740,7 +4710,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -4759,7 +4728,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         recruiterId
         createdAt
         name
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -4797,7 +4765,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -4857,7 +4824,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
                 }
             }
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -4895,7 +4861,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -4955,7 +4920,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
                 }
             }
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -4993,7 +4957,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -5053,7 +5016,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
                 }
             }
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -5091,7 +5053,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -5139,7 +5100,6 @@ mutation CreateOneViewField($input: ViewFieldCreateInput!) {
                 }
             }
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -5249,7 +5209,6 @@ query FindManyWorkspaceMembers($filter: WorkspaceMemberFilterInput, $orderBy: [W
         recruiterId
         arxenaSiteId
         createdAt
-        jobCode
         searchName
         reportsTo
         reportees
@@ -6095,7 +6054,6 @@ candidate(filter: {id: {eq: $objectRecordId}}) {
                        createdAt
                        updatedAt
                        companyDetails
-                       jobCode
                        recruiterId
                        company{
                         name
@@ -6190,7 +6148,6 @@ candidate(filter: {id: {eq: $objectRecordId}}) {
                        id
                        isActive
                        jobLocation
-                       jobCode
                        recruiterId
 
                        companies{
@@ -6628,7 +6585,6 @@ fragment ParticipantFragment on TimelineThreadParticipant {
             id
             name
             jobLocation
-            jobCode
             isActive
             googleSheetId
             recruiterId

@@ -83,8 +83,7 @@ export class MessageGenerator {
 //     param3: 'Director', // recruiterJobTitle
 //     param4: 'Arxena', // recruiterCompanyName
 //     param5: 'a global recruitment firm', // recruiterCompanyDescription
-//     param6: 'MS23', // jobCode
-//     param7: 'Senior Developer', // jobPositionName
-//     param8: 'Tech Corp', // companyName
-//     param9: 'New York' // jobLocation
+//     param6: 'Senior Developer', // jobPositionName
+//     param7: 'Tech Corp', // companyName
+//     param8: 'New York' // jobLocation
 //   });

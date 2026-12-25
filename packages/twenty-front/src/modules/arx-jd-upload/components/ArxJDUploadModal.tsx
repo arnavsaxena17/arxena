@@ -189,7 +189,6 @@ export const ArxJDUploadModal = ({
           id: jobData.id,
           name: jobData.name || '',
           description: jobData.description || '',
-          jobCode: jobData.jobCode || '',
           jobLocation: jobData.jobLocation || '',
           salaryBracket: jobData.salaryBracket || '',
           isActive: jobData.isActive !== undefined ? jobData.isActive : true,

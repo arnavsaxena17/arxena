@@ -19,7 +19,6 @@ export type AiFilterConfig = {
 export type ParsedJD = {
   name: string;
   description: string;
-  jobCode: string;
   jobLocation: string;
   salaryBracket: string;
   isActive: boolean;

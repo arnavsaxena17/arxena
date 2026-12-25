@@ -18,7 +18,6 @@ const buildContext = (
   recruiterCompanyDescription: 'a global recruitment firm',
   jobPositionName: 'Senior Engineer',
   jobLocation: 'Pune',
-  jobCode: 'MS23',
   companyName: 'Tech Corp',
   descriptionOneliner: 'a product company',
   candidateSource: 'hiring_naukri',

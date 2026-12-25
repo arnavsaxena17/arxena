@@ -137,6 +137,7 @@ import { SeedClassifyAndUpsertLocalPlacesWorkflowCommand } from 'src/database/co
 import { ResyncClassifyAndUpsertLocalPlacesCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000145-resync-classify-and-upsert-local-places.command';
 import { SetOutreachCalendarSlotsToThirtyMinutesCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000146-set-outreach-calendar-slots-to-thirty-minutes.command';
 import { RenameJevModelToDecisionsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000193-rename-jev-model-to-decisions.command';
+import { DropProjectJobCodeFieldCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000194-drop-project-job-code-field.command';
 import { ResyncOutreachReplyProfileFetchCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000147-resync-outreach-reply-profile-fetch.command';
 import { StampProspectEnrichmentOnLinkedinProfileFetchCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000148-stamp-prospect-enrichment-on-linkedin-profile-fetch.command';
 import { SyncWorkspaceMemberExtensionPresenceFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000149-sync-workspace-member-extension-presence-fields.command';
@@ -362,6 +363,7 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     ResyncClassifyAndUpsertLocalPlacesCommand,
     SetOutreachCalendarSlotsToThirtyMinutesCommand,
     RenameJevModelToDecisionsCommand,
+    DropProjectJobCodeFieldCommand,
     ResyncOutreachReplyProfileFetchCommand,
     StampProspectEnrichmentOnLinkedinProfileFetchCommand,
     SyncWorkspaceMemberExtensionPresenceFieldsCommand,

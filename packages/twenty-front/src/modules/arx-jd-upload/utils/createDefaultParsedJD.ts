@@ -19,7 +19,6 @@ export const createDefaultParsedJD = (
   return {
     name: input.name || '',
     description: input.description || '',
-    jobCode: input.jobCode || '',
     jobLocation: input.jobLocation || '',
     salaryBracket: input.salaryBracket || '',
     isActive: input.isActive ?? true,
@@ -58,7 +57,6 @@ export const createDefaultParsedJD = (
 export const blankParsedJD: ParsedJD = {
   name: '',
   description: '',
-  jobCode: '',
   jobLocation: '',
   salaryBracket: '',
   isActive: true,

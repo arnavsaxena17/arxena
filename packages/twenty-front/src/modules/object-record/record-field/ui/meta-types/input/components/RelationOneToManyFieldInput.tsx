@@ -26,6 +26,8 @@ import { getJunctionConfig } from '@/object-record/record-field/ui/utils/junctio
 import { getSourceJoinColumnName } from '@/object-record/record-field/ui/utils/junction/getSourceJoinColumnName';
 import { hasJunctionConfig } from '@/object-record/record-field/ui/utils/junction/hasJunctionConfig';
 import { MultipleRecordPicker } from '@/object-record/record-picker/multiple-record-picker/components/MultipleRecordPicker';
+import { type ExistingPerson } from '@/object-record/record-picker/multiple-record-picker/components/MultipleRecordPickerExistingPeople';
+import { PERSON_LINK_FIELD_BY_OBJECT_NAME_SINGULAR } from '@/object-record/record-picker/multiple-record-picker/constants/PersonLinkFieldByObjectNameSingular';
 import { useMultipleRecordPickerPerformSearch } from '@/object-record/record-picker/multiple-record-picker/hooks/useMultipleRecordPickerPerformSearch';
 import { multipleRecordPickerPickableMorphItemsComponentState } from '@/object-record/record-picker/multiple-record-picker/states/multipleRecordPickerPickableMorphItemsComponentState';
 import { buildRecordLabelPayload } from '@/object-record/utils/buildRecordLabelPayload';
@@ -278,6 +280,23 @@ export const RelationOneToManyFieldInput = () => {
     ],
   );
 
+  const personLinkField = isJunctionRelation
+    ? undefined
+    : PERSON_LINK_FIELD_BY_OBJECT_NAME_SINGULAR[
+        relationObjectMetadataItem.nameSingular
+      ];
+
+  const handleCreateFromPerson = (person: ExistingPerson) => {
+    if (!isDefined(personLinkField)) {
+      return;
+    }
+
+    handleSubmit();
+    createNewRecordAndOpenSidePanel?.(person.name, {
+      [personLinkField]: person.id,
+    });
+  };
+
   // Disable "Add New" for activity targets and MORPH junction relations
   // (For MORPH, we don't know which object type to create)
   const canCreateNew = !isRelationFromActivityTargets && !isMorphJunction;
@@ -309,6 +328,9 @@ export const RelationOneToManyFieldInput = () => {
         }
       }}
       onCreate={canCreateNew ? handleCreateNew : undefined}
+      onCreateFromPerson={
+        isDefined(personLinkField) ? handleCreateFromPerson : undefined
+      }
       objectMetadataItemIdForCreate={objectMetadataItemIdForCreate}
       onClickOutside={handleSubmit}
       layoutDirection={

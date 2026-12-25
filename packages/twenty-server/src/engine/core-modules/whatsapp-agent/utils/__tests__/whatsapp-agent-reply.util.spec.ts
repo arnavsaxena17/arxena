@@ -110,9 +110,9 @@ describe('extractWhatsappMessageId', () => {
 
 describe('findProjectsMentionedInText', () => {
   const projects = [
-    { id: 'p1', searchName: 'Sales Head Pune', jobCode: 'SHP-12' },
-    { id: 'p2', searchName: 'CFO', jobCode: 'FIN-3' },
-    { id: 'p3', searchName: 'Plant Manager', jobCode: null },
+    { id: 'p1', name: 'SHP search', searchName: 'Sales Head Pune' },
+    { id: 'p2', name: 'Finance Leader', searchName: 'CFO' },
+    { id: 'p3', name: 'Plant Manager', searchName: null },
   ];
 
   it('should match a project by search name, ignoring case', () => {
@@ -121,9 +121,12 @@ describe('findProjectsMentionedInText', () => {
     ).toEqual([projects[0]]);
   });
 
-  it('should match a project by job code', () => {
+  it('should match a project by name', () => {
     expect(
-      findProjectsMentionedInText(projects, 'shortlist for FIN-3 please'),
+      findProjectsMentionedInText(
+        projects,
+        'shortlist for finance leader please',
+      ),
     ).toEqual([projects[1]]);
   });
 

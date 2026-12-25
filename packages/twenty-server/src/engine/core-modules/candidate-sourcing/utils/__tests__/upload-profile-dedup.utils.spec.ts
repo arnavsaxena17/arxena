@@ -14,6 +14,7 @@ describe('upload-profile LinkedIn identity dedup', () => {
   const dataProcessingUtils = new DataProcessingUtils();
 
   const emptyLookup = (): CandidateUploadLookup => ({
+    byPersonId: new Map(),
     byUniqueStringKey: new Map(),
     byEmail: new Map(),
     byPhone: new Map(),
@@ -57,7 +58,10 @@ describe('upload-profile LinkedIn identity dedup', () => {
   it('deduplicates mixed LinkedIn url and slug rows in one upload', () => {
     const deduped = deduplicateProfilesForUpload(
       [
-        { uniqueStringKey: 'one', linkedinUrl: 'https://linkedin.com/in/jane-doe' },
+        {
+          uniqueStringKey: 'one',
+          linkedinUrl: 'https://linkedin.com/in/jane-doe',
+        },
         { uniqueStringKey: 'two', linkedinProfileId: 'jane-doe' },
       ],
       dataProcessingUtils,

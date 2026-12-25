@@ -1,5 +1,6 @@
 import { mergeOutreachDashboardScopeIntoChartFilters } from '@/outreach-dashboard/utils/mergeOutreachDashboardScopeIntoChartFilters';
 import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
+import { type ChartFilters } from '@/side-panel/pages/page-layout/types/ChartFilters';
 import { ViewFilterOperand } from 'twenty-shared/types';
 import { FieldMetadataType } from 'twenty-shared/types';
 
@@ -88,14 +89,14 @@ describe('mergeOutreachDashboardScopeIntoChartFilters', () => {
   });
 
   it('returns chart filters unchanged for unsupported objects', () => {
-    const chartFilters = {
+    const chartFilters: ChartFilters = {
       recordFilters: [
         {
           id: 'existing-filter',
           fieldMetadataId: 'field-1',
           value: 'foo',
           displayValue: 'foo',
-          type: FieldMetadataType.TEXT,
+          type: 'TEXT',
           operand: ViewFilterOperand.IS,
           label: 'Foo',
         },

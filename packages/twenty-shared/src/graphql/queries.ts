@@ -117,7 +117,6 @@ export const graphqlQueryToFindVideoInterviewTemplatesByProjectId = `query FindM
           jobLocation
           googleSheetId
           createdAt
-          jobCode
           isActive
         }
       }
@@ -178,7 +177,6 @@ const graphqlToFindManyProjectsFull = `query FindManyProjects($filter: ProjectFi
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -207,7 +205,6 @@ const graphqlToFindManyProjectsFull = `query FindManyProjects($filter: ProjectFi
           context
           __typename
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -247,7 +244,6 @@ const graphqlToFindManyProjectsOrgChart = `query FindManyProjects($filter: Proje
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -276,7 +272,6 @@ const graphqlToFindManyProjectsOrgChart = `query FindManyProjects($filter: Proje
           context
           __typename
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -335,7 +330,6 @@ export const graphqlToFindManyProjectsForNav = `query FindManyProjectsForNav($fi
         createdAt
         updatedAt
         jobLocation
-        jobCode
         arxenaSiteId
         pathPosition
         position
@@ -378,7 +372,6 @@ const graphqlToFindManyProjectsWithPromptsFull = `query FindManyProjects($filter
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -405,7 +398,6 @@ const graphqlToFindManyProjectsWithPromptsFull = `query FindManyProjects($filter
         }
         prompts
         name
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -445,7 +437,6 @@ const graphqlToFindManyProjectsWithPromptsOrgChart = `query FindManyProjects($fi
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -471,7 +462,6 @@ const graphqlToFindManyProjectsWithPromptsOrgChart = `query FindManyProjects($fi
           __typename
         }
         name
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -522,7 +512,6 @@ const graphqlToFindManyProjectsWithCandidateValuesFull = `query FindManyProjects
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -580,7 +569,6 @@ const graphqlToFindManyProjectsWithCandidateValuesFull = `query FindManyProjects
             keepLinkedinConnected
             typeWorkspaceMember
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -620,7 +608,6 @@ const graphqlToFindManyProjectsWithCandidateValuesOrgChart = `query FindManyProj
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -678,7 +665,6 @@ const graphqlToFindManyProjectsWithCandidateValuesOrgChart = `query FindManyProj
             keepLinkedinConnected
             typeWorkspaceMember
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -729,7 +715,6 @@ const graphqlToFindManyProjectsWithCandidatesFull = `query FindManyProjects($fil
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -785,7 +770,6 @@ const graphqlToFindManyProjectsWithCandidatesFull = `query FindManyProjects($fil
             keepLinkedinConnected
             typeWorkspaceMember
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -825,7 +809,6 @@ const graphqlToFindManyProjectsWithCandidatesOrgChart = `query FindManyProjects(
         startChatSpreadMinutesPerMessage
         startChatMaxSpreadMinutes
         whatsappOutboundMessagesPerMinute
-        jobCode
         searchName
         reportsTo
         reportees
@@ -881,7 +864,6 @@ const graphqlToFindManyProjectsWithCandidatesOrgChart = `query FindManyProjects(
             keepLinkedinConnected
             typeWorkspaceMember
         }
-        jobCode
         jobLocation
         attachments{
             edges{
@@ -1585,7 +1567,6 @@ query FindManyWorkspaceMembers($filter: WorkspaceMemberFilterInput, $orderBy: [W
 //                        createdAt
 //                        updatedAt
 //                        companyDetails
-//                        jobCode
 //                        recruiterId
 //                        company{
 //                         name
@@ -1757,7 +1738,6 @@ export const graphqlQueryToFindManyPeople = `query FindManyPeople($filter: Perso
                        createdAt
                        updatedAt
                        companyDetails
-                       jobCode
                        recruiterId
                        company{
                         name
@@ -1864,7 +1844,6 @@ export const FindOneProject = `
         recruiterId
         arxenaSiteId
         createdAt
-        jobCode
         searchName
         reportsTo
         reportees
@@ -2490,7 +2469,6 @@ export const queryByvideoInterview = `query FindOneVideoInterview($objectRecordI
 //             id
 //             name
 //             jobLocation
-//             jobCode
 //             isActive
 //             googleSheetId
 //             recruiterId
@@ -2633,7 +2611,6 @@ export const graphqlToFetchAllCandidateData = `
             id
             name
             jobLocation
-            jobCode
             isActive
             googleSheetId
             recruiterId
@@ -3056,7 +3033,6 @@ export const graphqlQueryToFindManyPeopleEngagedCandidatesOlderSchema = `query F
                        id
                        isActive
                        jobLocation
-                       jobCode
                        recruiterId
 
                        companies{
@@ -3161,7 +3137,6 @@ query FindManyViews($filter: ViewFilterInput, $orderBy: [ViewOrderByInput], $las
 //         recruiterId
 //         arxenaSiteId
 //         createdAt
-//         jobCode
 //         searchName
 //         reportsTo
 //         reportees

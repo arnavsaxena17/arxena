@@ -6,6 +6,7 @@ import { type ObjectLiteral } from 'typeorm';
 import { readOutreachMemberAssignmentConfig } from 'src/engine/core-modules/outreach-command/utils/outreach-member-assignment.util';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
+import { PersonResolverService } from 'src/modules/person-link/services/person-resolver.service';
 
 export type CreateReferralCandidateInput = {
   referralName?: string;
@@ -29,6 +30,7 @@ export class CreateReferralCandidateService {
 
   constructor(
     private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
+    private readonly personResolverService: PersonResolverService,
   ) {}
 
   async execute({
@@ -67,8 +69,6 @@ export class CreateReferralCandidateService {
       return fail('projectId is required');
     }
 
-    const [firstName, ...rest] = name.split(/\s+/);
-
     try {
       return await this.globalWorkspaceOrmManager.executeInWorkspaceContext(
         async () => {
@@ -78,45 +78,31 @@ export class CreateReferralCandidateService {
               objectName,
               { shouldBypassPermissionChecks: true },
             );
-          const personRepo = await repo('person');
           const candidateRepo = await repo('candidate');
 
-          let person: Row | null = isNonEmptyString(email)
-            ? await personRepo.findOne({
-                where: { emails: { primaryEmail: email } },
-              })
-            : null;
+          const { personId } = await this.personResolverService.resolveOne({
+            workspaceId,
+            identity: {
+              name,
+              email,
+              phone,
+              companyName: input.jobCompanyName,
+            },
+          });
 
-          if (!person && isNonEmptyString(phone)) {
-            person = await personRepo.findOne({
-              where: { phones: { primaryPhoneNumber: phone } },
-            });
-          }
-
-          if (!person) {
-            person = await personRepo.save({
-              name: { firstName, lastName: rest.join(' ') },
-              ...(isNonEmptyString(email)
-                ? { emails: { primaryEmail: email } }
-                : {}),
-              ...(isNonEmptyString(phone)
-                ? { phones: { primaryPhoneNumber: phone } }
-                : {}),
-              ...(isNonEmptyString(input.jobCompanyName?.trim())
-                ? { jobCompanyName: input.jobCompanyName?.trim() }
-                : {}),
-            });
+          if (!isNonEmptyString(personId)) {
+            return fail('Could not find or create a Person for the referral');
           }
 
           const existing = await candidateRepo.findOne({
-            where: { peopleId: person.id, projectId },
+            where: { peopleId: personId, projectId },
           });
 
           if (existing) {
             return {
               success: true,
               referralCandidateId: existing.id,
-              personId: person.id,
+              personId,
               created: false,
               error: '',
             };
@@ -129,7 +115,7 @@ export class CreateReferralCandidateService {
           });
           const candidate = await candidateRepo.save({
             name,
-            peopleId: person.id,
+            peopleId: personId,
             projectId,
             outreachSequenceStage: REFERRAL_SEQUENCE_STAGE,
             ...(inheritedOwner
@@ -162,7 +148,7 @@ export class CreateReferralCandidateService {
           return {
             success: true,
             referralCandidateId: candidate.id,
-            personId: person.id,
+            personId,
             created: true,
             error: '',
           };

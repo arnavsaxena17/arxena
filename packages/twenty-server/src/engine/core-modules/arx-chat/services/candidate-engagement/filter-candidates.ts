@@ -937,7 +937,6 @@ export class FilterCandidates {
         id: activeJob?.id,
         recruiterId: activeJob?.recruiterId,
         createdBy: activeJob?.createdBy,
-        jobCode: activeJob?.jobCode,
         isActive: activeJob?.isActive,
         company: {
           name: activeCompany?.name || '',

@@ -192,7 +192,6 @@ const VideoInterviewResponseViewer: React.FC<VideoInterviewResponseViewerProps> 
         name: candidate?.project?.name || '',
         recruiterId: '',
         jobLocation: '',
-        jobCode: '',
         isActive: false,
         chatMessages: {
           edges: [],

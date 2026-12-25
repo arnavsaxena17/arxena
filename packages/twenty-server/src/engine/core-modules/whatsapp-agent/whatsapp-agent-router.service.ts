@@ -9,6 +9,7 @@ import {
   AgentMessageLogService,
   type AgentMessageRoute,
 } from 'src/engine/core-modules/whatsapp-agent/agent-message-log.service';
+import { DESK_PROJECT_NAME } from 'src/engine/metadata-modules/ai/ai-chat/constants/desk-project-name.constant';
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { findProjectsMentionedInText } from 'src/engine/core-modules/whatsapp-agent/utils/find-projects-mentioned-in-text.util';
@@ -49,7 +50,6 @@ type ProjectRow = {
   id: string;
   name: string | null;
   searchName: string | null;
-  jobCode: string | null;
 };
 
 // Picks the thread an inbound recruiter message belongs to (A4). Project
@@ -359,7 +359,7 @@ export class WhatsappAgentRouterService {
     // Projects the agent creates leave isActive unset; only an explicit false
     // (a project switched off) leaves the routing
     const rows: ProjectRow[] = await this.dataSource.query(
-      `SELECT id, name, "searchName", "jobCode" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
+      `SELECT id, name, "searchName" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
        WHERE "deletedAt" IS NULL AND "isActive" IS NOT FALSE LIMIT 500`,
     );
     const projects = rows.map(toProjectSummary);
@@ -474,7 +474,7 @@ export class WhatsappAgentRouterService {
     projectId: string,
   ): Promise<ProjectSummary | null> {
     const rows: ProjectRow[] = await this.dataSource.query(
-      `SELECT id, name, "searchName", "jobCode" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
+      `SELECT id, name, "searchName" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
        WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
       [projectId],
     );
@@ -568,11 +568,19 @@ export class WhatsappAgentRouterService {
     // Projects the agent creates leave isActive unset; only an explicit false
     // (a project switched off) leaves the routing
     const rows: ProjectRow[] = await this.dataSource.query(
-      `SELECT id, name, "searchName", "jobCode" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
+      `SELECT id, name, "searchName" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
        WHERE "deletedAt" IS NULL AND "isActive" IS NOT FALSE LIMIT 500`,
     );
 
-    return findProjectsMentionedInText(rows, text).map(toProjectSummary);
+    // The Desk project is a system catch-all; "help desk manager" does not name it
+    const namedProjects = rows.filter(
+      (row) =>
+        row.name?.trim().toLowerCase() !== DESK_PROJECT_NAME.toLowerCase(),
+    );
+
+    return findProjectsMentionedInText(namedProjects, text).map(
+      toProjectSummary,
+    );
   }
 }
 
@@ -581,5 +589,5 @@ const isNonEmpty = (value?: string | null): value is string =>
 
 const toProjectSummary = (row: ProjectRow): ProjectSummary => ({
   id: row.id,
-  label: row.searchName?.trim() || row.name?.trim() || row.jobCode || row.id,
+  label: row.searchName?.trim() || row.name?.trim() || row.id,
 });

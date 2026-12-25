@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { NameProcessor } from '../../workspace-modifications/object-apis/data/nameProcessor';
+import { isStorablePhone } from 'src/engine/core-modules/candidate-data-sources/utils/is-storable-phone.util';
 import { CleanPhoneNumbers } from 'src/engine/core-modules/candidate-data-sources/utils/clean-phone-numbers';
 
 export interface NameProcessorResult {
@@ -274,68 +275,17 @@ export class DataProcessingUtils {
       .map((phone) => this.cleanPhoneNumber(phone))
       .filter((phone) => phone);
 
-    if (cleanedPhones.length > 0) {
-      // Set the first phone as primary
-      primaryPhoneNumber = cleanedPhones[0];
+    // One number the CRM would refuse must not cost the whole Person, so only
+    // numbers that pass its own check are kept
+    const [primaryPhone, ...otherPhones] = cleanedPhones
+      .map((phone) => this.describePhone(phone))
+      .filter(isStorablePhone);
 
-      // Extract country code and calling code from primary phone
-      try {
-        const parsedNumber = this.phoneNumberCleaner.parsePhoneNumber(
-          cleanedPhones[0],
-          'IN',
-        );
-        const callingCode =
-          this.phoneNumberCleaner.getCountryCode(parsedNumber);
-        // The CRM's phone country code is the ISO region (IN), not the
-        // calling code (91): '91' is refused as an invalid country code
-        const regionCode = this.phoneNumberCleaner.getRegionCode(parsedNumber);
-        if (callingCode) {
-          primaryPhoneCallingCode = `+${callingCode}`;
-          primaryPhoneCountryCode =
-            regionCode || (callingCode === 91 ? 'IN' : '');
-        }
-      } catch (error) {
-        // Fallback: try to extract from the phone number string
-        if (
-          cleanedPhones[0].startsWith('+91') ||
-          cleanedPhones[0].startsWith('91')
-        ) {
-          primaryPhoneCountryCode = 'IN';
-          primaryPhoneCallingCode = '+91';
-        }
-      }
-
-      // Add remaining phones as additional
-      for (let i = 1; i < cleanedPhones.length; i++) {
-        let countryCode = 'IN';
-        let callingCode = '+91';
-
-        try {
-          const parsedNumber = this.phoneNumberCleaner.parsePhoneNumber(
-            cleanedPhones[i],
-            'IN',
-          );
-          const regionCode =
-            this.phoneNumberCleaner.getRegionCode(parsedNumber);
-          const countryCodeNum =
-            this.phoneNumberCleaner.getCountryCode(parsedNumber);
-
-          if (regionCode) {
-            countryCode = regionCode;
-          }
-          if (countryCodeNum) {
-            callingCode = `+${countryCodeNum}`;
-          }
-        } catch (error) {
-          // Use default values
-        }
-
-        additionalPhones.push({
-          number: cleanedPhones[i],
-          callingCode,
-          countryCode,
-        });
-      }
+    if (primaryPhone) {
+      primaryPhoneNumber = primaryPhone.number;
+      primaryPhoneCountryCode = primaryPhone.countryCode;
+      primaryPhoneCallingCode = primaryPhone.callingCode;
+      additionalPhones.push(...otherPhones);
     }
 
     return {
@@ -343,6 +293,28 @@ export class DataProcessingUtils {
       primaryPhoneCountryCode,
       primaryPhoneCallingCode,
       additionalPhones,
+    };
+  }
+
+  private describePhone(cleanedPhone: string): {
+    number: string;
+    callingCode: string;
+    countryCode: string;
+  } {
+    // Cleaned numbers always start with their country code but carry no "+";
+    // without it a US number would be read as an Indian one
+    const parsedNumber = this.phoneNumberCleaner.parsePhoneNumber(
+      `+${cleanedPhone.replace(/^\+/, '')}`,
+    );
+    const callingCode = this.phoneNumberCleaner.getCountryCode(parsedNumber);
+    // The CRM's phone country code is the ISO region (IN), not the calling
+    // code (91): '91' is refused as an invalid country code
+    const regionCode = this.phoneNumberCleaner.getRegionCode(parsedNumber);
+
+    return {
+      number: cleanedPhone,
+      callingCode: callingCode ? `+${callingCode}` : '',
+      countryCode: regionCode || (callingCode === 91 ? 'IN' : ''),
     };
   }
 

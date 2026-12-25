@@ -168,7 +168,6 @@ export class WhatsappReengagementService {
       recruiterCompanyDescription: '',
       jobPositionName: candidateJob?.name ?? '',
       jobLocation: candidateJob?.jobLocation ?? '',
-      jobCode: candidateJob?.jobCode ?? '',
       companyName: candidateJob?.company?.name ?? '',
       descriptionOneliner:
         candidateJob?.companyDetails ??

@@ -61,7 +61,6 @@ export const parsedJDSelector = createAtomWritableSelector<ParsedJD | null>({
 });
 
 export type UploadedJDState = {
-  jobCode: string;
   jobName: string;
   jobDescription: string;
   jobLocation: string;

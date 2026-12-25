@@ -78,7 +78,10 @@ export const useAddNewRecordAndOpenSidePanel = ({
     relationFieldMetadataItem.settings?.relationType;
 
   return {
-    createNewRecordAndOpenSidePanel: async (searchInput?: string) => {
+    createNewRecordAndOpenSidePanel: async (
+      searchInput?: string,
+      additionalRecordInput?: Record<string, unknown>,
+    ) => {
       const newRecordId = v4();
 
       const createRecordPayload = {
@@ -88,6 +91,7 @@ export const useAddNewRecordAndOpenSidePanel = ({
           searchInput,
           objectMetadataItem: relationObjectMetadataItem,
         }),
+        ...additionalRecordInput,
       };
 
       if (relationFieldMetadataItemRelationType === RelationType.MANY_TO_ONE) {

@@ -18,7 +18,6 @@ import { ResumeReadParseUploadService } from './resume-read-parse-upload.service
 // Zod schema for job details parsing
 const jobDetailsSchema = z.object({
   job_name: z.string().describe('The title or name of the job position properly cased, spelled'),
-  job_code: z.string().describe('The unique identifier or reference code for the job'),
   location: z.string().describe('The geographical location of the job'),
   salary: z.string().describe('The compensation offered for the position'),
   company_name: z.string().describe('The name of the company offering the position'),
@@ -61,12 +60,10 @@ export class JDParserService {
 
       try {
         const jobDetails = await this.processJDFromFile(tempFilePath, authToken);
-        const jobCode = this.generateJobCode(jobDetails.job_name);
 
         const responseData = {
           name: jobDetails.job_name || '',
           description: jobDetails.company_one_line_pitch || '',
-          jobCode: jobDetails.job_code || jobCode,
           jobLocation: jobDetails.location || '',
           salaryBracket: jobDetails.salary || '',
           isActive: true,
@@ -179,15 +176,6 @@ export class JDParserService {
       sanitized = sanitized.replace(/[<>:"/\\|?*]/g, '_');
     }
     return sanitized;
-  }
-
-  private generateJobCode(jobName: string): string {
-    if (!jobName) return 'JD-001';
-    return jobName
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, '')
-      .replace(/\s+/g, '-')
-      .substring(0, 10);
   }
 
   /**

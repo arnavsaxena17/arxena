@@ -18,7 +18,12 @@ import { useIcons } from 'twenty-ui/icon';
 
 export type OpenObjectRecordsSpreadsheetImportDialogOptions = Omit<
   SpreadsheetImportDialogOptions,
-  'fields' | 'isOpen' | 'onClose'
+  | 'fields'
+  | 'isOpen'
+  | 'onClose'
+  | 'spreadsheetImportFields'
+  | 'onSubmit'
+  | 'availableFieldMetadataItems'
 > & {
   onRecordsCreated?: (
     records: ObjectRecord[],

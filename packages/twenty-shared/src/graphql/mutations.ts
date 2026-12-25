@@ -152,7 +152,6 @@ export const graphqlToCreateOnePrompt = `mutation CreateOnePrompt($input: Prompt
                 companyId
                 searchName
                 jobLocation
-                jobCode
                 talentConsiderations
                 companyDetails
                 pathPosition

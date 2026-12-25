@@ -57,6 +57,7 @@ import { ResumeUploadQueueProcessor } from './jobs/process-resume-uploads.job';
 import { ProcessResumeUploadsService } from './jobs/process-resume-uploads.service';
 import { JDParserService } from './services/jd-parser.service';
 import { ResumeReadParseUploadService } from './services/resume-read-parse-upload.service';
+import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
 import { LinkedinProfileRuntimeModule } from 'src/engine/core-modules/linkedin-profile-runtime/linkedin-profile-runtime.module';
 import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 
@@ -89,6 +90,7 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
     DataSourceModule,
     JwtModule,
     LinkedinProfileRuntimeModule,
+    PersonLinkModule,
   ],
   controllers: [
     CandidateSourcingController,

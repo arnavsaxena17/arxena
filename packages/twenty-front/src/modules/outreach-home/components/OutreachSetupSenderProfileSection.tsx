@@ -75,9 +75,17 @@ const StyledJsonToggle = styled.button`
   }
 `;
 
+type CollateralFile = {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  createdAt: string;
+};
+
 const readCollateralFilesFromProfile = (
   profile: Record<string, unknown> | null,
-): WorkflowEmailFiles => {
+): CollateralFile[] => {
   const raw = profile?.collateralFiles;
   if (!Array.isArray(raw)) {
     return [];
@@ -118,9 +126,7 @@ export const OutreachSetupSenderProfileSection = () => {
   const [isDrafting, setIsDrafting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [collateralText, setCollateralText] = useState('');
-  const [collateralFiles, setCollateralFiles] = useState<WorkflowEmailFiles>(
-    [],
-  );
+  const [collateralFiles, setCollateralFiles] = useState<CollateralFile[]>([]);
   const [linkedinUrl, setLinkedinUrl] = useState('');
   const [linkedinUnipileAccountId, setLinkedinUnipileAccountId] = useState<
     string | null
@@ -379,12 +385,15 @@ export const OutreachSetupSenderProfileSection = () => {
   };
 
   const handleCollateralFilesChange = async (nextFiles: WorkflowEmailFiles) => {
+    const nextFileObjects = nextFiles.filter(
+      (file): file is CollateralFile => typeof file !== 'string',
+    );
     const previousIds = new Set(collateralFiles.map((file) => file.id));
-    const nextIds = new Set(nextFiles.map((file) => file.id));
-    const added = nextFiles.filter((file) => !previousIds.has(file.id));
+    const nextIds = new Set(nextFileObjects.map((file) => file.id));
+    const added = nextFileObjects.filter((file) => !previousIds.has(file.id));
     const removed = collateralFiles.filter((file) => !nextIds.has(file.id));
 
-    setCollateralFiles(nextFiles);
+    setCollateralFiles(nextFileObjects);
 
     for (const file of added) {
       try {

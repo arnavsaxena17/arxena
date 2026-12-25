@@ -54,7 +54,7 @@ export const OutreachStatusBanners = ({
           componentInstanceId={MOCK_UNIPILE_BANNER_INSTANCE_ID}
           variant="secondary"
           message={t`Mock Unipile is enabled for this workspace.`}
-          onClose={() => setMockUnipileBannerIsOpen(false)}
+          onClose={() => setInformationBannerIsOpen(false)}
         />
       )}
       <InformationBannerChromeExtensionNotInstalled

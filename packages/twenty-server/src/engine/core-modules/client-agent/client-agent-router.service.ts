@@ -29,7 +29,6 @@ type ProjectRow = {
   id: string;
   name: string | null;
   searchName: string | null;
-  jobCode: string | null;
 };
 
 // Picks the thread an inbound client message belongs to. Mirrors the recruiter
@@ -212,7 +211,7 @@ export class ClientAgentRouterService {
     projectId: string,
   ): Promise<ClientProjectSummary | null> {
     const rows: ProjectRow[] = await this.dataSource.query(
-      `SELECT id, name, "searchName", "jobCode" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
+      `SELECT id, name, "searchName" FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
        WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
       [projectId],
     );
@@ -405,7 +404,7 @@ export class ClientAgentRouterService {
     clientContactId: string;
   }): Promise<ClientProjectSummary[]> {
     const rows: ProjectRow[] = await this.dataSource.query(
-      `SELECT p.id, p.name, p."searchName", p."jobCode"
+      `SELECT p.id, p.name, p."searchName"
        FROM "${getWorkspaceSchemaName(workspaceId)}"."_project" p
        WHERE p."deletedAt" IS NULL AND p."isActive" IS TRUE
          AND (
@@ -439,7 +438,6 @@ export class ClientAgentRouterService {
       id: project.id,
       name: project.label,
       searchName: project.label,
-      jobCode: null,
     }));
 
     return findProjectsMentionedInText(rows, text).map(toProjectSummary);
@@ -483,5 +481,5 @@ const isNonEmpty = (value?: string | null): value is string =>
 
 const toProjectSummary = (row: ProjectRow): ClientProjectSummary => ({
   id: row.id,
-  label: row.searchName?.trim() || row.name?.trim() || row.jobCode || row.id,
+  label: row.searchName?.trim() || row.name?.trim() || row.id,
 });

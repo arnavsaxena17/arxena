@@ -1,10 +1,12 @@
 import { PersonCandidateDraft } from 'twenty-shared';
 
 import { DataProcessingUtils } from 'src/engine/core-modules/candidate-data-sources/utils/data-processing.utils';
+import { readCrmPersonId } from 'src/engine/core-modules/candidate-sourcing/utils/crm-person-id.util';
 import { normalizeLinkedInUrl } from 'src/engine/core-modules/candidate-sourcing/utils/linkedin-url.utils';
 import { extractLinkedinProfileId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-profile-id.util';
 
 export type CandidateUploadLookup = {
+  byPersonId: Map<string, unknown>;
   byUniqueStringKey: Map<string, unknown>;
   byEmail: Map<string, unknown>;
   byPhone: Map<string, unknown>;
@@ -24,7 +26,9 @@ export const normalizeUrlForDedup = (raw: string): string => {
     return '';
   }
   try {
-    const withScheme = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
+    const withScheme = trimmed.startsWith('http')
+      ? trimmed
+      : `https://${trimmed}`;
     const u = new URL(withScheme);
     return `${u.hostname.toLowerCase()}${u.pathname.replace(/\/$/, '')}${u.search}`.toLowerCase();
   } catch {
@@ -70,7 +74,9 @@ export const linkedinUrlVariantsForIdentity = (identity: string): string[] => {
   if (id.toLowerCase().includes('linkedin.com')) {
     const norm = normalizeLinkedInUrl(id);
     const withoutSlash = norm.replace(/\/$/, '');
-    return [...new Set([norm, withoutSlash, `${withoutSlash}/`].filter(Boolean))];
+    return [
+      ...new Set([norm, withoutSlash, `${withoutSlash}/`].filter(Boolean)),
+    ];
   }
 
   const slug = id.replace(/^@/, '');
@@ -174,7 +180,10 @@ export const extractPhoneRawForUploadDedup = (
       return undefined;
     }
     const obj = o as Record<string, unknown>;
-    if (typeof obj.primaryPhoneNumber === 'string' && obj.primaryPhoneNumber.trim() !== '') {
+    if (
+      typeof obj.primaryPhoneNumber === 'string' &&
+      obj.primaryPhoneNumber.trim() !== ''
+    ) {
       return o;
     }
     return undefined;
@@ -200,7 +209,9 @@ export const extractPhoneRawForUploadDedup = (
     fromPerson(p.person) ??
     p.phoneNumbers ??
     p.phoneNumber ??
-    (Array.isArray(p.phoneNumbers) ? (p.phoneNumbers as unknown[])[0] : undefined) ??
+    (Array.isArray(p.phoneNumbers)
+      ? (p.phoneNumbers as unknown[])[0]
+      : undefined) ??
     fromSpreadsheetColumns
   );
 };
@@ -219,7 +230,10 @@ export const extractEmailRawForUploadDedup = (
       return undefined;
     }
     const obj = o as Record<string, unknown>;
-    if (typeof obj.primaryEmail === 'string' && obj.primaryEmail.trim() !== '') {
+    if (
+      typeof obj.primaryEmail === 'string' &&
+      obj.primaryEmail.trim() !== ''
+    ) {
       return o;
     }
     return undefined;
@@ -351,7 +365,10 @@ export const getUploadProfileDedupMapKey = (
 
   const phoneRaw = extractPhoneRawForUploadDedup(profile);
   const phoneData = dataProcessingUtils.parsePhoneNumbers(phoneRaw);
-  if (phoneData.primaryPhoneNumber && phoneData.primaryPhoneNumber.trim() !== '') {
+  if (
+    phoneData.primaryPhoneNumber &&
+    phoneData.primaryPhoneNumber.trim() !== ''
+  ) {
     return `phone:${dataProcessingUtils.cleanPhoneNumber(phoneData.primaryPhoneNumber)}`;
   }
 
@@ -361,7 +378,8 @@ export const getUploadProfileDedupMapKey = (
     return `email:${emailData.primaryEmail.toLowerCase().trim()}`;
   }
 
-  const usk = typeof p.uniqueStringKey === 'string' ? p.uniqueStringKey.trim() : '';
+  const usk =
+    typeof p.uniqueStringKey === 'string' ? p.uniqueStringKey.trim() : '';
   if (usk) {
     return `usk:${usk}`;
   }
@@ -414,7 +432,11 @@ export const deduplicateLooseUploadRows = (
   const map = new Map<string, Record<string, unknown>>();
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const k = getUploadProfileDedupMapKeyOrRowFallback(row, dataProcessingUtils, i);
+    const k = getUploadProfileDedupMapKeyOrRowFallback(
+      row,
+      dataProcessingUtils,
+      i,
+    );
     map.set(k, row);
   }
   return Array.from(map.values());
@@ -426,7 +448,13 @@ export const findExistingCandidateForUpload = (
   dataProcessingUtils: DataProcessingUtils,
 ): unknown | undefined => {
   const p = profile as Record<string, unknown>;
-  const { resdexNorm, hiringNorm, linkedinNorm } = extractUploadUrlBucket(profile);
+  const crmPersonId = readCrmPersonId(profile);
+  if (crmPersonId) {
+    // The row names its Person, so nothing else on it may pick another one
+    return lookup.byPersonId.get(crmPersonId);
+  }
+  const { resdexNorm, hiringNorm, linkedinNorm } =
+    extractUploadUrlBucket(profile);
   if (resdexNorm) {
     const c = lookup.byResdexNaukriUrl.get(resdexNorm);
     if (c) {
@@ -454,8 +482,13 @@ export const findExistingCandidateForUpload = (
 
   const phoneRaw = extractPhoneRawForUploadDedup(profile);
   const phoneData = dataProcessingUtils.parsePhoneNumbers(phoneRaw);
-  if (phoneData.primaryPhoneNumber && phoneData.primaryPhoneNumber.trim() !== '') {
-    const cleaned = dataProcessingUtils.cleanPhoneNumber(phoneData.primaryPhoneNumber);
+  if (
+    phoneData.primaryPhoneNumber &&
+    phoneData.primaryPhoneNumber.trim() !== ''
+  ) {
+    const cleaned = dataProcessingUtils.cleanPhoneNumber(
+      phoneData.primaryPhoneNumber,
+    );
     if (cleaned) {
       const byPh = lookup.byPhone.get(cleaned);
       if (byPh) {
@@ -474,7 +507,8 @@ export const findExistingCandidateForUpload = (
     }
   }
 
-  const usk = typeof p.uniqueStringKey === 'string' ? p.uniqueStringKey.trim() : '';
+  const usk =
+    typeof p.uniqueStringKey === 'string' ? p.uniqueStringKey.trim() : '';
   if (usk) {
     return lookup.byUniqueStringKey.get(usk);
   }

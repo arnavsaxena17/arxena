@@ -8,7 +8,7 @@ export class CleanPhoneNumbers {
       if (!phoneNumber) return '';
       if (phoneNumber.includes(',')) phoneNumber = phoneNumber.split(', ')[0];
       phoneNumber = phoneNumber.trim();
-      
+
       // Pre-validate 91 prefix for India ISD code
       if (phoneNumber.startsWith('91') && !phoneNumber.startsWith('+91')) {
         // For numbers starting with 91, ensure they are exactly 12 digits
@@ -18,7 +18,7 @@ export class CleanPhoneNumbers {
           phoneNumber = phoneNumber.substring(2);
         }
       }
-      
+
       const parsedNumber = this.phoneUtil.parse(phoneNumber, defaultRegion);
       let cleanPhoneNumber = `${parsedNumber.getCountryCode()}${parsedNumber.getNationalNumber()}`;
 
@@ -30,7 +30,9 @@ export class CleanPhoneNumbers {
     } catch (e) {
       console.info(`Cleaning phone numbers Exception for ::::${phoneNumber}`);
 
-      return phoneNumber;
+      // Text that is not a phone ("View phone number") must not travel on as
+      // one: the CRM refuses it and the whole Person with it
+      return '';
     }
   }
 
@@ -125,7 +127,9 @@ export class CleanPhoneNumbers {
    */
   getRegionCode(parsedNumber: any): string | null {
     try {
-      return parsedNumber ? this.phoneUtil.getRegionCodeForNumber(parsedNumber) : null;
+      return parsedNumber
+        ? this.phoneUtil.getRegionCodeForNumber(parsedNumber)
+        : null;
     } catch (e) {
       return null;
     }

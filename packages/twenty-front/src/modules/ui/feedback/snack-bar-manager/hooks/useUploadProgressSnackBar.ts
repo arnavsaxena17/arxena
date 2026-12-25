@@ -27,8 +27,17 @@ export const useUploadProgressSnackBar = () => {
       return;
     }
 
-    const { step, message, progress_percentage: progressPercentage } =
-      uploadProgress;
+    const {
+      step,
+      message,
+      progress_percentage: progressPercentage,
+    } = uploadProgress;
+
+    // Rows that were not saved are reported per batch, so repeats matter
+    if (step === 'partial_failure') {
+      enqueueErrorSnackBar({ message });
+      return;
+    }
 
     if (step === lastStepRef.current && step !== 'completed') {
       return;
@@ -61,5 +70,10 @@ export const useUploadProgressSnackBar = () => {
       message: `${message}${progressSuffix}`,
       options: { dedupeKey: `${UPLOAD_PROGRESS_DEDUPE_KEY}-${step}` },
     });
-  }, [enqueueErrorSnackBar, enqueueInfoSnackBar, enqueueSuccessSnackBar, uploadProgress]);
+  }, [
+    enqueueErrorSnackBar,
+    enqueueInfoSnackBar,
+    enqueueSuccessSnackBar,
+    uploadProgress,
+  ]);
 };

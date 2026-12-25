@@ -1,9 +1,13 @@
+import { carryCrmPersonIdOntoDraft } from 'src/engine/core-modules/candidate-sourcing/utils/crm-person-id.util';
 import { Injectable } from '@nestjs/common';
 import { PersonCandidateDraft } from 'twenty-shared';
 
 import { CandidateAvatarStorageService } from 'src/engine/core-modules/candidate-avatar/services/candidate-avatar-storage.service';
 import { ApnaDatabaseTransformerService } from './data-sources/apna-database-transformer.service';
-import { BaseDataSourceTransformerService, TransformationContext } from './data-sources/base-data-source-transformer.service';
+import {
+  BaseDataSourceTransformerService,
+  TransformationContext,
+} from './data-sources/base-data-source-transformer.service';
 import { HiringNaukriTransformerService } from './data-sources/hiring-naukri-transformer.service';
 import { LinkedinPremiumJobsTransformerService } from './data-sources/linkedin-premium-jobs-transformer.service';
 import { LinkedinPremiumTransformerService } from './data-sources/linkedin-premium-transformer.service';
@@ -71,7 +75,10 @@ const carryFitmentOntoDraft = (
 
 @Injectable()
 export class DataSourceTransformerFactoryService {
-  private transformers = new Map<DataSourceType, BaseDataSourceTransformerService>();
+  private transformers = new Map<
+    DataSourceType,
+    BaseDataSourceTransformerService
+  >();
 
   constructor(
     private readonly resdexNaukriTransformer: ResdexNaukriTransformerService,
@@ -96,24 +103,63 @@ export class DataSourceTransformerFactoryService {
 
   private initializeTransformers(): void {
     // Primary transformers
-    this.transformers.set(DataSourceType.RESDEX_NAUKRI, this.resdexNaukriTransformer);
-    this.transformers.set(DataSourceType.HIRING_NAUKRI, this.hiringNaukriTransformer);
-    this.transformers.set(DataSourceType.LINKEDIN_PREMIUM, this.linkedinPremiumTransformer);
-    this.transformers.set(DataSourceType.SPREADSHEET_IMPORT, this.spreadsheetImportTwentyTransformer);
+    this.transformers.set(
+      DataSourceType.RESDEX_NAUKRI,
+      this.resdexNaukriTransformer,
+    );
+    this.transformers.set(
+      DataSourceType.HIRING_NAUKRI,
+      this.hiringNaukriTransformer,
+    );
+    this.transformers.set(
+      DataSourceType.LINKEDIN_PREMIUM,
+      this.linkedinPremiumTransformer,
+    );
+    this.transformers.set(
+      DataSourceType.SPREADSHEET_IMPORT,
+      this.spreadsheetImportTwentyTransformer,
+    );
     this.transformers.set(DataSourceType.RMS_NAUKRI, this.rmsNaukriTransformer);
-    this.transformers.set(DataSourceType.APNA_DATABASE, this.apnaDatabaseTransformer);
-    this.transformers.set(DataSourceType.PROFILE_DATA_NAUKRI, this.naukriProfileDataTransformer);
-    this.transformers.set(DataSourceType.DATA_UPLOAD, this.uploadedProfilesTransformer);
-    this.transformers.set(DataSourceType.LINKEDIN_RECRUITER_JOBS, this.linkedinRecruiterJobsTransformer);
-    this.transformers.set(DataSourceType.LINKEDIN_PREMIUM_JOBS, this.linkedinPremiumJobsTransformer);
-    this.transformers.set(DataSourceType.LINKEDIN_SALES_NAVIGATOR, this.linkedinSalesNavigatorTransformer);
-    this.transformers.set(DataSourceType.LINKEDIN_SEARCH, this.linkedinSearchTransformer);
-    this.transformers.set(DataSourceType.LINKEDIN_XRAY, this.linkedinXrayTransformer);
+    this.transformers.set(
+      DataSourceType.APNA_DATABASE,
+      this.apnaDatabaseTransformer,
+    );
+    this.transformers.set(
+      DataSourceType.PROFILE_DATA_NAUKRI,
+      this.naukriProfileDataTransformer,
+    );
+    this.transformers.set(
+      DataSourceType.DATA_UPLOAD,
+      this.uploadedProfilesTransformer,
+    );
+    this.transformers.set(
+      DataSourceType.LINKEDIN_RECRUITER_JOBS,
+      this.linkedinRecruiterJobsTransformer,
+    );
+    this.transformers.set(
+      DataSourceType.LINKEDIN_PREMIUM_JOBS,
+      this.linkedinPremiumJobsTransformer,
+    );
+    this.transformers.set(
+      DataSourceType.LINKEDIN_SALES_NAVIGATOR,
+      this.linkedinSalesNavigatorTransformer,
+    );
+    this.transformers.set(
+      DataSourceType.LINKEDIN_SEARCH,
+      this.linkedinSearchTransformer,
+    );
+    this.transformers.set(
+      DataSourceType.LINKEDIN_XRAY,
+      this.linkedinXrayTransformer,
+    );
     this.transformers.set(DataSourceType.PARSED_CV, this.parsedCVTransformer);
     this.transformers.set(DataSourceType.PEOPLE_TAB, this.peopleTabTransformer);
-    
+
     // Use existing transformers for related data sources
-    this.transformers.set(DataSourceType.LINKEDIN_RECRUITER_LITE, this.linkedinRecruiterJobsTransformer);
+    this.transformers.set(
+      DataSourceType.LINKEDIN_RECRUITER_LITE,
+      this.linkedinRecruiterJobsTransformer,
+    );
   }
 
   /**
@@ -121,7 +167,9 @@ export class DataSourceTransformerFactoryService {
    */
   getTransformer(dataSource: string): BaseDataSourceTransformerService | null {
     const dataSourceType = this.mapStringToDataSourceType(dataSource);
-    return dataSourceType ? this.transformers.get(dataSourceType) || null : null;
+    return dataSourceType
+      ? this.transformers.get(dataSourceType) || null
+      : null;
   }
 
   /**
@@ -130,10 +178,10 @@ export class DataSourceTransformerFactoryService {
   async transformCandidateData(
     candidateData: any,
     dataSource: string,
-    context: Omit<TransformationContext, 'dataSource'>
+    context: Omit<TransformationContext, 'dataSource'>,
   ): Promise<PersonCandidateDraft | null> {
     const transformer = this.getTransformer(dataSource);
-    
+
     if (!transformer) {
       console.warn(`No transformer found for data source: ${dataSource}`);
       return null;
@@ -144,7 +192,7 @@ export class DataSourceTransformerFactoryService {
         ...context,
         dataSource,
       };
-      console.log("Candidate data before transformation:", candidateData);
+      console.log('Candidate data before transformation:', candidateData);
       const transformed = transformer.transformToUserProfile(
         candidateData,
         transformationContext,
@@ -154,7 +202,10 @@ export class DataSourceTransformerFactoryService {
         transformed,
       );
     } catch (error) {
-      console.error(`Error transforming candidate data for source ${dataSource}:`, error);
+      console.error(
+        `Error transforming candidate data for source ${dataSource}:`,
+        error,
+      );
       return null;
     }
   }
@@ -165,10 +216,10 @@ export class DataSourceTransformerFactoryService {
   async transformCandidatesBatch(
     candidatesData: any[],
     dataSource: string,
-    context: Omit<TransformationContext, 'dataSource'>
+    context: Omit<TransformationContext, 'dataSource'>,
   ): Promise<PersonCandidateDraft[]> {
     const transformer = this.getTransformer(dataSource);
-    
+
     if (!transformer) {
       console.warn(`No transformer found for data source: ${dataSource}`);
       return [];
@@ -190,12 +241,18 @@ export class DataSourceTransformerFactoryService {
         if (transformed) {
           transformedCandidates.push(
             await this.candidateAvatarStorageService.ingestUserProfileImages(
-              carryFitmentOntoDraft(transformed, candidateData),
+              carryCrmPersonIdOntoDraft(
+                carryFitmentOntoDraft(transformed, candidateData),
+                candidateData,
+              ),
             ),
           );
         }
       } catch (error) {
-        console.error(`Error transforming candidate data batch for source ${dataSource}:`, error);
+        console.error(
+          `Error transforming candidate data batch for source ${dataSource}:`,
+          error,
+        );
         // Continue with other candidates even if one fails
       }
     }
@@ -207,7 +264,7 @@ export class DataSourceTransformerFactoryService {
    * Get all supported data sources
    */
   getSupportedDataSources(): string[] {
-    return Array.from(this.transformers.keys()).map(key => key.toString());
+    return Array.from(this.transformers.keys()).map((key) => key.toString());
   }
 
   /**
@@ -221,25 +278,27 @@ export class DataSourceTransformerFactoryService {
    * Map string data source to enum type
    */
   private mapStringToDataSourceType(dataSource: string): DataSourceType | null {
-    const normalizedSource = dataSource.toLowerCase().replace(/[^a-z0-9]/g, '_');
-    
+    const normalizedSource = dataSource
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '_');
+
     const mappings: Record<string, DataSourceType> = {
-      'hiring_naukri': DataSourceType.HIRING_NAUKRI,
-      'rms_naukri': DataSourceType.RMS_NAUKRI,
-      'resdex_naukri': DataSourceType.RESDEX_NAUKRI,
-      'apna_database': DataSourceType.APNA_DATABASE,
-      'linkedin_premium': DataSourceType.LINKEDIN_PREMIUM,
-      'linkedin_premium_jobs': DataSourceType.LINKEDIN_PREMIUM_JOBS,
-      'linkedin_recruiter_jobs': DataSourceType.LINKEDIN_RECRUITER_JOBS,
-      'linkedin_recruiter_lite': DataSourceType.LINKEDIN_RECRUITER_LITE,
-      'profile_data_naukri': DataSourceType.PROFILE_DATA_NAUKRI,
-      'spreadsheet_import': DataSourceType.SPREADSHEET_IMPORT,
-      'data_upload': DataSourceType.DATA_UPLOAD,
-      'linkedin_sales_navigator': DataSourceType.LINKEDIN_SALES_NAVIGATOR,
-      'linkedin_search': DataSourceType.LINKEDIN_SEARCH,
-      'linkedin_xray': DataSourceType.LINKEDIN_XRAY,
-      'parsed_cv': DataSourceType.PARSED_CV,
-      'people_tab': DataSourceType.PEOPLE_TAB,
+      hiring_naukri: DataSourceType.HIRING_NAUKRI,
+      rms_naukri: DataSourceType.RMS_NAUKRI,
+      resdex_naukri: DataSourceType.RESDEX_NAUKRI,
+      apna_database: DataSourceType.APNA_DATABASE,
+      linkedin_premium: DataSourceType.LINKEDIN_PREMIUM,
+      linkedin_premium_jobs: DataSourceType.LINKEDIN_PREMIUM_JOBS,
+      linkedin_recruiter_jobs: DataSourceType.LINKEDIN_RECRUITER_JOBS,
+      linkedin_recruiter_lite: DataSourceType.LINKEDIN_RECRUITER_LITE,
+      profile_data_naukri: DataSourceType.PROFILE_DATA_NAUKRI,
+      spreadsheet_import: DataSourceType.SPREADSHEET_IMPORT,
+      data_upload: DataSourceType.DATA_UPLOAD,
+      linkedin_sales_navigator: DataSourceType.LINKEDIN_SALES_NAVIGATOR,
+      linkedin_search: DataSourceType.LINKEDIN_SEARCH,
+      linkedin_xray: DataSourceType.LINKEDIN_XRAY,
+      parsed_cv: DataSourceType.PARSED_CV,
+      people_tab: DataSourceType.PEOPLE_TAB,
     };
 
     return mappings[normalizedSource] || null;
@@ -248,14 +307,19 @@ export class DataSourceTransformerFactoryService {
   /**
    * Get transformer by data source type enum
    */
-  getTransformerByType(dataSourceType: DataSourceType): BaseDataSourceTransformerService | null {
+  getTransformerByType(
+    dataSourceType: DataSourceType,
+  ): BaseDataSourceTransformerService | null {
     return this.transformers.get(dataSourceType) || null;
   }
 
   /**
    * Register a new transformer for a data source
    */
-  registerTransformer(dataSourceType: DataSourceType, transformer: BaseDataSourceTransformerService): void {
+  registerTransformer(
+    dataSourceType: DataSourceType,
+    transformer: BaseDataSourceTransformerService,
+  ): void {
     this.transformers.set(dataSourceType, transformer);
   }
 
@@ -273,5 +337,4 @@ export class DataSourceTransformerFactoryService {
       uniqueTransformers: new Set(Array.from(this.transformers.values())).size,
     };
   }
-
 }

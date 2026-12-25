@@ -11,7 +11,6 @@ import { useSearchParams } from 'react-router-dom';
 import {
   buildDefaultOutreachConfig,
   resolveOutreachConfigExperimentConfigString,
-  resolveOutreachConfigIcpSpecString,
   resolveOutreachConfigInMailFallbackEnabled,
   resolveOutreachConfigMaxPersonasPerCompany,
   resolveOutreachConfigSendTimezone,
@@ -265,10 +264,9 @@ export const useOutreachLiveTab = () => {
   });
   const { triggerJobsRefetch } = useProjectRefetch();
 
-  const { records: defaultOutreachWorkflows } = useFindManyRecords<{
-    id: string;
-    name?: string;
-  }>({
+  const { records: defaultOutreachWorkflows } = useFindManyRecords<
+    ObjectRecord & { name?: string }
+  >({
     objectNameSingular: 'workflow',
     filter: {
       name: {

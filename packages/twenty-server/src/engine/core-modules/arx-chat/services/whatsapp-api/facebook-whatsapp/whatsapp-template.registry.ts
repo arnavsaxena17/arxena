@@ -23,7 +23,6 @@ export type WhatsappTemplateContext = {
   recruiterCompanyDescription: string;
   jobPositionName: string;
   jobLocation: string;
-  jobCode: string;
   companyName: string;
   descriptionOneliner: string;
   candidateSource: CandidateSource | '';

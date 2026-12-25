@@ -11,7 +11,6 @@ describe('CandidateSourcingController.attachFileToProject', () => {
     uploadFails = false,
     jobDetails = {
       job_name: 'Group HR Head',
-      job_code: 'GHR-1',
       location: 'Surat',
       salary: '40-50 LPA',
       company_name: 'Acme',

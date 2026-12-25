@@ -4,6 +4,10 @@ import { useStore } from 'jotai';
 import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadataItems';
 import { useObjectPermissionsForObject } from '@/object-record/hooks/useObjectPermissionsForObject';
 import { canCreateRecordsForObjectMetadataItem } from '@/object-record/utils/canCreateRecordsForObjectMetadataItem';
+import {
+  type ExistingPerson,
+  MultipleRecordPickerExistingPeople,
+} from '@/object-record/record-picker/multiple-record-picker/components/MultipleRecordPickerExistingPeople';
 import { MultipleRecordPickerItemsDisplay } from '@/object-record/record-picker/multiple-record-picker/components/MultipleRecordPickerItemsDisplay';
 import { MultipleRecordPickerOnClickOutsideEffect } from '@/object-record/record-picker/multiple-record-picker/components/MultipleRecordPickerOnClickOutsideEffect';
 import { MultipleRecordPickerSearchInput } from '@/object-record/record-picker/multiple-record-picker/components/MultipleRecordPickerSearchInput';
@@ -28,6 +32,7 @@ type MultipleRecordPickerProps = {
   onChange?: (morphItem: RecordPickerPickableMorphItem) => void;
   onSubmit?: () => void;
   onCreate?: ((searchInput?: string) => void) | (() => void);
+  onCreateFromPerson?: (person: ExistingPerson) => void;
   layoutDirection?: RecordPickerLayoutDirection;
   componentInstanceId: string;
   onClickOutside: () => void;
@@ -40,6 +45,7 @@ export const MultipleRecordPicker = ({
   onChange,
   onSubmit,
   onCreate,
+  onCreateFromPerson,
   onClickOutside,
   layoutDirection = 'search-bar-on-bottom',
   componentInstanceId,
@@ -126,13 +132,18 @@ export const MultipleRecordPicker = ({
 
   const createNewButtonSection =
     isDefined(onCreate) && canCreateRecordForCreate ? (
-      <DropdownMenuItemsContainer scrollable={false}>
-        <CreateNewButton
-          onClick={handleCreateNewButtonClick}
-          LeftIcon={IconPlus}
-          text={t`Add New`}
-        />
-      </DropdownMenuItemsContainer>
+      <>
+        {isDefined(onCreateFromPerson) && (
+          <MultipleRecordPickerExistingPeople onSelect={onCreateFromPerson} />
+        )}
+        <DropdownMenuItemsContainer scrollable={false}>
+          <CreateNewButton
+            onClick={handleCreateNewButtonClick}
+            LeftIcon={IconPlus}
+            text={t`Add New`}
+          />
+        </DropdownMenuItemsContainer>
+      </>
     ) : null;
 
   return (

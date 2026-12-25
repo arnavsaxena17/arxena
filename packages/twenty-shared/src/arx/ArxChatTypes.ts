@@ -1046,7 +1046,6 @@ export const emptyCandidateProfileObj: CandidateNode = {
       descriptionOneliner: '',
     },
     jobLocation: '',
-    jobCode: '',
     chatMessages: {
       edges: [
         {
@@ -1588,7 +1587,6 @@ export interface SendWhatsappUtilityMessageObjectType {
   companyName: string | '';
   jobPositionName: string | '';
   videoInterviewLink: string;
-  jobCode: string | '';
   jobLocation: string | '';
 }
 
@@ -1774,7 +1772,6 @@ export interface Project {
   /** What the recruiter wants weighed when judging a candidate. */
   talentConsiderations?: string | null;
   jobLocation: string;
-  jobCode: string;
   company: company;
   createdAt?: string;
   updatedAt?: string;

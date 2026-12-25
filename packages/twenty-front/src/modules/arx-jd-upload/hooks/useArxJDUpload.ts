@@ -433,14 +433,8 @@ export const useArxJDUpload = (
         }
 
         // Original code for creating a new job
-        const baseJobCode = file.name
-          .split('.')[0]
-          .replace(/ /g, '-')
-          .slice(0, 8);
-        const jobCode = `${baseJobCode}-${Date.now().toString().slice(-4)}`;
         const createdJob = await createOneRecord({
           name: file.name.split('.')[0],
-          jobCode: jobCode,
           chatFlowOrder: ['startChat'],
           isActive: true,
           recruiterId:
@@ -540,7 +534,6 @@ export const useArxJDUpload = (
           const parsedData = createDefaultParsedJD({
             name: data?.name || '',
             description: data?.description || '',
-            jobCode: data?.jobCode || '',
             jobLocation: data?.jobLocation || '',
             salaryBracket: data?.salaryBracket || '',
             isActive: true,
@@ -591,7 +584,6 @@ export const useArxJDUpload = (
           const { companyId: _, ...restOfUpdateData } = updateData;
           const updateOneRecordInput = {
             ...restOfUpdateData,
-            jobCode: jobCode,
             ...(companyId && companyId !== '' ? { companyId } : {}),
           };
 
@@ -926,17 +918,9 @@ export const useArxJDUpload = (
         setIsUploading(true);
         setError(null);
 
-        // Generate a job code from the name
-        const baseJobCode = jobName
-          .replace(/ /g, '-')
-          .slice(0, 8)
-          .toLowerCase();
-        const jobCode = `${baseJobCode}-${Date.now().toString().slice(-4)}`;
-
         // Create the job with just the name, active status, and recruiter ID
         const createdJob = await createOneRecord({
           name: jobName.trim(),
-          jobCode: jobCode,
           chatFlowOrder: ['startChat'],
           isActive: true,
           recruiterId:

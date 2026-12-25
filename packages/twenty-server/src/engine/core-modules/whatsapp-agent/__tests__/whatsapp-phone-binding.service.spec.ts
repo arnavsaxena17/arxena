@@ -4,6 +4,8 @@ import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 
+import { PersonResolverService } from 'src/modules/person-link/services/person-resolver.service';
+
 import { WhatsappCloudSenderService } from '../whatsapp-cloud-sender.service';
 import { WhatsappPhoneBindingService } from '../whatsapp-phone-binding.service';
 import {
@@ -69,6 +71,14 @@ describe('WhatsappPhoneBindingService', () => {
         {
           provide: GlobalWorkspaceOrmManager,
           useValue: globalWorkspaceOrmManager,
+        },
+        {
+          provide: PersonResolverService,
+          useValue: {
+            resolveOne: jest
+              .fn()
+              .mockResolvedValue({ outcome: 'created', personId: 'person-1' }),
+          },
         },
       ],
     }).compile();
@@ -240,8 +250,7 @@ describe('WhatsappPhoneBindingService', () => {
       .mockResolvedValueOnce(null);
     dataSource.query
       .mockResolvedValueOnce([]) // existing clientContact
-      .mockResolvedValueOnce([]) // existing person
-      .mockResolvedValueOnce([{ id: 'person-1' }]) // created person
+      .mockResolvedValueOnce([]) // contact a recruiter added earlier
       .mockResolvedValueOnce([]); // insert clientContact
 
     const result = await service.bindPhoneToUserWorkspace({
@@ -263,6 +272,41 @@ describe('WhatsappPhoneBindingService', () => {
         'user-1',
         'wm-1',
       ]),
+    );
+  });
+
+  it('should claim the contact a recruiter already added for the same person and company', async () => {
+    const clientRef = createClientWhatsappSignupRef({
+      phoneE164,
+      workspaceId,
+      companyId: '22222222-2222-4222-8222-222222222222',
+    })!;
+
+    repository.findOne
+      .mockResolvedValueOnce({
+        id: userWorkspaceId,
+        workspaceId,
+        userId: 'user-1',
+        whatsappPhoneE164: null,
+      })
+      .mockResolvedValueOnce(null);
+    dataSource.query
+      .mockResolvedValueOnce([]) // no contact for this member yet
+      .mockResolvedValueOnce([{ id: 'contact-1' }]); // added by a recruiter
+
+    await service.bindPhoneToUserWorkspace({
+      ref: clientRef.ref,
+      sig: clientRef.sig,
+      userWorkspaceId,
+    });
+
+    expect(dataSource.query).toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE'),
+      ['contact-1', 'user-1', 'wm-1', null],
+    );
+    expect(dataSource.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO'),
+      expect.anything(),
     );
   });
 });

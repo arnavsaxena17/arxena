@@ -35,7 +35,6 @@ const utilityMessage = {
   jobPositionName: 'Multi-member demo 2026-10-08T12:00',
   companyName: '',
   descriptionOneliner: '',
-  jobCode: '',
   jobLocation: '',
   videoInterviewLink: '',
   candidateSource: 'linkedin_search',

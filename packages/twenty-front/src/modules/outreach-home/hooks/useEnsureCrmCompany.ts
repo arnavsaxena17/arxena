@@ -4,6 +4,7 @@ import { isDefined } from 'twenty-shared/utils';
 import { type OutreachCompanyRow } from '@/outreach-home/types/outreach-home.types';
 import { useCreateOneRecord } from '@/object-record/hooks/useCreateOneRecord';
 import { useFindManyRecords } from '@/object-record/hooks/useFindManyRecords';
+import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { outreachContextState } from '@/outreach-home/states/outreachContextState';
@@ -61,11 +62,12 @@ export const useEnsureCrmCompany = () => {
   });
 
   // Shared CRM companies — find by name for upsert (domain link label is not filterable reliably).
-  const { records: existingCompanies } = useFindManyRecords<{
-    id: string;
-    name?: string;
-    domainName?: { primaryLinkLabel?: string; primaryLinkUrl?: string } | null;
-  }>({
+  const { records: existingCompanies } = useFindManyRecords<
+    ObjectRecord & {
+      name?: string;
+      domainName?: { primaryLinkLabel?: string; primaryLinkUrl?: string } | null;
+    }
+  >({
     objectNameSingular: 'company',
     limit: 200,
     recordGqlFields: {

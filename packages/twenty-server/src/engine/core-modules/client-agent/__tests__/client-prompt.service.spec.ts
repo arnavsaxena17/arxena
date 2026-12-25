@@ -15,7 +15,7 @@ const buildService = ({
     recruiterFirstName: 'Ravi',
     companyName: 'Acme',
   } as Record<string, unknown> | null,
-  project = { name: 'Plant Head', searchName: null, jobCode: null } as
+  project = { name: 'Plant Head', searchName: null } as
     | Record<string, unknown>
     | null,
   prompts = null as unknown,
@@ -27,7 +27,7 @@ const buildService = ({
         return contact ? [contact] : [];
       }
 
-      if (query.includes('SELECT name, "searchName", "jobCode"')) {
+      if (query.includes('SELECT name, "searchName"')) {
         return project ? [project] : [];
       }
 

@@ -662,17 +662,6 @@ const getAllFieldsData = (
       objectName: 'project',
       field: {
         description: '',
-        icon: 'IconBarcode',
-        label: 'jobCode',
-        name: 'jobCode',
-        objectMetadataId: objectsNameIdMap.project,
-        type: 'TEXT',
-      },
-    },
-    {
-      objectName: 'project',
-      field: {
-        description: '',
         icon: 'IconSearch',
         label: 'Search Name',
         name: 'searchName',

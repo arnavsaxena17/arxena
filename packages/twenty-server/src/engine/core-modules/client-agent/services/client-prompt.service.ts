@@ -162,9 +162,8 @@ export class ClientPromptService {
     const rows: Array<{
       name: string | null;
       searchName: string | null;
-      jobCode: string | null;
     }> = await this.dataSource.query(
-      `SELECT name, "searchName", "jobCode" FROM "${schema}"."_project"
+      `SELECT name, "searchName" FROM "${schema}"."_project"
        WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
       [projectId],
     );
@@ -176,7 +175,7 @@ export class ClientPromptService {
     }
 
     return {
-      label: row.searchName?.trim() || row.name?.trim() || row.jobCode || projectId,
+      label: row.searchName?.trim() || row.name?.trim() || projectId,
     };
   }
 

@@ -3,19 +3,19 @@ const MIN_PROJECT_KEY_LENGTH = 3;
 const escapeRegExp = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Whole-word, case-insensitive match on searchName or jobCode (A4.4)
+// Whole-word, case-insensitive match on searchName or name (A4.4)
 export const findProjectsMentionedInText = <
   TProject extends {
     id: string;
+    name: string | null;
     searchName: string | null;
-    jobCode: string | null;
   },
 >(
   projects: TProject[],
   text: string,
 ): TProject[] =>
   projects.filter((project) =>
-    [project.searchName, project.jobCode].some((key) => {
+    [project.searchName, project.name].some((key) => {
       const trimmed = key?.trim() ?? '';
 
       if (trimmed.length < MIN_PROJECT_KEY_LENGTH) {

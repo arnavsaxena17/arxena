@@ -75,7 +75,6 @@ describe('JDParserService', () => {
     // Mock the OpenAI response
     const mockJobDetails = {
       job_name: 'Senior Software Engineer',
-      job_code: 'SSE-001',
       location: 'San Francisco, CA',
       salary: '$120,000 - $150,000',
       company_name: 'Tech Corp',

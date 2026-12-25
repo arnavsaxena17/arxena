@@ -9,6 +9,7 @@ import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/service
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
+import { PersonResolverService } from 'src/modules/person-link/services/person-resolver.service';
 
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
 import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
@@ -42,6 +43,7 @@ export class WhatsappPhoneBindingService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
+    private readonly personResolverService: PersonResolverService,
     @Optional()
     private readonly whatsappLeadIntakeService?: WhatsappLeadIntakeService,
     @Optional()
@@ -237,29 +239,35 @@ export class WhatsappPhoneBindingService {
         return;
       }
 
-      const personRows: Array<{ id: string }> = await this.dataSource.query(
-        `SELECT id FROM "${schema}".person
-         WHERE "phonesPrimaryPhoneNumber" ILIKE $1 AND "deletedAt" IS NULL
-         ORDER BY "createdAt" ASC LIMIT 1`,
-        [`%${payload.phoneE164.replace(/\D/g, '').slice(-10)}%`],
-      );
-
-      let personId = personRows[0]?.id ?? null;
+      const { personId } = await this.personResolverService.resolveOne({
+        workspaceId,
+        identity: { phone: payload.phoneE164 },
+      });
 
       if (!personId) {
-        const createdPerson: Array<{ id: string }> =
-          await this.dataSource.query(
-            `INSERT INTO "${schema}".person
-               ("phonesPrimaryPhoneNumber", "createdBySource", "updatedBySource")
-             VALUES ($1, 'MANUAL', 'MANUAL')
-             RETURNING id`,
-            [payload.phoneE164],
-          );
-
-        personId = createdPerson[0]?.id ?? null;
+        return;
       }
 
-      if (!personId) {
+      // A recruiter may have added this contact before they signed up. Only one
+      // contact per Person and company can exist, so claim that one.
+      const claimedContacts: Array<{ id: string }> =
+        await this.dataSource.query(
+          `SELECT id FROM "${schema}"."_clientContact"
+           WHERE "personId" = $1 AND "companyId" IS NOT DISTINCT FROM $2::uuid
+             AND COALESCE("workspaceMemberId", '') = '' AND "deletedAt" IS NULL
+           ORDER BY "createdAt" ASC LIMIT 1`,
+          [personId, payload.companyId],
+        );
+
+      if (claimedContacts.length > 0) {
+        await this.dataSource.query(
+          `UPDATE "${schema}"."_clientContact"
+           SET "userId" = $2, "workspaceMemberId" = $3,
+               "projectId" = COALESCE("projectId", $4::uuid), "updatedAt" = now()
+           WHERE id = $1`,
+          [claimedContacts[0].id, userId, workspaceMemberId, payload.projectId],
+        );
+
         return;
       }
 
@@ -267,8 +275,8 @@ export class WhatsappPhoneBindingService {
         `INSERT INTO "${schema}"."_clientContact"
            ("personId", "companyId", "projectId", "userId", "workspaceMemberId",
             "canShareRequirements", "canViewShortlists", "canGiveFeedback", "canSeeEndClient",
-            "createdBySource", "updatedBySource")
-         VALUES ($1, $2, $3, $4, $5, true, true, true, false, 'MANUAL', 'MANUAL')`,
+            "createdBySource", "updatedBySource", "createdByName", "updatedByName")
+         VALUES ($1, $2, $3, $4, $5, true, true, true, false, 'MANUAL', 'MANUAL', 'System', 'System')`,
         [
           personId,
           payload.companyId,

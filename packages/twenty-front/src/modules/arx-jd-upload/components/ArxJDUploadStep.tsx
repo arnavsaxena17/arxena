@@ -118,8 +118,7 @@ export const ArxJDUploadStep = ({
 
     if (!parsedJD || !parsedJD.name || parsedJD.name.trim() === '') return null;
 
-    const jobCode = parsedJD.jobCode ? `${parsedJD.jobCode} - ` : '';
-    return `${jobCode}${parsedJD.name}.pdf`;
+    return `${parsedJD.name}.pdf`;
   };
 
   const fileName = getFileName();

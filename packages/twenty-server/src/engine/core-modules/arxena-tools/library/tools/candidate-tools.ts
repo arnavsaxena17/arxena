@@ -3,7 +3,6 @@ import { isCandidateFlagTrue } from 'twenty-shared/arx';
 import {
   graphqlQueryToFindManyPeople,
   graphqlToAddNewCandidate,
-  graphqlToAddNewPerson,
   graphqlToFetchAllCandidateData,
   graphQltoUpdateOneCandidate,
   mutationToUpdateOnePerson,
@@ -216,7 +215,7 @@ export const candidateTools: McpTool[] = [
     definition: {
       name: 'create_candidate',
       description:
-        'Create a new candidate in the Arxena Internal Database and link them to a job. Uses the post-candidates flow which creates both the person record and candidate node. Use list_active_projects first to get the correct projectId. If the person already exists in the CRM, do NOT use this (it creates a second Person): use upload_profiles_to_crm with peopleId so the existing Person gets the Candidate.',
+        'Create a new candidate in the Arxena Internal Database and link them to a job. The candidate is linked to the existing Person with the same email or phone, or to a new Person when there is none. Use list_active_projects first to get the correct projectId. When you already know the Person id, use upload_profiles_to_crm with peopleId instead.',
       inputSchema: descriptorToInputSchema(CREATE_CANDIDATE_INPUT_DESCRIPTOR),
     },
     handler: async (args, config) => {
@@ -227,42 +226,15 @@ export const candidateTools: McpTool[] = [
       const source = args.source as string | undefined;
       const remarks = args.remarks as string | undefined;
 
-      const { firstName, lastName } = parseName(fullName);
-
-      // Step 1: Create person record
-      const personInput: Record<string, unknown> = {
-        name: { firstName, lastName },
-      };
-      if (phoneNumber) {
-        personInput.phones = {
-          primaryPhoneNumber: phoneNumber,
-          primaryPhoneCountryCode: '+91',
-          additionalPhones: null,
-        };
-      }
-      if (email) {
-        personInput.emails = { primaryEmail: email, additionalEmails: null };
-      }
-
-      const personData = await executeGraphQL(
-        config.baseUrl,
-        config.apiToken,
-        graphqlToAddNewPerson,
-        { input: personInput },
-      );
-
-      const personResult = personData as { createPerson: { id: string } };
-      const peopleId = personResult?.createPerson?.id;
-
-      if (!peopleId) {
-        throw new Error('Failed to create person record');
-      }
-
-      // Step 2: Create candidate linked to person and job
+      // The server finds or creates the Person when the Candidate is created.
+      // Candidates have no email or phone field, so both travel in otherFields.
       const candidateInput: Record<string, unknown> = {
         name: fullName,
         projectId: projectId,
-        peopleId,
+        otherFields: {
+          ...(email ? { email_address: email } : {}),
+          ...(phoneNumber ? { phone_number: phoneNumber } : {}),
+        },
       };
       if (source) candidateInput.source = source;
       if (remarks) candidateInput.remarks = remarks;
@@ -275,13 +247,13 @@ export const candidateTools: McpTool[] = [
       );
 
       const candidateResult = candidateData as {
-        createCandidate: { id: string; name: string };
+        createCandidate: { id: string; name: string; peopleId: string | null };
       };
 
       return {
         success: true,
         candidate: candidateResult?.createCandidate,
-        peopleId,
+        peopleId: candidateResult?.createCandidate?.peopleId,
         message: `Successfully created candidate "${fullName}" linked to job ${projectId}`,
       };
     },

@@ -30,7 +30,6 @@ export const mergeParsedJDFromSources = ({
         id: job.id,
         name: job.name,
         description: '',
-        jobCode: '',
         jobLocation: job.jobLocation || '',
         salaryBracket: '',
         isActive: job.isActive,

@@ -25,7 +25,6 @@ export interface JobSummary {
   id: string;
   name: string;
   jobLocation?: string;
-  jobCode?: string;
   isActive?: boolean;
   company?: { id: string; name: string };
   description?: string;

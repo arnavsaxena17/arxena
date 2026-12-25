@@ -115,6 +115,7 @@ import { WorkspaceModificationsModule } from 'src/engine/core-modules/workspace-
 import { ContactEnrichmentModule } from 'src/engine/core-modules/contact-enrichment/contact-enrichment.module';
 import { GoogleCalendarModule } from 'src/engine/core-modules/calendar-events/google-calendar.module';
 import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-billing.module';
+import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
 import { WorkflowCommonModule } from 'src/modules/workflow/common/workflow-common.module';
 import { WorkflowRunModule } from 'src/modules/workflow/workflow-runner/workflow-run/workflow-run.module';
 import { OutreachCacheRealtimeModule } from 'src/engine/core-modules/outreach-command/outreach-cache-realtime.module';
@@ -155,6 +156,7 @@ import { OutreachCacheRealtimeModule } from 'src/engine/core-modules/outreach-co
     OutreachCacheRealtimeModule,
     BrightDataModule,
     JudgeModule,
+    PersonLinkModule,
     LinkedinProfileRuntimeModule,
   ],
   controllers: [OutreachCommandController, OutreachMockController],

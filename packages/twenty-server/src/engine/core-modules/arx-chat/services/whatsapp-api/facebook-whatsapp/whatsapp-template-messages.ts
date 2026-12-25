@@ -76,7 +76,6 @@ export class WhatsappTemplateMessages {
         sendTemplateMessageObj.recruiterCompanyDescription ?? '',
       jobPositionName: sendTemplateMessageObj.jobPositionName ?? '',
       jobLocation: sendTemplateMessageObj.jobLocation ?? '',
-      jobCode: sendTemplateMessageObj.jobCode ?? '',
       companyName: sendTemplateMessageObj.companyName ?? '',
       descriptionOneliner: sendTemplateMessageObj.descriptionOneliner ?? '',
       candidateSource: toCandidateSource(
@@ -148,10 +147,6 @@ export class WhatsappTemplateMessages {
                 type: 'text',
                 text: sendTemplateMessageObj.recruiterCompanyDescription,
               },
-              // {
-              //   type: 'text',
-              //   text: sendTemplateMessageObj.jobCode,
-              // },
               {
                 type: 'text',
                 text: sendTemplateMessageObj.jobPositionName,

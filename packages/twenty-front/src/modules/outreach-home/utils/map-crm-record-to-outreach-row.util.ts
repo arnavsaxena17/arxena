@@ -1,6 +1,5 @@
 import { isDefined } from 'twenty-shared/utils';
 
-import { type ObjectRecord } from '@/object-record/types/ObjectRecord';
 import {
   type OutreachCompanyRow,
   type OutreachPersonRow,
@@ -32,7 +31,9 @@ const primaryLinkUrl = (value: unknown): string => {
   return '';
 };
 
-const composePersonName = (record: ObjectRecord): string => {
+type CrmRecord = Record<string, unknown>;
+
+const composePersonName = (record: CrmRecord): string => {
   const nameValue = record.name;
 
   if (typeof nameValue === 'string') {
@@ -54,7 +55,7 @@ const composePersonName = (record: ObjectRecord): string => {
 };
 
 export const mapCrmCompanyRecordToOutreachCompanyRow = (
-  record: ObjectRecord,
+  record: CrmRecord,
 ): OutreachCompanyRow | null => {
   const id = asNonEmptyString(record.id);
 
@@ -83,7 +84,7 @@ export const mapCrmCompanyRecordToOutreachCompanyRow = (
 };
 
 export const mapCrmPersonRecordToOutreachPersonRow = (
-  record: ObjectRecord,
+  record: CrmRecord,
 ): OutreachPersonRow | null => {
   const id = asNonEmptyString(record.id);
 
@@ -124,11 +125,11 @@ export const mapCrmPersonRecordToOutreachPersonRow = (
 };
 
 export const mapCrmCompanyRecordsToOutreachCompanyRows = (
-  records: ObjectRecord[],
+  records: CrmRecord[],
 ): OutreachCompanyRow[] =>
   records.map(mapCrmCompanyRecordToOutreachCompanyRow).filter(isDefined);
 
 export const mapCrmPersonRecordsToOutreachPersonRows = (
-  records: ObjectRecord[],
+  records: CrmRecord[],
 ): OutreachPersonRow[] =>
   records.map(mapCrmPersonRecordToOutreachPersonRow).filter(isDefined);

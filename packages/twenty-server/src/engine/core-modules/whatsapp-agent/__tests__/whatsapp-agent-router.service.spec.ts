@@ -58,17 +58,64 @@ const projectRows = [
     id: 'project-a',
     name: 'Sales Head Pune',
     searchName: 'sales head pune',
-    jobCode: 'FIN-1',
   },
   {
     id: 'project-b',
     name: 'CFO Search',
     searchName: 'cfo search',
-    jobCode: 'FIN-2',
   },
 ];
 
 describe('WhatsappAgentRouterService', () => {
+  const buildServiceWithProjects = (
+    rows: { id: string; name: string; searchName: string | null }[],
+  ) =>
+    buildService({
+      decisionsService: { isConfigured: jest.fn().mockReturnValue(false) },
+      dataSource: {
+        query: jest.fn(async (sql: string, args: string[] = []) => {
+          if (sql.includes('WHERE id = $1')) {
+            return rows.filter((row) => row.id === args[0]);
+          }
+
+          return sql.includes('FROM "workspace_') ? rows : [];
+        }),
+      },
+    });
+
+  it('should route by project name when the project has no search name', async () => {
+    const { service } = buildServiceWithProjects([
+      { id: 'project-c', name: 'Plant Manager', searchName: null },
+    ]);
+
+    const route = await service.route({
+      workspaceId,
+      userWorkspace,
+      recruiterId: 'recruiter-id',
+      text: 'any update on plant manager?',
+      replyToMessageId: null,
+    });
+
+    expect(route.routedBy).toBe('name_match');
+    expect(route.project?.id).toBe('project-c');
+  });
+
+  it('should not route to the Desk project when the text contains the word desk', async () => {
+    const { service } = buildServiceWithProjects([
+      { id: 'desk-project', name: 'Desk', searchName: null },
+    ]);
+
+    const route = await service.route({
+      workspaceId,
+      userWorkspace,
+      recruiterId: 'recruiter-id',
+      text: 'any update on the help desk manager?',
+      replyToMessageId: null,
+    });
+
+    expect(route.routedBy).not.toBe('name_match');
+  });
+
   it('routes a swipe-reply to the replied message project without calling decisions', async () => {
     const { service, messageLog, decisions } = buildService({
       agentMessageLogService: {

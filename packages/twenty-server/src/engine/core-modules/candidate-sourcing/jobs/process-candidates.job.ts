@@ -128,19 +128,43 @@ export class CandidateQueueProcessor {
         `Candidate queue - API token preview: ${jobData.apiToken?.substring(0, 50)}...`,
       );
 
-      const createdCandidateIds = await this.candidateService.processChunk(
-        candidatesToProcess,
-        projectId,
-        jobName,
-        jobData.timestamp,
-        jobData.origin,
-        jobData.apiToken,
-        batchNumber,
-        totalBatches as any,
-      );
+      const { candidateIds: createdCandidateIds, failedProfiles } =
+        await this.candidateService.processChunk(
+          candidatesToProcess,
+          projectId,
+          jobName,
+          jobData.timestamp,
+          jobData.origin,
+          jobData.apiToken,
+          batchNumber,
+          totalBatches as any,
+        );
       console.log(
         `✅ Successfully processed batch ${batchNumber}/${totalBatches} with ${candidatesToProcess.length} candidates`,
       );
+
+      if (failedProfiles.length > 0) {
+        console.error(
+          `Batch ${batchNumber}/${totalBatches}: ${failedProfiles.length} profiles were not saved:`,
+          failedProfiles,
+        );
+
+        if (jobData.userId) {
+          await this.uploadProgressPubSubService
+            .publishUploadPartialFailure(
+              jobData.userId,
+              failedProfiles,
+              batchNumber,
+              totalBatches,
+            )
+            .catch((progressError) =>
+              console.warn(
+                'Failed to publish upload failures:',
+                progressError.message,
+              ),
+            );
+        }
+      }
 
       if (workflowCorrelation) {
         await this.uploadProfilesToCrmWorkflowResumeService.recordBatchSuccess({

@@ -601,20 +601,6 @@ export const ProjectDetailsForm: React.FC<FormComponentProps> = ({
           )}
         </StyledFieldGroup>
 
-        {/* <StyledFieldGroup>
-          <StyledLabel>Project Code</StyledLabel>
-          <StyledInput
-            value={parsedJD.jobCode}
-            onChange={(e) =>
-              setParsedJD({
-                ...parsedJD,
-                jobCode: e.target.value,
-              })
-            }
-            placeholder="Enter job code"
-          />
-        </StyledFieldGroup> */}
-
         <StyledFieldGroup>
           <StyledLabelContainer>
             <StyledLabel>Location</StyledLabel>

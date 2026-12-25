@@ -1,6 +1,5 @@
 export interface JobDetails {
   job_name: string;
-  job_code: string;
   location: string;
   salary: string;
   company_name: string;

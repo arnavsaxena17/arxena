@@ -4,13 +4,13 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { getCandidateConversationStatusDefinition } from 'twenty-shared/arx';
 import { DataSource, type EntityManager } from 'typeorm';
 
+import { DESK_PROJECT_NAME } from 'src/engine/metadata-modules/ai/ai-chat/constants/desk-project-name.constant';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 const MAX_OPEN_TASKS = 20;
 const MAX_BRIEF_LENGTH = 2_000;
 
 // The desk thread is not tied to a job, so ad hoc work lands in this project
-const DESK_PROJECT_NAME = 'Desk';
 const DESK_PROJECT_DESCRIPTION =
   'Desk search project — general ad-hoc searches (people and companies) that are not tied to a specific hiring project land here.';
 
@@ -18,7 +18,6 @@ type ProjectRow = {
   id: string;
   name: string | null;
   searchName: string | null;
-  jobCode: string | null;
   specificCriteria: string | null;
   talentConsiderations: string | null;
 };
@@ -78,12 +77,11 @@ export class ProjectThreadContextService {
         id: string;
         name: string | null;
         searchName: string | null;
-        jobCode: string | null;
         jobLocation: string | null;
         clientRequirements: string | null;
         clientBrief: string | null;
       }> = await this.dataSource.query(
-        `SELECT id, name, "searchName", "jobCode", "jobLocation", "clientRequirements", "clientBrief"
+        `SELECT id, name, "searchName", "jobLocation", "clientRequirements", "clientBrief"
          FROM "${schema}"."_project" WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
         [projectId],
       );
@@ -95,7 +93,7 @@ export class ProjectThreadContextService {
       }
 
       const lines = [
-        `This WhatsApp thread is about one project only: "${project.searchName ?? project.name ?? projectId}" (projectId: ${project.id}${project.jobCode ? `, jobCode: ${project.jobCode}` : ''}).`,
+        `This WhatsApp thread is about one project only: "${project.searchName ?? project.name ?? projectId}" (projectId: ${project.id}).`,
       ];
 
       if (project.jobLocation) {
@@ -223,7 +221,7 @@ export class ProjectThreadContextService {
 
     try {
       const projects: ProjectRow[] = await this.dataSource.query(
-        `SELECT id, name, "searchName", "jobCode", "specificCriteria", "talentConsiderations"
+        `SELECT id, name, "searchName", "specificCriteria", "talentConsiderations"
          FROM "${schema}"."_project" WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
         [projectId],
       );
@@ -235,7 +233,7 @@ export class ProjectThreadContextService {
       }
 
       const lines = [
-        `This WhatsApp thread is about one project only: "${project.searchName ?? project.name ?? projectId}" (projectId: ${project.id}${project.jobCode ? `, jobCode: ${project.jobCode}` : ''}).`,
+        `This WhatsApp thread is about one project only: "${project.searchName ?? project.name ?? projectId}" (projectId: ${project.id}).`,
       ];
 
       if (project.specificCriteria) {

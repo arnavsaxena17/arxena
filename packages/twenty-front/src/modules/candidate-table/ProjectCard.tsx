@@ -564,16 +564,7 @@ export const ProjectCard = ({
             </StyledActionButtons>
           </StyledTitleEditor>
         ) : (
-          <StyledCardTitle
-            className="project-name-editor"
-            title="Click to rename"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleStartRename();
-            }}
-          >
-            {name}
-          </StyledCardTitle>
+          <StyledCardTitle title={name}>{name}</StyledCardTitle>
         )}
         <div className="menu-container" onClick={(e) => e.stopPropagation()}>
           <Dropdown

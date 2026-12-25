@@ -45,6 +45,10 @@ import {
   readProjectExperimentConfig,
 } from 'src/engine/core-modules/outreach-command/utils/outreach-experiment.util';
 import { extractLinkedinProfileId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-profile-id.util';
+import {
+  CRM_PERSON_ID_KEY,
+  readCrmPersonId,
+} from 'src/engine/core-modules/candidate-sourcing/utils/crm-person-id.util';
 import { normalizeLinkedInUrl } from 'src/engine/core-modules/candidate-sourcing/utils/linkedin-url.utils';
 import {
   CandidateUploadLookup,
@@ -73,6 +77,7 @@ import { FileStorageService } from 'src/engine/core-modules/file-storage/service
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { JwtWrapperService } from 'src/engine/core-modules/jwt/services/jwt-wrapper.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
+import { PersonResolverService } from 'src/modules/person-link/services/person-resolver.service';
 import { ProcessCandidatesService } from '../jobs/process-candidates.service';
 import { CandidateWorkspaceGraphQLService } from './candidate-workspace-graphql.service';
 import { OtherFieldsService } from './other-fields.service';
@@ -116,6 +121,8 @@ type UploadPersonLinkContext = {
   linkedinToKeys: Map<string, string[]>;
 };
 
+export type FailedUploadProfile = { name: string; error: string };
+
 // import { WebSocketGateway } from 'src/modules/websocket/websocket.gateway';
 
 interface ProcessingContext {
@@ -153,6 +160,7 @@ export class CandidateService {
     @Inject(forwardRef(() => ProcessCandidatesService))
     private readonly processCandidatesService: ProcessCandidatesServiceRef,
     private readonly attachmentProcessing: AttachmentProcessingService,
+    private readonly personResolverService: PersonResolverService,
   ) {}
 
   private async getWorkspaceIdFromToken(apiToken: string): Promise<string> {
@@ -203,6 +211,9 @@ export class CandidateService {
   ): void {
     if (!node?.id) {
       return;
+    }
+    if (typeof node.peopleId === 'string' && node.peopleId !== '') {
+      lookup.byPersonId.set(node.peopleId, node);
     }
     const people =
       node.people && typeof node.people === 'object'
@@ -298,6 +309,7 @@ export class CandidateService {
     apiToken: string,
   ): Promise<CandidateUploadLookup> {
     const lookup: CandidateUploadLookup = {
+      byPersonId: new Map(),
       byUniqueStringKey: new Map(),
       byEmail: new Map(),
       byPhone: new Map(),
@@ -347,6 +359,17 @@ export class CandidateService {
         ],
       });
       ingestNodes(nodes);
+    }
+
+    const crmPersonIds = [
+      ...new Set(profiles.map(readCrmPersonId).filter(isDefined)),
+    ];
+    for (const part of this.chunkArray(crmPersonIds, 30)) {
+      ingestNodes(
+        await runCandidatesQuery({
+          and: [{ projectId: { eq: projectId } }, { peopleId: { in: part } }],
+        }),
+      );
     }
 
     const emails = new Set<string>();
@@ -671,7 +694,10 @@ export class CandidateService {
     apiToken: any,
     chunkNumber: number,
     totalChunks: any,
-  ): Promise<string[]> {
+  ): Promise<{
+    candidateIds: string[];
+    failedProfiles: FailedUploadProfile[];
+  }> {
     console.log(
       `Processing chunk ${chunkNumber}/${totalChunks} with ${candidates.length} candidates`,
     );
@@ -738,6 +764,7 @@ export class CandidateService {
       const MAX_ATTEMPTS = 2;
 
       let createdCandidateIds: string[] = [];
+      let failedProfiles: FailedUploadProfile[] = [];
       while (!success && attempt < MAX_ATTEMPTS) {
         try {
           attempt++;
@@ -750,6 +777,7 @@ export class CandidateService {
             apiToken,
           );
           createdCandidateIds = rateLimitResult.createdCandidateIds ?? [];
+          failedProfiles = rateLimitResult.failedProfiles;
           success = true;
         } catch (error) {
           console.log('error has been thrown and will do this in another shot');
@@ -765,13 +793,18 @@ export class CandidateService {
       }
       // Add delay between GraphQL requests to avoid overloading the API
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      return createdCandidateIds;
+      return { candidateIds: createdCandidateIds, failedProfiles };
     } catch (error) {
       console.error(
         `Error processing mini-chunk in chunk ${chunkNumber}:`,
         error,
       );
-      return [];
+      return {
+        candidateIds: [],
+        failedProfiles: candidates.map((candidate) =>
+          this.describeFailedProfile(candidate, error),
+        ),
+      };
     }
   }
 
@@ -788,6 +821,7 @@ export class CandidateService {
     allPersonObjects: PersonNode[];
     timestamp: string;
     createdCandidateIds: string[];
+    failedProfiles: FailedUploadProfile[];
   }> {
     console.log('Queue has begun to be processed. ');
 
@@ -811,6 +845,7 @@ export class CandidateService {
         personIdMap: new Map<string, string>(),
         candidateIdMap: new Map<string, string>(),
         patchedPersonIds: new Set<string>(),
+        failedProfiles: [] as FailedUploadProfile[],
       };
       console.log(
         'This is tracking of uniqueStringKey in process Profiles WithRateLimiting:',
@@ -832,7 +867,12 @@ export class CandidateService {
 
       const createdCandidateIds = Array.from(tracking.candidateIdMap.values());
 
-      return { ...results, timestamp, createdCandidateIds };
+      return {
+        ...results,
+        timestamp,
+        createdCandidateIds,
+        failedProfiles: tracking.failedProfiles,
+      };
     } catch (error) {
       console.error('Error in profile processing:', error);
       throw error;
@@ -958,6 +998,12 @@ export class CandidateService {
         const key = profile?.uniqueStringKey;
 
         if (!key) continue;
+
+        // This row names its Person; the Candidate step links exactly that one
+        if (readCrmPersonId(profile)) {
+          peopleToSkip++;
+          continue;
+        }
 
         // One bad profile must not abort the rest of the upload batch
         try {
@@ -1662,7 +1708,7 @@ export class CandidateService {
         try {
           console.log('This is the candidates uniqueStringKey:', key);
           // console.log("This is the candidates candidatesMap:", candidatesMap);
-          const existingCandidate = findExistingCandidateForUpload(
+          let existingCandidate = findExistingCandidateForUpload(
             candidatesLookup,
             profile,
             this.dataProcessingUtils,
@@ -1674,110 +1720,22 @@ export class CandidateService {
             `- existingCandidate: ${existingCandidate ? 'found' : 'not found'}`,
           );
 
-          // If personId is not found in tracking, try to find existing person by
-          // email, LinkedIn identity, or uniqueStringKey.
+          // Reached when the batch create refused this Person, or the row names
+          // an existing one
           if (!personId) {
-            console.log(
-              `PersonId not found for ${key}, attempting to find existing person`,
+            personId = await this.resolveUploadPerson(
+              profile,
+              workspaceId,
+              tracking,
+              apiToken,
             );
-            try {
-              const email = (profile.emailAddress || '').toLowerCase().trim();
-              const linkedinIdentities =
-                collectLinkedinIdentityKeysFromProfile(profile);
-              let existingPerson: PersonNode | null = null;
+            tracking.personIdMap.set(key, personId);
 
-              if (email) {
-                const existingByEmail =
-                  await this.personService.batchGetPersonDetailsByEmails(
-                    [email],
-                    apiToken,
-                  );
-                existingPerson = existingByEmail.get(email) || null;
-              }
-
-              if (!existingPerson && linkedinIdentities.length > 0) {
-                const existingByLinkedin =
-                  await this.personService.batchGetPersonDetailsByLinkedinIdentities(
-                    linkedinIdentities,
-                    apiToken,
-                  );
-                existingPerson =
-                  findExistingPersonByLinkedinIdentity(
-                    profile,
-                    existingByLinkedin,
-                  ) || null;
-              }
-
-              if (!existingPerson) {
-                const existingPersonsByKey =
-                  await this.personService.batchGetPersonDetailsByStringKeys(
-                    [key],
-                    apiToken,
-                  );
-                existingPerson = existingPersonsByKey.get(key) || null;
-              }
-
-              if ((existingPerson as PersonNode | null)?.id) {
-                const personIdFromExisting = (existingPerson as PersonNode).id;
-                personId = personIdFromExisting;
-                tracking.personIdMap.set(key, personIdFromExisting);
-                console.log(
-                  `Found existing person for ${key}: ${personIdFromExisting}`,
-                );
-              } else {
-                console.log(
-                  `No existing person found for ${key}, will create candidate without personId`,
-                );
-              }
-            } catch (error) {
-              console.log(
-                `Error finding existing person for ${key}:`,
-                (error as any)?.message || error,
-              );
-            }
-          }
-
-          // Spreadsheet import: ensure we always have a linked Person.
-          // These imports can legitimately arrive without an existing Person (no match by uniqueStringKey),
-          // but the UI expects Candidate.peopleId to exist to persist edits (e.g. remarks).
-          if (!personId && profile?.creationSource === 'spreadsheet_import') {
-            console.log(
-              `No personId for spreadsheet import key ${key}. Creating person before candidate.`,
-            );
-            try {
-              const personNode = mapArxCandidateToPersonNode(profile);
-              const createPersonResponse =
-                await this.personService.createPeople([personNode], apiToken);
-              const createdPersonId =
-                createPersonResponse?.data?.data?.createPeople?.[0]?.id;
-              if (createdPersonId) {
-                personId = createdPersonId;
-                tracking.personIdMap.set(key, personId);
-                console.log(`Created person for ${key}: ${personId}`);
-              } else {
-                // As a fallback (e.g. if createPeople returns errors), try to fetch again by uniqueStringKey.
-                const existingPersons =
-                  await this.personService.batchGetPersonDetailsByStringKeys(
-                    [key],
-                    apiToken,
-                  );
-                const existingPerson = existingPersons.get(key);
-                if (existingPerson?.id) {
-                  personId = existingPerson.id;
-                  tracking.personIdMap.set(key, personId);
-                  console.log(
-                    `Resolved person after creation attempt for ${key}: ${personId}`,
-                  );
-                } else {
-                  console.warn(
-                    `Failed to create/resolve person for spreadsheet import key ${key}. Candidate may be unlinked.`,
-                  );
-                }
-              }
-            } catch (error) {
-              console.warn(
-                `Error creating person for spreadsheet import key ${key}:`,
-                error?.message || error,
+            if (!existingCandidate) {
+              existingCandidate = await this.findProjectCandidateByPersonId(
+                personId,
+                jobObject.id,
+                apiToken,
               );
             }
           }
@@ -1814,7 +1772,7 @@ export class CandidateService {
             }
           }
 
-          // Create candidate if it doesn't already exist, regardless of personId status
+          // Every new candidate has a Person by now: a row without one has thrown
           if (!existingCandidate) {
             const { unmappedCandidateObject } = await generateCompleteMappings(
               profile,
@@ -1826,7 +1784,9 @@ export class CandidateService {
               whatsapp_key,
             );
             const otherFields = buildOtherFieldsFromUnmapped(
-              unmappedCandidateObject,
+              unmappedCandidateObject.filter(
+                (field) => field.key !== CRM_PERSON_ID_KEY,
+              ),
             );
             const enrollOutreach = isOutreachSourcingEnrollment(
               origin,
@@ -1861,7 +1821,7 @@ export class CandidateService {
 
             const candidateWithOtherFields = {
               ...candidateNode,
-              peopleId: personId || undefined,
+              peopleId: personId,
               otherFields,
               ...(enrollOutreach
                 ? buildOutreachQueuedCreateFields({
@@ -1882,7 +1842,7 @@ export class CandidateService {
             candidateKeys.push(key);
             results.manyCandidateObjects.push(candidateWithOtherFields);
             console.log(
-              `- Candidate personId: ${candidateWithOtherFields.peopleId || 'undefined (will need to be linked later)'}`,
+              `- Candidate personId: ${candidateWithOtherFields.peopleId}`,
             );
           } else if (existingCandidate) {
             const { candidateNode } = await processArxCandidate(
@@ -1905,19 +1865,14 @@ export class CandidateService {
             `Skipping candidate profile ${key} after error:`,
             (error as { message?: string })?.message || error,
           );
+          tracking.failedProfiles.push(
+            this.describeFailedProfile(profile, error),
+          );
         }
       }
 
       console.log('Candidates to create:', candidatesToCreate.length);
       console.log('Candidates candidateKeys:', candidateKeys);
-      console.log(
-        'Candidates with personId:',
-        candidatesToCreate.filter((c) => c.peopleId).length,
-      );
-      console.log(
-        'Candidates without personId:',
-        candidatesToCreate.filter((c) => !c.peopleId).length,
-      );
       console.log('tracking.candidateIdMap:', tracking.candidateIdMap);
 
       if (candidatesToCreate.length > 0) {
@@ -1941,6 +1896,24 @@ export class CandidateService {
         } else {
           console.log('No candidates were created in the response');
         }
+
+        // createCandidates logs and swallows its errors, so look at what is
+        // missing rather than at the response
+        for (const key of candidateKeys) {
+          const profile = batch.find(
+            ({ uniqueStringKey }) => uniqueStringKey === key,
+          );
+
+          if (profile && !tracking.candidateIdMap.has(key)) {
+            tracking.failedProfiles.push(
+              this.describeFailedProfile(
+                profile,
+                response?.data?.errors?.[0]?.message ??
+                  'The candidate could not be created',
+              ),
+            );
+          }
+        }
       } else {
         console.log(
           'No candidates to create - candidatesToCreate array is empty',
@@ -1952,6 +1925,83 @@ export class CandidateService {
       console.log('Error processing candidates batch:3', error?.response?.data);
       console.log('Error processing candidates batch:4', error.message);
     }
+  }
+
+  private async resolveUploadPerson(
+    profile: PersonCandidateDraft,
+    workspaceId: string,
+    tracking: { patchedPersonIds?: Set<string> },
+    apiToken: string,
+  ): Promise<string> {
+    const person = mapArxCandidateToPersonNode(profile);
+    const resolution = await this.personResolverService.resolveOne({
+      workspaceId,
+      identity: {
+        personId: readCrmPersonId(profile),
+        uniqueStringKey: person.uniqueStringKey,
+        name:
+          `${person.name?.firstName ?? ''} ${person.name?.lastName ?? ''}`.trim() ||
+          profile.fullName,
+        email: person.emails?.primaryEmail,
+        // Uploads keep the country code but drop its "+"
+        phone: person.phones?.primaryPhoneNumber
+          ? `+${person.phones.primaryPhoneNumber.replace(/^\+/, '')}`
+          : null,
+        linkedinUrl: person.linkedinLink?.primaryLinkUrl,
+        companyName: person.jobCompanyName,
+      },
+    });
+
+    if (resolution.outcome === 'missing') {
+      throw new Error('No name, email, phone or LinkedIn to create a Person');
+    }
+
+    if (resolution.outcome === 'created') {
+      // The resolver stores identity only; add title, location and the rest
+      await this.fillMissingPersonFields(
+        { id: resolution.personId },
+        profile,
+        tracking,
+        apiToken,
+      );
+    }
+
+    return resolution.personId;
+  }
+
+  private async findProjectCandidateByPersonId(
+    personId: string,
+    projectId: string,
+    apiToken: string,
+  ): Promise<UploadExistingCandidateNode | undefined> {
+    const response = await this.staticGraphQLService.executeGraphQL(
+      graphqlToFetchAllCandidateData,
+      {
+        filter: {
+          and: [
+            { projectId: { eq: projectId } },
+            { peopleId: { eq: personId } },
+          ],
+        },
+        limit: 1,
+      },
+      apiToken,
+    );
+
+    return response?.data?.data?.candidates?.edges?.[0]?.node;
+  }
+
+  private describeFailedProfile(
+    profile: PersonCandidateDraft,
+    error: unknown,
+  ): FailedUploadProfile {
+    return {
+      name:
+        profile.fullName ||
+        `${profile.firstName ?? ''} ${profile.lastName ?? ''}`.trim() ||
+        'Unnamed profile',
+      error: error instanceof Error ? error.message : String(error),
+    };
   }
 
   async createCandidates(

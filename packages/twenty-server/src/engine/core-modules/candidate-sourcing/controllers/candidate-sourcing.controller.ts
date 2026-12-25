@@ -589,11 +589,6 @@ export class CandidateSourcingController {
     origin: string,
   ) {
     try {
-      const jobCode = `${String.fromCharCode(65 + Math.floor(Math.random() * 10))}${String.fromCharCode(65 + Math.floor(Math.random() * 10))} ${Math.floor(
-        Math.random() * 100,
-      )
-        .toString()
-        .padStart(2, '0')}`;
       console.log('Going to get current user in updateTwentyJob');
       const currentUser = await new WorkspaceMemberArxService(
         this.staticGraphQLService,
@@ -615,7 +610,6 @@ export class CandidateSourcingController {
               pathPosition: this.getJobCandidatePathPosition(jobName),
               recruiterId: recruiterId,
               arxenaSiteId: newJobId,
-              jobCode: jobCode,
               isActive: true,
               jobLocation: 'India',
               googleSheetUrl: {
@@ -1254,7 +1248,6 @@ export class CandidateSourcingController {
           arxenaSiteId: data?.job_id,
           isActive: true,
           jobLocation: data?.jobLocation,
-          jobCode: data?.jobCode,
           recruiterId,
           companyId: data?.companyId,
         },
@@ -2101,7 +2094,6 @@ export class CandidateSourcingController {
           user_id: currentUser?.id || 'dummy_user_id',
           job_id: job.id,
           job_name: job.name,
-          jobCode: job.jobCode || '',
           job_company_name: job.name, // Using job name as company name for now
           job_company_id: job.pathPosition || 'dummy_company_id',
           sublists: [
@@ -4159,7 +4151,6 @@ export class CandidateSourcingController {
     return {
       name: jobDetails.job_name || undefined,
       description: jobDetails.company_one_line_pitch || undefined,
-      jobCode: jobDetails.job_code || undefined,
       jobLocation: jobDetails.location || undefined,
       salaryBracket: jobDetails.salary || undefined,
       position: jobDetails.job_name || undefined,

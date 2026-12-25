@@ -88,9 +88,6 @@ export class MetaWhatsappController {
           personObj?.candidates?.edges.filter(
             (edge) => edge.node.project.id === candidateJob?.id,
           )[0]?.node?.project?.companyDetails || '',
-        jobCode: personObj?.candidates?.edges.filter(
-          (edge) => edge.node.project.id === candidateJob?.id,
-        )[0]?.node?.project?.jobCode,
         jobLocation: personObj?.candidates?.edges.filter(
           (edge) => edge.node.project.id === candidateJob?.id,
         )[0]?.node?.project?.jobLocation,

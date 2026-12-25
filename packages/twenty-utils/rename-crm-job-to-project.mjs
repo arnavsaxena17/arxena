@@ -49,7 +49,6 @@ const SKIP_BASENAMES = new Set([
 const PROTECTED_TOKENS = [
   'jobTitle',
   'jobLocation',
-  'jobCode',
   'jobSpecificFields',
   'jobCompanyName',
   'search_linkedin_jobs',

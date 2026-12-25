@@ -30,7 +30,7 @@ export const OutreachSafeDashboardPath = ({
 
 const OutreachSafeDashboardPathWithQuery = ({
   children,
-}: OutreachSafeDashboardPathWithQueryProps) => {
+}: OutreachSafeDashboardPathProps) => {
   const { dashboardPath } = useOutreachCommandDashboardPath();
 
   return <>{children(dashboardPath)}</>;
