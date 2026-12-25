@@ -20,7 +20,7 @@ Funnel, cheapest step first: search → score snapshots → profile fetch (undec
 
 ## Intake
 
-Look up the project and prior user context. Infer routine choices; ask in one batch only when ambiguity materially changes scope/cost, target or coverage is missing, a cap needs approval, or an action sends/deletes data. Record the settled brief and caps in `get_sourcing_ledger` before searching. A stated count is the qualified, contactable target. Do not ask whether to start.
+Look up the project and prior user context. Infer routine choices; ask in one batch only when ambiguity materially changes scope/cost, target or coverage is missing, a cap needs approval, or an action sends/deletes data. Record the settled brief and caps in `get_sourcing_ledger` before searching. A stated count is the qualified, contactable target. Do not ask whether to start, unless a client asked: get the recruiter's yes.
 
 **A stated count is the target.** "Get me 3", "find 5" is Clear and Cheap: run it and return those 3. The count is qualified, contactable people — keep fetching, saving and scoring until that many pass the judge and have a contact channel, or a cap is hit; a raw search total above the target is the pool, not a reason to stop. Do not plan a funnel, do not propose a wave, do not ask whether to start — a number the user already gave is the answer to that question.
 

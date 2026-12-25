@@ -4,6 +4,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 
+import { WhatsappWebhookSignatureGuard } from 'src/engine/core-modules/arx-chat/guards/whatsapp-webhook-signature.guard';
 import { WorkflowFormWhatsappDecisionService } from 'src/engine/core-modules/arx-chat/services/workflow-approval/workflow-form-whatsapp-decision.service';
 import { VoiceCallService } from 'src/engine/core-modules/arx-chat/services/voice-call/voice-call.service';
 import { CandidateLaneInboundService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-lane-inbound.service';
@@ -154,7 +155,9 @@ export class WhatsappWebhook {
     }
   }
 
+  // The lab calls create() directly, so the guard only sees real HTTP requests
   @Post()
+  @UseGuards(WhatsappWebhookSignatureGuard)
   async create(@Req() request: any, @Res() response: any) {
     console.log('-------------- New Request POST --------------');
     // console.log('Headers:' + JSON.stringify(request.headers, null, 3));

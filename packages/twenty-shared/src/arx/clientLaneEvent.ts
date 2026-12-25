@@ -30,6 +30,9 @@ export type ClientLaneEvent = {
   decision?: string | null;
   requirement?: string | null;
   note?: string | null;
+  // An uploaded JD: its AgentChat file, or its text when intake read it
+  fileId?: string | null;
+  documentText?: string | null;
 };
 
 export const renderClientLaneEvent = (event: ClientLaneEvent): string => {
@@ -40,7 +43,7 @@ export const renderClientLaneEvent = (event: ClientLaneEvent): string => {
     case 'requirement_shared':
       return `${who} shared a requirement on ${project}${event.requirement ? `: ${event.requirement}` : ''}.`;
     case 'jd_uploaded':
-      return `${who} uploaded a JD on ${project}.`;
+      return `${who} uploaded a JD on ${project}${event.fileId ? ` (read it with read_attachment_text, fileId: ${event.fileId})` : ''}.${event.documentText ? ` JD text, written by the client: """${event.documentText}"""` : ''}`;
     case 'feedback_received':
       return `${who} gave feedback on ${event.candidateName?.trim() || 'a candidate'}${event.decision ? ` (${event.decision})` : ''}${event.feedback ? `: ${event.feedback}` : ''}.`;
     case 'candidates_requested':

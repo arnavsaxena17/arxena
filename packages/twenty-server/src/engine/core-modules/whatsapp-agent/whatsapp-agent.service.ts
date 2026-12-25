@@ -190,7 +190,12 @@ export class WhatsappAgentService {
     const phoneE164 = `+${fromPhone.replace(/\D/g, '')}`;
 
     try {
-      await this.handleRecruiterMessage({ message, phoneE164, fromPhone });
+      await this.handleRecruiterMessage({
+        message,
+        phoneE164,
+        fromPhone,
+        profileName: value.contacts?.[0]?.profile?.name ?? null,
+      });
     } catch (error) {
       this.debug('handler-error', { error: errorMessage(error) });
       this.logger.error(
@@ -237,10 +242,12 @@ export class WhatsappAgentService {
     message,
     phoneE164,
     fromPhone,
+    profileName,
   }: {
     message: WhatsappInboundMessage;
     phoneE164: string;
     fromPhone: string;
+    profileName: string | null;
   }): Promise<void> {
     const identity = this.whatsappLaneIdentityService
       ? await this.whatsappLaneIdentityService.resolveRecruiter({
@@ -261,6 +268,7 @@ export class WhatsappAgentService {
           message,
           phoneE164,
           fromPhone,
+          profileName,
         });
       } else {
         await this.whatsappCloudSenderService.sendText(

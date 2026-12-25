@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { TokenModule } from 'src/engine/core-modules/auth/token/token.module';
+import { CacheLockModule } from 'src/engine/core-modules/cache-lock/cache-lock.module';
 import { WorkspaceDomainsModule } from 'src/engine/core-modules/domain/workspace-domains/workspace-domains.module';
 import { FileModule } from 'src/engine/core-modules/file/file.module';
 import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
@@ -28,12 +29,14 @@ import { WhatsappAgentService } from './whatsapp-agent.service';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
 import { WhatsappPhoneBindingResolver } from './whatsapp-phone-binding.resolver';
 import { WhatsappPhoneBindingService } from './whatsapp-phone-binding.service';
+import { WhatsappLeadAgentService } from './whatsapp-lead-agent.service';
 import { WhatsappLeadIntakeService } from './whatsapp-lead-intake.service';
 import { WhatsappLaneIdentityService } from './whatsapp-lane-identity.service';
 
 @Module({
   imports: [
     AiChatModule,
+    CacheLockModule,
     WorkspaceDomainsModule,
     AiModelsModule,
     AiBillingModule,
@@ -58,6 +61,7 @@ import { WhatsappLaneIdentityService } from './whatsapp-lane-identity.service';
     WhatsappAgentRouterService,
     WhatsappAgentService,
     WhatsappPhoneBindingService,
+    WhatsappLeadAgentService,
     WhatsappLeadIntakeService,
     WhatsappLaneIdentityService,
     WhatsappPhoneBindingResolver,

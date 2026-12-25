@@ -4,6 +4,8 @@ const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
 
 const buildService = ({
   optedOut = false,
+  hasLogin = true,
+  isIntakeLead = false,
   clientContact = {
     id: 'client-1',
     personId: 'person-1',
@@ -13,11 +15,15 @@ const buildService = ({
   } as Record<string, unknown> | null,
 } = {}) => {
   const userWorkspaceRepository = {
-    findOne: jest.fn().mockResolvedValue({
-      id: 'uw-1',
-      workspaceId: WORKSPACE_ID,
-      whatsappStatus: 'ACTIVE',
-    }),
+    findOne: jest.fn().mockResolvedValue(
+      hasLogin
+        ? {
+            id: 'uw-1',
+            workspaceId: WORKSPACE_ID,
+            whatsappStatus: 'ACTIVE',
+          }
+        : null,
+    ),
     update: jest.fn().mockResolvedValue(undefined),
   };
   const workspaceRepository = {
@@ -55,6 +61,11 @@ const buildService = ({
     streamAgentChat: jest.fn().mockResolvedValue({ queued: true }),
   };
 
+  const whatsappLeadIntakeService = {
+    isIntakeLead: jest.fn().mockResolvedValue(isIntakeLead),
+    handleUnknownNumber: jest.fn().mockResolvedValue(undefined),
+  };
+
   const service = new ClientAgentService(
     agentChatStreamingService as never,
     {} as never,
@@ -69,10 +80,13 @@ const buildService = ({
     workspaceRepository as never,
     { query: jest.fn().mockResolvedValue([]) } as never,
     {} as never,
+    undefined,
+    whatsappLeadIntakeService as never,
   );
 
   return {
     service,
+    whatsappLeadIntakeService,
     agentMessageLogService,
     clientLaneGuardService,
     whatsappCloudSenderService,
@@ -153,5 +167,37 @@ describe('ClientAgentService opt-out', () => {
         clientContactId: 'client-1',
       }),
     );
+  });
+});
+
+describe('ClientAgentService without a login', () => {
+  const inbound = {
+    message: message('Budget is 40 LPA'),
+    phoneE164: '+919999999999',
+    fromPhone: '919999999999',
+  };
+
+  it('should pass the message to intake when the client came in over WhatsApp', async () => {
+    const { service, whatsappLeadIntakeService, whatsappCloudSenderService } =
+      buildService({ hasLogin: false, isIntakeLead: true });
+
+    await service.handleInbound(inbound);
+
+    expect(whatsappLeadIntakeService.handleUnknownNumber).toHaveBeenCalledWith(
+      inbound,
+    );
+    expect(whatsappCloudSenderService.sendText).not.toHaveBeenCalled();
+  });
+
+  it('should still say the number is not set up when a recruiter added the contact', async () => {
+    const { service, whatsappLeadIntakeService, whatsappCloudSenderService } =
+      buildService({ hasLogin: false });
+
+    await service.handleInbound(inbound);
+
+    expect(
+      whatsappLeadIntakeService.handleUnknownNumber,
+    ).not.toHaveBeenCalled();
+    expect(whatsappCloudSenderService.sendText).toHaveBeenCalledTimes(1);
   });
 });

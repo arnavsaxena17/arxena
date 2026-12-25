@@ -41,4 +41,6 @@ export const CHAT_SYSTEM_PROMPTS = {
   WHATSAPP: loadPromptSection('whatsapp.md'),
   // Appended only for WhatsApp client-lane turns
   WHATSAPP_CLIENT: loadPromptSection('whatsapp-client.md'),
+  // The whole prompt for WhatsApp numbers that have no login yet
+  WHATSAPP_INTAKE: loadPromptSection('whatsapp-intake.md'),
 };

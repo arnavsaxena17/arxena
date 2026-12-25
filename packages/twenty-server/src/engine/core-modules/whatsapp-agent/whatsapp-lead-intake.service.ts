@@ -1,189 +1,211 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
+import { type ModelMessage } from 'ai';
 import { IsNull, Repository } from 'typeorm';
 
-import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
+import { CacheLockService } from 'src/engine/core-modules/cache-lock/cache-lock.service';
+import { readLeadFileText } from 'src/engine/core-modules/recruiter-agent/utils/read-lead-file-text.util';
+import { WhatsappLeadAgentService } from './whatsapp-lead-agent.service';
 import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
 import { WhatsappLeadEntity } from './entities/whatsapp-lead.entity';
 import { WhatsappLeadMessageEntity } from './entities/whatsapp-lead-message.entity';
-import {
-  buildWhatsappSignupUrl,
-  createClientWhatsappSignupRef,
-  createWhatsappSignupRef,
-} from './utils/whatsapp-signup-ref.util';
 import {
   extractMedia,
   extractText,
   type WhatsappInboundMessage,
 } from './utils/whatsapp-agent-reply.util';
 
-const DECISION_TIMEOUT_MS = 3_000;
-const MIN_CONFIDENCE = 0.6;
-const CANDIDATE = 'candidate';
-const CLIENT = 'client';
+const MAX_PROFILE_NAME_LENGTH = 100;
+const MAX_TRANSCRIPT_MESSAGES = 40;
+// Long enough to download a file and create the records
+const LEAD_LOCK_OPTIONS = { ms: 200, maxRetries: 450, ttl: 90_000 };
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_TEMP_FILE_BYTES = 20 * 1024 * 1024;
-
-const isSubstantiveRoleDescription = (text: string): boolean =>
-  text.trim().length > 45 &&
-  !/^(?:i(?:'m| am)?\s+)?(?:looking to hire|hiring|hire|recruiting|want to hire)\b/i.test(
-    text.trim(),
-  );
-
-const inferClearLane = (text: string): IntakeLane | null => {
-  const normalized = text.toLowerCase();
-  const candidate =
-    /\b(looking for|seeking|want|need)\b.{0,30}\b(job|role|position|work|employment)\b/.test(
-      normalized,
-    ) || /\b(i am|i'm)\s+(a )?candidate\b/.test(normalized);
-  const client =
-    /\b(looking to hire|want to hire|need to hire|hiring|recruiting|open role|job description)\b/.test(
-      normalized,
-    ) ||
-    /\b(i am|i'm)\s+(a )?(client|employer|hiring manager)\b/.test(normalized);
-
-  return candidate === client ? null : candidate ? 'candidate' : 'client';
-};
 
 type IntakeLane = 'candidate' | 'client';
 
-// Unknown numbers run lead intake before any workspace exists, so the state
-// lives in core (whatsappLead / whatsappLeadMessage) rather than a workspace
-// schema or the cache. Once the phone is bound to a userWorkspace the lead is
-// stamped with the workspace and handed off.
+type LeadMessage = {
+  message: WhatsappInboundMessage;
+  phoneE164: string;
+  fromPhone: string;
+  // The name on the sender's WhatsApp profile
+  profileName?: string | null;
+};
+
+// The one workspace that new clients and candidates land in. Customers with
+// their own workspace are set up by hand.
+const getIntakeWorkspaceId = (): string | null => {
+  const workspaceId = process.env.WHATSAPP_INTAKE_WORKSPACE_ID?.trim() ?? '';
+
+  return UUID_PATTERN.test(workspaceId) ? workspaceId : null;
+};
+
+// Unknown numbers have no workspace while they are being asked what they want,
+// so the state lives in core (whatsappLead / whatsappLeadMessage). The intake
+// agent reads that transcript, replies, and turns the lead into records in the
+// intake workspace. Nobody has to sign up.
 @Injectable()
 export class WhatsappLeadIntakeService {
-  private readonly logger = new Logger(WhatsappLeadIntakeService.name);
-
   constructor(
     @InjectRepository(WhatsappLeadEntity)
     private readonly leadRepository: Repository<WhatsappLeadEntity>,
     @InjectRepository(WhatsappLeadMessageEntity)
     private readonly leadMessageRepository: Repository<WhatsappLeadMessageEntity>,
-    private readonly decisionsService: DecisionsService,
     private readonly mediaService: WhatsappAgentMediaService,
     private readonly sender: WhatsappCloudSenderService,
+    private readonly cacheLockService: CacheLockService,
+    private readonly whatsappLeadAgentService: WhatsappLeadAgentService,
   ) {}
 
-  async handleUnknownNumber({
+  // True for a number that intake already turned into records and that has no
+  // login of its own
+  async isIntakeLead(phoneE164: string): Promise<boolean> {
+    const lead = await this.leadRepository.findOne({ where: { phoneE164 } });
+
+    return Boolean(lead?.workspaceId) && !lead?.userWorkspaceId;
+  }
+
+  // One message at a time per number: people send a CV and a text together, and
+  // Meta redelivers webhooks, and either could create the records twice
+  async handleUnknownNumber(input: LeadMessage): Promise<void> {
+    await this.cacheLockService.withLock(
+      () => this.handleLeadMessage(input),
+      `whatsapp-lead:${input.phoneE164}`,
+      LEAD_LOCK_OPTIONS,
+    );
+  }
+
+  private async handleLeadMessage({
     message,
     phoneE164,
     fromPhone,
-  }: {
-    message: WhatsappInboundMessage;
-    phoneE164: string;
-    fromPhone: string;
-  }): Promise<void> {
+    profileName,
+  }: LeadMessage): Promise<void> {
     const lead = await this.findOrCreateLead(phoneE164);
-    const text = (extractText(message) ?? '').trim();
+
+    if (
+      message.id &&
+      (await this.leadMessageRepository.findOne({
+        where: { leadId: lead.id, externalMessageId: message.id },
+      }))
+    ) {
+      return;
+    }
+
     const media = extractMedia(message);
 
     await this.logMessage({
       leadId: lead.id,
       direction: 'in',
       body:
-        text || (media ? `[${media.kind}: ${media.filename}]` : '[message]'),
+        [
+          extractText(message),
+          media ? `[${media.kind}: ${media.filename}]` : null,
+          media?.caption,
+        ]
+          .filter(Boolean)
+          .join('\n') || '[message]',
       externalMessageId: message.id ?? null,
     });
 
-    if (lead.stage === 'ready' && lead.lane) {
-      if (media && (media.kind === 'document' || media.kind === 'image')) {
-        await this.saveTemporaryMedia(lead, media);
-      } else if (text) {
-        lead.details = [lead.details, text].filter(Boolean).join('\n');
-        await this.leadRepository.save(lead);
-      }
+    const hasNewFile =
+      media !== null && (media.kind === 'document' || media.kind === 'image');
 
-      await this.sendRegistrationLink({
+    // Saved first, so a failure below does not lose the file
+    if (hasNewFile && !(await this.saveTemporaryMedia(lead, media))) {
+      await this.sendAndLog(
         lead,
-        phoneE164,
         fromPhone,
-        lane: lead.lane as IntakeLane,
-        details: lead.details ?? undefined,
-      });
+        'I couldn’t save that file. Please try sending it again as a PDF or document.',
+      );
+
       return;
     }
 
-    if (lead.stage === 'choose_lane') {
-      const lane = await this.classifyLane(text);
+    const workspaceId = lead.workspaceId ?? this.requireIntakeWorkspaceId();
+    const file = this.getStoredFile(lead);
+    const reply = await this.whatsappLeadAgentService.runTurn({
+      lead,
+      messages: await this.buildMessages(lead.id, file),
+      workspaceId,
+      profileName:
+        profileName?.trim().slice(0, MAX_PROFILE_NAME_LENGTH) || null,
+      file,
+      onSubmitted: async ({ lane, details, isFileSaved }) => {
+        lead.stage = 'submitted';
+        lead.lane = lane;
+        lead.details = details || lead.details;
+        lead.workspaceId = workspaceId;
 
-      if (!lane) {
-        await this.sendAndLog(
-          lead,
-          fromPhone,
-          'Hi! Are you looking to hire, or are you looking for a new role?',
-        );
-        return;
-      }
-
-      await this.beginLane({ lead, lane, message, text, phoneE164, fromPhone });
-      return;
-    }
-
-    if (lead.stage === 'candidate_cv') {
-      if (!media || (media.kind !== 'document' && media.kind !== 'image')) {
-        await this.sendAndLog(
-          lead,
-          fromPhone,
-          'Please upload your CV as a PDF or document here, and I’ll send your registration link once I’ve received it.',
-        );
-        return;
-      }
-
-      const saved = await this.saveTemporaryMedia(lead, media);
-
-      if (!saved) {
-        await this.sendAndLog(
-          lead,
-          fromPhone,
-          'I couldn’t save that file. Please try uploading the CV again as a PDF or document.',
-        );
-        return;
-      }
-
-      await this.sendRegistrationLink({
-        lead,
-        phoneE164,
-        fromPhone,
-        lane: 'candidate',
-        details: lead.details ?? undefined,
-      });
-      return;
-    }
-
-    if (lead.stage === 'client_details') {
-      if (media && (media.kind === 'document' || media.kind === 'image')) {
-        const saved = await this.saveTemporaryMedia(lead, media);
-
-        if (!saved) {
-          await this.sendAndLog(
-            lead,
-            fromPhone,
-            'I couldn’t save that file. Please try uploading the job description again, or describe the role here.',
-          );
-          return;
+        // Kept when attaching failed, so the only copy is not lost
+        if (isFileSaved) {
+          lead.fileBase64 = null;
         }
-      } else if (text) {
-        lead.details = text;
-        await this.leadRepository.save(lead);
-      } else {
-        await this.sendAndLog(
-          lead,
-          fromPhone,
-          'Please upload the job description if you have one, or describe the role you’re hiring for.',
-        );
-        return;
-      }
 
-      await this.sendRegistrationLink({
-        lead,
-        phoneE164,
-        fromPhone,
-        lane: 'client',
-        details: lead.details ?? undefined,
+        await this.leadRepository.save(lead);
+      },
+    });
+
+    await this.sendAndLog(lead, fromPhone, reply);
+  }
+
+  private async buildMessages(
+    leadId: string,
+    file: { buffer: Buffer; filename: string } | null,
+  ): Promise<ModelMessage[]> {
+    const newestFirst = await this.leadMessageRepository.find({
+      where: { leadId },
+      order: { createdAt: 'DESC' },
+      take: MAX_TRANSCRIPT_MESSAGES,
+    });
+    const messages = newestFirst.reverse().map(
+      ({ direction, body }): ModelMessage => ({
+        role: direction === 'in' ? 'user' : 'assistant',
+        content: body,
+      }),
+    );
+
+    // Models expect the person to speak first
+    while (messages[0]?.role === 'assistant') {
+      messages.shift();
+    }
+
+    if (file) {
+      messages.push({
+        role: 'user',
+        content: `[Text of the waiting file ${file.filename}]\n${await readLeadFileText(file)}`,
       });
     }
+
+    return messages;
+  }
+
+  private getStoredFile(
+    lead: WhatsappLeadEntity,
+  ): { buffer: Buffer; filename: string } | null {
+    return lead.fileBase64 && lead.filename
+      ? {
+          buffer: Buffer.from(lead.fileBase64, 'base64'),
+          filename: lead.filename,
+        }
+      : null;
+  }
+
+  // The caller answers with a generic apology, and the lead keeps its stage, so
+  // the next message picks up here once the setting is fixed
+  private requireIntakeWorkspaceId(): string {
+    const workspaceId = getIntakeWorkspaceId();
+
+    if (!workspaceId) {
+      throw new Error(
+        'WHATSAPP_INTAKE_WORKSPACE_ID is not set to a workspace id: new WhatsApp clients and candidates cannot be saved',
+      );
+    }
+
+    return workspaceId;
   }
 
   // Called after the person completes signup and their WhatsApp phone is bound.
@@ -390,89 +412,6 @@ export class WhatsappLeadIntakeService {
     }
   }
 
-  private async beginLane({
-    lead,
-    lane,
-    message,
-    text,
-    phoneE164,
-    fromPhone,
-  }: {
-    lead: WhatsappLeadEntity;
-    lane: IntakeLane;
-    message: WhatsappInboundMessage;
-    text: string;
-    phoneE164: string;
-    fromPhone: string;
-  }): Promise<void> {
-    lead.stage = lane === 'candidate' ? 'candidate_cv' : 'client_details';
-    lead.lane = lane;
-
-    const media = extractMedia(message);
-
-    if (text && (lane === 'candidate' || isSubstantiveRoleDescription(text))) {
-      lead.details = text;
-    }
-    await this.leadRepository.save(lead);
-
-    if (lane === 'candidate') {
-      if (media && (media.kind === 'document' || media.kind === 'image')) {
-        if (await this.saveTemporaryMedia(lead, media)) {
-          await this.sendRegistrationLink({
-            lead,
-            phoneE164,
-            fromPhone,
-            lane,
-            details: lead.details ?? undefined,
-          });
-          return;
-        }
-      }
-
-      await this.sendAndLog(
-        lead,
-        fromPhone,
-        'Great — please upload your CV here as a PDF or document. I’ll confirm receipt and then send you the registration link.',
-      );
-      return;
-    }
-
-    if (media && (media.kind === 'document' || media.kind === 'image')) {
-      if (await this.saveTemporaryMedia(lead, media)) {
-        await this.sendRegistrationLink({
-          lead,
-          phoneE164,
-          fromPhone,
-          lane,
-          details: lead.details ?? undefined,
-        });
-        return;
-      }
-    }
-
-    if (text && isSubstantiveRoleDescription(text)) {
-      await this.sendAndLog(
-        lead,
-        fromPhone,
-        'Thanks — I’ve noted the role details. If you have a job description, you can upload it here; otherwise I’ll send the workspace registration link now.',
-      );
-      await this.sendRegistrationLink({
-        lead,
-        phoneE164,
-        fromPhone,
-        lane,
-        details: lead.details ?? undefined,
-      });
-      return;
-    }
-
-    await this.sendAndLog(
-      lead,
-      fromPhone,
-      'Please upload the job description if you have one, or describe the role you’re hiring for.',
-    );
-  }
-
   private async saveTemporaryMedia(
     lead: WhatsappLeadEntity,
     media: NonNullable<ReturnType<typeof extractMedia>>,
@@ -488,107 +427,5 @@ export class WhatsappLeadIntakeService {
     lead.mimeType = downloaded.mimeType || media.mimeType;
     await this.leadRepository.save(lead);
     return true;
-  }
-
-  private async classifyLane(text: string): Promise<IntakeLane | null> {
-    if (!text) return null;
-
-    const deterministicLane = inferClearLane(text);
-
-    if (!this.decisionsService.isConfigured()) return deterministicLane;
-
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-
-    try {
-      const result = await Promise.race([
-        this.decisionsService.evaluate({
-          state: { message: text },
-          questions: {
-            lane: {
-              type: 'choice',
-              instructions:
-                'Classify what the person wants from Arxena. A person looking for a new job or role is a candidate. A person hiring, recruiting, or describing an open role is a client.',
-              criteria: {
-                [CANDIDATE]: 'The person is looking for a new role or job.',
-                [CLIENT]: 'The person wants to hire or recruit for a role.',
-              },
-            },
-          },
-        }),
-        new Promise<never>((_, reject) => {
-          timeout = setTimeout(
-            () => reject(new Error('WhatsApp intake decision timed out')),
-            DECISION_TIMEOUT_MS,
-          );
-        }),
-      ]);
-      const answer = result.answers.lane;
-
-      if (!answer || answer.type !== 'choice') return deterministicLane;
-      const confidence = answer.probabilities[answer.choice] ?? 0;
-      if (confidence < MIN_CONFIDENCE) return deterministicLane;
-      return answer.choice === CANDIDATE
-        ? 'candidate'
-        : answer.choice === CLIENT
-          ? 'client'
-          : deterministicLane;
-    } catch (error) {
-      this.logger.warn(
-        `WhatsApp intake lane decision failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      return deterministicLane;
-    } finally {
-      if (timeout) clearTimeout(timeout);
-    }
-  }
-
-  private async sendRegistrationLink({
-    lead,
-    phoneE164,
-    fromPhone,
-    lane,
-    details,
-  }: {
-    lead: WhatsappLeadEntity;
-    phoneE164: string;
-    fromPhone: string;
-    lane: IntakeLane;
-    details?: string;
-  }): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL?.trim();
-    const signupRef =
-      lane === 'client'
-        ? createClientWhatsappSignupRef({ phoneE164 })
-        : createWhatsappSignupRef(phoneE164);
-
-    lead.stage = 'ready';
-    lead.lane = lane;
-    if (details) lead.details = details;
-    await this.leadRepository.save(lead);
-
-    if (!frontendUrl || !signupRef) {
-      await this.sendAndLog(
-        lead,
-        fromPhone,
-        'Thanks — I’ve saved your details. Arxena is invite-only right now; please ask your admin for an invite.',
-      );
-      return;
-    }
-
-    const signupUrl = buildWhatsappSignupUrl({ frontendUrl, signupRef });
-    const receipt = lead.filename
-      ? `I’ve received ${lead.filename} and saved it temporarily.`
-      : details
-        ? 'I’ve noted the role details.'
-        : 'Thanks for sharing that.';
-    const nextStep =
-      lane === 'client'
-        ? 'Create your Arxena workspace here. After you finish signup, this WhatsApp will be connected and your intake will be handed into the workspace.'
-        : 'Sign up or sign in here. After you finish signup, this WhatsApp will be connected and your CV will be handed into the workspace.';
-    await this.sendAndLog(
-      lead,
-      fromPhone,
-      `${receipt} ${nextStep}\n\n${signupUrl}`,
-    );
   }
 }

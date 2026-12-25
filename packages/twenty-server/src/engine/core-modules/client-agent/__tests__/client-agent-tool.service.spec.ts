@@ -3,11 +3,16 @@ import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/
 
 const buildService = ({
   projectRows = [] as Array<Record<string, unknown>>,
+  jdRows = [] as Array<Record<string, unknown>>,
   candidateRows = [] as Array<Record<string, unknown>>,
   access = {} as Record<string, unknown>,
 } = {}) => {
   const dataSource = {
     query: jest.fn(async (query: string) => {
+      if (query.includes('JD file:%')) {
+        return jdRows;
+      }
+
       if (query.includes('FROM') && query.includes('"_project" p')) {
         return projectRows;
       }
@@ -251,5 +256,49 @@ describe('ClientAgentToolServiceImpl scoping', () => {
     expect(recruiterApiTokenService.getToken).toHaveBeenCalledWith({
       workspaceId: WORKSPACE_ID,
     });
+  });
+
+  it('names the creator of a project the client asks for', async () => {
+    const { service, dataSource } = buildService({});
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    await tools.share_requirement.execute!(
+      { title: 'CFO', requirements: 'Listed company experience' },
+      {} as never,
+    );
+
+    // Both name columns are NOT NULL
+    expect(dataSource.query).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /"createdByName", "updatedByName"[^]*Client assistant/,
+      ),
+      expect.arrayContaining(['CFO']),
+    );
+  });
+
+  it('asks for a separate project when the project already has a JD', async () => {
+    const { service, clientNewsService } = buildService({
+      projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
+      jdRows: [{ id: 'project-1' }],
+    });
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    await expect(
+      tools.attach_jd_to_project.execute!(
+        { projectId: 'project-1', fileId: 'file-2' },
+        {} as never,
+      ),
+    ).resolves.toMatchObject({
+      success: false,
+      message: expect.stringContaining('share_requirement'),
+    });
+    expect(clientNewsService.publishEvents).not.toHaveBeenCalled();
+
+    await expect(
+      tools.attach_jd_to_project.execute!(
+        { projectId: 'project-1', fileId: 'file-2', replacesExistingJd: true },
+        {} as never,
+      ),
+    ).resolves.toMatchObject({ success: true });
   });
 });

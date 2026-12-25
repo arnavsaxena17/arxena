@@ -225,6 +225,29 @@ describe('CandidateLaneInboundService', () => {
     ).resolves.toBe('recruiter');
   });
 
+  it('checks a new sender against client contacts before routing a greeting', async () => {
+    const { service, clientLaneInboundService, decisionsService } =
+      buildService({
+        rowsByWorkspace: { 'workspace-1': [] },
+        isClient: true,
+      });
+    const input = {
+      phoneNumber: '918850185934',
+      phoneNumberId: '407894769081859',
+      workspaceId: 'workspace-1',
+      scanAllWorkspaces: false,
+      text: 'Hi',
+    };
+    await expect(service.resolveLaneForInbound(input)).resolves.toBe('client');
+    expect(clientLaneInboundService.isClientPhone).toHaveBeenCalledWith({
+      phoneNumber: input.phoneNumber,
+      phoneNumberId: input.phoneNumberId,
+      workspaceId: input.workspaceId,
+      scanAllWorkspaces: false,
+    });
+    expect(decisionsService.evaluate).not.toHaveBeenCalled();
+  });
+
   it.each([
     [{}, 'closed_candidate'],
     [{ isClient: true }, 'client'],

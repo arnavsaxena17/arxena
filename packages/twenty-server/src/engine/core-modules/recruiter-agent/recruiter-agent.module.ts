@@ -33,12 +33,14 @@ import { RecruiterAgentToolServiceImpl } from 'src/engine/core-modules/recruiter
 import { RecruiterJobStatusService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-job-status.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { ScreeningPlanService } from 'src/engine/core-modules/recruiter-agent/services/screening-plan.service';
+import { WhatsappLeadHandoffService } from 'src/engine/core-modules/recruiter-agent/services/whatsapp-lead-handoff.service';
 import { RECRUITER_AGENT_TOOL_SERVICE_TOKEN } from 'src/engine/core-modules/tool-provider/constants/recruiter-agent-tool-service.token';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WhatsappAgentModule } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.module';
 import { WorkspaceModificationsModule } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.module';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.module';
+import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
 
 // The recruiter agent: project threads over WhatsApp, agent follow-ups as
 // Tasks, and the tie-in with the candidate chat lane. @Global so
@@ -60,10 +62,12 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     WorkspaceModificationsModule,
     FileModule,
     GraphQLExecutionModule,
+    PersonLinkModule,
     TypeOrmModule.forFeature([UserWorkspaceEntity, WorkspaceEntity]),
   ],
   providers: [
     RecruiterApiTokenService,
+    WhatsappLeadHandoffService,
     AgentTaskWakeService,
     AgentTaskWakeRecoveryService,
     CandidateJobStatusService,
@@ -102,6 +106,7 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     ScreeningPlanService,
     CandidateNewsDebounceService,
     ClientNewsService,
+    WhatsappLeadHandoffService,
   ],
 })
 export class RecruiterAgentModule {}

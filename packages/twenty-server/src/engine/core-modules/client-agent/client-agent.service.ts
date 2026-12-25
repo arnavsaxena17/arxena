@@ -34,6 +34,7 @@ import type { AskQuestionItem } from 'twenty-shared/ai';
 import { ClientAgentRouterService } from './client-agent-router.service';
 import { ClientLaneGuardService } from './services/client-lane-guard.service';
 import { WhatsappLaneIdentityService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-lane-identity.service';
+import { WhatsappLeadIntakeService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-lead-intake.service';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 
@@ -91,6 +92,7 @@ export class ClientAgentService {
     private readonly dataSource: DataSource,
     private readonly fileService: FileService,
     private readonly whatsappLaneIdentityService?: WhatsappLaneIdentityService,
+    private readonly whatsappLeadIntakeService?: WhatsappLeadIntakeService,
   ) {}
 
   async handleInbound({
@@ -141,6 +143,21 @@ export class ClientAgentService {
       }));
 
     if (!userWorkspace) {
+      // A client who came in over WhatsApp has no login: their messages keep
+      // going to the request they made
+      if (
+        this.whatsappLeadIntakeService &&
+        (await this.whatsappLeadIntakeService.isIntakeLead(phoneE164))
+      ) {
+        await this.whatsappLeadIntakeService.handleUnknownNumber({
+          message,
+          phoneE164,
+          fromPhone,
+        });
+
+        return;
+      }
+
       this.logger.warn(`Client phone ${phoneE164} has no bound user workspace`);
       await this.whatsappCloudSenderService.sendText(
         fromPhone,
