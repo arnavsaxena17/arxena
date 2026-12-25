@@ -143,7 +143,7 @@ describe('OutreachMessagePersistService.mergeFetchedLinkedinMessages', () => {
       messages: [
         {
           id: '2kuKnBpZWZCaaV8MpRN_Zg',
-          text: '',
+          text: 'Happy to connect.',
           timestamp: '2026-08-25T21:18:24.338Z',
           isSender: true,
         },
@@ -162,9 +162,10 @@ describe('OutreachMessagePersistService.mergeFetchedLinkedinMessages', () => {
         messageObj: [
           {
             role: 'assistant',
-            content: '',
+            content: 'Happy to connect.',
             id: '2kuKnBpZWZCaaV8MpRN_Zg',
             timestamp: '2026-08-25T21:18:24.338Z',
+            origin: 'member',
           },
         ],
       }),
@@ -214,15 +215,16 @@ describe('OutreachMessagePersistService.readLinkedinTranscriptMessages', () => {
     findOne: jest.fn(),
     find: jest.fn(),
   };
+  const personRepository = {
+    findOne: jest.fn(),
+  };
   const messageRepository = {
     find: jest.fn(),
     save: jest.fn(),
     update: jest.fn(),
   };
   const globalWorkspaceOrmManager = {
-    getRepository: jest.fn(async (_workspaceId: string, objectName: string) =>
-      objectName === 'chatMessage' ? messageRepository : candidateRepository,
-    ),
+    getRepository: jest.fn(),
     executeInWorkspaceContext: jest.fn(
       async (callback: () => Promise<unknown>) => callback(),
     ),
@@ -236,10 +238,11 @@ describe('OutreachMessagePersistService.readLinkedinTranscriptMessages', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    candidateRepository.findOne.mockResolvedValue({
-      id: 'cand-1',
+    personRepository.findOne.mockResolvedValue({
+      id: 'person-1',
       linkedinProfileId: 'divyesh-shah-b1b97698',
     });
+    candidateRepository.find.mockResolvedValue([{ id: 'cand-1' }]);
     messageRepository.find.mockResolvedValue([
       {
         id: 'msg-row-1',
@@ -263,8 +266,13 @@ describe('OutreachMessagePersistService.readLinkedinTranscriptMessages', () => {
       },
     ]);
     globalWorkspaceOrmManager.getRepository.mockImplementation(
-      async (_workspaceId: string, objectName: string) =>
-        objectName === 'chatMessage' ? messageRepository : candidateRepository,
+      async (_workspaceId: string, objectName: string) => {
+        if (objectName === 'chatMessage') {
+          return messageRepository;
+        }
+
+        return objectName === 'person' ? personRepository : candidateRepository;
+      },
     );
     globalWorkspaceOrmManager.executeInWorkspaceContext.mockImplementation(
       async (callback: () => Promise<unknown>) => callback(),
