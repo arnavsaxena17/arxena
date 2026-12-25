@@ -27,7 +27,6 @@ import {
   UPDATE_CANDIDATE_PHONE_INPUT_DESCRIPTOR,
   UPDATE_CANDIDATE_REMARKS_INPUT_DESCRIPTOR,
   UPDATE_CANDIDATE_SALARY_INPUT_DESCRIPTOR,
-  UPDATE_CANDIDATE_STATUS_INPUT_DESCRIPTOR,
   UPLOAD_PROFILES_INPUT_DESCRIPTOR,
 } from '../utils/McpToolSchemas';
 
@@ -60,7 +59,7 @@ export const candidateTools: McpTool[] = [
 
       const filter: Record<string, unknown> = { projectId: { eq: projectId } };
       if (status) {
-        filter.status = { eq: status };
+        filter.candConversationStatus = { eq: status };
       }
 
       const data = await executeGraphQL(
@@ -76,7 +75,7 @@ export const candidateTools: McpTool[] = [
         candidates: candidates.map((c) => ({
           id: c.id,
           name: c.name,
-          status: c.status,
+          candConversationStatus: c.candConversationStatus,
           engagementStatus: isCandidateFlagTrue(c, 'engagementStatus'),
           remarks: c.remarks,
           peopleId: c.peopleId,
@@ -159,7 +158,7 @@ export const candidateTools: McpTool[] = [
             p.candidates?.edges?.map((ce) => ({
               candidateId: ce.node.id,
               candidateName: ce.node.name,
-              status: ce.node.status,
+              candConversationStatus: ce.node.candConversationStatus,
               projectId: ce.node.project?.id,
               jobName: ce.node.project?.name,
             })) ?? [],
@@ -196,7 +195,7 @@ export const candidateTools: McpTool[] = [
       return {
         id: c.id,
         name: c.name,
-        status: c.status,
+        candConversationStatus: c.candConversationStatus,
         engagementStatus: isCandidateFlagTrue(c, 'engagementStatus'),
         remarks: c.remarks,
         peopleId: c.peopleId,
@@ -225,7 +224,6 @@ export const candidateTools: McpTool[] = [
       const fullName = args.name as string;
       const phoneNumber = args.phoneNumber as string | undefined;
       const email = args.email as string | undefined;
-      const status = (args.status as string | undefined) ?? 'SCREENING';
       const source = args.source as string | undefined;
       const remarks = args.remarks as string | undefined;
 
@@ -264,7 +262,6 @@ export const candidateTools: McpTool[] = [
       const candidateInput: Record<string, unknown> = {
         name: fullName,
         projectId: projectId,
-        status,
         peopleId,
       };
       if (source) candidateInput.source = source;
@@ -278,7 +275,7 @@ export const candidateTools: McpTool[] = [
       );
 
       const candidateResult = candidateData as {
-        createCandidate: { id: string; name: string; status: string };
+        createCandidate: { id: string; name: string };
       };
 
       return {
@@ -287,31 +284,6 @@ export const candidateTools: McpTool[] = [
         peopleId,
         message: `Successfully created candidate "${fullName}" linked to job ${projectId}`,
       };
-    },
-  },
-
-  {
-    definition: {
-      name: 'update_candidate_status',
-      description:
-        'Update the recruitment pipeline status of a candidate. Valid statuses: SCREENING, INTERESTED, NOT_INTERESTED, NOT_FIT, CV_SENT, CV_RECEIVED, RECRUITER_INTERVIEW, CLIENT_INTERVIEW, NEGOTIATION.',
-      inputSchema: descriptorToInputSchema(
-        UPDATE_CANDIDATE_STATUS_INPUT_DESCRIPTOR,
-      ),
-    },
-    handler: async (args, config) => {
-      const candidateId = args.candidateId as string;
-      const status = args.status as string;
-
-      const result = await callRestAPI(
-        config.baseUrl,
-        config.apiToken,
-        'candidate-sourcing',
-        'update-candidate-status',
-        { candidate_id: candidateId, candidate_status: status },
-      );
-
-      return result;
     },
   },
 

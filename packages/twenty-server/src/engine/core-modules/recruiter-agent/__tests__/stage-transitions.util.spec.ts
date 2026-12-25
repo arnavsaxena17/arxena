@@ -7,7 +7,7 @@ import {
 describe('stage transitions', () => {
   it('should close startChat when screening completes', () => {
     expect(
-      buildStageTransitionPatch('CONVERSATION_CLOSED_TO_BE_CONTACTED'),
+      buildStageTransitionPatch('SCREENING_COMPLETE'),
     ).toEqual({ startChatCompleted: true });
   });
 
@@ -39,7 +39,7 @@ describe('stage transitions', () => {
     ).toBeDefined();
     expect(
       transitions.find(
-        (entry) => entry.when === 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+        (entry) => entry.when === 'SCREENING_COMPLETE',
       ),
     ).toBeDefined();
   });

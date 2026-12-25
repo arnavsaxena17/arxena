@@ -29,7 +29,6 @@ import {
   resolveNextCandidateConversationStatus,
 } from 'twenty-shared/arx';
 import { v4 as uuidv4 } from 'uuid';
-import { CandidateEngagementArx } from './candidate-engagement';
 import { FilterCandidates } from './filter-candidates';
 
 // Chat-message and engagement-status writes shared by UpdateChat and
@@ -227,6 +226,8 @@ export class CandidateEngagementDataUpdateService {
     console.log('Processing candidates chats to get statuses with chat true');
     console.log('Received a lngth of candidate Ids::', candidateIds?.length);
     console.log('candidate Ids::', candidateIds);
+    // CandidateEngagementArx injects this service, so a static import is a cycle
+    const { CandidateEngagementArx } = await import('./candidate-engagement');
     let allCandidates = await new CandidateEngagementArx(
       this.workspaceQueryService,
       this.staticGraphQLService,
@@ -289,7 +290,7 @@ export class CandidateEngagementDataUpdateService {
         ).fetchAllChatMessages(candidateId, apiToken);
         // Get the chat status and formatted chat in parallel
         try {
-          const [candidateStatus] = await Promise.all([
+          const [classification] = await Promise.all([
             new StageWiseClassification(
               this.workspaceQueryService,
               this.staticGraphQLService,
@@ -307,12 +308,13 @@ export class CandidateEngagementDataUpdateService {
           //   'for the candidate::',
           //   candidateId,
           //   'and the status is::',
-          //   candidateStatus,
+          //   classification,
           // );
 
           return {
             candidateId,
-            candidateStatus,
+            candidateStatus: classification?.status ?? null,
+            rejectionReason: classification?.rejectionReason ?? null,
             googleSheetId: candidate?.project?.googleSheetId,
             chatMessages,
           };
@@ -369,6 +371,11 @@ export class CandidateEngagementDataUpdateService {
         idToUpdate: result.candidateId,
         input: {
           candConversationStatus: nextStatus,
+          // Cleared when a closed conversation opens again
+          rejectionReason:
+            getCandidateConversationStatusDefinition(nextStatus)?.isTerminal
+              ? result.rejectionReason
+              : null,
           // The classifier's own write is marked, so a later pass can tell it
           // apart from a recruiter correction
           ...buildCandidateFlagsPatchUpdate(candidateRecord, {
@@ -452,7 +459,10 @@ export class CandidateEngagementDataUpdateService {
         name: whatappUpdateMessageObj?.messageType,
         lastEngagementChatControl:
           whatappUpdateMessageObj?.lastEngagementChatControl,
-        messageObj: whatappUpdateMessageObj?.messageObj,
+        // The stage prompt is rebuilt every turn, so it is never stored
+        messageObj: whatappUpdateMessageObj?.messageObj?.filter(
+          ({ role }) => role !== 'system',
+        ),
         whatsappDeliveryStatus: whatappUpdateMessageObj.whatsappDeliveryStatus,
         externalMessageId: whatappUpdateMessageObj?.externalMessageId,
         typeOfMessage: whatappUpdateMessageObj?.typeOfMessage,

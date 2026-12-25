@@ -14,7 +14,9 @@ export const RequestCredentialToolInputZodSchema = z.object({
     .string()
     .min(1)
     .max(255)
-    .describe('Short user-facing name, e.g. "Naukri recruiter login"'),
+    .describe(
+      'Short user-facing name, e.g. "Naukri recruiter login". For another account of the same service use a different name ("Naukri – Mumbai team"): the same name replaces the stored login.',
+    ),
   fields: z
     .array(z.enum(CREDENTIAL_VAULT_FIELD_NAMES))
     .min(1)

@@ -50,10 +50,7 @@ export class CredentialVaultService {
     workspaceMemberId: string;
   }): Promise<CredentialVaultEntryMetadata[]> {
     const entries = await this.entryRepository.find(workspaceId, {
-      where: [
-        { workspaceMemberId },
-        { workspaceMemberId: IsNull() },
-      ],
+      where: [{ workspaceMemberId }, { workspaceMemberId: IsNull() }],
       order: { updatedAt: 'DESC' },
     });
 
@@ -83,18 +80,34 @@ export class CredentialVaultService {
   async upsertEntry(
     input: CreateCredentialVaultEntryInput,
   ): Promise<CredentialVaultEntryEntity> {
-    const existing = await this.entryRepository.findOneBy(input.workspaceId, {
-      workspaceMemberId: input.workspaceMemberId ?? IsNull(),
-      service: input.service,
-      label: input.label,
-    });
+    const accountIdentifier =
+      input.accountIdentifier ?? deriveAccountIdentifier(input.payload);
+    const findByLabel = (label: string) =>
+      this.entryRepository.findOneBy(input.workspaceId, {
+        workspaceMemberId: input.workspaceMemberId ?? IsNull(),
+        service: input.service,
+        label,
+      });
+    let label = input.label;
+    let existing = await findByLabel(label);
+
+    // A member can hold several Naukri accounts. A different username under a
+    // label already used is another account, not a new password for the first.
+    if (
+      existing?.accountIdentifier &&
+      accountIdentifier &&
+      /naukri/i.test(input.service) &&
+      existing.accountIdentifier.toLowerCase() !==
+        accountIdentifier.toLowerCase()
+    ) {
+      label = `${input.label.slice(0, 120)} (${accountIdentifier.slice(0, 120)})`;
+      existing = await findByLabel(label);
+    }
 
     const encryptedPayload = this.encryptPayload(
       input.payload,
       input.workspaceId,
     );
-    const accountIdentifier =
-      input.accountIdentifier ?? deriveAccountIdentifier(input.payload);
 
     if (existing) {
       await this.entryRepository.update(
@@ -133,7 +146,7 @@ export class CredentialVaultService {
     const created = await this.entryRepository.save(input.workspaceId, {
       workspaceMemberId: input.workspaceMemberId,
       service: input.service,
-      label: input.label,
+      label,
       kind: input.kind,
       encryptedPayload,
       accountIdentifier,
@@ -366,10 +379,7 @@ export class CredentialVaultService {
     );
   }
 
-  private encryptPayload(
-    payload: CredentialVaultPayload,
-    workspaceId: string,
-  ) {
+  private encryptPayload(payload: CredentialVaultPayload, workspaceId: string) {
     return this.secretEncryptionService.encryptVersioned(
       JSON.stringify(payload) as PlaintextString,
       { workspaceId },

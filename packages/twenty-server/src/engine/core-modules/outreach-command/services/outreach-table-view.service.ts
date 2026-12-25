@@ -47,12 +47,12 @@ const CORE_COLUMNS: Record<OutreachTableTab, OutreachTableColumn[]> = {
     { columnId: 'company', label: 'Company', type: 'text' },
     { columnId: 'location', label: 'Location', type: 'text' },
     { columnId: 'dataSource', label: 'Source', type: 'text' },
-    { columnId: 'status', label: 'Status', type: 'text' },
     {
       columnId: 'candConversationStatus',
       label: 'Conversation status',
       type: 'text',
     },
+    { columnId: 'rejectionReason', label: 'Rejection reason', type: 'text' },
   ],
   companies: [
     { columnId: 'name', label: 'Name', type: 'text' },
@@ -114,8 +114,8 @@ export const readCellText = (row: OutreachTabRow, columnId: string): string => {
       return row.industry ?? '';
     case 'employees':
       return row.employees ?? '';
-    case 'status':
-      return row.status ?? '';
+    case 'rejectionReason':
+      return row.rejectionReason ?? '';
     case 'candConversationStatus':
       return row.candConversationStatus ?? '';
     case 'bookedSlot':

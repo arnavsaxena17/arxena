@@ -7,6 +7,7 @@ import {
     otherFieldsToFlatRow,
 } from 'twenty-shared';
 
+import { canBeResumeFileName } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -239,7 +240,9 @@ export class CandidateDataService {
     attachments: CandidateAttachmentMeta[],
   ): CandidateAttachmentMeta | null {
     const withPath = attachments.filter(
-      (attachment) => Boolean(getAttachmentDownloadUrl(attachment)),
+      (attachment) =>
+        canBeResumeFileName(attachment.name) &&
+        Boolean(getAttachmentDownloadUrl(attachment)),
     );
     if (withPath.length === 0) {
       return null;
@@ -323,7 +326,6 @@ export class CandidateDataService {
         phoneNumber:
           candidate.people?.phones?.primaryPhoneNumber || 'N/A',
         email: candidate.people?.emails?.primaryEmail || 'N/A',
-        status: candidate.status || 'N/A',
         jobTitle: jobTitleFromCandidate || 'N/A',
         chatCount: candidate.chatCount || 'N/A',
         hiringNaukriUrl:

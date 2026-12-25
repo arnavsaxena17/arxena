@@ -4,9 +4,11 @@ import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decora
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
 import { CredentialVaultService } from 'src/engine/core-modules/credential-vault/services/credential-vault.service';
+import { buildComputerSessionId } from 'src/engine/core-modules/computer/utils/build-computer-session-id.util';
+import { NaukriAccountService } from 'src/engine/core-modules/naukri-mfa/services/naukri-account.service';
 import { NaukriMfaService } from 'src/engine/core-modules/naukri-mfa/services/naukri-mfa.service';
 
-// One automatic login per member in this window: a login that lands back on
+// One automatic login per account in this window: a login that lands back on
 // the login page must not loop
 const RELOGIN_COOLDOWN_MS = 3 * 60_000;
 
@@ -25,6 +27,7 @@ export class NaukriSessionGuardService {
   constructor(
     private readonly credentialVaultService: CredentialVaultService,
     private readonly naukriMfaService: NaukriMfaService,
+    private readonly naukriAccountService: NaukriAccountService,
     @InjectCacheStorage(CacheStorageNamespace.EngineNaukriMfa)
     private readonly cache: CacheStorageService,
   ) {}
@@ -33,16 +36,36 @@ export class NaukriSessionGuardService {
     workspaceId,
     workspaceMemberId,
     threadId,
+    naukriAccountId,
   }: {
     workspaceId: string;
     workspaceMemberId?: string;
     threadId?: string;
+    // The account whose desktop was found logged out; never another one
+    naukriAccountId?: string;
   }): Promise<NaukriReloginResult> {
     if (workspaceMemberId === undefined) {
       return { outcome: 'FAILED', message: 'no workspace member for this run' };
     }
 
-    const cooldownKey = `naukri-relogin:${workspaceId}:${workspaceMemberId}`;
+    const sessionId = buildComputerSessionId({
+      workspaceId,
+      workspaceMemberId,
+      naukriAccountId,
+    });
+
+    if (sessionId !== undefined) {
+      await this.naukriAccountService.markSignedOut(sessionId);
+    }
+
+    if (naukriAccountId === undefined) {
+      return {
+        outcome: 'FAILED',
+        message: 'no Naukri login is stored in the credential vault',
+      };
+    }
+
+    const cooldownKey = `naukri-relogin:${sessionId}`;
 
     if ((await this.cache.get<string>(cooldownKey)) !== undefined) {
       return {
@@ -54,7 +77,11 @@ export class NaukriSessionGuardService {
     await this.cache.set(cooldownKey, 'tried', RELOGIN_COOLDOWN_MS);
 
     const resolved = await this.credentialVaultService
-      .resolvePayload({ workspaceId, workspaceMemberId, service: 'naukri' })
+      .resolvePayload({
+        workspaceId,
+        workspaceMemberId,
+        credentialId: naukriAccountId,
+      })
       .catch(() => null);
     const username = resolved?.payload.username;
     const password = resolved?.payload.password;
@@ -70,6 +97,7 @@ export class NaukriSessionGuardService {
       workspaceId,
       workspaceMemberId,
       threadId: threadId ?? null,
+      naukriAccountId,
       username,
       password,
     });
@@ -100,6 +128,7 @@ export class NaukriSessionGuardService {
     const opened = await this.naukriMfaService.openLoginUrlInSandbox({
       workspaceId,
       workspaceMemberId,
+      naukriAccountId,
       loginUrl: login.loginUrl,
     });
 

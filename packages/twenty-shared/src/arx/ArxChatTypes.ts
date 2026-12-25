@@ -46,39 +46,6 @@ export interface CandidateEdge {
   node: CandidateNode;
 }
 
-export type ProjectProcessStage = {
-  id: string;
-  name: string;
-  order: number;
-  actions?: string[];
-  ProjectProcessStageName?:
-    | 'APPLICATION'
-    | 'INTERVIEW'
-    | 'OFFER'
-    | 'ONBOARDING';
-  ProjectProcessStageStatus?: 'PENDING' | 'COMPLETED' | 'IN_PROGRESS';
-};
-
-export type ProjectProcess = {
-  projectId: string;
-  clientId?: string;
-  stages: ProjectProcessStage[];
-  createdAt: Date;
-  updatedAt: Date;
-};
-
-export type ProjectProcessModificationStage = Omit<ProjectProcessStage, 'id'>;
-
-export type ProjectProcessModifications = {
-  ProjectProcessModificationType: 'ADD' | 'REMOVE' | 'UPDATE';
-  ProjectProcessModificationStage?: ProjectProcessModificationStage;
-};
-
-export type ProjectProcessModificationsType = {
-  projectId: string;
-  ProjectProcessModifications: ProjectProcessModifications;
-};
-
 export interface Name {
   firstName: string | '';
   lastName: string | '';
@@ -582,7 +549,7 @@ export type CandidateTableRow = Omit<
 
   // UI state fields
   candConversationStatus: string;
-  status: string;
+  rejectionReason?: string | null;
   startChat: boolean;
   stopChat: boolean;
   startChatCompleted: boolean;
@@ -1061,7 +1028,6 @@ export const emptyCandidateProfileObj: CandidateNode = {
     startVideoInterviewChat: false,
     lastEngagementChatControl: 'startChat',
   },
-  status: '',
   createdAt: '',
   attachments: {
     edges: [],
@@ -1550,18 +1516,6 @@ export interface AiFilter {
 
 // Define the possible roles in the chat
 
-export const statusesArray = [
-  'SCREENING',
-  'INTERESTED',
-  'NOT_INTERESTED',
-  'NOT_FIT',
-  'CV_SENT',
-  'CV_RECEIVED',
-  'RECRUITER_INTERVIEW',
-  'CLIENT_INTERVIEW',
-  'NEGOTIATION',
-] as const;
-
 export type WhatsappMessageType = 'messages' | 'media';
 export interface ChatControlNode {
   chatControlType: string;
@@ -1576,7 +1530,6 @@ export const allStatusesArray: [string, ...string[]] =
   CANDIDATE_CONVERSATION_STATUS_VALUES;
 
 export type allStatuses = (typeof allStatusesArray)[number];
-export type statuses = (typeof statusesArray)[number];
 
 export type chatControlType =
   | 'startChat'
@@ -1703,7 +1656,7 @@ export interface CandidateNode {
   createdAt: string | number | Date;
   input: string;
   candConversationStatus?: string;
-  status: string;
+  rejectionReason?: string | null;
   outreachSequenceStage?: string | null;
   outreachConversationStage?: string | null;
   chatMessages: ChatMessages;

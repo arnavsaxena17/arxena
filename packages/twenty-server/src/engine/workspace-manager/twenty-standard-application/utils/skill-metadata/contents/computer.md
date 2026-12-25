@@ -21,6 +21,14 @@ Naukri accounts with MFA enabled show a QR in the launcher that the recruiter sc
 5. On `SUCCESS` the tool opens the logged-in recruiter portal in the sandbox Chrome. Work in that browser tab from then on.
 6. On `EXPIRED` or `SESSION_TIMEOUT`, call `start_naukri_mfa_login` again for a fresh code.
 
+### Several Naukri accounts
+
+Each stored Naukri login has its own desktop, so several can stay signed in. An account's id is its `credentialId`; `list_credentials` also shows `selectedForThisChat` and `signedInAt`.
+
+- Several stored and none chosen: **ask the recruiter which to use**, never pick. Each spends its own credits.
+- The chat stays on the last account you named (`credentialId` on `start_naukri_mfa_login`, `naukriAccountId` elsewhere). Using two at once: name it on every call, and pass `shareToken` to `check_naukri_mfa_login`.
+- To add one: `request_credential` with `service: "naukri"` and a distinct label. Its QR is scanned with that same account's app.
+
 Accounts that use a 6-digit OTP instead of the app QR come back as `otp_required`; the QR flow cannot complete those.
 
 ## Reading the screen
@@ -72,7 +80,7 @@ The page bridge is limited to Naukri hosts and the `naukri_url_data` key; do not
 
 ## The desktop persists
 
-The same desktop stays alive across calls and conversations for the same user, so a login or a filled form survives a context reset. Do not repeat a login on every call, and do not reopen a page you are already on — read the text first to see where you are.
+The same desktop stays alive across calls and conversations for the same user (for Naukri, for the same account), so a login or a filled form survives a context reset. Do not repeat a login on every call, and do not reopen a page you are already on — read the text first to see where you are.
 
 The same goes for searches. If the tab already shows the results of the search the user means (the URL and the result count match), work from that page: do not go back to the search form, refill it and submit it again. Rerun a search only when the user changes the query or asks for a fresh run.
 

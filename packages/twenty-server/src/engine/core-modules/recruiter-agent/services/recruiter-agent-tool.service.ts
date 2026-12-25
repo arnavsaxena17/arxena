@@ -158,6 +158,12 @@ const startCandidateStageSchema = z.object({
     .describe(
       'For startMeetingSchedulingChat: the slots to offer. Each slot is booked by at most one candidate.',
     ),
+  interviewWith: z
+    .enum(['recruiter', 'client'])
+    .optional()
+    .describe(
+      'For startMeetingSchedulingChat: who the interview is with. It is kept on the booked slot.',
+    ),
 });
 
 const stopCandidateChatsSchema = z.object({
@@ -183,7 +189,7 @@ const setCandidateConversationStatusSchema = z.object({
     .string()
     .min(1)
     .describe(
-      'Why, in a few words, e.g. "recruiter says she joined elsewhere"',
+      'Why, in detail: every reason involved, who said it and when, and any figures or facts behind it. For a closing status this is saved on the candidate as the rejection reason.',
     ),
 });
 
@@ -395,6 +401,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
                 candidateIds: input.candidateIds,
                 stage: input.stage,
                 interviewSlots: input.interviewSlots,
+                interviewWith: input.interviewWith,
               });
 
             return {
@@ -453,6 +460,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
                 projectId: input.projectId,
                 candidateIds: input.candidateIds,
                 status: input.status,
+                rejectionReason: input.reason,
               });
 
             return {
@@ -1041,7 +1049,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       record_candidate_stage: {
         description:
-          'Record process-stage data on a candidate (screening, interview, offer, joining) as a JSON object, e.g. offer terms, signed copy, joining date.',
+          'Record process-stage data on a candidate (screening, interview, offer, joining) as a JSON object, e.g. offer terms, signed copy, joining date. Once the candidate has joined, record joining with { joined: true }: the hiring plan counts joins from it.',
         inputSchema: recordCandidateStageSchema,
         execute: async (input: z.infer<typeof recordCandidateStageSchema>) => {
           try {

@@ -1,7 +1,7 @@
 import { type CandidateFlags } from 'twenty-shared/arx';
 
 // Which stage a conversation status closes, and what that means for the flags.
-// This used to be one hardcoded rule: CONVERSATION_CLOSED_TO_BE_CONTACTED set
+// This used to be one hardcoded rule: the screening-complete status set
 // startChatCompleted, and nothing else moved a stage. A candidate who said
 // "I'm interested, let's book a call" without answering CTC/notice period never
 // transitioned, because the only door was full screening.
@@ -10,24 +10,20 @@ export type StageTransition = {
   when: string;
   // The stage that is finished by this status
   completes: string;
-  // The stage the lane should move to, if any
-  next?: string;
   // Extra flags to write with the transition
   flags?: Partial<CandidateFlags>;
 };
 
 export const DEFAULT_STAGE_TRANSITIONS: StageTransition[] = [
   {
-    when: 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+    when: 'SCREENING_COMPLETE',
     completes: 'startChat',
-    next: 'startMeetingSchedulingChat',
   },
   // A candidate who asks for a call has shown enough interest to be scheduled;
   // waiting for full screening loses them
   {
     when: 'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT',
     completes: 'startChat',
-    next: 'startMeetingSchedulingChat',
   },
   {
     when: 'CANDIDATE_OPTED_OUT',

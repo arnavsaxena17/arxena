@@ -10,6 +10,8 @@ export type NaukriMfaSession = {
   workspaceId: string;
   workspaceMemberId: string | null;
   threadId: string | null;
+  // The stored login being signed in, so approval opens in its own desktop
+  naukriAccountId?: string;
   // Naukri's short-lived MFA token from the 8062 login response. It is the
   // only credential the status endpoint needs.
   naukriToken: string;

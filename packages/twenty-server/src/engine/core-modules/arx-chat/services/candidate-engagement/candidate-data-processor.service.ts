@@ -14,6 +14,7 @@ import {
 } from 'twenty-shared';
 import { z } from 'zod';
 
+import { canBeResumeFileName } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { ResumeReadParseUploadService } from 'src/engine/core-modules/candidate-sourcing/services/resume-read-parse-upload.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -960,9 +961,10 @@ export class CandidateDataProcessorService {
         return '';
       }
 
-      // Find the first attachment (assuming it's the resume)
-      const attachment = attachments[0];
-      if (!attachment.downloadUrl) {
+      const attachment = attachments.find(({ name }) =>
+        canBeResumeFileName(name),
+      );
+      if (!attachment?.downloadUrl) {
         console.log(`No valid attachment path for candidate: ${candidateName}`);
         return '';
       }

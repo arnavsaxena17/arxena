@@ -10,20 +10,20 @@ import {
   workspaceMemberDisplayName,
 } from 'twenty-shared';
 
+import { withAcquiredAccountRateLimit } from 'src/engine/core-modules/account-rate-limit/acquire-account-rate-limit.util';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
-import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
-import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
-import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { materializeCandidateEventWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
-import { withAcquiredAccountRateLimit } from 'src/engine/core-modules/account-rate-limit/acquire-account-rate-limit.util';
-import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { type UnipileChatAttachment } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile/types/unipile-chat-attachment.type';
 import {
   appendUnipileChatAttachments,
   appendUnipileVoiceMessage,
 } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile/utils/append-unipile-chat-attachments.util';
+import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
+import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
+import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { materializeCandidateEventWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
 import { isValidLinkedInProviderId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-attendee-id.util';
+import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 /**
  * Truncates LinkedIn invitation message to under 300 characters
@@ -207,7 +207,7 @@ export class LinkedinUnipileMessagingService {
       console.log('LinkedIn Unipile API request:', { url, method, headers: Object.keys(headers) });
       const response = await axios(config);
       return response.data;
-    } catch (error) {
+    } catch (error: any) {
       console.error('LinkedIn Unipile API request failed:', error.response?.data || error.message);
       throw error;
     }
@@ -745,10 +745,8 @@ export class LinkedinUnipileMessagingService {
             event: 'connection_sent',
             apiToken,
             messagingChannel: MessagingChannel.LINKEDIN_CONNECT,
-            existingFirstOutboundAt: (candidate as { firstOutboundAt?: string })
-              ?.firstOutboundAt,
             companyId:
-              candidate.project?.companyId ??
+              candidate.project?.company.companyId ??
               (candidate.project as { company?: { id?: string } } | undefined)
                 ?.company?.id,
           });

@@ -41,11 +41,6 @@ export interface ChatFlowConfig {
   orderBy: Array<Record<string, any>>;
   templateConfig: {
     defaultTemplate: string;
-    messageSetup: (isFirstMessage: boolean) => {
-      whatsappTemplate: string;
-      requiresSystemPrompt: boolean;
-      userContent: string;
-    };
   };
 }
 
@@ -54,15 +49,6 @@ export class ChatFlowConfigBuilder {
     private readonly workspaceQueryService: WorkspaceQueryService,
     private readonly staticGraphQLService: StaticGraphQLService,
   ) {}
-
-  baseTemplateConfig = {
-    defaultTemplate: 'application03_any_source_passive_chat_any',
-    messageSetup: (isFirstMessage: boolean, chatType: string) => ({
-      whatsappTemplate: 'application03_any_source_passive_chat_any',
-      requiresSystemPrompt: isFirstMessage,
-      userContent: chatType,
-    }),
-  };
 
   private baseFilters: CandidateFlagFilterSpec = { stopChat: { eq: false } };
 
@@ -670,9 +656,7 @@ export class ChatFlowConfigBuilder {
           chatFlowOrder,
         ),
       templateConfig: {
-        ...this.baseTemplateConfig,
-        messageSetup: (isFirstMessage: boolean) =>
-          this.baseTemplateConfig.messageSetup(isFirstMessage, type),
+        defaultTemplate: 'application03_any_source_passive_chat_any',
       },
       statusUpdate: this.createStatusUpdate(order, type, chatFlowOrder),
       orderBy: [{ createdAt: 'DESC' }],

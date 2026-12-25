@@ -75,9 +75,9 @@ export const ProcessedData = ({
       phone: person?.phones?.primaryPhoneNumber || '',
       email: person?.emails?.primaryEmail || '',
       remarks: flattenedCandidate?.remarks || '',
-      status: flattenedCandidate?.status || 'No Status',
       candConversationStatus:
         flattenedCandidate?.candConversationStatus || 'No Conversation',
+      rejectionReason: flattenedCandidate?.rejectionReason || '',
       // CRM SELECT; not on older CandidateNode typings until twenty-shared rebuild
       outreachSequenceStage:
         (

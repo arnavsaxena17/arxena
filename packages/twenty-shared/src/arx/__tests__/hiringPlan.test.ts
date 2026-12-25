@@ -49,35 +49,26 @@ describe('computeHiringPlanStages', () => {
 describe('countHiringFunnelActuals', () => {
   it('should count a later stage in every earlier one', () => {
     const actuals = countHiringFunnelActuals([
-      {
-        candConversationStatus: 'ONLY_ADDED_NO_CONVERSATION',
-        status: 'SOURCED',
-      },
-      {
-        candConversationStatus: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-        status: 'SOURCED',
-      },
-      { candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT', status: null },
-      {
-        candConversationStatus: 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
-        status: 'SCREENING',
-      },
-      {
-        candConversationStatus: 'INTERVIEW_SCHEDULED',
-        status: 'CLIENT_INTERVIEW',
-      },
-      { candConversationStatus: 'CANDIDATE_REFUSES_TO_RELOCATE', status: null },
+      { candConversationStatus: 'ONLY_ADDED_NO_CONVERSATION' },
+      { candConversationStatus: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED' },
+      { candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT' },
+      { candConversationStatus: 'SCREENING_COMPLETE' },
+      { candConversationStatus: 'CONVERSATION_CLOSED' },
+      { sharedAt: '2026-12-01T00:00:00.000Z', clientDecision: 'REJECTED' },
+      { clientDecision: 'INTERVIEW' },
+      { clientDecision: 'OFFER' },
+      { hasJoined: true },
     ]);
 
     expect(actuals).toEqual({
-      mapped: 6,
-      approached: 5,
-      interested: 3,
-      shortlisted: 2,
-      presented: 1,
-      final_rounds: 1,
-      offers: 0,
-      joined: null,
+      mapped: 9,
+      approached: 8,
+      interested: 6,
+      shortlisted: 5,
+      presented: 4,
+      final_rounds: 3,
+      offers: 2,
+      joined: 1,
     });
   });
 });

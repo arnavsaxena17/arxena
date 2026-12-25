@@ -591,7 +591,6 @@ const DIRECT_TABLE_FIELDS = new Set([
   'phone',
   'email',
   'remarks',
-  'status',
   'candConversationStatus',
   'checkbox',
   'startChat',

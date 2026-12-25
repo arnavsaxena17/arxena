@@ -14,6 +14,8 @@ import {
   NAUKRI_MFA_STATUS_CACHE_MS,
   NAUKRI_OTP_ERROR_CODES,
 } from 'src/engine/core-modules/naukri-mfa/constants/naukri-mfa.constants';
+import { buildComputerSessionId } from 'src/engine/core-modules/computer/utils/build-computer-session-id.util';
+import { NaukriAccountService } from 'src/engine/core-modules/naukri-mfa/services/naukri-account.service';
 import { NaukriMfaSessionService } from 'src/engine/core-modules/naukri-mfa/services/naukri-mfa-session.service';
 import {
   type NaukriDesktopLoginResult,
@@ -156,22 +158,31 @@ export class NaukriMfaService {
     private readonly twentyConfigService: TwentyConfigService,
     @InjectCacheStorage(CacheStorageNamespace.EngineNaukriMfa)
     private readonly cacheStorage: CacheStorageService,
+    private readonly naukriAccountService: NaukriAccountService,
   ) {}
 
   async startLogin({
     workspaceId,
     workspaceMemberId,
     threadId,
+    naukriAccountId,
     username,
     password,
   }: {
     workspaceId: string;
     workspaceMemberId: string | null;
     threadId: string | null;
+    naukriAccountId?: string;
     username: string;
     password: string;
   }): Promise<StartNaukriMfaLoginResult> {
-    if (!workspaceMemberId) {
+    const sessionId = this.desktopOf({
+      workspaceId,
+      workspaceMemberId,
+      naukriAccountId,
+    });
+
+    if (!sessionId) {
       return {
         outcome: 'FAILED',
         message:
@@ -179,10 +190,7 @@ export class NaukriMfaService {
       };
     }
 
-    const identity = await this.readDeviceIdentity({
-      workspaceId,
-      workspaceMemberId,
-    });
+    const identity = await this.readDeviceIdentity(sessionId);
 
     if (!identity.macAddress) {
       return {
@@ -199,10 +207,7 @@ export class NaukriMfaService {
     });
 
     if (login.outcome === 'LOGGED_IN') {
-      await this.computerService.extendMemberDesktop(
-        workspaceId,
-        workspaceMemberId,
-      );
+      await this.computerService.extendDesktop(sessionId);
 
       return { outcome: 'LOGGED_IN', loginUrl: login.loginUrl };
     }
@@ -230,6 +235,7 @@ export class NaukriMfaService {
       workspaceId,
       workspaceMemberId,
       threadId,
+      ...(naukriAccountId !== undefined && { naukriAccountId }),
       naukriToken: login.token,
       frames: qr,
       expiresAt,
@@ -316,31 +322,54 @@ export class NaukriMfaService {
   async openLoginUrlInSandbox({
     workspaceId,
     workspaceMemberId,
+    naukriAccountId,
     loginUrl,
   }: {
     workspaceId: string;
     workspaceMemberId: string | null;
+    naukriAccountId?: string;
     loginUrl: string;
   }): Promise<{ opened: boolean; error?: string }> {
-    if (!workspaceMemberId) {
+    const sessionId = this.desktopOf({
+      workspaceId,
+      workspaceMemberId,
+      naukriAccountId,
+    });
+
+    if (!sessionId) {
       return { opened: false, error: 'No workspace member for the desktop' };
     }
 
     const result = await this.computerService.execute(
       { action: 'open', url: loginUrl },
-      { sessionId: `${workspaceId}:${workspaceMemberId}` },
+      { sessionId },
     );
 
     if (result.error) {
       return { opened: false, error: result.error };
     }
 
-    await this.computerService.extendMemberDesktop(
-      workspaceId,
-      workspaceMemberId,
-    );
+    await this.computerService.extendDesktop(sessionId);
+    await this.naukriAccountService.markSignedIn(sessionId);
 
     return { opened: true };
+  }
+
+  // Never the thread's desktop: a login belongs to a member
+  private desktopOf({
+    workspaceId,
+    workspaceMemberId,
+    naukriAccountId,
+  }: {
+    workspaceId: string;
+    workspaceMemberId: string | null;
+    naukriAccountId?: string;
+  }): string | undefined {
+    return buildComputerSessionId({
+      workspaceId,
+      workspaceMemberId: workspaceMemberId ?? undefined,
+      naukriAccountId,
+    });
   }
 
   buildScanUrl(shareToken: string): string {
@@ -500,32 +529,15 @@ export class NaukriMfaService {
     }
   }
 
-  private async readDeviceIdentity({
-    workspaceId,
-    workspaceMemberId,
-  }: {
-    workspaceId: string;
-    workspaceMemberId: string | null;
-  }): Promise<NaukriDeviceIdentity> {
-    const fallback: NaukriDeviceIdentity = {
-      loginAppId: '',
-      macAddress: '',
-      appVersion: NAUKRI_MFA_DEFAULT_APP_VERSION,
-      systemHostName: '',
-      systemUserName: '',
-    };
-
-    if (!workspaceMemberId) {
-      return fallback;
-    }
-
+  private async readDeviceIdentity(
+    sessionId: string,
+  ): Promise<NaukriDeviceIdentity> {
     const facts = await this.runSandboxJson<{
       macAddress?: string;
       systemHostName?: string;
       systemUserName?: string;
     }>({
-      workspaceId,
-      workspaceMemberId,
+      sessionId,
       script: DEVICE_FACTS_SCRIPT,
     });
 
@@ -538,8 +550,7 @@ export class NaukriMfaService {
     };
 
     const stored = await this.runSandboxJson<{ loginAppId?: string }>({
-      workspaceId,
-      workspaceMemberId,
+      sessionId,
       script: READ_LOGIN_APP_ID_SCRIPT,
     });
 
@@ -557,12 +568,8 @@ export class NaukriMfaService {
     }
 
     await this.runSandboxJson({
-      workspaceId,
-      workspaceMemberId,
-      script: WRITE_LOGIN_APP_ID_SCRIPT.replace(
-        '__LOGIN_APP_ID__',
-        registered,
-      ),
+      sessionId,
+      script: WRITE_LOGIN_APP_ID_SCRIPT.replace('__LOGIN_APP_ID__', registered),
     });
 
     return { ...identity, loginAppId: registered };
@@ -587,12 +594,10 @@ export class NaukriMfaService {
   }
 
   private async runSandboxJson<TResult>({
-    workspaceId,
-    workspaceMemberId,
+    sessionId,
     script,
   }: {
-    workspaceId: string;
-    workspaceMemberId: string;
+    sessionId: string;
     script: string;
   }): Promise<TResult | null> {
     const encoded = Buffer.from(script, 'utf8').toString('base64');
@@ -602,7 +607,7 @@ export class NaukriMfaService {
         action: 'exec',
         command: `echo ${encoded} | base64 -d | python3 -`,
       },
-      { sessionId: `${workspaceId}:${workspaceMemberId}` },
+      { sessionId },
     );
 
     if (result.error || !result.text) {

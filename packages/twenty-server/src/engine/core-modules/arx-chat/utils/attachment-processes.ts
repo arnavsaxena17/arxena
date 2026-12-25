@@ -16,6 +16,11 @@ import {
 
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 
+// Resumes are usually named after the person, so rule out what is clearly not one.
+// A bare "JD" stays in: it can be the candidate's initials.
+export const canBeResumeFileName = (name?: string | null): boolean =>
+  !/letter|(job|role|position)[\s_-]*(description|spec)/i.test(name ?? '');
+
 type AttachmentFileInput = {
   fileId: string;
   label: string;
@@ -382,7 +387,7 @@ export class AttachmentProcessingService {
     }
   }
 
-  async fetchAllAttachmentsByProjectId(projectId: string, apiToken: string) {
+  async fetchJdAttachmentByProjectId(projectId: string, apiToken: string) {
     try {
       const targetProjectFieldIdName = getAttachmentTargetFieldIdName('project');
       const response = await this.staticGraphQLService.executeGraphQL(
@@ -393,9 +398,15 @@ export class AttachmentProcessingService {
         },
         apiToken,
       );
-      const attachments = response?.data?.data?.attachments?.edges?.[0];
 
-      return attachments;
+      // Offer letters are project attachments too, so never guess: a file that
+      // is not named as a JD could be another candidate's document
+      return response?.data?.data?.attachments?.edges?.find(
+        (edge: { node?: { name?: string | null } }) =>
+          /(^|[^a-z])jd([^a-z]|$)|(job|role|position)[\s_-]*(description|spec)/i.test(
+            edge?.node?.name ?? '',
+          ),
+      );
     } catch (error) {
       console.log(error);
     }

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { CredentialVaultService } from 'src/engine/core-modules/credential-vault/services/credential-vault.service';
+import { NaukriAccountService } from 'src/engine/core-modules/naukri-mfa/services/naukri-account.service';
 import { NaukriMfaService } from 'src/engine/core-modules/naukri-mfa/services/naukri-mfa.service';
 import {
   StartNaukriMfaLoginToolInputZodSchema,
@@ -14,12 +15,13 @@ import { type Tool } from 'src/engine/core-modules/tool/types/tool.type';
 @Injectable()
 export class StartNaukriMfaLoginTool implements Tool {
   description =
-    'Start a Naukri recruiter login on the sandbox desktop using the stored vault credential. If MFA is required, send the exact returned scanUrl to the recruiter with notify_recruiter or return it to the parent for immediate relay. Never screenshot the rotating QR. Call check_naukri_mfa_login to wait for approval.';
+    'Start a Naukri recruiter login on the sandbox desktop using the stored vault credential. Each stored Naukri login has its own desktop, so several accounts can stay signed in; the account signed in here becomes the account of this chat. With several stored and none named it returns the list: ask the recruiter which one. If MFA is required, send the exact returned scanUrl to the recruiter with notify_recruiter or return it to the parent for immediate relay. Never screenshot the rotating QR. Call check_naukri_mfa_login to wait for approval.';
   inputSchema = StartNaukriMfaLoginToolInputZodSchema;
 
   constructor(
     private readonly credentialVaultService: CredentialVaultService,
     private readonly naukriMfaService: NaukriMfaService,
+    private readonly naukriAccountService: NaukriAccountService,
   ) {}
 
   async execute(
@@ -36,12 +38,35 @@ export class StartNaukriMfaLoginTool implements Tool {
       };
     }
 
-    const resolved = await this.credentialVaultService.resolvePayload({
+    const scope = {
       workspaceId: context.workspaceId,
       workspaceMemberId: context.workspaceMemberId,
-      credentialId: input.credentialId,
-      service: input.credentialId ? undefined : 'naukri',
+      threadId: context.threadId ?? null,
+    };
+    const resolution = await this.naukriAccountService.resolve({
+      ...scope,
+      accountId: input.credentialId,
     });
+
+    if (
+      resolution.outcome === 'AMBIGUOUS' ||
+      resolution.outcome === 'NOT_FOUND'
+    ) {
+      return {
+        success: false,
+        message: 'No Naukri login was started.',
+        error: resolution.message,
+      };
+    }
+
+    const resolved =
+      resolution.outcome === 'RESOLVED'
+        ? await this.credentialVaultService.resolvePayload({
+            workspaceId: context.workspaceId,
+            workspaceMemberId: context.workspaceMemberId,
+            credentialId: resolution.account.id,
+          })
+        : null;
 
     if (!resolved) {
       return {
@@ -58,18 +83,26 @@ export class StartNaukriMfaLoginTool implements Tool {
     if (!username || !password) {
       return {
         success: false,
-        message: 'The stored Naukri credential is missing a username or password.',
+        message:
+          'The stored Naukri credential is missing a username or password.',
         error: 'credential_incomplete',
       };
     }
 
+    const naukriAccountId = resolved.entry.id;
     const result = await this.naukriMfaService.startLogin({
-      workspaceId: context.workspaceId,
-      workspaceMemberId: context.workspaceMemberId,
-      threadId: context.threadId ?? null,
+      ...scope,
+      naukriAccountId,
       username,
       password,
     });
+
+    if (result.outcome === 'MFA_REQUIRED' || result.outcome === 'LOGGED_IN') {
+      await this.naukriAccountService.select({
+        ...scope,
+        accountId: naukriAccountId,
+      });
+    }
 
     if (result.outcome === 'MFA_REQUIRED') {
       await this.credentialVaultService.markUsed({
@@ -82,6 +115,7 @@ export class StartNaukriMfaLoginTool implements Tool {
         message: `Send this exact scan link to the recruiter with notify_recruiter, or return it to the parent for immediate relay: ${result.scanUrl}. They must scan it with the Naukri Recruiter app logged in as the same account. The code expires in 5 minutes. Then call check_naukri_mfa_login.`,
         result: {
           status: 'MFA_REQUIRED',
+          naukriAccountId,
           shareToken: result.shareToken,
           scanUrl: result.scanUrl,
           expiresAt: new Date(result.expiresAt).toISOString(),
@@ -104,6 +138,7 @@ export class StartNaukriMfaLoginTool implements Tool {
           : await this.naukriMfaService.openLoginUrlInSandbox({
               workspaceId: context.workspaceId,
               workspaceMemberId: context.workspaceMemberId,
+              naukriAccountId,
               loginUrl: result.loginUrl,
             });
 
@@ -120,7 +155,7 @@ export class StartNaukriMfaLoginTool implements Tool {
         success: true,
         message:
           'Naukri logged in without MFA and the portal is open in the sandbox browser. Go straight to resdex.naukri.com or hiring.naukri.com.',
-        result: { status: 'LOGGED_IN' },
+        result: { status: 'LOGGED_IN', naukriAccountId },
       };
     }
 

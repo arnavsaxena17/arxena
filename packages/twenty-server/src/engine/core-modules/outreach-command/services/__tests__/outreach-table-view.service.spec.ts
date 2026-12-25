@@ -92,8 +92,8 @@ describe('table view cell text and matching', () => {
       id: 'c1',
       source: 'crm',
       name: 'Rahul',
-      status: 'INTERESTED',
-      candConversationStatus: 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+      rejectionReason: 'Expects 60L against a budget of 40L.',
+      candConversationStatus: 'SCREENING_COMPLETE',
       bookedSlot: {
         start: '2026-12-20T15:00:00.000Z',
         end: '2026-12-20T15:30:00.000Z',
@@ -105,9 +105,9 @@ describe('table view cell text and matching', () => {
       otherFields: {},
     };
 
-    expect(readCellText(candidate, 'status')).toBe('INTERESTED');
+    expect(readCellText(candidate, 'rejectionReason')).toBe('Expects 60L against a budget of 40L.');
     expect(readCellText(candidate, 'candConversationStatus')).toBe(
-      'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+      'SCREENING_COMPLETE',
     );
     expect(readCellText(candidate, 'bookedSlot')).toBe(
       '2026-12-20T15:00:00.000Z',
@@ -153,7 +153,7 @@ describe('table view cell text and matching', () => {
       otherFields: {},
     };
 
-    expect(readCellText(ephemeral, 'status')).toBe('');
+    expect(readCellText(ephemeral, 'rejectionReason')).toBe('');
     expect(readCellText(ephemeral, 'candConversationStatus')).toBe('');
     expect(readCellText(ephemeral, 'bookedSlot')).toBe('');
     expect(readCellText(ephemeral, 'stopChat')).toBe('No');

@@ -128,11 +128,13 @@ export class CandidateFitmentService {
     projectId,
     candidateId,
     status,
+    rejectionReason,
   }: {
     workspaceId: string;
     projectId: string;
     candidateId: string;
     status: string;
+    rejectionReason?: string | null;
   }): Promise<FitmentRescoreResult> {
     const candidate = await this.findCandidate(workspaceId, candidateId);
 
@@ -153,7 +155,7 @@ export class CandidateFitmentService {
       threshold: previous?.threshold ?? 0.5,
       failedMustHaves: [],
       unknownKeys: [],
-      reason: `Closed: ${definition.label}`,
+      reason: `Closed: ${rejectionReason || definition.label}`,
     };
 
     await this.writeResult({

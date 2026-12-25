@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import * as path from 'path';
 import { SearchParametersPrompts } from 'src/engine/core-modules/candidate-search/prompts/search-parameters-prompts';
-import { findManyAttachmentsQuery, getAttachmentDownloadUrl, getAttachmentTargetFieldIdName } from 'twenty-shared';
+import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
+import { getAttachmentDownloadUrl } from 'twenty-shared';
 import { JDParserService } from '../../candidate-sourcing/services/jd-parser.service';
 import { ResumeReadParseUploadService } from '../../candidate-sourcing/services/resume-read-parse-upload.service';
 import { StaticGraphQLService } from '../../graphql/static-graphql.service';
@@ -145,26 +146,17 @@ export class JobDescriptionService {
     try {
       this.logger.log(`Fetching JD content from job attachments for projectId: ${projectId}`);
 
-      // Fetch job attachments
-      const targetProjectFieldIdName = getAttachmentTargetFieldIdName('project');
-      const response = await this.staticGraphQLService.executeGraphQL(
-        findManyAttachmentsQuery,
-        {
-          filter: { [targetProjectFieldIdName]: { eq: projectId } },
-          orderBy: [{ createdAt: 'DescNullsFirst' }],
-        },
-        apiToken,
-      );
+      const attachment = (
+        await new AttachmentProcessingService(
+          this.staticGraphQLService,
+        ).fetchJdAttachmentByProjectId(projectId, apiToken)
+      )?.node;
 
-      const attachments = response?.data?.data?.attachments?.edges || [];
-      
-      if (attachments.length === 0) {
-        this.logger.log(`No attachments found for projectId: ${projectId}`);
+      if (!attachment) {
+        this.logger.log(`No JD attachment found for projectId: ${projectId}`);
         return '';
       }
 
-      // Get the first attachment (assuming it's the JD file)
-      const attachment = attachments[0].node;
       const downloadUrl = getAttachmentDownloadUrl(attachment);
       if (!downloadUrl) {
         this.logger.log(`No valid attachment path for projectId: ${projectId}`);

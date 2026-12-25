@@ -718,7 +718,6 @@ export const CandidateChatDrawer = React.memo(() => {
             if (prev?.id === candidate.id) {
               if (
                 prev.name === candidate.name &&
-                prev.status === candidate.status &&
                 prev.candConversationStatus ===
                   candidate.candConversationStatus &&
                 prev.updatedAt === candidate.updatedAt

@@ -128,7 +128,6 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     query: 'Create a shortlist for this project',
     expectedToolHints: [
       'list_candidates_for_project',
-      'update_candidate_status',
     ],
   },
   {
@@ -450,7 +449,6 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'update_candidate_status',
     ],
   },
   {
@@ -460,7 +458,6 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'update_candidate_status',
     ],
   },
   {
@@ -470,7 +467,6 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'update_candidate_status',
     ],
   },
   {
@@ -480,7 +476,6 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'update_candidate_status',
     ],
   },
   {
@@ -490,7 +485,6 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'update_candidate_status',
     ],
   },
   {
@@ -500,7 +494,6 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'update_candidate_status',
     ],
   },
   {
@@ -510,7 +503,6 @@ export const ARXENA_TOOL_SELECTION_QUERIES: ToolSelectionQuery[] = [
     expectedToolHints: [
       'list_active_projects',
       'create_candidate',
-      'update_candidate_status',
     ],
   },
   {

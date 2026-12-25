@@ -82,23 +82,6 @@ import {
   CANDIDATE_CONVERSATION_STATUS_VALUES,
 } from 'twenty-shared/arx';
 
-const LEGACY_CANDIDATE_CONVERSATION_STATUS_LABELS_REVERSE: Record<
-  string,
-  string
-> = {
-  'No Conversation': 'ONLY_ADDED_NO_CONVERSATION',
-  'Started, No Response': 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-  'Shared JD, No Response': 'SHARED_JD_HAS_NOT_RESPONDED',
-  'Refuses Relocation': 'CANDIDATE_REFUSES_TO_RELOCATE',
-  'Stopped Responding': 'STOPPED_RESPONDING_ON_QUESTIONS',
-  'Salary Out of Range': 'CANDIDATE_SALARY_OUT_OF_RANGE',
-  'Keen to Chat': 'CANDIDATE_IS_KEEN_TO_CHAT',
-  'Declined Opportunity': 'CANDIDATE_DECLINED_OPPORTUNITY',
-  'Followed Up': 'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT',
-  'Reluctant on Compensation': 'CANDIDATE_IS_RELUCTANT_TO_DISCUSS_COMPENSATION',
-  'Closed to Contact': 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
-};
-
 // Forward reference type to avoid circular dependency
 type ProcessCandidatesServiceRef = ProcessCandidatesService;
 
@@ -2277,7 +2260,6 @@ export class CandidateService {
       // Membership / run-state fields that still live on Candidate
       const directFields = [
         'remarks',
-        'status',
         'candConversationStatus',
         'messagingChannel',
       ];
@@ -2503,13 +2485,11 @@ export class CandidateService {
         fieldName === 'candConversationStatus' &&
         typeof formattedValue === 'string'
       ) {
-        // Current labels from the shared list, plus the labels older sheets
-        // and exports still carry, plus the raw values
+        // Labels from the shared list, plus the raw values
         const CANDIDATE_CONVERSATION_STATUS_LABELS_REVERSE: Record<
           string,
           string
         > = {
-          ...LEGACY_CANDIDATE_CONVERSATION_STATUS_LABELS_REVERSE,
           ...Object.fromEntries(
             Object.entries(CANDIDATE_CONVERSATION_STATUS_LABELS).map(
               ([value, label]) => [label, value],
@@ -2524,26 +2504,8 @@ export class CandidateService {
           CANDIDATE_CONVERSATION_STATUS_LABELS_REVERSE[formattedValue];
         if (statusKey) {
           updateData[fieldName] = statusKey;
-        } else {
-          console.warn(`Unknown status label: ${formattedValue}`);
-          updateData[fieldName] = formattedValue;
-        }
-      } else if (fieldName === 'status' && typeof formattedValue === 'string') {
-        const STATUS_LABELS_REVERSE = {
-          'Not Interested': 'NOT_INTERESTED',
-          Interested: 'INTERESTED',
-          'CV Received': 'CV_RECEIVED',
-          'Not Fit': 'NOT_FIT',
-          Screening: 'SCREENING',
-          'Recruiter Interview': 'RECRUITER_INTERVIEW',
-          'CV Sent': 'CV_SENT',
-          'Client Interview': 'CLIENT_INTERVIEW',
-          Negotiation: 'NEGOTIATION',
-        };
-
-        const statusKey = STATUS_LABELS_REVERSE[formattedValue];
-        if (statusKey) {
-          updateData[fieldName] = statusKey;
+          // The old reason does not explain a status set by hand
+          updateData.rejectionReason = null;
         } else {
           console.warn(`Unknown status label: ${formattedValue}`);
           updateData[fieldName] = formattedValue;

@@ -172,6 +172,7 @@ import { DropWhatsappWebMessagingChannelCommand } from 'src/database/commands/up
 import { SyncStandardSkillsRunSourcingQueryCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1793900000000-sync-standard-skills-run-sourcing-query.command';
 import { SyncStandardSkillsNaukriSourceJudgePagingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794500000000-sync-standard-skills-naukri-source-judge-paging.command';
 import { SyncStandardSkillsResdexTypedSearchCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794600000000-sync-standard-skills-resdex-typed-search.command';
+import { RetireCandidatePipelineStatusCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797800000000-retire-candidate-pipeline-status.command';
 import { SyncStandardSkillsSourceSearchToolsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797700000000-sync-standard-skills-source-search-tools.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
 import { SyncSearchPeopleForCompanyIcpDescriptionCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000185-sync-search-people-for-company-icp-description.command';
@@ -403,6 +404,7 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     SyncStandardSkillsNaukriSourceJudgePagingCommand,
     SyncStandardSkillsResdexTypedSearchCommand,
     SyncStandardSkillsSourceSearchToolsCommand,
+    RetireCandidatePipelineStatusCommand,
     SyncCandidateConversationStatusesCommand,
     SyncStandardSkillsHiringFunnelCommand,
     SyncStandardSkillsSaveCompaniesToCrmCommand,

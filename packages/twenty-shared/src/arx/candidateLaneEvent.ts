@@ -79,7 +79,8 @@ export type CandidateLaneEvent = {
   };
   // stage_started / stage_failed / turn_failed
   stage?: string;
-  // stage_failed / turn_failed / action_scheduled / action_fired
+  // status (why it closed) / stage_failed / turn_failed / action_scheduled /
+  // action_fired
   reason?: string;
 };
 
@@ -92,7 +93,7 @@ export const renderCandidateLaneEvent = (event: CandidateLaneEvent): string => {
     case 'status':
       return `${who} is now "${event.status ?? 'unknown'}"${
         event.previousStatus ? ` (was ${event.previousStatus})` : ''
-      }.`;
+      }${event.reason ? `: ${event.reason}` : ''}.`;
     case 'interview_booked':
       return `${who} booked an interview${event.slot ? ` at ${event.slot.start} (${event.slot.timeZone})` : ''}.`;
     case 'interview_reschedule_requested':

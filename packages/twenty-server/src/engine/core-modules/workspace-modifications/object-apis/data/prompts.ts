@@ -246,7 +246,7 @@ export const prompts = [
             Current is 90L, expecting 1.1Cr.
             Recruiter 10:30 AM
             Thanks, I'll schedule a call and get back to you with slots.
-            Classification: CONVERSATION_CLOSED_TO_BE_CONTACTED
+            Classification: SCREENING_COMPLETE
             Reasoning: candidate has shown Interest, recruiter has asked screening questions, candidate has responded with answers, salary in range, recruiter promised follow-up.
 
             Example 5: JD Shared, Candidate Interested - No Screening Yet (NOT Closed)
@@ -259,7 +259,7 @@ export const prompts = [
             Nitesh 10:35 AM
             I'm interested.
             Classification: CANDIDATE_IS_KEEN_TO_CHAT
-            Reasoning: Candidate has expressed interest after JD was shared, but recruiter has NOT yet asked screening questions (CTC, notice period, experience, etc.) and candidate has NOT provided any screening responses. The conversation is NOT closed - next step is to ask screening questions. NEVER classify as CONVERSATION_CLOSED_TO_BE_CONTACTED in this scenario.
+            Reasoning: Candidate has expressed interest after JD was shared, but recruiter has NOT yet asked screening questions (CTC, notice period, experience, etc.) and candidate has NOT provided any screening responses. The conversation is NOT closed - next step is to ask screening questions. NEVER classify as SCREENING_COMPLETE in this scenario.
 
             Status Codes and Classification Rules
             The full list of statuses, with when to use each, is appended at the
@@ -275,40 +275,23 @@ export const prompts = [
 
             Early Stage Statuses
             CONVERSATION_STARTED_HAS_NOT_RESPONDED
-            When: Initial message sent by recruiter
+            When: Initial message or JD sent by recruiter
             When: No response received from candidate
 
 
-            SHARED_JD_HAS_NOT_RESPONDED
-            When: JD (Project Description) has been shared
-            When: No response after JD shared
-
-
-            CANDIDATE_IS_RELUCTANT_TO_DISCUSS_COMPENSATION
-            When: When candidate has shown interest but when asked salary has mentioned that they can discuss over a call
-            When: Candidate has shown interest, answered other questions but has not shared salary details
-            When: Candidate has shown interest but has not shared salary details
-
-
-            CANDIDATE_REFUSES_TO_RELOCATE
-            When: Explicit unwillingness to relocate
-            When: Clear statement about location constraints
-
-            CANDIDATE_DECLINED_OPPORTUNITY
-            When: Direct rejection of role
-            Priority: Overrides all other statuses
-
-            CANDIDATE_SALARY_OUT_OF_RANGE
-            When: The candidate's current or expected salary is clearly outside the budget range stated for THIS project (read the project's requirements / instructions above; never assume a range that is not stated there)
-            Priority: Overrides CONVERSATION_CLOSED_TO_BE_CONTACTED
-            If the project states no budget range, do NOT use this status
+            CONVERSATION_CLOSED
+            When: Direct rejection of the role
+            When: The candidate's current or expected salary is clearly outside the budget range stated for THIS project. Read the project's requirements / instructions above; never assume a range that is not stated there, and if the project states no budget range, do NOT close on salary
+            When: Explicit unwillingness to relocate, or a clear statement about location constraints
+            Priority: Overrides all other statuses, SCREENING_COMPLETE included
 
             Positive Progress
             CANDIDATE_IS_KEEN_TO_CHAT
             When: Shows interest in role (e.g. "I'm interested", "Yes, keen on the role")
             When: Responds positively to questions
             When: Expresses desire to speak/meet
-            When: JD was shared and candidate responded with interest, but screening questions have not been asked or answered yet - use this status, NOT CONVERSATION_CLOSED_TO_BE_CONTACTED
+            When: Answers other questions but will not share salary in chat
+            When: JD was shared and candidate responded with interest, but screening questions have not been asked or answered yet - use this status, NOT SCREENING_COMPLETE
 
 
             CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT
@@ -317,35 +300,34 @@ export const prompts = [
             When: Requested next steps/meeting time
 
 
-            CONVERSATION_CLOSED_TO_BE_CONTACTED
+            SCREENING_COMPLETE
             When: Screening questions (CTC, notice period, experience, etc.) have been ASKED by recruiter
             When: Candidate has RESPONDED to screening questions with answers
             When: All required info collected (including salary/CTC)
             When: Salary is within the budget range stated for THIS project
             When: Recruiter promised next steps (e.g. will get back with slots)
 
-            NEVER use CONVERSATION_CLOSED_TO_BE_CONTACTED when:
+            NEVER use SCREENING_COMPLETE when:
             - Screening questions have not been asked yet
             - Candidate has only expressed interest (e.g. "I'm interested", "Yes, keen") but has not answered any screening questions
             - No screening responses from candidate exist in the conversation
             - Conversation has not progressed past the JD share + interest expression stage
 
             Priority Order for Classification
-            CANDIDATE_DECLINED_OPPORTUNITY
-            CANDIDATE_SALARY_OUT_OF_RANGE
-            CANDIDATE_REFUSES_TO_RELOCATE
+            CONVERSATION_CLOSED
             CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT
-            CONVERSATION_CLOSED_TO_BE_CONTACTED
+            SCREENING_COMPLETE
 
             Signed offer documents
-            When the candidate sends back a signed offer letter, a signed contract or an acceptance of the offer, that is offer acceptance, not a CV. Do not classify it as CV_RECEIVED or as a new application. Keep the conversation at the offer/joining stage and record the acceptance.
+            When the candidate sends back a signed offer letter, a signed contract or an acceptance of the offer, that is offer acceptance, not a CV. Do not treat it as a new application. Keep the conversation at the offer/joining stage and record the acceptance.
 
             Naming the fact that closed the conversation
-            When you return a terminal status (CANDIDATE_DECLINED_OPPORTUNITY, CANDIDATE_SALARY_OUT_OF_RANGE, CANDIDATE_REFUSES_TO_RELOCATE, CANDIDATE_OPTED_OUT, WRONG_CONTACT), also return the one fact from the conversation that caused it, quoted or paraphrased in a single line. A terminal status is a hard fail on fitment, so the reason has to be checkable: "said the salary is too low for him" is checkable, "not interested" is not. If you cannot point to the fact, do not return a terminal status.
+            When you return a terminal status (CONVERSATION_CLOSED, CANDIDATE_OPTED_OUT, WRONG_CONTACT), also write rejectionReason in detail: every reason involved, what the candidate said, and how it compares with what the project asks for. A terminal status is a hard fail on fitment, so the reason has to be checkable: "said the salary is too low for him" is checkable, "not interested" is not. If you cannot point to the fact, do not return a terminal status.
 
             Your Task
             Now, analyze the following conversation and provide:
             The appropriate status code
+            For a terminal status, the detailed reason
 `,
     name: 'PROMPT_FOR_CHAT_CLASSIFICATION',
   },
@@ -355,7 +337,7 @@ export type ProjectPrompts = Record<string, string>;
 
 // Bumped whenever a default prompt changes. A project records the version it
 // was seeded from, so a stale copy is visible instead of silently winning.
-export const PROJECT_PROMPTS_VERSION = 5;
+export const PROJECT_PROMPTS_VERSION = 6;
 
 export const DEFAULT_PROJECT_PROMPTS: ProjectPrompts = Object.fromEntries(
   prompts.map((prompt) => [prompt.name, prompt.prompt]),

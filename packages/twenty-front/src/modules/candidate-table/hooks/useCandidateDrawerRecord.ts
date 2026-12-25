@@ -1,7 +1,6 @@
 import axios from 'axios';
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { graphQltoUpdateOneCandidate } from 'twenty-shared/graphql';
 import { getCandidateCustomField } from 'twenty-shared/utils';
 
 import { currentProjectIdState } from '@/arx-ai-filtering/states/arxEnrichModalOpenState';
@@ -191,28 +190,6 @@ export const useCandidateDrawerRecord = (
     navigate(`/object/${objectNameSingular}/${recordId}`);
   };
 
-  const updateStatus = async (newStatus: string) => {
-    try {
-      await axios.post(
-        `${REACT_APP_SERVER_BASE_URL}/graphql`,
-        {
-          query: graphQltoUpdateOneCandidate,
-          variables: { idToUpdate: chatTargetId, input: { status: newStatus } },
-        },
-        {
-          headers: {
-            authorization: authorizationHeader,
-            'content-type': 'application/json',
-            'x-schema-version': '66',
-          },
-        },
-      );
-      enqueueSuccessSnackBar({ message: 'Status updated' });
-    } catch {
-      enqueueErrorSnackBar({ message: 'Error updating status' });
-    }
-  };
-
   const startChat = async (chatType: string) => {
     if (chatTargetId === null) {
       return;
@@ -275,7 +252,6 @@ export const useCandidateDrawerRecord = (
             asString(candidateData.email?.primaryEmail),
           avatarUrl: asString(candidateData.people?.avatarUrl),
           profileUrl: getCandidateProfileUrl(candidateData),
-          status: asString(candidateData.status),
           conversationStatus: asString(candidateData.candConversationStatus),
         }
       : null;
@@ -288,7 +264,6 @@ export const useCandidateDrawerRecord = (
     fields,
     copyToClipboard,
     openRecord,
-    updateStatus,
     startChat,
     stopChat,
   };

@@ -18,6 +18,7 @@ export type CreateNaukriMfaSessionInput = {
   workspaceId: string;
   workspaceMemberId: string | null;
   threadId: string | null;
+  naukriAccountId?: string;
   naukriToken: string;
   frames: string[];
   expiresAt: number;
@@ -50,6 +51,9 @@ export class NaukriMfaSessionService {
       workspaceId: input.workspaceId,
       workspaceMemberId: input.workspaceMemberId,
       threadId: input.threadId,
+      ...(input.naukriAccountId !== undefined && {
+        naukriAccountId: input.naukriAccountId,
+      }),
       naukriToken: input.naukriToken,
       frames: input.frames,
       status: 'PENDING',

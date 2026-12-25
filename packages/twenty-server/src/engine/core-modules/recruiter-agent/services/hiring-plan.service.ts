@@ -32,7 +32,7 @@ export type HiringPlanProgressStage = {
 
 // The hiring funnel for a project (hiring-funnel skill). The plan lives in
 // project.outreachConfig.hiringPlan; progress is counted from the candidates'
-// conversation and pipeline statuses.
+// conversation status, sharedAt, clientDecision and joining data.
 @Injectable()
 export class HiringPlanService {
   constructor(
@@ -133,7 +133,10 @@ export class HiringPlanService {
   }> {
     const hiringPlan = await this.getPlan(workspaceId, projectId);
     const candidates: HiringFunnelCandidate[] = await this.dataSource.query(
-      `SELECT "candConversationStatus"::text AS "candConversationStatus", status::text AS status
+      `SELECT "candConversationStatus"::text AS "candConversationStatus",
+              "sharedAt",
+              "clientDecision"::text AS "clientDecision",
+              (joining ->> 'joined') = 'true' AS "hasJoined"
        FROM "${getWorkspaceSchemaName(workspaceId)}"."_candidate"
        WHERE "projectId" = $1 AND "deletedAt" IS NULL`,
       [projectId],

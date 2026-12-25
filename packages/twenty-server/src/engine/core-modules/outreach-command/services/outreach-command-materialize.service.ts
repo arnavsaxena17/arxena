@@ -18,6 +18,7 @@ import { isDefined } from 'twenty-shared/utils';
 
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { OutreachCacheRealtimeService } from 'src/engine/core-modules/outreach-command/services/outreach-cache-realtime.service';
+import { buildDeferredResumeFields } from 'src/engine/core-modules/outreach-command/services/outreach-deferred-resume.service';
 import { extractLinkedinProfileId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-profile-id.util';
 import {
   buildCandidateEventUpdate,
@@ -31,7 +32,6 @@ import {
   type OutreachChannel,
   type OutreachTouchKind,
 } from 'src/engine/core-modules/outreach-command/utils/outreach-command-materialize.util';
-import { buildDeferredResumeFields } from 'src/engine/core-modules/outreach-command/services/outreach-deferred-resume.service';
 
 type GraphqlEnvelope = {
   data?: {
@@ -1012,7 +1012,7 @@ export const materializeCandidateEventWithGraphQL = async ({
   messagingChannel?: string | null;
   companyId?: string | null;
 }): Promise<void> => {
-  const service = new OutreachCommandMaterializeService(staticGraphQLService);
+  const service = new OutreachCommandMaterializeService(staticGraphQLService, new OutreachCacheRealtimeService(null as any));
 
   await service.applyCandidateEvent({
     candidateId,

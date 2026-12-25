@@ -208,8 +208,6 @@ export class WhatsappReengagementService {
     apiToken: string;
   }): Promise<void> {
     try {
-      const chatHistory = candidate.chatMessages?.edges?.[0]?.node?.messageObj;
-
       await new UpdateChat(
         this.workspaceQueryService,
         this.staticGraphQLService,
@@ -224,7 +222,9 @@ export class WhatsappReengagementService {
           phoneNumberTo: phone,
           messages: [{ content: `[Template: ${templateName}]` }],
           messageType: 'botMessage',
-          messageObj: chatHistory,
+          messageObj: [
+            { role: 'assistant', content: `[Template: ${templateName}]` },
+          ],
           lastEngagementChatControl: 'startChat',
           whatsappDeliveryStatus: 'sent',
           externalMessageId: `reengagement_${Date.now()}`,

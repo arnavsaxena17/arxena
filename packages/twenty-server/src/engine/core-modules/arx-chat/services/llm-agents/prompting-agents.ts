@@ -7,7 +7,6 @@ import {
   parseCandidateFlags,
   Project,
   type ScreeningPlan,
-  statusesArray,
   type WorkspaceMemberArxGraphqlNode,
 } from 'twenty-shared';
 
@@ -26,8 +25,6 @@ import {
   resolveProjectPrompt,
 } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
-
-const commaSeparatedStatuses = statusesArray.join(', ');
 
 // const candidateProfileObjAllData =  candidateProfile
 
@@ -262,8 +259,10 @@ export class PromptingAgents {
           workspaceMember,
           workspaceCompany,
           jobProfile: candidate?.project,
-          candidate_conversation_summary:
-            this.buildOutreachConversationSummary(candidate),
+          candidate_conversation_summary: this.buildTranscriptLines(
+            candidate,
+            12,
+          ).join('\n'),
         },
       );
 
@@ -404,37 +403,17 @@ export class PromptingAgents {
     };
   }
 
-  private buildOutreachConversationSummary(candidate: CandidateNode): string {
-    const edges = candidate.chatMessages?.edges ?? [];
-    const lines = edges
-      .map((edge) => {
-        const node = edge?.node;
-        const message = node?.message?.trim();
-
-        if (!isNonEmptyString(message)) {
-          return null;
-        }
-
-        const sender = node?.name ?? 'Message';
-
-        return `${sender}: ${message}`;
-      })
-      .filter(isNonEmptyString);
-
-    return lines.slice(-12).join('\n');
-  }
-
   // The last few transcript lines, for the prompts that used to be handed a
   // hardcoded "the candidate is interested" summary
   private buildTranscriptSummary(candidate: CandidateNode): string {
-    const summary = this.buildOutreachConversationSummary(candidate);
+    const summary = this.buildTranscriptLines(candidate, 12).join('\n');
 
     return summary.length > 0
       ? summary
       : 'No messages have been exchanged with the candidate yet.';
   }
 
-  private buildTranscriptLines(candidate: CandidateNode): string[] {
+  private buildTranscriptLines(candidate: CandidateNode, limit = 10): string[] {
     const edges = candidate.chatMessages?.edges ?? [];
 
     return edges
@@ -449,7 +428,7 @@ export class PromptingAgents {
         return `${node?.name ?? 'Message'}: ${message}`;
       })
       .filter(isNonEmptyString)
-      .slice(-10);
+      .slice(-limit);
   }
 
   // The recruiter's saved instructions, the offered slots, the open question
@@ -502,58 +481,5 @@ export class PromptingAgents {
     const currentHour = new Date(currentISTTime).getHours();
 
     return currentHour < 17 ? 'today' : 'tomorrow';
-  }
-
-  async getTimeManagementPrompt(candidate: CandidateNode) {
-    // const TIME_MANAGEMENT_PROMPT = `
-    //   The current time is `+ new Date() +`. Calculate the amount of time that has passed from the last message. If the time elapsed has gone beyond 1 minute and less than 5 minutes and the user has not been sent the first reminder, Return the stage as "reminder_necessary" else return "reminder_unnecessary". Do not return any other text.
-    // `;
-    const TIME_MANAGEMENT_PROMPT =
-      `
-      The current time is ` +
-      new Date() +
-      `. Continue the conversation with the candidate based on the message history.
-    `;
-
-    return TIME_MANAGEMENT_PROMPT;
-  }
-
-  async getReminderSystemPrompt() {
-    const REMINDER_SYSTEM_PROMPT = `
-    Read the message history. This candidate hasn't responded in a while. Remind this candidate. If the candidate has already been reminded, reply with "#DONTRESPOND#" exact string.
-    `;
-
-    console.log('Using reminder prompt');
-
-    return REMINDER_SYSTEM_PROMPT;
-  }
-
-  async getStageWiseActivity() {
-    const stageWiseActions = {
-      'Initial Outreach': [
-        `
-        The recruiter introduces themselves and their company, mentions the specific role, and the candidate has responded in some manner. 
-        The candidate might ask questions about we found their profile or which platform. Answer accordingly.  
-        The candidate might directly propose a time to speak/ meet or ask for more details. In either case, share the JD with the candidate and ask them for their interest
-        `,
-      ],
-      'Share Role Details': [
-        `
-        Provide a JD of the role and describe in short the details of the company. Ask the candidate if they would be keen on the role with the company.
-        `,
-      ],
-      'Share screening questions': [
-        `
-        Ask questions to the candidate to assess their fitment for the role.
-        `,
-      ],
-      'Create Reminder': [
-        `
-        `,
-      ],
-      'Schedule Screening Meeting': [''],
-    };
-
-    return stageWiseActions;
   }
 }

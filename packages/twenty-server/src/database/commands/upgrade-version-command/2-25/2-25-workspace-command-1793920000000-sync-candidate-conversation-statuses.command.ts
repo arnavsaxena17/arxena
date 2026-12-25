@@ -6,9 +6,13 @@ import { WorkspaceIteratorService } from 'src/database/commands/command-runners/
 import { type RunOnWorkspaceArgs } from 'src/database/commands/command-runners/workspace.command-runner';
 import { RegisteredWorkspaceCommand } from 'src/engine/core-modules/upgrade/decorators/registered-workspace-command.decorator';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
+import { RETIRED_CANDIDATE_CONVERSATION_STATUSES } from 'src/engine/workspace-manager/arxena-standard-metadata/constants/retired-candidate-conversation-statuses.constant';
 import { ArxenaStandardApplicationService } from 'src/engine/workspace-manager/arxena-standard-metadata/services/arxena-standard-application.service';
 
 const KNOWN_STATUSES = new Set<string>(CANDIDATE_CONVERSATION_STATUS_VALUES);
+
+const toCurrentStatus = (status: string): string =>
+  RETIRED_CANDIDATE_CONVERSATION_STATUSES[status]?.status ?? status;
 
 // Adds the new candConversationStatus options (interview, recruiter-question,
 // connect-later, wrong-contact, opted-out) and the clearer labels. No value is
@@ -50,7 +54,7 @@ export class SyncCandidateConversationStatusesCommand extends ProvisionedWorkspa
       : new Map<string, string[]>();
 
     const unknownStatuses = [...statusesBefore.keys()].filter(
-      (status) => !KNOWN_STATUSES.has(status),
+      (status) => !KNOWN_STATUSES.has(toCurrentStatus(status)),
     );
 
     if (unknownStatuses.length > 0) {
@@ -82,7 +86,8 @@ export class SyncCandidateConversationStatusesCommand extends ProvisionedWorkspa
       >(
         `UPDATE ${schema}."_candidate" SET "candConversationStatus" = $1
          WHERE id = ANY($2::uuid[]) AND "candConversationStatus" IS NULL`,
-        [status, candidateIds],
+        // Statuses renamed since this command was written
+        [toCurrentStatus(status), candidateIds],
         workspaceId,
       );
 

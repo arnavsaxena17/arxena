@@ -25,12 +25,28 @@ const buildStartTool = () => {
     startLogin: jest.fn(),
   };
 
+  const naukriAccountService = {
+    resolve: jest.fn(
+      async (): Promise<Record<string, unknown>> => ({
+        outcome: 'RESOLVED',
+        account: { id: 'credential-1' },
+      }),
+    ),
+    select: jest.fn(),
+  };
+
   const tool = new StartNaukriMfaLoginTool(
     credentialVaultService as never,
     naukriMfaService as never,
+    naukriAccountService as never,
   );
 
-  return { tool, credentialVaultService, naukriMfaService };
+  return {
+    tool,
+    credentialVaultService,
+    naukriMfaService,
+    naukriAccountService,
+  };
 };
 
 describe('StartNaukriMfaLoginTool', () => {
@@ -61,10 +77,26 @@ describe('StartNaukriMfaLoginTool', () => {
     );
   });
 
-  it('asks for a stored credential when the vault has none', async () => {
-    const { tool, credentialVaultService } = buildStartTool();
+  it('should ask which account instead of signing one in when several are stored', async () => {
+    const { tool, naukriMfaService, naukriAccountService } = buildStartTool();
 
-    credentialVaultService.resolvePayload.mockResolvedValue(null);
+    naukriAccountService.resolve.mockResolvedValue({
+      outcome: 'AMBIGUOUS',
+      message: 'Several Naukri logins are stored',
+    });
+
+    const output = await tool.execute({}, context);
+
+    expect(output.success).toBe(false);
+    expect(output.error).toContain('Several Naukri logins');
+    expect(naukriMfaService.startLogin).not.toHaveBeenCalled();
+    expect(naukriAccountService.select).not.toHaveBeenCalled();
+  });
+
+  it('asks for a stored credential when the vault has none', async () => {
+    const { tool, naukriAccountService } = buildStartTool();
+
+    naukriAccountService.resolve.mockResolvedValue({ outcome: 'NONE' });
 
     const output = await tool.execute({}, context);
 
@@ -114,6 +146,7 @@ const pendingSession = {
   status: 'PENDING' as const,
   createdAt: Date.now(),
   expiresAt: Date.now() + 300_000,
+  naukriAccountId: 'credential-1',
 };
 
 describe('CheckNaukriMfaLoginTool', () => {
@@ -138,6 +171,7 @@ describe('CheckNaukriMfaLoginTool', () => {
     expect(naukriMfaService.openLoginUrlInSandbox).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
       workspaceMemberId: 'member-1',
+      naukriAccountId: 'credential-1',
       loginUrl: 'https://recruit.naukri.com/',
     });
   });

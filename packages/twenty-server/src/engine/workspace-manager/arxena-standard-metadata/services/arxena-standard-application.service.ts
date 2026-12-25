@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
 import { getFieldUniversalIdentifier } from 'twenty-shared/application';
+import { CANDIDATE_CONVERSATION_STATUS_VALUES } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 import { type DataSource } from 'typeorm';
 
@@ -22,6 +23,7 @@ import {
   CANDIDATE_ENRICHMENT_HOST_EXTENSION_FIELDS,
   CANDIDATE_ENRICHMENT_OBJECT_NAME_SINGULAR,
 } from 'src/engine/workspace-manager/arxena-standard-metadata/constants/arxena-standard-application.constant';
+import { RETIRED_CANDIDATE_CONVERSATION_STATUSES } from 'src/engine/workspace-manager/arxena-standard-metadata/constants/retired-candidate-conversation-statuses.constant';
 import {
   buildArxenaStandardManifest,
   resolveObjectUniversalIdentifier,
@@ -93,6 +95,8 @@ export class ArxenaStandardApplicationService {
 
     const manifest = buildArxenaStandardManifest(isOrgChartEnabled);
 
+    await this.stashRetiredCandidateStatuses(workspaceId);
+
     try {
       await this.applicationManifestMigrationService.syncMetadataFromManifest({
         manifest,
@@ -107,8 +111,135 @@ export class ArxenaStandardApplicationService {
       throw error;
     }
 
+    await this.restoreStashedCandidateStatuses(workspaceId);
+
     this.logger.log(
       `Arxena standard application sync completed in ${(performance.now() - syncStart).toFixed(0)}ms`,
+    );
+  }
+
+  // The sync drops candidate.status (the retired pipeline) and empties every
+  // conversation status whose option is gone. Any upgrade command can be the
+  // first to run it, so the old values are kept here, on the row itself: an
+  // interrupted sync can then be repeated without losing them. A no-op once the
+  // old column and options are gone.
+  private async stashRetiredCandidateStatuses(
+    workspaceId: string,
+  ): Promise<void> {
+    const schemaName = getWorkspaceSchemaName(workspaceId);
+    const enumTypes = await this.findCandidateEnumTypes(schemaName, [
+      'status',
+      'candConversationStatus',
+    ]);
+    const hasPipelineStatus = enumTypes.has('status');
+    const retiredOptions: unknown[] = await this.coreDataSource.query(
+      `SELECT 1
+       FROM pg_enum AS option
+       INNER JOIN pg_type AS type ON type.oid = option.enumtypid
+       INNER JOIN pg_namespace AS namespace ON namespace.oid = type.typnamespace
+       WHERE namespace.nspname = $1 AND type.typname = $2
+         AND option.enumlabel = ANY($3::text[])
+       LIMIT 1`,
+      [
+        schemaName,
+        enumTypes.get('candConversationStatus') ?? '',
+        Object.keys(RETIRED_CANDIDATE_CONVERSATION_STATUSES),
+      ],
+    );
+
+    const stashedValues = [
+      ...(hasPipelineStatus
+        ? [{ key: 'previousPipelineStatus', column: 'status' }]
+        : []),
+      ...(retiredOptions.length > 0
+        ? [
+            {
+              key: 'previousConversationStatus',
+              column: 'candConversationStatus',
+            },
+          ]
+        : []),
+    ];
+
+    if (stashedValues.length === 0) {
+      return;
+    }
+
+    await this.coreDataSource.query(
+      `UPDATE "${schemaName}"."_candidate"
+       SET "otherFields" =
+         COALESCE(NULLIF("otherFields", 'null'::jsonb), '{}'::jsonb)
+         || jsonb_strip_nulls(jsonb_build_object(${stashedValues
+           .map(({ key, column }) => `'${key}', "${column}"::text`)
+           .join(', ')}))
+       WHERE ${stashedValues
+         .map(({ column }) => `"${column}" IS NOT NULL`)
+         .join(' OR ')}`,
+    );
+  }
+
+  // Writes the stashed conversation statuses back under their current names.
+  // previousPipelineStatus stays in otherFields: nothing replaces it.
+  private async restoreStashedCandidateStatuses(
+    workspaceId: string,
+  ): Promise<void> {
+    const schemaName = getWorkspaceSchemaName(workspaceId);
+    const enumTypes = await this.findCandidateEnumTypes(schemaName, [
+      'candConversationStatus',
+    ]);
+    const statusType = enumTypes.get('candConversationStatus');
+
+    if (!isDefined(statusType)) {
+      return;
+    }
+
+    // A status written since the stash is newer, so it is never overwritten
+    await this.coreDataSource.query(
+      `UPDATE "${schemaName}"."_candidate" AS candidate
+       SET "candConversationStatus" = COALESCE(
+             candidate."candConversationStatus",
+             stash.status::"${schemaName}"."${statusType}"
+           ),
+           "rejectionReason" = CASE
+             WHEN COALESCE(candidate."candConversationStatus"::text, stash.status) = 'CONVERSATION_CLOSED'
+               THEN COALESCE(candidate."rejectionReason", stash.reason)
+             ELSE candidate."rejectionReason"
+           END,
+           "otherFields" = candidate."otherFields" - 'previousConversationStatus'
+       FROM (
+         SELECT id,
+                COALESCE($1::jsonb -> previous ->> 'status', previous) AS status,
+                $1::jsonb -> previous ->> 'rejectionReason' AS reason
+         FROM (
+           SELECT id, "otherFields" ->> 'previousConversationStatus' AS previous
+           FROM "${schemaName}"."_candidate"
+           WHERE "otherFields" ->> 'previousConversationStatus' IS NOT NULL
+         ) AS stashed
+       ) AS stash
+       WHERE candidate.id = stash.id
+         AND stash.status = ANY($2::text[])`,
+      [
+        JSON.stringify(RETIRED_CANDIDATE_CONVERSATION_STATUSES),
+        [...CANDIDATE_CONVERSATION_STATUS_VALUES],
+      ],
+    );
+  }
+
+  private async findCandidateEnumTypes(
+    schemaName: string,
+    columnNames: string[],
+  ): Promise<Map<string, string>> {
+    const columns: Array<{ column_name: string; udt_name: string }> =
+      await this.coreDataSource.query(
+        `SELECT column_name, udt_name
+         FROM information_schema.columns
+         WHERE table_schema = $1 AND table_name = '_candidate'
+           AND data_type = 'USER-DEFINED' AND column_name = ANY($2::text[])`,
+        [schemaName, columnNames],
+      );
+
+    return new Map(
+      columns.map((column) => [column.column_name, column.udt_name]),
     );
   }
 

@@ -17,6 +17,8 @@ export type SourcingQuery = {
   accountId?: string;
   // Naukri applicants: the applies folder, apply_inbox (default) or others
   folder?: string;
+  // Naukri: the stored login whose browser is read; absent, the chat's account
+  naukriAccountId?: string;
   // The Resdex form to fill and run before reading; absent, the search open
   // in the browser is read
   resdex?: ResdexSearch;

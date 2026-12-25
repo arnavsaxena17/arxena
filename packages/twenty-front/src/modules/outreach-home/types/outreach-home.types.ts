@@ -69,8 +69,6 @@ export type OutreachPersonRow = {
   linkedinUrl: string;
   warmPath: string;
   stage: OutreachStage;
-  /** ATS / recruiter pipeline status (NOT outreach sequence stage). */
-  recruiterStatus?: string;
   /** Bot / conversation status (recruiter messaging). */
   candConversationStatus?: string;
   /** Active outreach workflow run status (RUNNING, STOPPED, …). */

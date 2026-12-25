@@ -345,15 +345,17 @@ describe('OutreachMessagePersistService.persistInboundFlush', () => {
   });
 
   it('writes EMAIL inbound onto a new row instead of the LinkedIn transcript', async () => {
-    messageRepository.find.mockResolvedValue([
-      {
-        id: 'linkedin-row',
-        candidateId: 'cand-1',
-        channel: 'LINKEDIN',
-        typeOfMessage: 'linkedin',
-        messageObj: [{ role: 'assistant', content: 'Hi' }],
-      },
-    ]);
+    const linkedinRow = {
+      id: 'linkedin-row',
+      candidateId: 'cand-1',
+      channel: 'LINKEDIN',
+      typeOfMessage: 'linkedin',
+      messageObj: [{ role: 'assistant', content: 'Hi' }],
+    };
+
+    messageRepository.find.mockImplementation(async ({ where }) =>
+      where.channel === linkedinRow.channel ? [linkedinRow] : [],
+    );
 
     await service.persistInboundFlush({
       workspaceId: 'ws-1',

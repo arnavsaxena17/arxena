@@ -132,24 +132,6 @@ export class FilterCandidates {
     return updatedChatHistoryObj;
   }
 
-  async updateMostRecentMessagesBasedOnNewSystemPrompt(
-    mostRecentMessageArr: ChatHistoryItem[],
-    newSystemPrompt: string,
-  ): Promise<ChatHistoryItem[]> {
-    // If the first message is already a system prompt, just update its content
-    if (
-      mostRecentMessageArr.length > 0 &&
-      mostRecentMessageArr[0].role === 'system'
-    ) {
-      mostRecentMessageArr[0] = { role: 'system', content: newSystemPrompt };
-      return mostRecentMessageArr;
-    }
-
-    // Otherwise, replace the first message with the system prompt
-    mostRecentMessageArr[0] = { role: 'system', content: newSystemPrompt };
-    return mostRecentMessageArr;
-  }
-
   async fetchJobById(
     projectId: string,
     apiToken: string,
@@ -162,26 +144,20 @@ export class FilterCandidates {
     return response?.data?.data?.projects as Project | null;
   }
 
-  getMostRecentMessageFromMessagesList(messagesList: MessageNode[]) {
-    let mostRecentMessageArr: ChatHistoryItem[] = [];
-
-    if (messagesList) {
-      messagesList.sort(
-        (a, b) =>
-          new Date(b?.createdAt).getTime() - new Date(a?.createdAt).getTime(),
-      );
-      // A row's messageObj is normally the chat history array, but a
-      // non-chat row (e.g. a recorded email/calendar event) can be the most
-      // recent one; fall back to the newest row that actually holds history.
-      const withHistory = messagesList.find((message) =>
-        Array.isArray(message?.messageObj),
-      );
-      mostRecentMessageArr = withHistory?.messageObj ?? [];
-    }
-
-    return (
-      mostRecentMessageArr?.filter((message) => 'content' in message) || []
-    );
+  buildChatHistory(
+    messages: MessageNode[],
+    candidateId: string,
+  ): ChatHistoryItem[] {
+    return messages
+      .filter(
+        (row) =>
+          row.candidateId === candidateId &&
+          Array.isArray(row.messageObj) &&
+          // Rows from before turns were stored one by one hold a full snapshot
+          row.messageObj[0]?.role !== 'system',
+      )
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+      .flatMap((row) => row.messageObj);
   }
 
   async getProjectIdsFromCandidateIds(
@@ -980,7 +956,6 @@ export class FilterCandidates {
       input: userMessage?.messages[0]?.content,
       otherFields: activeJobCandidate?.otherFields ?? {},
       chatMessages: activeJobCandidate?.chatMessages,
-      status: activeJobCandidate?.status,
       messagingChannel: activeJobCandidate?.messagingChannel,
       emailMessages: { edges: activeJobCandidate?.emailMessages?.edges },
       updatedAt: activeJobCandidate.updatedAt,

@@ -191,7 +191,7 @@ const outreachPersonSignature = (people: OutreachPersonRow[]): string =>
   people
     .map(
       (person) =>
-        `${person.id}:${person.stage}:${person.candidateId ?? ''}:${person.name}:${person.title}:${person.companyName}:${person.locationName ?? ''}:${person.linkedinUrl}:${JSON.stringify(person.otherFields ?? null)}:${person.experimentVariant ?? ''}:${person.recruiterStatus ?? ''}:${person.candConversationStatus ?? ''}:${person.workflowRunStatus ?? ''}:${person.messagesExchanged?.length ?? 0}:${person.outreachConversationStage ?? ''}:${person.needsApproval ? '1' : '0'}:${person.nextStepLabel ?? ''}:${person.nextRetryAt ?? ''}:${person.outreachResumeAt ?? ''}:${person.candidateFlags?.startOutreach ? '1' : '0'}:${person.candidateFlags?.stopOutreach ? '1' : '0'}:${person.createdAt ?? ''}:${person.updatedAt ?? ''}`,
+        `${person.id}:${person.stage}:${person.candidateId ?? ''}:${person.name}:${person.title}:${person.companyName}:${person.locationName ?? ''}:${person.linkedinUrl}:${JSON.stringify(person.otherFields ?? null)}:${person.experimentVariant ?? ''}:${person.candConversationStatus ?? ''}:${person.workflowRunStatus ?? ''}:${person.messagesExchanged?.length ?? 0}:${person.outreachConversationStage ?? ''}:${person.needsApproval ? '1' : '0'}:${person.nextStepLabel ?? ''}:${person.nextRetryAt ?? ''}:${person.outreachResumeAt ?? ''}:${person.candidateFlags?.startOutreach ? '1' : '0'}:${person.candidateFlags?.stopOutreach ? '1' : '0'}:${person.createdAt ?? ''}:${person.updatedAt ?? ''}`,
     )
     .join('|');
 
@@ -1084,7 +1084,6 @@ export const useOutreachLiveTab = () => {
           linkedinUrl: candidate.people?.linkedinLink?.primaryLinkUrl ?? '',
           warmPath: '—',
           stage: normalizeOutreachStage(displayStageId),
-          recruiterStatus: candidate.status ?? undefined,
           candConversationStatus: candidate.candConversationStatus ?? undefined,
           workflowRunStatus: runSummary?.status ?? null,
           email: candidate.people?.emails?.primaryEmail ?? '',

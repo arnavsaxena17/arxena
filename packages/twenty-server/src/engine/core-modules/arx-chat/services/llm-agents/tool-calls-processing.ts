@@ -1,23 +1,14 @@
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import { MessagingControls } from 'src/engine/core-modules/arx-chat/services/messaging-controls';
-import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
-import {
-  MessagingChannel,
-  messagingChannelEquals,
-  toMessagingChannelTransportKey,
-} from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import {
     CandidateNode,
     ChatControlsObjType,
-    getCandidateLastEngagementChatControl,
     Project,
-    whatappUpdateMessageObjType
 } from 'twenty-shared';
-import { v4 as uuidv4 } from 'uuid';
 export class ToolCallsProcessing {
   constructor(
     private readonly workspaceQueryService: WorkspaceQueryService,
@@ -53,7 +44,7 @@ export class ToolCallsProcessing {
     );
 
     const jobAttachments =
-      (await new AttachmentProcessingService(this.staticGraphQLService).fetchAllAttachmentsByProjectId(
+      (await new AttachmentProcessingService(this.staticGraphQLService).fetchJdAttachmentByProjectId(
         projectId,
         apiToken,
       )) ?? [];
@@ -63,7 +54,7 @@ export class ToolCallsProcessing {
 
     if (!attachment) {
       console.log('No attachments found for this job');
-      return 'Could not share the JD: this project has no JD attachment. Tell the recruiter the project needs a JD attached.';
+      return 'Could not share the JD: this project has no JD attachment. Tell the recruiter the project needs a JD attached, with "JD" or "job description" in the file name.';
     }
 
     await new MessagingControls(
@@ -139,178 +130,6 @@ export class ToolCallsProcessing {
     );
 
     return `Sent the document "${attachment.name ?? 'document'}" to the candidate.`;
-  }
-
-  async updateCandidateStatus(
-    candidate: CandidateNode,
-    status: string,
-    apiToken: string,
-  ) {
-    console.log( 'Updating the candidate status::', status, 'aipi token:', apiToken );
-    const candidateId = candidate?.id;
-
-    console.log(
-      'This is the candidateID for which we are trying to update the status:',
-      candidateId,
-    );
-    const candidateJob: Project = candidate?.project;
-    const workspaceMember = await new WorkspaceMemberArxService(this.staticGraphQLService).getByProject(candidateJob, apiToken);
-    if (!workspaceMember) {
-      throw new Error('Workspace member not found for job');
-    }
-
-    let phoneNumberFrom: string = '';
-    if (
-      messagingChannelEquals(
-        candidate?.messagingChannel,
-        MessagingChannel.LINKEDIN_CONNECT,
-      )
-    ) {
-      phoneNumberFrom = candidate?.people?.linkedinLink?.primaryLinkUrl ?? '';
-    } else if (candidate?.people?.phones?.primaryPhoneNumber) {
-      phoneNumberFrom = candidate.people.phones.primaryPhoneNumber.length == 10
-          ? '91' + candidate.people.phones.primaryPhoneNumber
-          : candidate.people.phones.primaryPhoneNumber;
-    } else {
-      console.warn('No phone number found for candidate, using empty string');
-    }
-
-    let phoneNumberTo: string = workspaceMember.phoneNumber ?? '';
-
-    if (
-      messagingChannelEquals(
-        candidate?.messagingChannel,
-        MessagingChannel.LINKEDIN_CONNECT,
-      )
-    ) {
-      phoneNumberTo = workspaceMember.linkedinUrl || '';
-    } else {
-      phoneNumberTo = workspaceMember.phoneNumber ?? '';
-    }
-    const whatappUpdateMessageObj: whatappUpdateMessageObjType = {
-    // executorResultObj: {},
-    id: uuidv4(),
-    whatsappMessageType: '',
-    candidateProfile: candidate,
-    candidateFirstName: candidate?.name,
-    lastEngagementChatControl: getCandidateLastEngagementChatControl(candidate),
-    phoneNumberFrom:
-      phoneNumberFrom,
-    phoneNumberTo: phoneNumberTo,
-    messages: [{ content: status }],
-    messageType: status,
-    messageObj: [],
-    whatsappDeliveryStatus: 'updateCandidateStatus',
-    typeOfMessage:
-      toMessagingChannelTransportKey(candidate?.messagingChannel) ||
-      process.env.DEFAULT_WHATSAPP_CLIENT ||
-      'whatsapp-unipile',
-    externalMessageId: 'updateCandidateStatus',
-  };
-
-  const updateCandidateStatusObj = await new UpdateChat(
-    this.workspaceQueryService,
-    this.staticGraphQLService,
-  ).updateCandidateProfileStatus(
-    candidate,
-    whatappUpdateMessageObj,
-    apiToken,
-  );
-
-  console.log(
-    'This is the updateCandidateStatusObj:',
-    updateCandidateStatusObj,
-  );
-
-  return 'Updated the candidate profile with the status.';
-  }
-
-  async scheduleCandidateInterview(
-    candidate: CandidateNode,
-    candidateJob: Project,
-    status: string,
-    apiToken: string,
-  ) {
-    console.log('Updating the candidate interview schedule');
-    const candidateId = candidate?.id;
-
-    console.log(
-      'This is the candidateID for which we are trying to update the status:',
-      candidateId,
-    );
-
-    const workspaceMember = await new WorkspaceMemberArxService(this.staticGraphQLService).getByProject(candidateJob, apiToken);
-    if (!workspaceMember) {
-      throw new Error('Workspace member not found for job');
-    }
-
-    const candidateProfileObj = candidate
-
-
-
-    let phoneNumberFrom: string = '';
-    if (
-      messagingChannelEquals(
-        candidate?.messagingChannel,
-        MessagingChannel.LINKEDIN_CONNECT,
-      )
-    ) {
-      phoneNumberFrom = candidate?.people?.linkedinLink?.primaryLinkUrl ?? '';
-    } else if (candidate?.people?.phones?.primaryPhoneNumber) {
-      phoneNumberFrom = candidate.people.phones.primaryPhoneNumber.length == 10
-          ? '91' + candidate.people.phones.primaryPhoneNumber
-          : candidate.people.phones.primaryPhoneNumber;
-    } else {
-      console.warn('No phone number found for candidate, using empty string');
-    }
-
-    let phoneNumberTo: string = workspaceMember.phoneNumber ?? '';
-
-    if (
-      messagingChannelEquals(
-        candidate?.messagingChannel,
-        MessagingChannel.LINKEDIN_CONNECT,
-      )
-    ) {
-      phoneNumberTo = workspaceMember.linkedinUrl || '';
-    } else {
-      phoneNumberTo = workspaceMember.phoneNumber ?? '';
-    }
-
-
-
-
-
-    const whatappUpdateMessageObj: whatappUpdateMessageObjType = {
-      // executorResultObj: {},
-      id: uuidv4(),
-      whatsappMessageType: '',
-      candidateProfile: candidate,
-      candidateFirstName: candidate?.name,
-      phoneNumberFrom:
-        phoneNumberFrom,
-      lastEngagementChatControl: getCandidateLastEngagementChatControl(candidate),
-      phoneNumberTo: phoneNumberTo,
-      messages: [{ content: status }],
-      messageType: status,
-      messageObj: [],
-      whatsappDeliveryStatus: 'scheduleCandidateInterview',
-      externalMessageId: 'scheduleCandidateInterview',
-      typeOfMessage:
-        toMessagingChannelTransportKey(candidate?.messagingChannel) ||
-        process.env.DEFAULT_WHATSAPP_CLIENT ||
-        'whatsapp-unipile',
-    };
-    const updateCandidateStatusObj = await new UpdateChat(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    ).updateCandidateProfileStatus(
-      candidateProfileObj,
-      whatappUpdateMessageObj,
-      apiToken,
-    );
-
-    return 'Updated the candidate interview schedule.';
   }
 
   async updateAnswerInDatabase(

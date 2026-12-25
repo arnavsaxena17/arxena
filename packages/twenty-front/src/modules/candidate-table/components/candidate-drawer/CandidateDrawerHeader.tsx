@@ -9,7 +9,7 @@ import { themeCssVariables } from 'twenty-ui/theme-constants';
 
 import { CandidateDrawerActionsDropdown } from '@/candidate-table/components/candidate-drawer/CandidateDrawerActionsDropdown';
 import { CandidateDrawerMoreDropdown } from '@/candidate-table/components/candidate-drawer/CandidateDrawerMoreDropdown';
-import { STATUS_LABELS } from '@/candidate-table/constants/candidate-status-labels';
+import { CANDIDATE_CONVERSATION_STATUS_LABELS } from '@/candidate-table/constants/candidate-status-labels';
 import { type useCandidateDrawerRecord } from '@/candidate-table/hooks/useCandidateDrawerRecord';
 import { type CandidateOutreachJourney } from '@/outreach-home/types/outreach-journey.types';
 import { getOutreachStageTagColor } from '@/outreach-home/utils/outreachTagColors';
@@ -102,10 +102,6 @@ const CONVERSATION_STAGE_OPTIONS = OUTREACH_CONVERSATION_STAGES.map(
   }),
 );
 
-const RECRUITING_STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(
-  ([value, label]) => ({ label, value }),
-);
-
 type CandidateDrawerHeaderProps = {
   record: ReturnType<typeof useCandidateDrawerRecord>;
   journey: CandidateOutreachJourney | null;
@@ -147,7 +143,9 @@ export const CandidateDrawerHeader = ({
   const role = [fields.jobTitle, fields.companyName]
     .filter((part) => part.length > 0)
     .join(' · ');
-  const recruitingStatusLabel = STATUS_LABELS[fields.status] ?? fields.status;
+  const recruitingStatusLabel =
+    CANDIDATE_CONVERSATION_STATUS_LABELS[fields.conversationStatus] ??
+    fields.conversationStatus;
 
   return (
     <StyledHeader>
@@ -197,8 +195,8 @@ export const CandidateDrawerHeader = ({
       {role.length > 0 && <StyledRole title={role}>{role}</StyledRole>}
       {statusLine !== null && <StyledStatusLine>{statusLine}</StyledStatusLine>}
       <StyledControlsRow>
-        <StyledStatusControl>
-          {isEnrolled ? (
+        {isEnrolled && (
+          <StyledStatusControl>
             <Select<string>
               dropdownId={`candidate-drawer-conversation-stage-${activeCandidateId}`}
               value={journey.outreachConversationStage || 'NONE'}
@@ -209,23 +207,8 @@ export const CandidateDrawerHeader = ({
               fullWidth
               needIconCheck={false}
             />
-          ) : (
-            <Select<string>
-              dropdownId={`candidate-drawer-status-${activeCandidateId}`}
-              value={fields.status}
-              emptyOption={{ label: 'Set status', value: '' }}
-              options={RECRUITING_STATUS_OPTIONS}
-              onChange={(status) => {
-                if (status.length > 0) {
-                  void record.updateStatus(status);
-                }
-              }}
-              selectSizeVariant="small"
-              fullWidth
-              needIconCheck={false}
-            />
-          )}
-        </StyledStatusControl>
+          </StyledStatusControl>
+        )}
         {policy !== null && (
           <StyledPolicy>
             Draft approval: {policy.isDraftApprovalOn ? 'on' : 'off'} ·{' '}

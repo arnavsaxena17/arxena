@@ -2950,7 +2950,7 @@ export const LIST_CANDIDATES_FOR_JOB_INPUT_DESCRIPTOR: readonly McpInputFieldDes
       key: 'status',
       type: 'string',
       description:
-        'Optional status filter (e.g. SCREENING, INTERESTED, NOT_INTERESTED, NOT_FIT, CV_SENT, CV_RECEIVED, RECRUITER_INTERVIEW, CLIENT_INTERVIEW, NEGOTIATION)',
+        'Optional conversation status filter (e.g. SCREENING_COMPLETE, CONVERSATION_CLOSED)',
       required: false,
     },
     {
@@ -3029,13 +3029,6 @@ export const CREATE_CANDIDATE_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor
       required: false,
     },
     {
-      key: 'status',
-      type: 'string',
-      description:
-        'Initial status (default: SCREENING). Options: SCREENING, INTERESTED, NOT_INTERESTED, NOT_FIT, CV_SENT, CV_RECEIVED, RECRUITER_INTERVIEW, CLIENT_INTERVIEW, NEGOTIATION',
-      required: false,
-    },
-    {
       key: 'source',
       type: 'string',
       description:
@@ -3047,24 +3040,6 @@ export const CREATE_CANDIDATE_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor
       type: 'string',
       description: 'Initial notes about the candidate',
       required: false,
-    },
-  ] as const;
-
-/** Descriptor for update_candidate_status tool input. */
-export const UPDATE_CANDIDATE_STATUS_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor[] =
-  [
-    {
-      key: 'candidateId',
-      type: 'string',
-      description: 'The candidate ID to update',
-      required: true,
-    },
-    {
-      key: 'status',
-      type: 'string',
-      description:
-        'New status value. One of: SCREENING, INTERESTED, NOT_INTERESTED, NOT_FIT, CV_SENT, CV_RECEIVED, RECRUITER_INTERVIEW, CLIENT_INTERVIEW, NEGOTIATION',
-      required: true,
     },
   ] as const;
 

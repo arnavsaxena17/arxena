@@ -26,6 +26,7 @@ const buildTool = (
     fileService as never,
     applicationService as never,
     credentialVaultService as never,
+    {} as never,
   );
 
   return { tool, fileService };

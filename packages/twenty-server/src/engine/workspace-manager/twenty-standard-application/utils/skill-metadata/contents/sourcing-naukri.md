@@ -27,6 +27,8 @@ The tools judge every row they write against the brief. To judge people again, s
 
 Follow **Naukri login (MFA QR)** in `computer`. `start_naukri_mfa_login` opens the portal itself when no MFA is asked; go straight to `resdex.naukri.com` or `hiring.naukri.com` after it. Work in the browser tab it opens. If `read_text` already shows the recruiter name and Resdex search form, skip login.
 
+**Several Naukri accounts.** When the recruiter has more than one login stored, ask which to use before the first search, then pass its `credentialId` as `naukriAccountId`; the chat stays on it (see **Several Naukri accounts** in `computer`). A search belongs to the account that ran it: `resumeQueryId` returns to that account by itself, and the people it found are opened with that account's credits. `naukriProfileCredits` stays one cap for the whole project, across accounts.
+
 ### Two portals
 
 | Portal | What it is | `dataSource` |

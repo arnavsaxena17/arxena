@@ -10,7 +10,6 @@ import {
   chatMessageType,
   deleteOneChatMessage,
   getResolvedOtherFields,
-  graphqlQueryToCreateOneNewChatMessage,
   graphqlQueryToRemoveMessages,
   graphqlToFetchAllCandidateData,
   graphQltoUpdateOneCandidate,
@@ -642,42 +641,6 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
     console.log('REsponse status:', response.data);
 
     return response;
-  }
-
-  async updateCandidateProfileStatus(
-    candidate: CandidateNode,
-    whatappUpdateMessageObj: whatappUpdateMessageObjType,
-    apiToken: string,
-  ) {
-    const candidateStatus = whatappUpdateMessageObj.messageType;
-
-    console.log('Updating the candidate status::', candidateStatus);
-    console.log('Updating the candidate api token::', apiToken);
-    const candidateId = candidate?.id;
-
-    console.log(
-      'This is the candidateID for which we are trying to update the status:',
-      candidateId,
-    );
-    const updateCandidateObjectVariables = {
-      idToUpdate: candidateId,
-      input: { status: candidateStatus },
-    };
-
-    console.log('GraphQL query to update candidate status:');
-    try {
-      const response = await this.staticGraphQLService.executeGraphQL(
-        graphQltoUpdateOneCandidate,
-        updateCandidateObjectVariables,
-        apiToken,
-      );
-
-      console.log('REsponse from updating candidate status:', response.data);
-
-      return 'Updated the candidate profile with the status.';
-    } catch {
-      console.log('Error in updating candidate profile status');
-    }
   }
 
   /**

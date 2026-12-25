@@ -16,7 +16,6 @@ import { WorkspaceEventBatch } from 'src/engine/workspace-event-emitter/types/wo
 // outcome lives there: a turn that never reached the candidate has to reach the
 // recruiter, and nothing else reports it.
 const WATCHED_FIELDS = new Set([
-  'status',
   'candConversationStatus',
   'otherFields',
   'candidateFlags',
@@ -103,6 +102,7 @@ export class CandidateNewsListener {
         projectId: after.projectId,
         candidateId: after.id,
         status,
+        rejectionReason: after.rejectionReason,
       });
     } catch (error) {
       this.logger.warn(

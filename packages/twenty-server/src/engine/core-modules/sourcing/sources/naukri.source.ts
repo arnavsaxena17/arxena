@@ -16,6 +16,7 @@ import {
   type SourcingPage,
   type SourcingPageRequest,
 } from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
+import { NaukriAccountService } from 'src/engine/core-modules/naukri-mfa/services/naukri-account.service';
 import { naukriDraftToOutreachRow } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
 import { NaukriSandboxBrowserService } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-sandbox-browser.service';
 import { NaukriSessionGuardService } from 'src/engine/core-modules/sourcing/sources/naukri-session-guard.service';
@@ -86,14 +87,41 @@ export const nextNaukriPage = (
 };
 
 // A saved position names its search ("6|<sidGroupId>"): without it a resumed
-// query would read whichever search is open now
+// query would read whichever search is open now. It names its account too
+// ("6|<sidGroupId>|<accountId>"), because a search exists only in the account
+// that ran it, whatever account the chat has moved on to.
 const parsePageToken = (
   token: string | number | undefined,
-): { pageNo: number; search: string | undefined } => {
-  const [page, search] = String(token ?? 1).split('|');
+): {
+  pageNo: number;
+  search: string | undefined;
+  accountId: string | undefined;
+} => {
+  const [page, search, accountId] = String(token ?? 1).split('|');
 
-  return { pageNo: Number(page), search };
+  return {
+    pageNo: Number(page),
+    search: search || undefined,
+    accountId: accountId || undefined,
+  };
 };
+
+const withAccount = (page: SourcingPage, accountId: string): SourcingPage => ({
+  ...page,
+  normalized: {
+    ...page.normalized,
+    // The profile links open only in the account that found them
+    rows: page.normalized.rows.map((row) => ({
+      ...row,
+      otherFields: { ...(row.otherFields ?? {}), naukriAccountId: accountId },
+    })),
+  },
+  ...(page.nextPageToken !== undefined && {
+    nextPageToken: `${page.nextPageToken}${
+      String(page.nextPageToken).includes('|') ? '' : '|'
+    }|${accountId}`,
+  }),
+});
 
 const searchUrlKey = (search: string): string => `naukri-search-url:${search}`;
 
@@ -168,6 +196,7 @@ export class NaukriSource {
     private readonly dataSourceTransformerFactory: DataSourceTransformerFactoryService,
     @InjectCacheStorage(CacheStorageNamespace.EngineOutreachCommand)
     private readonly cache: CacheStorageService,
+    private readonly naukriAccountService: NaukriAccountService,
   ) {}
 
   // Pause between pages like a recruiter paging by hand; a property so tests
@@ -180,6 +209,53 @@ export class NaukriSource {
   }
 
   async fetchPage(request: SourcingPageRequest): Promise<SourcingPage> {
+    const { workspaceId, workspaceMemberId, threadId } = request.context;
+    const asked = request.query.naukriAccountId;
+    const resolution = await this.naukriAccountService.resolve({
+      workspaceId,
+      workspaceMemberId,
+      threadId,
+      accountId: parsePageToken(request.pageToken).accountId ?? asked,
+    });
+
+    if (
+      resolution.outcome === 'AMBIGUOUS' ||
+      resolution.outcome === 'NOT_FOUND'
+    ) {
+      throw new SourcingQueryRefusedError(
+        `${resolution.message} Nothing was read.`,
+      );
+    }
+
+    if (resolution.outcome === 'NONE') {
+      return this.fetchAccountPage(request);
+    }
+
+    const accountId = resolution.account.id;
+
+    if (asked !== undefined && request.pageToken === undefined) {
+      await this.naukriAccountService.select({
+        workspaceId,
+        workspaceMemberId,
+        threadId,
+        accountId,
+      });
+    }
+
+    return withAccount(
+      await this.fetchAccountPage({
+        ...request,
+        query: { ...request.query, naukriAccountId: accountId },
+      }),
+      accountId,
+    );
+  }
+
+  // One page from the desktop of query.naukriAccountId, or from the member's
+  // own desktop when no login is stored
+  private async fetchAccountPage(
+    request: SourcingPageRequest,
+  ): Promise<SourcingPage> {
     // Queries saved before the variant was fixed by the tool may lack one
     const variant: NaukriVariant =
       request.variant === 'hiring' ? 'hiring' : 'resdex';
@@ -195,6 +271,7 @@ export class NaukriSource {
       workspaceId: request.context.workspaceId,
       workspaceMemberId: request.context.workspaceMemberId,
       threadId: request.context.threadId,
+      naukriAccountId: request.query.naukriAccountId,
     });
     const filter = tabFilterOf(request.query.url);
     const searchGroup =
@@ -618,6 +695,7 @@ export class NaukriSource {
         workspaceId: request.context.workspaceId,
         workspaceMemberId: request.context.workspaceMemberId,
         threadId: request.context.threadId,
+        naukriAccountId: request.query.naukriAccountId,
       })
       .catch((error: unknown) => ({
         outcome: 'FAILED' as const,

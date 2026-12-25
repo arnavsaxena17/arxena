@@ -6,7 +6,6 @@ const base = {
   id: 'c1',
   name: 'Asha Rao',
   projectId: 'p1',
-  status: 'SOURCED',
   candConversationStatus: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
   candidateFlags: {},
 };
@@ -79,9 +78,21 @@ describe('classifyCandidateNews', () => {
     expect(
       classifyCandidateNews(base, {
         ...base,
-        candConversationStatus: 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+        candConversationStatus: 'SCREENING_COMPLETE',
       })[0],
     ).toMatchObject({ kind: 'status', attention: 'turn' });
+  });
+
+  it('should say why a conversation closed', () => {
+    const [event] = classifyCandidateNews(base, {
+      ...base,
+      candConversationStatus: 'CONVERSATION_CLOSED',
+      rejectionReason: 'The candidate will not move from Pune: his parents live there.',
+    });
+
+    expect(renderCandidateLaneEvent(event)).toContain(
+      'The candidate will not move from Pune: his parents live there.',
+    );
   });
 
   it('should report an opt-out as its own kind', () => {

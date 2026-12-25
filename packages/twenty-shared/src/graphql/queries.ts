@@ -1228,7 +1228,6 @@ export const graphQueryToFindManyvideoInterviews = `query FindManyVideoInterview
           peopleId
           candidateFlags
           chatCount
-          status
           jobSpecificFields
           otherFields
           projectId
@@ -1777,7 +1776,6 @@ export const graphqlQueryToFindManyPeople = `query FindManyPeople($filter: Perso
                     candidateFlags
                     remarks
                     candidateFlags
-                    status
                     updatedAt
                     candidateFlags
                 }
@@ -2169,7 +2167,6 @@ export const queryByvideoInterview = `query FindOneVideoInterview($objectRecordI
       remarks
       messagingChannel
       chatCount
-      status
       source
       campaign
       jobSpecificFields
@@ -2542,7 +2539,6 @@ export const graphqlToFetchAllCandidateData = `
           name
           updatedAt
           createdAt
-          status
           whatsappProvider
           candConversationStatus
           peopleId
@@ -2617,7 +2613,6 @@ export const graphqlToFetchAllCandidateData = `
             edges {
               node {
                 updatedAt
-                messageObj
                 createdAt
                 whatsappDeliveryStatus
                 id
@@ -2681,7 +2676,6 @@ export const graphqlToFetchAllCandidateDataWithFieldValues = `
           name
           updatedAt
           createdAt
-          status
           whatsappProvider
           candConversationStatus
           peopleId
@@ -2760,7 +2754,6 @@ export const graphqlToFetchAllCandidateDataWithFieldValues = `
             edges {
               node {
                 updatedAt
-                messageObj
                 createdAt
                 whatsappDeliveryStatus
                 id
@@ -2801,7 +2794,7 @@ export const graphqlToFetchAllCandidateDataForTable = `
           name
           updatedAt
           createdAt
-          status
+          rejectionReason
           whatsappProvider
           candConversationStatus
           peopleId
@@ -3076,7 +3069,6 @@ export const graphqlQueryToFindManyPeopleEngagedCandidatesOlderSchema = `query F
                     candidateFlags
                     chatCount
                     candidateFlags
-                    status
                     candidateFlags
                 }
             }

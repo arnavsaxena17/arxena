@@ -202,18 +202,6 @@ export class MessagingControls {
         messageText,
       );
 
-      if (
-        mostRecentMessageArr[0].role != 'system' &&
-        mostRecentMessageArr.length == 1
-      ) {
-        console.log(
-          'Found a single sneaky message #DONTRESPOND# which is coming out:: ',
-          messageText,
-        );
-
-        return { sent: false, reason: DO_NOT_RESPOND_REASON };
-      }
-
       console.log(
         'Going to create whatsaappupdatemessage obj for message text::',
         messageText,
@@ -241,26 +229,6 @@ export class MessagingControls {
         chatControl,
         apiToken,
       );
-
-      const saveDontRespondMessages =
-        process.env.SAVE_DONTRESPOND_MESSAGES !== 'false';
-
-      if (
-        !whatappUpdateMessageObj ||
-        (!saveDontRespondMessages &&
-          (whatappUpdateMessageObj.messages[0].content?.includes(
-            '#DONTRESPOND#',
-          ) ||
-            whatappUpdateMessageObj.messages[0].content?.includes(
-              'DONTRESPOND',
-            )))
-      ) {
-        console.log(
-          'Found a #DONTRESPOND# message and SAVE_DONTRESPOND_MESSAGES is false, so not saving or sending any message',
-        );
-
-        return { sent: false, reason: DO_NOT_RESPOND_REASON };
-      }
 
       if (
         (!messageText || messageText == '') &&
@@ -396,6 +364,21 @@ export class MessagingControls {
         console.log(
           'Found a #DONTRESPOND# message in STAGE 2, so not sending any message',
         );
+
+        // Nothing goes out, but the next turn must know what the tools did
+        if (
+          whatappUpdateMessageObj.messageObj.some(({ role }) => role === 'tool')
+        ) {
+          await UpdateChat.create(
+            this.workspaceQueryService,
+            this.staticGraphQLService,
+          ).updateCandidateEngagementDataInTable(
+            candidate,
+            whatappUpdateMessageObj,
+            apiToken,
+            true,
+          );
+        }
 
         return {
           status: 'success',
@@ -636,8 +619,9 @@ export class MessagingControls {
       throw new Error('Workspace member not found for job');
     }
 
-    const candidateChatHistory =
-      candidateNode?.chatMessages?.edges[0]?.node?.messageObj || [];
+    const sentTurn: ChatHistoryItem[] = [
+      { role: 'assistant', content: messageToSend },
+    ];
     const chatControl: ChatControlsObjType = {
       chatControlType: 'startChat',
     };
@@ -676,7 +660,7 @@ export class MessagingControls {
       phoneNumberTo: messageTo,
       messages: [{ content: messageToSend }],
       messageType: 'botMessage',
-      messageObj: candidateChatHistory,
+      messageObj: sentTurn,
       lastEngagementChatControl: chatControl.chatControlType,
       whatsappDeliveryStatus: 'created',
       externalMessageId: 'startChat',
@@ -687,7 +671,7 @@ export class MessagingControls {
       whatappUpdateMessageObj,
       candidateNode,
       candidateJob,
-      candidateChatHistory,
+      sentTurn,
       chatControl,
       apiToken,
       channelOverride,

@@ -2026,7 +2026,6 @@ export class CandidateSourcingController {
         return {
           status: 'success',
           job_name: '',
-          job_status: '',
           job_id: '',
           candidate_id: '',
           person_id: personObj?.id || '',
@@ -2037,7 +2036,6 @@ export class CandidateSourcingController {
         status: 'success',
         job_name: projectInfo?.name || '',
         job_id: projectInfo?.id || '',
-        job_status: candidateNode?.status || '',
         candidate_id: candidateNode?.id || '',
         person_id: personObj?.id || '',
       };
@@ -2046,98 +2044,6 @@ export class CandidateSourcingController {
       return responseObj;
     } catch (err: any) {
       console.error('Error getting phone number status:', err);
-      return {
-        status: 'Failed',
-        error: err.message,
-      };
-    }
-  }
-
-  @Post('update-candidate-status')
-  @UseGuards(JwtAuthGuard)
-  async updateCandidateStatus(@Req() request: any): Promise<object> {
-    try {
-      console.log('Going to update candidate status');
-      const apiToken = request.headers.authorization
-        .split(' ')[1]
-        .replace(/[\r\n]+/g, '');
-      const { phone_number, candidate_status, candidate_id } = request.body;
-
-      console.log(
-        `Got phone number: ${phone_number}, status: ${candidate_status}, candidate_id: ${candidate_id}`,
-      );
-
-      // Status mapping from labels to values (matching the STATUS_LABELS_REVERSE)
-      const STATUS_LABELS_REVERSE: Record<string, string> = {
-        'Not Interested': 'NOT_INTERESTED',
-        Interested: 'INTERESTED',
-        'CV Received': 'CV_RECEIVED',
-        'Not Fit': 'NOT_FIT',
-        Screening: 'SCREENING',
-        'Recruiter Interview': 'RECRUITER_INTERVIEW',
-        'CV Sent': 'CV_SENT',
-        'Client Interview': 'CLIENT_INTERVIEW',
-        Negotiation: 'NEGOTIATION',
-      };
-
-      // Map status from label to value
-      const status_value =
-        STATUS_LABELS_REVERSE[candidate_status] || candidate_status;
-      console.log(
-        `Mapped status from '${candidate_status}' to '${status_value}'`,
-      );
-
-      if (!candidate_id) {
-        console.error('No candidate_id provided for status update');
-        return {
-          status: 'Failed',
-          message: 'Missing required field: candidate_id',
-        };
-      }
-
-      // Use the imported GraphQL mutation
-
-      // Prepare the GraphQL variables
-      const variables = {
-        idToUpdate: candidate_id,
-        input: {
-          status: status_value,
-        },
-      };
-
-      console.log('Making GraphQL request to update candidate status:', {
-        variables,
-      });
-
-      // Make the GraphQL request
-      const response = await this.staticGraphQLService.executeGraphQL(
-        graphQltoUpdateOneCandidate,
-        variables,
-        apiToken,
-      );
-
-      if (response?.data?.data?.updateCandidate) {
-        console.log(
-          'Successfully updated candidate status in Twenty:',
-          response.data,
-        );
-
-        return {
-          status: 'Success',
-          candidate_id: candidate_id,
-          candidate_status: status_value,
-          message: 'Candidate status updated successfully in Twenty',
-        };
-      } else {
-        console.error('Failed to update candidate status in Twenty:', response);
-        return {
-          status: 'Failed',
-          message: 'Failed to update candidate status',
-          error: response?.data?.errors || 'Unknown error',
-        };
-      }
-    } catch (err: any) {
-      console.error('Error updating candidate status:', err);
       return {
         status: 'Failed',
         error: err.message,
@@ -3408,7 +3314,7 @@ export class CandidateSourcingController {
         this.workspaceQueryService.getDataSourceSchema(payload);
       const sql = `
         SELECT
-          c.id, c.name, c."updatedAt", c."createdAt", c."status", p."jobTitle", c."whatsappProvider",
+          c.id, c.name, c."updatedAt", c."createdAt", p."jobTitle", c."whatsappProvider",
           c."candConversationStatus", c."peopleId", c.source, c.campaign,
           c."projectId", c.remarks, c."messagingChannel", c."candidateFlags", p."uniqueStringKey",
           c."chatCount", c."otherFields",
@@ -3465,7 +3371,6 @@ export class CandidateSourcingController {
           name: row.name,
           updatedAt: row.updatedAt,
           createdAt: row.createdAt,
-          status: row.status,
           jobTitle: row.jobTitle,
           whatsappProvider: row.whatsappProvider,
           phoneNumber: row.phone_number || { primaryPhoneNumber: '' },
@@ -4362,7 +4267,8 @@ export class CandidateSourcingController {
       this.staticGraphQLService,
     ).getPersonDetailsByPhoneNumber(request.body.phoneNumber, apiToken);
     const candidateStatus =
-      personObj?.candidates?.edges[0]?.node?.status || 'Unknown';
+      personObj?.candidates?.edges[0]?.node?.candConversationStatus ||
+      'Unknown';
     return { status: candidateStatus };
   }
 

@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { CandidateEngagementArx } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import {
   MessagingChannel,
@@ -227,52 +226,6 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
         }
       }
 
-      // Step 4: Prepare message object
-      const messagesList = candidateProfileDataNodeObj?.chatMessages?.edges;
-      let mostRecentMessageObj;
-
-      if (messagesList) {
-        messagesList.sort(
-          (a, b) =>
-            new Date(b.node.createdAt).getTime() -
-            new Date(a.node.createdAt).getTime(),
-        );
-        // A row's messageObj is normally the chat history array, but a
-        // non-chat row (e.g. a recorded email/calendar event) can be the most
-        // recent one; fall back to the newest row that actually holds history.
-        mostRecentMessageObj = messagesList.find((edge) =>
-          Array.isArray(edge?.node?.messageObj),
-        )?.node.messageObj;
-      } else {
-        mostRecentMessageObj = candidateProfileDataNodeObj?.chatMessages.edges[0]?.node.messageObj;
-      }
-
-      // For startChat messages, create proper chat history with system prompt and user message
-      if (replyObject.chatReply === 'startChat') {
-        // Get the system prompt for startChat
-        const candidateEngagement = CandidateEngagementArx.create(
-          this.workspaceQueryService,
-          this.staticGraphQLService,
-          this.workspaceMemberUnipileService,
-        );
-
-        const systemPrompt = await candidateEngagement.getSystemPrompt(
-          candidateProfileDataNodeObj,
-          candidateJob,
-          { chatControlType: 'startChat' },
-          apiToken,
-        );
-        mostRecentMessageObj = [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: 'startChat' }
-        ];
-      } else if (mostRecentMessageObj?.length > 0) {
-        mostRecentMessageObj.push({
-          role: replyObject.isFromMe ? 'assistant' : 'user',
-          content: replyObject.chatReply,
-        });
-      }
-
       // Step 5: Determine phone numbers based on messaging channel
       // Add null checks for people and phones properties
       let phoneNumberFrom: string = '';
@@ -334,7 +287,12 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
           },
         ],
         messageType: replyObject.isFromMe ? 'botMessage' : 'candidateMessage',
-        messageObj: mostRecentMessageObj,
+        messageObj: [
+          {
+            role: replyObject.isFromMe ? 'assistant' : 'user',
+            content: replyObject.chatReply,
+          },
+        ],
         lastEngagementChatControl: getCandidateLastEngagementChatControl(
           candidateProfileDataNodeObj,
         ),

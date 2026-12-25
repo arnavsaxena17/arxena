@@ -32,6 +32,7 @@ import {
   latestBriefForThread,
   type SourcingLedgerEvent,
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-ledger.util';
+import { NaukriAccountService } from 'src/engine/core-modules/naukri-mfa/services/naukri-account.service';
 import { NaukriSandboxBrowserService } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-sandbox-browser.service';
 import { AuthProviderEnum } from 'src/engine/core-modules/workspace/types/workspace.type';
 import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
@@ -88,6 +89,20 @@ const hasFreshLink = (row: OutreachEphemeralPerson): boolean => {
   return !Number.isNaN(readAt) && Date.now() - readAt < RESDEX_LINK_FRESH_MS;
 };
 
+const groupByNaukriAccount = (
+  rows: OutreachEphemeralPerson[],
+): Map<string | undefined, OutreachEphemeralPerson[]> => {
+  const groups = new Map<string | undefined, OutreachEphemeralPerson[]>();
+
+  for (const row of rows) {
+    const accountId = text(row.otherFields?.naukriAccountId) || undefined;
+
+    groups.set(accountId, [...(groups.get(accountId) ?? []), row]);
+  }
+
+  return groups;
+};
+
 type CandidateContact = { phone: boolean; email: boolean; cv: boolean };
 
 export type PassedProfilesStatus = {
@@ -130,6 +145,7 @@ export class SourcingEnrichPassesService {
     private readonly extensionSocketGateway: ExtensionSocketGateway,
     private readonly twentyConfigService: TwentyConfigService,
     private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
+    private readonly naukriAccountService: NaukriAccountService,
   ) {}
 
   async enqueue(
@@ -379,7 +395,7 @@ export class SourcingEnrichPassesService {
       return { ...idle, pending: [] };
     }
 
-    const { workspaceId, projectId, workspaceMemberId, userId } = data;
+    const { workspaceId, workspaceMemberId, userId } = data;
 
     if (
       !isNonEmptyString(workspaceMemberId) ||
@@ -391,16 +407,6 @@ export class SourcingEnrichPassesService {
         pending: keys,
         note: 'Naukri passes wait for the recruiter’s sandbox browser',
       };
-    }
-
-    const sessionId = buildComputerSessionId({
-      workspaceId,
-      workspaceMemberId,
-      threadId: data.threadId,
-    });
-
-    if (!isDefined(sessionId)) {
-      return { ...idle, pending: keys, note: 'no sandbox session' };
     }
 
     // Open a profile only once its Candidate exists: otherwise the extension's
@@ -463,55 +469,33 @@ export class SourcingEnrichPassesService {
       };
     }
 
-    // The paging script and the extension's tabs share one browser. Asked only
-    // when there is someone to open: with no credits left there is nothing to
-    // wait for.
-    if (isDefined(await this.cache.get(naukriSandboxPagingKey(sessionId)))) {
-      return { ...idle, pending: keys, retry: true, note: 'sandbox paging' };
-    }
-
-    const connected = await this.connectSandboxExtension(
-      data,
-      sessionId,
-      workspaceMemberId,
-      userId,
-    );
-
-    if (!connected) {
-      return {
-        ...idle,
-        pending: keys,
-        retry: true,
-        note: /localhost|127\.0\.0\.1/.test(this.sandboxServerUrl())
-          ? `arx-crx is not connected in the sandbox browser: it is pointed at ${this.sandboxServerUrl()}, which the cloud sandbox cannot reach. Set COMPUTER_SANDBOX_SERVER_URL to a public URL of this server.`
-          : 'arx-crx is not connected in the sandbox browser',
-      };
-    }
-
-    await this.cache.set(
-      naukriSandboxEnrichingKey(sessionId),
-      'opening',
-      toOpen.length * SECONDS_PER_OPENED_PROFILE * 1000,
-    );
-
     const opened: string[] = [];
+    const accountNotes = new Set<string>();
+    let isBlocked = false;
 
-    for (let index = 0; index < toOpen.length; index += TABS_PER_BATCH) {
-      const batch = toOpen.slice(index, index + TABS_PER_BATCH);
-      const sent = await this.extensionSocketGateway.emitToSandbox(
+    // A link opens only in the account that found it, so each account's rows
+    // go to its own desktop; one that is busy or gone does not hold up the rest
+    for (const [rowAccountId, accountRows] of groupByNaukriAccount(toOpen)) {
+      const result = await this.openInNaukriAccount({
+        data,
         workspaceMemberId,
-        'openAllTabsResdex',
-        { urls: batch.map(naukriProfileUrl), current_table_id: projectId },
-      );
+        userId,
+        rowAccountId,
+        rows: accountRows,
+      });
 
-      if (!sent) {
-        break;
+      opened.push(...result.opened);
+      isBlocked = isBlocked || result.retry;
+
+      if (result.note !== undefined) {
+        accountNotes.add(result.note);
       }
-
-      opened.push(...batch.map((row) => row.id));
     }
 
     const openedSet = new Set(opened);
+    const fullNote = [note, ...accountNotes]
+      .filter(isNonEmptyString)
+      .join('. ');
 
     return {
       opened,
@@ -525,9 +509,114 @@ export class SourcingEnrichPassesService {
         ...expired,
         ...toOpen.filter((row) => !openedSet.has(row.id)).map((row) => row.id),
       ],
-      retry: waiting.length > 0 || opened.length < toOpen.length,
-      ...(note !== '' && { note }),
+      retry: waiting.length > 0 || isBlocked,
+      ...(fullNote !== '' && { note: fullNote }),
     };
+  }
+
+  private async openInNaukriAccount({
+    data,
+    workspaceMemberId,
+    userId,
+    rowAccountId,
+    rows,
+  }: {
+    data: SourcingEnrichPassesJobData;
+    workspaceMemberId: string;
+    userId: string;
+    // Absent on rows read before accounts were recorded
+    rowAccountId: string | undefined;
+    rows: OutreachEphemeralPerson[];
+  }): Promise<{ opened: string[]; retry: boolean; note?: string }> {
+    const resolution = await this.naukriAccountService.resolve({
+      workspaceId: data.workspaceId,
+      workspaceMemberId,
+      threadId: data.threadId,
+      accountId: rowAccountId,
+    });
+
+    // Trying again changes nothing until the recruiter picks or stores a login
+    if (resolution.outcome === 'NOT_FOUND') {
+      return {
+        opened: [],
+        retry: false,
+        note: `${rows.length} profile(s) wait: the Naukri login that found them is no longer stored; run their search again with another account`,
+      };
+    }
+
+    if (resolution.outcome === 'AMBIGUOUS') {
+      return {
+        opened: [],
+        retry: false,
+        note: `${rows.length} profile(s) wait: several Naukri logins are stored and none is chosen in this chat`,
+      };
+    }
+
+    const accountId =
+      resolution.outcome === 'RESOLVED' ? resolution.account.id : undefined;
+    const sessionId = buildComputerSessionId({
+      workspaceId: data.workspaceId,
+      workspaceMemberId,
+      naukriAccountId: accountId,
+    });
+
+    if (!isDefined(sessionId)) {
+      return { opened: [], retry: false, note: 'no sandbox session' };
+    }
+
+    // The paging script and the extension's tabs share one browser. Asked only
+    // when there is someone to open: with no credits left there is nothing to
+    // wait for.
+    if (isDefined(await this.cache.get(naukriSandboxPagingKey(sessionId)))) {
+      return { opened: [], retry: true, note: 'sandbox paging' };
+    }
+
+    const connected = await this.connectSandboxExtension(
+      data,
+      sessionId,
+      workspaceMemberId,
+      userId,
+      accountId,
+    );
+
+    if (!connected) {
+      return {
+        opened: [],
+        retry: true,
+        note: /localhost|127\.0\.0\.1/.test(this.sandboxServerUrl())
+          ? `arx-crx is not connected in the sandbox browser: it is pointed at ${this.sandboxServerUrl()}, which the cloud sandbox cannot reach. Set COMPUTER_SANDBOX_SERVER_URL to a public URL of this server.`
+          : 'arx-crx is not connected in the sandbox browser',
+      };
+    }
+
+    await this.cache.set(
+      naukriSandboxEnrichingKey(sessionId),
+      'opening',
+      rows.length * SECONDS_PER_OPENED_PROFILE * 1000,
+    );
+
+    const opened: string[] = [];
+
+    for (let index = 0; index < rows.length; index += TABS_PER_BATCH) {
+      const batch = rows.slice(index, index + TABS_PER_BATCH);
+      const sent = await this.extensionSocketGateway.emitToSandbox(
+        workspaceMemberId,
+        'openAllTabsResdex',
+        {
+          urls: batch.map(naukriProfileUrl),
+          current_table_id: data.projectId,
+        },
+        accountId,
+      );
+
+      if (!sent) {
+        break;
+      }
+
+      opened.push(...batch.map((row) => row.id));
+    }
+
+    return { opened, retry: opened.length < rows.length };
   }
 
   // Seeds arx-crx with a fresh member token (access tokens last 30 minutes,
@@ -694,18 +783,53 @@ export class SourcingEnrichPassesService {
     );
   }
 
+  // The token also tells the socket gateway which account's sandbox connects
+  private async sandboxToken(
+    workspaceId: string,
+    userId: string,
+    naukriAccountId: string | undefined,
+  ): Promise<string | undefined> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { token } = await this.accessTokenService.generateAccessToken({
+        userId,
+        workspaceId,
+        authProvider: AuthProviderEnum.Password,
+      });
+
+      if (
+        !isDefined(naukriAccountId) ||
+        (await this.extensionSocketGateway.registerSandboxToken(
+          token,
+          naukriAccountId,
+        ))
+      ) {
+        return token;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+
+    return undefined;
+  }
+
   private async connectSandboxExtension(
     data: SourcingEnrichPassesJobData,
     sessionId: string,
     workspaceMemberId: string,
     userId: string,
+    naukriAccountId: string | undefined,
   ): Promise<boolean> {
     const project = await this.projectOf(data.workspaceId, data.projectId);
-    const { token } = await this.accessTokenService.generateAccessToken({
+    const token = await this.sandboxToken(
+      data.workspaceId,
       userId,
-      workspaceId: data.workspaceId,
-      authProvider: AuthProviderEnum.Password,
-    });
+      naukriAccountId,
+    );
+
+    if (!isDefined(token)) {
+      return false;
+    }
+
     const seeded = await this.naukriSandboxBrowserService.seedExtension(
       {
         arx_agent_mode: true,
@@ -736,7 +860,10 @@ export class SourcingEnrichPassesService {
 
     while (Date.now() < deadline) {
       if (
-        await this.extensionSocketGateway.hasSandboxExtension(workspaceMemberId)
+        await this.extensionSocketGateway.hasSandboxExtension(
+          workspaceMemberId,
+          naukriAccountId,
+        )
       ) {
         return true;
       }

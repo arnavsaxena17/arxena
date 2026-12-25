@@ -5,29 +5,6 @@ import {
 } from '../candidateConversationStatus';
 
 describe('candidate conversation statuses', () => {
-  it('should keep every value that existing workspaces already store', () => {
-    const values = CANDIDATE_CONVERSATION_STATUS_DEFINITIONS.map(
-      (definition) => definition.value,
-    );
-
-    expect(values).toEqual(
-      expect.arrayContaining([
-        'ONLY_ADDED_NO_CONVERSATION',
-        'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-        'SHARED_JD_HAS_NOT_RESPONDED',
-        'CANDIDATE_REFUSES_TO_RELOCATE',
-        'STOPPED_RESPONDING_ON_QUESTIONS',
-        'CANDIDATE_SALARY_OUT_OF_RANGE',
-        'CANDIDATE_IS_KEEN_TO_CHAT',
-        'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT',
-        'CANDIDATE_IS_RELUCTANT_TO_DISCUSS_COMPENSATION',
-        'CANDIDATE_DECLINED_OPPORTUNITY',
-        'CONVERSATION_CLOSED_TO_BE_CONTACTED',
-      ]),
-    );
-    expect(new Set(values).size).toBe(values.length);
-  });
-
   it('should not let the classifier return a status only the system knows', () => {
     expect(CLASSIFIABLE_CANDIDATE_CONVERSATION_STATUS_VALUES).not.toContain(
       'VIDEO_INTERVIEW_COMPLETED',

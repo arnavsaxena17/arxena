@@ -1,5 +1,11 @@
 import { NaukriSource } from 'src/engine/core-modules/sourcing/sources/naukri.source';
 
+// No login in the vault: the member's own desktop, as before accounts
+const noStoredLogin = {
+  resolve: async () => ({ outcome: 'NONE' }),
+  select: async () => undefined,
+};
+
 describe('NaukriSource Resdex tab matching', () => {
   it('should follow the search group once the page size changes the sid', async () => {
     const cached = new Map<string, unknown>();
@@ -25,6 +31,7 @@ describe('NaukriSource Resdex tab matching', () => {
         set: async (key: string, value: unknown) => cached.set(key, value),
         del: async (key: string) => cached.delete(key),
       } as never,
+      noStoredLogin as never,
     );
 
     source.waitBetweenPages = async () => undefined;
@@ -79,6 +86,7 @@ describe('NaukriSource Resdex tab matching', () => {
         set: async (key: string, value: unknown) => cached.set(key, value),
         del: async (key: string) => cached.delete(key),
       } as never,
+      noStoredLogin as never,
     );
 
     source.waitBetweenPages = async () => undefined;
@@ -131,6 +139,7 @@ describe('NaukriSource Resdex tab matching', () => {
           set: async () => undefined,
           del: async () => undefined,
         } as never,
+        noStoredLogin as never,
       );
 
       source.waitBetweenPages = async () => undefined;
@@ -224,6 +233,7 @@ describe('NaukriSource typed Resdex search', () => {
         set: async () => undefined,
         del: async () => undefined,
       } as never,
+      noStoredLogin as never,
     );
 
     source.waitBetweenPages = async () => undefined;
@@ -322,6 +332,119 @@ describe('NaukriSource typed Resdex search', () => {
 
     await expect(source.fetchPage(request as never)).rejects.toThrow(
       /Naukri offered: Bhopalpattnam \| Bhopal Division/,
+    );
+  });
+});
+
+describe('NaukriSource with several accounts', () => {
+  const build = (resolve: jest.Mock) => {
+    const cached = new Map<string, unknown>();
+    const select = jest.fn();
+    const relogin = jest
+      .fn()
+      .mockResolvedValue({ outcome: 'FAILED', message: 'no' });
+    const setPageSize = jest.fn().mockResolvedValue({
+      ok: true,
+      url: 'https://resdex.naukri.com/v3/search?sid=1&sidGroupId=tiles',
+    });
+    const source = new NaukriSource(
+      {
+        isEnabled: () => true,
+        setPageSize,
+        captureResdexPage: jest.fn().mockResolvedValue({
+          ok: true,
+          tuples: Array.from({ length: 160 }, () => ({})),
+          totalResumes: 400,
+          sid: '1',
+          sidGroupId: 'tiles',
+        }),
+      } as never,
+      { relogin } as never,
+      {
+        transformCandidatesBatch: async () => [
+          { fullName: 'Asha', dataSource: 'resdex_naukri' },
+        ],
+      } as never,
+      {
+        get: async (key: string) => cached.get(key),
+        set: async (key: string, value: unknown) => cached.set(key, value),
+        del: async (key: string) => cached.delete(key),
+      } as never,
+      { resolve, select } as never,
+    );
+
+    source.waitBetweenPages = async () => undefined;
+
+    return { source, select, setPageSize, relogin };
+  };
+  const resolveAsked = () =>
+    jest.fn(async ({ accountId }: { accountId?: string }) => ({
+      outcome: 'RESOLVED',
+      account: { id: accountId ?? 'chat-account' },
+    }));
+  const request = {
+    entity: 'people',
+    variant: 'resdex',
+    query: { naukriAccountId: 'account-b' },
+    context: {
+      workspaceId: 'workspace',
+      workspaceMemberId: 'member',
+      threadId: 'thread',
+    },
+  };
+
+  it('should read in the desktop of the account asked for and stamp its rows', async () => {
+    const { source, setPageSize, select } = build(resolveAsked());
+    const page = await source.fetchPage(request as never);
+
+    expect(setPageSize.mock.calls[0][1]).toBe('workspace:member:account-b');
+    expect(select).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'account-b' }),
+    );
+    expect(page.normalized.rows[0].otherFields).toMatchObject({
+      naukriAccountId: 'account-b',
+    });
+    expect(page.nextPageToken).toBe('2|tiles|account-b');
+  });
+
+  it('should resume in the account that ran the search after the chat moved on', async () => {
+    const { source, setPageSize, select } = build(resolveAsked());
+
+    await source.fetchPage({
+      ...request,
+      query: {},
+      pageToken: '2|tiles|account-b',
+    } as never);
+
+    expect(setPageSize.mock.calls[0][0]).toMatchObject({
+      tabUrlContains: 'tiles',
+    });
+    expect(setPageSize.mock.calls[0][1]).toBe('workspace:member:account-b');
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it('should read nothing when several accounts are stored and none is chosen', async () => {
+    const { source, setPageSize } = build(
+      jest.fn().mockResolvedValue({
+        outcome: 'AMBIGUOUS',
+        message: 'Several Naukri logins are stored.',
+      }),
+    );
+
+    await expect(
+      source.fetchPage({ ...request, query: {} } as never),
+    ).rejects.toThrow('Several Naukri logins');
+    expect(setPageSize).not.toHaveBeenCalled();
+  });
+
+  it('should log back in with the account that was logged out', async () => {
+    const { source, setPageSize, relogin } = build(resolveAsked());
+
+    setPageSize.mockResolvedValue({ ok: false, error: 'NAUKRI_LOGGED_OUT' });
+
+    await expect(source.fetchPage(request as never)).rejects.toThrow();
+    expect(relogin).toHaveBeenCalledWith(
+      expect.objectContaining({ naukriAccountId: 'account-b' }),
     );
   });
 });

@@ -14,9 +14,17 @@ import {
 const { want: _want, ...NAUKRI_RUN_FIELDS } = SEARCH_RUN_FIELDS;
 
 const openTab = z.string().optional();
+const naukriAccountId = z
+  .string()
+  .uuid()
+  .optional()
+  .describe(
+    "Which of the member's Naukri accounts to search with, when several are stored: its credentialId from list_credentials. Default: the account this chat uses. A resumed query keeps its account.",
+  );
 
 export const NaukriResdexInputZodSchema = z.strictObject({
   ...ResdexSearchZodSchema.shape,
+  naukriAccountId,
   openTab: openTab.describe(
     'Only to read a search already open in the computer browser when several Naukri tabs are open: part of its URL, such as its sid.',
   ),
@@ -24,6 +32,7 @@ export const NaukriResdexInputZodSchema = z.strictObject({
 });
 
 export const NaukriApplicantsInputZodSchema = z.strictObject({
+  naukriAccountId,
   folder: z
     .enum(['apply_inbox', 'others'])
     .optional()
@@ -65,7 +74,7 @@ export const buildNaukriSearchTools = (
             ? undefined
             : `[${describeResdexSearch(resdex)}]`,
       },
-      buildQuery: ({ openTab: url, ...search }) => {
+      buildQuery: ({ openTab: url, naukriAccountId: accountId, ...search }) => {
         const hasSearch = Object.keys(search).length > 0;
 
         return hasSearch && url !== undefined
@@ -77,6 +86,9 @@ export const buildNaukriSearchTools = (
               query: {
                 ...(hasSearch && { resdex: search as ResdexSearch }),
                 ...(url !== undefined && { url: url as string }),
+                ...(accountId !== undefined && {
+                  naukriAccountId: accountId as string,
+                }),
               },
             };
       },
@@ -88,10 +100,13 @@ export const buildNaukriSearchTools = (
         'Read the naukri section of the sourcing skill before your first call. Read every applicant of the job whose applies list is open on hiring.naukri.com in the computer browser, with contacts and screening answers. Free; writes the People tab and returns counts, never rows. Log in first.',
       inputSchema: NaukriApplicantsInputZodSchema,
       reader: { ...shared, variant: 'hiring' },
-      buildQuery: ({ folder, openTab: url }) => ({
+      buildQuery: ({ folder, openTab: url, naukriAccountId: accountId }) => ({
         query: {
           ...(folder !== undefined && { folder: folder as string }),
           ...(url !== undefined && { url: url as string }),
+          ...(accountId !== undefined && {
+            naukriAccountId: accountId as string,
+          }),
         },
       }),
       isConfigured,

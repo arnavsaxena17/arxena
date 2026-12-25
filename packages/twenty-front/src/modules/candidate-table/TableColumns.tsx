@@ -2,7 +2,6 @@ import { type Enrichment } from '@/arx-ai-filtering/states/arxEnrichModalOpenSta
 import {
   CANDIDATE_CONVERSATION_STATUS_LABELS,
   MESSAGING_CHANNEL_OPTIONS,
-  STATUS_LABELS,
 } from '@/candidate-table/constants/candidate-status-labels';
 import { isAiFilterField } from '@/candidate-table/utils/is-ai-filter-field';
 import {
@@ -26,7 +25,7 @@ export type ProcessedDataItem = {
   phone: string;
   email: string;
   remarks: string;
-  status: string;
+  rejectionReason?: string;
   candConversationStatus: string;
   outreachSequenceStage?: string;
   outreachConversationStage?: string;
@@ -226,8 +225,8 @@ const columnHasOnlyScalarValues = (
   processedData.every((item) => isScalarTableCellValue(item[columnName]));
 
 const RECRUITING_COLUMNS_HIDDEN_ON_OUTREACH = [
-  'status',
   'candConversationStatus',
+  'rejectionReason',
   'startChat',
   'startChatCompleted',
   'stopChat',
@@ -303,7 +302,6 @@ const hasAllEmptyValues = (
     'jobTitle',
     'jobCompanyName',
     'locationName',
-    'status',
     'candConversationStatus',
     'checkbox',
     'name',
@@ -959,7 +957,6 @@ export const TableColumns = ({
     cellProperties,
   ) => {
     const isDropdownStatus =
-      prop === 'status' ||
       prop === 'candConversationStatus' ||
       prop === 'outreachConversationStage';
 
@@ -991,8 +988,6 @@ export const TableColumns = ({
         CANDIDATE_CONVERSATION_STATUS_LABELS[value]
       ) {
         td.textContent = CANDIDATE_CONVERSATION_STATUS_LABELS[value];
-      } else if (prop === 'status' && STATUS_LABELS[value]) {
-        td.textContent = STATUS_LABELS[value];
       } else if (
         prop === 'outreachSequenceStage' &&
         OUTREACH_STAGE_LABELS[value]
@@ -1154,8 +1149,8 @@ export const TableColumns = ({
     'jobCompanyName',
     'locationName',
     'remarks',
-    'status',
     'candConversationStatus',
+    'rejectionReason',
     'outreachSequenceStage',
     'outreachConversationStage',
     'workflowRunStatus',
@@ -1183,8 +1178,8 @@ export const TableColumns = ({
       !hasAllEmptyValues(column, processedData) &&
       columnHasOnlyScalarValues(column, processedData)
     ) {
-      const isRecruiterStatusField =
-        column === 'status' || column === 'candConversationStatus';
+      const isRecruiterStatusField = column === 'candConversationStatus';
+      const isRejectionReasonField = column === 'rejectionReason';
       const isOutreachStageField = column === 'outreachSequenceStage';
       const isConversationStageField = column === 'outreachConversationStage';
       const isWorkflowRunStatusField = column === 'workflowRunStatus';
@@ -1244,9 +1239,7 @@ export const TableColumns = ({
             ? 'dropdown'
             : 'text',
         source:
-          column === 'status'
-            ? (Object.values(STATUS_LABELS) as string[])
-            : column === 'candConversationStatus'
+          column === 'candConversationStatus'
               ? (Object.values(
                   CANDIDATE_CONVERSATION_STATUS_LABELS,
                 ) as string[])
@@ -1262,6 +1255,7 @@ export const TableColumns = ({
             ? 'dropdown'
             : undefined,
         readOnly:
+          isRejectionReasonField ||
           isOutreachStageField ||
           isWorkflowRunStatusField ||
           isMessagesExchangedField ||
@@ -1334,8 +1328,7 @@ export const TableColumns = ({
       const isDateField =
         key === 'createdAt' || key === 'updatedAt' || key === 'deletedAt';
       const isChatField = chatColumns.includes(key);
-      const isStatusField =
-        key === 'candConversationStatus' || key === 'status';
+      const isStatusField = key === 'candConversationStatus';
       const isOutreachStageField = key === 'outreachSequenceStage';
       const isWorkflowRunStatusField = key === 'workflowRunStatus';
       const isLabeledStatusField =
@@ -1434,9 +1427,7 @@ export const TableColumns = ({
             ? 'dropdown'
             : 'text',
         source: isStatusField
-          ? key === 'candConversationStatus'
-            ? (Object.values(CANDIDATE_CONVERSATION_STATUS_LABELS) as string[])
-            : (Object.values(STATUS_LABELS) as string[])
+          ? (Object.values(CANDIDATE_CONVERSATION_STATUS_LABELS) as string[])
           : isMessagingChannelField
             ? MESSAGING_CHANNEL_OPTIONS
             : isCvAvailabilityField

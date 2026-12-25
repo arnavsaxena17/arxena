@@ -3,7 +3,6 @@ import { Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import {
     CandidateNode,
     ChatControlsObjType,
-    ChatHistoryItem,
     ChatRequestBody,
     PersonNode,
     Project,
@@ -116,26 +115,17 @@ export class MetaWhatsappController {
           sendTemplateMessageObj as SendWhatsappUtilityMessageObjectType,
         );
       // const whatsappTemplateMessageSent = await new WhatsappTemplateMessages().generateMessage(requestBody.templateName, sendTemplateMessageObj);
-      const mostRecentMessageArr: ChatHistoryItem[] =
-        personObj?.candidates?.edges[0]?.node?.chatMessages?.edges[0]?.node
-          ?.messageObj;
-
-      console.log('This is the mostRecentMessageArr:', mostRecentMessageArr);
       const chatControl = {
         chatControlType: getCandidateLastEngagementChatControl(candidateNode),
       };
 
-      mostRecentMessageArr.push({
-        role: 'user',
-        content: requestBody.templateName,
-      });
       const whatappUpdateMessageObj = await new FilterCandidates(
         this.workspaceQueryService,
         this.staticGraphQLService,
       ).updateChatHistoryObjCreateChatMessageObj(
         'success',
         candidateNode as CandidateNode,
-        mostRecentMessageArr,
+        [{ role: 'assistant', content: requestBody.templateName }],
         chatControl as ChatControlsObjType,
         apiToken,
       );

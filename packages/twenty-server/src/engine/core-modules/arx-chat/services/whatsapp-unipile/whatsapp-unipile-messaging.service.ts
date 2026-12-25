@@ -2,20 +2,20 @@ import axios from 'axios';
 import FormData from 'form-data';
 import * as fs from 'fs';
 import {
-    CandidateNode,
-    ChatControlsObjType,
-    ChatHistoryItem,
-    Project,
-    whatappUpdateMessageObjType
+  CandidateNode,
+  ChatControlsObjType,
+  ChatHistoryItem,
+  Project,
+  whatappUpdateMessageObjType
 } from 'twenty-shared';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
+import { appendUnipileChatAttachments } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile/utils/append-unipile-chat-attachments.util';
 import { resolveWhatsappOutboundMessagesPerMinute, toWhatsappOutboundRateLimitJob } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-outbound-rate-limit.util';
 import { getRegisteredWhatsappOutboundRateLimiter } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-outbound-rate-limiter.registry';
 import { WhatsappOutboundRateLimiterService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-outbound-rate-limiter.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
-import { appendUnipileChatAttachments } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile/utils/append-unipile-chat-attachments.util';
 import { normalizeWhatsAppOutboundMessage } from 'src/engine/core-modules/arx-chat/utils/whatsapp-message-format.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -71,7 +71,7 @@ export class WhatsappUnipileMessagingService {
     isFormData: boolean = false,
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
-    
+
     const headers: Record<string, string> = {
       'Accept': 'application/json',
       'X-API-KEY': this.accessToken,
@@ -99,7 +99,7 @@ export class WhatsappUnipileMessagingService {
       console.log('WhatsApp Unipile API request:', { url, method, headers: Object.keys(headers) });
       const response = await axios(config);
       return response.data;
-    } catch (error) {
+    } catch (error: any) {
       console.error('WhatsApp Unipile API request failed:', error.response?.data || error.message);
       throw error;
     }
@@ -246,11 +246,11 @@ export class WhatsappUnipileMessagingService {
     await this.applyOutboundRateLimit(accountId, candidateJob);
 
     const formData = new FormData();
-    
+
     formData.append('account_id', accountId);
     formData.append('attendees_ids', attendeesIds.join(','));
     formData.append('text', message);
-    
+
     if (attachments && attachments.length > 0) {
       const hasBuffers = attachments.some(
         (attachment) =>
@@ -316,7 +316,7 @@ export class WhatsappUnipileMessagingService {
       const normalizedPhoneNumber = phoneNumber.replace(/[^\d+]/g, '');
       // Append @s.whatsapp.net suffix required by Unipile API
       const attendeeId = `${normalizedPhoneNumber}@s.whatsapp.net`;
-      
+
       const messageText = normalizeWhatsAppOutboundMessage(
         whatappUpdateMessageObj.messages[0].content ?? '',
       );
@@ -421,16 +421,16 @@ export class WhatsappUnipileMessagingService {
       // Append @s.whatsapp.net suffix required by Unipile API
       const attendeeId = `${normalizedPhoneNumber}@s.whatsapp.net`;
 
-      const messageText = attachmentMessage.message || 
+      const messageText = attachmentMessage.message ||
         `Sharing JD with you`;
 
       // Create FormData for attachment
       const formData = new FormData();
-      
+
       formData.append('account_id', whatsappAccountId);
       formData.append('attendees_ids', attendeeId);
       formData.append('text', messageText);
-      
+
       // Add the file attachment
       let fileBuffer = attachmentMessage.fileData.fileBuffer;
       if (!fileBuffer && attachmentMessage.fileData.filePath) {
@@ -442,7 +442,7 @@ export class WhatsappUnipileMessagingService {
           return { status: 'failed', message: 'Failed to read file from path' };
         }
       }
-      
+
       if (fileBuffer) {
         formData.append('attachments', fileBuffer, {
           filename: attachmentMessage.fileData.fileName,
@@ -466,9 +466,9 @@ export class WhatsappUnipileMessagingService {
       return { status: 'success' };
     } catch (error: any) {
       console.error('WhatsApp attachment message failed via Unipile:', error.response?.data || error.message);
-      return { 
-        status: 'failed', 
-        message: error.response?.data?.detail || error.message 
+      return {
+        status: 'failed',
+        message: error.response?.data?.detail || error.message
       };
     }
   }

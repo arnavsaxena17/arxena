@@ -382,6 +382,8 @@ export const OUTREACH_INTERNAL_OTHER_FIELD_KEYS: ReadonlySet<string> = new Set([
   // Which tier of the search found the row; the agent reads it, the table
   // does not need it
   'searchTier',
+  // Which stored Naukri login found the row; only the enrich step needs it
+  'naukriAccountId',
   'avatar',
   'avatarUrl',
   'displayPicture',

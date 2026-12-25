@@ -37,7 +37,8 @@ const asTurns = (value: unknown): ChatTurn[] => {
           ? row.message
           : '';
 
-    if (!isNonEmptyString(content)) {
+    // System turns are notes for the agent, not part of the conversation
+    if (!isNonEmptyString(content) || row.role === 'system') {
       return [];
     }
 
@@ -63,27 +64,10 @@ const turnTime = (turn: ChatTurn, index: number): number => {
   return Number.isNaN(parsed) ? index : parsed;
 };
 
-const shouldExpandTranscript = (
-  row: ExpandableChatMessage,
-  turns: ChatTurn[],
-): boolean => {
-  if (turns.length === 0) {
-    return false;
-  }
-
-  // LinkedIn and email rows both store the whole thread in messageObj and a
-  // single latest line in `message`. WhatsApp rows are written one per turn, so
-  // expanding them would duplicate bubbles. typeOfMessage arrives both as the
-  // outreach transcript value ('linkedin'/'email') and as the CRM channel enum
-  // ('LINKEDIN_CONNECT'/'EMAIL'), so compare case-insensitively.
-  const type = `${row.typeOfMessage ?? ''}`.toLowerCase();
-
-  return (
-    type.includes('linkedin') ||
-    type === 'email' ||
-    `${row.name ?? ''}`.toUpperCase().startsWith('LINKEDIN')
-  );
-};
+// Outreach keeps a whole thread on one row, named after its channel. Every other
+// row holds a single turn.
+const isThreadRow = (row: ExpandableChatMessage): boolean =>
+  /^(LINKEDIN|WHATSAPP|EMAIL) /.test(row.name ?? '');
 
 export const expandChatTranscriptRows = <T extends ExpandableChatMessage>(
   rows: T[],
@@ -92,7 +76,7 @@ export const expandChatTranscriptRows = <T extends ExpandableChatMessage>(
   const expanded = rows.flatMap((row) => {
     const turns = asTurns(row.messageObj);
 
-    if (!shouldExpandTranscript(row, turns)) {
+    if (turns.length === 0 || !isThreadRow(row)) {
       return [row];
     }
 
@@ -110,6 +94,7 @@ export const expandChatTranscriptRows = <T extends ExpandableChatMessage>(
         ...row,
         id: turn.id || `${row.id}:${index}`,
         message: turn.content,
+        messageObj: [turn],
         name: isSent ? 'botMessage' : 'candidateMessage',
         createdAt: turn.timestamp || row.createdAt,
         updatedAt: turn.timestamp || row.updatedAt,

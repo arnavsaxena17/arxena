@@ -21,18 +21,10 @@ export type CandidateNewsSnapshot = {
   id?: string;
   name?: string | null;
   projectId?: string | null;
-  status?: string | null;
+  rejectionReason?: string | null;
   candConversationStatus?: string | null;
   candidateFlags?: unknown;
   otherFields?: Record<string, unknown> | null;
-};
-
-// The pipeline status is mostly the recruiter's own; only what the candidate
-// bot sets is worth a note
-const PIPELINE_NOTE_STATUSES: Record<string, string> = {
-  INTERESTED: 'marked interested',
-  NOT_INTERESTED: 'marked not interested',
-  CV_RECEIVED: 'sent their CV',
 };
 
 type FitmentSnapshot = {
@@ -267,27 +259,9 @@ export const classifyCandidateNews = (
         attention: definition.attention,
         status,
         previousStatus: previous,
+        ...(after.rejectionReason && { reason: after.rejectionReason }),
       });
     }
-  }
-
-  const pipelineStatus = after.status ?? null;
-
-  if (
-    pipelineStatus &&
-    pipelineStatus !== (before?.status ?? null) &&
-    PIPELINE_NOTE_STATUSES[pipelineStatus]
-  ) {
-    events.push({
-      ...base,
-      eventId: buildCandidateLaneEventId({
-        candidateId: after.id,
-        kind: 'status',
-        discriminator: `pipeline:${pipelineStatus}`,
-      }),
-      kind: 'status',
-      attention: 'note',
-    });
   }
 
   const previousFitment = readFitment(before?.otherFields);

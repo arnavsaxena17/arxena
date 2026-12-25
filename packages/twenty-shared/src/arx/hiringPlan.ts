@@ -168,40 +168,23 @@ export const parseHiringPlan = (value: unknown): HiringPlan | null => {
 
 export type HiringFunnelCandidate = {
   candConversationStatus?: string | null;
-  // The pipeline status (SOURCED, SCREENING, CV_SENT, …)
-  status?: string | null;
+  // When the candidate was shared with the client
+  sharedAt?: string | Date | null;
+  clientDecision?: string | null;
+  // candidate.joining.joined
+  hasJoined?: boolean | null;
 };
 
-const PRESENTED_PIPELINE_STATUSES = new Set([
-  'CV_SENT',
-  'CLIENT_INTERVIEW',
-  'NEGOTIATION',
-]);
-const FINAL_ROUND_PIPELINE_STATUSES = new Set([
-  'CLIENT_INTERVIEW',
-  'NEGOTIATION',
-]);
-const OFFER_PIPELINE_STATUSES = new Set(['NEGOTIATION']);
-const INTERESTED_PIPELINE_STATUSES = new Set([
-  'INTERESTED',
-  'CV_RECEIVED',
-  'SCREENING',
-  'RECRUITER_INTERVIEW',
-  ...PRESENTED_PIPELINE_STATUSES,
-]);
-
 const SHORTLIST_MIN_RANK =
-  getCandidateConversationStatusDefinition(
-    'CONVERSATION_CLOSED_TO_BE_CONTACTED',
-  )?.rank ?? 60;
+  getCandidateConversationStatusDefinition('SCREENING_COMPLETE')?.rank ?? 60;
 
-// How many candidates have reached each stage, counted from the conversation
-// and pipeline statuses. A later stage counts in every earlier one. Joins are
-// not tracked by any status yet, so they come back null.
+// How many candidates have reached each stage: the conversation status up to
+// the shortlist, then what was shared with the client and what they decided.
+// A later stage counts in every earlier one.
 export const countHiringFunnelActuals = (
   candidates: HiringFunnelCandidate[],
-): Record<HiringPlanStageKey, number | null> => {
-  const counts: Record<HiringPlanStageKey, number | null> = {
+): Record<HiringPlanStageKey, number> => {
+  const counts: Record<HiringPlanStageKey, number> = {
     mapped: candidates.length,
     approached: 0,
     interested: 0,
@@ -209,49 +192,40 @@ export const countHiringFunnelActuals = (
     presented: 0,
     final_rounds: 0,
     offers: 0,
-    joined: null,
+    joined: 0,
   };
 
   for (const candidate of candidates) {
     const definition = getCandidateConversationStatusDefinition(
       candidate.candConversationStatus,
     );
-    const pipelineStatus = candidate.status ?? '';
-    const isPresented = PRESENTED_PIPELINE_STATUSES.has(pipelineStatus);
-    const isOpenAndInterested =
-      !!definition &&
-      !definition.isTerminal &&
-      ['in_progress', 'needs_recruiter', 'interview'].includes(
-        definition.group,
-      );
+    const hasJoined = candidate.hasJoined === true;
+    const hasOffer = hasJoined || candidate.clientDecision === 'OFFER';
+    const isInFinalRound = hasOffer || candidate.clientDecision === 'INTERVIEW';
+    const isPresented = isInFinalRound || !!candidate.sharedAt;
     const isShortlisted =
       isPresented ||
       (!!definition &&
         !definition.isTerminal &&
-        definition.rank >= SHORTLIST_MIN_RANK &&
-        definition.value !== 'CANDIDATE_HAS_QUESTION_FOR_RECRUITER');
-
+        definition.rank >= SHORTLIST_MIN_RANK);
+    const isInterested =
+      isShortlisted ||
+      (!!definition &&
+        !definition.isTerminal &&
+        ['in_progress', 'needs_recruiter', 'interview'].includes(
+          definition.group,
+        ));
     const isApproached =
-      isPresented ||
-      INTERESTED_PIPELINE_STATUSES.has(pipelineStatus) ||
+      isInterested ||
       (!!definition && definition.value !== 'ONLY_ADDED_NO_CONVERSATION');
 
-    if (isApproached) counts.approached = (counts.approached ?? 0) + 1;
-    if (
-      isShortlisted ||
-      isOpenAndInterested ||
-      INTERESTED_PIPELINE_STATUSES.has(pipelineStatus)
-    ) {
-      counts.interested = (counts.interested ?? 0) + 1;
-    }
-    if (isShortlisted) counts.shortlisted = (counts.shortlisted ?? 0) + 1;
-    if (isPresented) counts.presented = (counts.presented ?? 0) + 1;
-    if (FINAL_ROUND_PIPELINE_STATUSES.has(pipelineStatus)) {
-      counts.final_rounds = (counts.final_rounds ?? 0) + 1;
-    }
-    if (OFFER_PIPELINE_STATUSES.has(pipelineStatus)) {
-      counts.offers = (counts.offers ?? 0) + 1;
-    }
+    if (isApproached) counts.approached += 1;
+    if (isInterested) counts.interested += 1;
+    if (isShortlisted) counts.shortlisted += 1;
+    if (isPresented) counts.presented += 1;
+    if (isInFinalRound) counts.final_rounds += 1;
+    if (hasOffer) counts.offers += 1;
+    if (hasJoined) counts.joined += 1;
   }
 
   return counts;

@@ -26,9 +26,11 @@ const buildService = () => {
     })),
   };
   const computerService = {
-    extendMemberDesktop: jest.fn(async () => undefined),
+    extendDesktop: jest.fn(async () => undefined),
     execute: jest.fn(
-      async (_request: { command?: string }): Promise<{
+      async (_request: {
+        command?: string;
+      }): Promise<{
         summary: string;
         text: string;
         files: never[];
@@ -43,15 +45,23 @@ const buildService = () => {
     get: jest.fn(() => 'https://app.example.com'),
   };
   const cacheStorage = createCacheStorage();
+  const naukriAccountService = { markSignedIn: jest.fn() };
 
   const service = new NaukriMfaService(
     sessionService as never,
     computerService as never,
     twentyConfigService as never,
     cacheStorage as never,
+    naukriAccountService as never,
   );
 
-  return { service, sessionService, computerService, cacheStorage };
+  return {
+    service,
+    sessionService,
+    computerService,
+    cacheStorage,
+    naukriAccountService,
+  };
 };
 
 const baseSession: NaukriMfaSession = {
@@ -139,27 +149,31 @@ describe('NaukriMfaService', () => {
   it('registers a device identity when the sandbox has none and reuses it', async () => {
     const { service, computerService } = buildService();
 
-    computerService.execute.mockImplementation(async (request: { command?: string }) => {
-      const command = request.command ?? '';
-      const decoded = Buffer.from(
-        command.replace(/^echo /, '').replace(/ \| base64 -d \| python3 -$/, ''),
-        'base64',
-      ).toString('utf8');
+    computerService.execute.mockImplementation(
+      async (request: { command?: string }) => {
+        const command = request.command ?? '';
+        const decoded = Buffer.from(
+          command
+            .replace(/^echo /, '')
+            .replace(/ \| base64 -d \| python3 -$/, ''),
+          'base64',
+        ).toString('utf8');
 
-      if (decoded.includes('register/app')) {
-        return { summary: 'ok', text: '', files: [] };
-      }
+        if (decoded.includes('register/app')) {
+          return { summary: 'ok', text: '', files: [] };
+        }
 
-      if (decoded.includes('loginAppId') && decoded.includes('config_path')) {
-        return { summary: 'ok', text: '{"loginAppId":""}', files: [] };
-      }
+        if (decoded.includes('loginAppId') && decoded.includes('config_path')) {
+          return { summary: 'ok', text: '{"loginAppId":""}', files: [] };
+        }
 
-      return {
-        summary: 'ok',
-        text: '{"macAddress":"02:aa:bb:cc:dd:ee","systemHostName":"host","systemUserName":"user"}',
-        files: [],
-      };
-    });
+        return {
+          summary: 'ok',
+          text: '{"macAddress":"02:aa:bb:cc:dd:ee","systemHostName":"host","systemUserName":"user"}',
+          files: [],
+        };
+      },
+    );
 
     const fetchMock = jest
       .fn()
@@ -276,9 +290,9 @@ describe('NaukriMfaService', () => {
 
   it('does not ask Naukri again inside the status cache window', async () => {
     const { service } = buildService();
-    const fetchMock = jest.fn().mockResolvedValue(
-      jsonResponse({ mfaStatus: 'PENDING' }),
-    );
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ mfaStatus: 'PENDING' }));
 
     global.fetch = fetchMock as never;
 
@@ -302,9 +316,57 @@ describe('NaukriMfaService', () => {
       { action: 'open', url: 'https://recruit.naukri.com/' },
       { sessionId: 'workspace-1:member-1' },
     );
-    expect(computerService.extendMemberDesktop).toHaveBeenCalledWith(
-      'workspace-1',
-      'member-1',
+    expect(computerService.extendDesktop).toHaveBeenCalledWith(
+      'workspace-1:member-1',
+    );
+  });
+
+  it('should sign an account in on its own desktop and remember it for approval', async () => {
+    const { service, sessionService, computerService, naukriAccountService } =
+      buildService();
+
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: { customErrorCode: 8062 }, metaData: { token: 'mfa' } },
+          403,
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ mfaStatus: 'PENDING', qr: ['a', 'b', 'c'] }),
+      ) as never;
+
+    const account = {
+      workspaceId: 'workspace-1',
+      workspaceMemberId: 'member-1',
+      naukriAccountId: 'account-b',
+    };
+
+    await service.startLogin({
+      ...account,
+      threadId: 'thread-1',
+      username: 'b@arxena.com',
+      password: 'secret',
+    });
+    await service.openLoginUrlInSandbox({
+      ...account,
+      loginUrl: 'https://recruit.naukri.com/',
+    });
+
+    const desktops = computerService.execute.mock.calls.map(
+      (call) =>
+        (call as unknown as [unknown, { sessionId: string }])[1].sessionId,
+    );
+
+    expect(new Set(desktops)).toEqual(
+      new Set(['workspace-1:member-1:account-b']),
+    );
+    expect(sessionService.create).toHaveBeenCalledWith(
+      expect.objectContaining({ naukriAccountId: 'account-b' }),
+    );
+    expect(naukriAccountService.markSignedIn).toHaveBeenCalledWith(
+      'workspace-1:member-1:account-b',
     );
   });
 });

@@ -16,7 +16,7 @@ routes:
   - when: |-
       The recruiter asks for the shortlist, "who is ready", "who can I send", or the names behind the shortlisted count
     hint: |-
-      . Read the pool with read_project_people filtered to candConversationStatus CONVERSATION_CLOSED_TO_BE_CONTACTED, sorted by fitmentScore, and post the ranked list in chat.
+      . Read the pool with read_project_people filtered to candConversationStatus SCREENING_COMPLETE, sorted by fitmentScore, and post the ranked list in chat.
 ---
 # Hiring Funnel
 
@@ -91,7 +91,7 @@ A task you create for yourself wakes you with a `Scheduled task:` line.
 - **Enough interested but few shortlisted**: the screen is too tight or the brief is off-market (salary, location). Tell the recruiter; that is a requirement conversation, not a sourcing one.
 - **Shortlisted but not presented**: the recruiter needs to act. Remind them with the names.
 - **Late stages thin** (2 or fewer in final rounds): top up early. One drop-out at that stage halves the pool.
-- **Joins are not tracked by any status yet**: ask the recruiter when an offer is accepted.
+- **Joined** counts candidates whose joining data has `joined: true`. When the recruiter says someone joined, record it with `record_candidate_stage`.
 
 ## The shortlist
 
@@ -100,7 +100,7 @@ The deliverable is a ranked list posted in chat: no shortlist object, no shortli
 **When:** the recruiter asks for the shortlist, "who is ready", "who can I send", or the names behind the shortlisted count; or progress shows shortlisted at target.
 
 1. `learn_tools({ toolNames: ["read_project_people", "rescore_candidates_from_screening"] })` once.
-2. Read the pool, not the tab: `read_project_people({ projectId, filter: [{ columnId: "candConversationStatus", kind: "condition", operator: "equals", value: "CONVERSATION_CLOSED_TO_BE_CONTACTED" }, { columnId: "stopChat", kind: "condition", operator: "equals", value: false }], sort: { field: "fitmentScore", order: "desc" }, limit: 50 })`. That status is the threshold. `stopChat` is a boolean, so filter it as `false`.
+2. Read the pool, not the tab: `read_project_people({ projectId, filter: [{ columnId: "candConversationStatus", kind: "condition", operator: "equals", value: "SCREENING_COMPLETE" }, { columnId: "stopChat", kind: "condition", operator: "equals", value: false }], sort: { field: "fitmentScore", order: "desc" }, limit: 50 })`. That status is the threshold. `stopChat` is a boolean, so filter it as `false`.
 3. Rank by `fitmentScore` (already sorted). No score sorts last; never invent one. Drop `fitmentOutcome` `fail` even if the status says otherwise.
 4. One line each: `1. <name> — <title> at <company> · fitment <score> · <fitmentReason> · <channel>`. Channel is phone if present, else LinkedIn. Shorten the reason; do not overclaim.
 5. Close with the count and the gap: "N shortlisted against a target of M." Below target, name the short stage and the next wave. At or above, say it is ready to present.
@@ -110,7 +110,7 @@ The deliverable is a ranked list posted in chat: no shortlist object, no shortli
 
 ## When fitment moves
 
-The pool is not static. The server re-scores on its own: a CV landing at the `cv` stage, a screening answer at the `conversation` stage, and a terminal status (declined, salary out of range, refuses to relocate, opted out, wrong contact) fails the candidate outright. You are told each time as a news line on the project thread.
+The pool is not static. The server re-scores on its own: a CV landing at the `cv` stage, a screening answer at the `conversation` stage, and a terminal status (closed, opted out, wrong contact) fails the candidate outright. You are told each time as a news line on the project thread.
 
 **What to do with a fitment change:**
 

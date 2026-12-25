@@ -36,79 +36,6 @@ const getAllFieldsData = (
     {
       objectName: 'candidate',
       field: {
-        description: '',
-        icon: 'IconUsers',
-        label: 'Status',
-        name: 'status',
-        options: [
-          {
-            color: 'red',
-            label: 'Not Interested',
-            position: 0,
-            value: 'NOT_INTERESTED',
-          },
-          {
-            color: 'green',
-            label: 'Interested',
-            position: 0,
-            value: 'INTERESTED',
-          },
-          {
-            color: 'orange',
-            label: 'CV Received',
-            position: 0,
-            value: 'CV_RECEIVED',
-          },
-          {
-            color: 'turquoise',
-            label: 'Not Fit',
-            position: 0,
-            value: 'NOT_FIT',
-          },
-          {
-            color: 'turquoise',
-            label: 'Sourced',
-            position: 0,
-            value: 'SOURCED',
-          },
-          {
-            color: 'green',
-            label: 'Screening',
-            position: 0,
-            value: 'SCREENING',
-          },
-          {
-            color: 'turquoise',
-            label: 'Recruiter Interview',
-            position: 1,
-            value: 'RECRUITER_INTERVIEW',
-          },
-          {
-            color: 'sky',
-            label: 'CV Sent',
-            position: 2,
-            value: 'CV_SENT',
-          },
-          {
-            color: 'blue',
-            label: 'Client Interview',
-            position: 3,
-            value: 'CLIENT_INTERVIEW',
-          },
-          {
-            color: 'purple',
-            label: 'Negotiation',
-            position: 4,
-            value: 'NEGOTIATION',
-          },
-        ],
-        objectMetadataId: objectsNameIdMap.candidate,
-        type: 'SELECT',
-      },
-    },
-    {
-      objectName: 'candidate',
-      field: {
         description: 'Status of Candidates',
         icon: 'IconUsers',
         label: 'candConversationStatus',
@@ -124,6 +51,17 @@ const getAllFieldsData = (
         ),
         objectMetadataId: objectsNameIdMap.candidate,
         type: 'SELECT',
+      },
+    },
+    {
+      objectName: 'candidate',
+      field: {
+        description: 'Why the conversation closed, in detail',
+        icon: 'IconUserX',
+        label: 'Rejection Reason',
+        name: 'rejectionReason',
+        objectMetadataId: objectsNameIdMap.candidate,
+        type: 'TEXT',
       },
     },
     {

@@ -72,6 +72,13 @@ export const ComputerToolInputZodSchema = z.object({
     .describe(
       'Required for action=launch. The application to start on the desktop, e.g. "naukri-launcher" or "google-chrome".',
     ),
+  naukriAccountId: z
+    .string()
+    .uuid()
+    .optional()
+    .describe(
+      "Which Naukri account's desktop to use, when the member has several: its credentialId from list_credentials. Later calls in this chat stay on it. When two accounts are used at the same time, pass it on every call.",
+    ),
   credentialId: z
     .string()
     .uuid()

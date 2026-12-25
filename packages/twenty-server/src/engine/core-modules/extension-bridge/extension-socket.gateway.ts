@@ -8,6 +8,8 @@ import {
   WebSocketGateway as NestWebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
+import { createHash } from 'crypto';
+
 import { type Redis } from 'ioredis';
 import { Server, Socket } from 'socket.io';
 import { AccessTokenService } from 'src/engine/core-modules/auth/token/services/access-token.service';
@@ -17,10 +19,14 @@ import { RedisClientService } from 'src/engine/core-modules/redis-client/redis-c
 // jobs run in the queue worker: sandbox presence is kept in Redis and the
 // worker's emits are relayed through a Redis channel
 const SANDBOX_SOCKETS_KEY_PREFIX = 'extension-socket:sandbox-sockets:';
+const SANDBOX_TOKEN_KEY_PREFIX = 'extension-socket:sandbox-token:';
+// Longer than an access token lives: an expired one cannot connect anyway
+const SANDBOX_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 const SANDBOX_EMIT_CHANNEL = 'extension-socket:sandbox-emit';
 
 type SandboxEmitMessage = {
   workspaceMemberId: string;
+  naukriAccountId?: string;
   eventName: string;
   payload: unknown;
 };
@@ -67,8 +73,37 @@ export class ExtensionSocketGateway
     await this.sandboxEmitSubscriber?.quit().catch(() => undefined);
   }
 
-  private sandboxSocketsKey(workspaceMemberId: string): string {
-    return `${SANDBOX_SOCKETS_KEY_PREFIX}${workspaceMemberId}`;
+  private sandboxSocketsKey(
+    workspaceMemberId: string,
+    naukriAccountId?: string,
+  ): string {
+    return `${SANDBOX_SOCKETS_KEY_PREFIX}${workspaceMemberId}${naukriAccountId ? `:${naukriAccountId}` : ''}`;
+  }
+
+  // Only the hash is stored, so a Redis dump holds no usable token
+  private sandboxTokenKey(token: string): string {
+    return `${SANDBOX_TOKEN_KEY_PREFIX}${createHash('sha256').update(token).digest('hex')}`;
+  }
+
+  // A member has one sandbox per Naukri account, and the extension in each
+  // connects with the token it was seeded with: the token says which it is.
+  // false when the token already stands for another account's sandbox (two
+  // tokens signed in the same second are identical): sign a new one.
+  async registerSandboxToken(
+    token: string,
+    naukriAccountId: string,
+  ): Promise<boolean> {
+    const redis = this.redisClientService.getClient();
+    const key = this.sandboxTokenKey(token);
+    const stored = await redis.set(
+      key,
+      naukriAccountId,
+      'EX',
+      SANDBOX_TOKEN_TTL_SECONDS,
+      'NX',
+    );
+
+    return stored === 'OK' || (await redis.get(key)) === naukriAccountId;
   }
 
   // Server side: forget sockets of an earlier server process, then relay the
@@ -85,12 +120,13 @@ export class ExtensionSocketGateway
       this.sandboxEmitSubscriber = redis.duplicate();
       this.sandboxEmitSubscriber.on('message', (_channel, message: string) => {
         try {
-          const { workspaceMemberId, eventName, payload } = JSON.parse(
-            message,
-          ) as SandboxEmitMessage;
+          const { workspaceMemberId, naukriAccountId, eventName, payload } =
+            JSON.parse(message) as SandboxEmitMessage;
 
           this.server
-            .to(this.getSandboxExtensionRoom(workspaceMemberId))
+            .to(
+              this.getSandboxExtensionRoom(workspaceMemberId, naukriAccountId),
+            )
             .emit(eventName, payload);
         } catch (error) {
           this.logger.error('Failed to relay a sandbox emit', error);
@@ -98,7 +134,10 @@ export class ExtensionSocketGateway
       });
       await this.sandboxEmitSubscriber.subscribe(SANDBOX_EMIT_CHANNEL);
     } catch (error) {
-      this.logger.error('Sandbox extension Redis bridge failed to start', error);
+      this.logger.error(
+        'Sandbox extension Redis bridge failed to start',
+        error,
+      );
     }
   }
 
@@ -192,15 +231,24 @@ export class ExtensionSocketGateway
         // the sandbox (open these profiles) never reach the recruiter's Chrome
         // and the recruiter's commands never reach the sandbox
         const isSandbox = client?.handshake?.query?.client === 'sandbox';
+        const naukriAccountId = isSandbox
+          ? ((await this.redisClientService
+              .getClient()
+              .get(this.sandboxTokenKey(token))) ?? undefined)
+          : undefined;
         const extensionRoom = isSandbox
-          ? this.getSandboxExtensionRoom(userId)
+          ? this.getSandboxExtensionRoom(userId, naukriAccountId)
           : this.getExtensionRoom(userId);
         await client.join(extensionRoom);
 
         if (isSandbox) {
+          const socketsKey = this.sandboxSocketsKey(userId, naukriAccountId);
+
+          (client.data as { sandboxSocketsKey?: string }).sandboxSocketsKey =
+            socketsKey;
           await this.redisClientService
             .getClient()
-            .sadd(this.sandboxSocketsKey(userId), client.id)
+            .sadd(socketsKey, client.id)
             .catch(() => undefined);
         }
 
@@ -234,10 +282,16 @@ export class ExtensionSocketGateway
     const workspaceMemberId = this.removeClientFromWorkspaceMember(client.id);
 
     if (workspaceMemberId) {
-      void this.redisClientService
-        .getClient()
-        .srem(this.sandboxSocketsKey(workspaceMemberId), client.id)
-        .catch(() => undefined);
+      const { sandboxSocketsKey } = client.data as {
+        sandboxSocketsKey?: string;
+      };
+
+      if (sandboxSocketsKey) {
+        void this.redisClientService
+          .getClient()
+          .srem(sandboxSocketsKey, client.id)
+          .catch(() => undefined);
+      }
 
       const extensionRoom = this.getExtensionRoom(workspaceMemberId);
       this.logger.log(
@@ -261,14 +315,20 @@ export class ExtensionSocketGateway
     return this.getExtensionRoom(workspaceMemberId);
   }
 
-  getSandboxExtensionRoom(workspaceMemberId: string): string {
-    return `${this.getExtensionRoom(workspaceMemberId)}:sandbox`;
+  getSandboxExtensionRoom(
+    workspaceMemberId: string,
+    naukriAccountId?: string,
+  ): string {
+    return `${this.getExtensionRoom(workspaceMemberId)}:sandbox${naukriAccountId ? `:${naukriAccountId}` : ''}`;
   }
 
-  async hasSandboxExtension(workspaceMemberId: string): Promise<boolean> {
+  async hasSandboxExtension(
+    workspaceMemberId: string,
+    naukriAccountId?: string,
+  ): Promise<boolean> {
     if (this.server) {
       const sockets = await this.server
-        .in(this.getSandboxExtensionRoom(workspaceMemberId))
+        .in(this.getSandboxExtensionRoom(workspaceMemberId, naukriAccountId))
         .fetchSockets();
 
       return sockets.length > 0;
@@ -276,7 +336,7 @@ export class ExtensionSocketGateway
 
     const count = await this.redisClientService
       .getClient()
-      .scard(this.sandboxSocketsKey(workspaceMemberId))
+      .scard(this.sandboxSocketsKey(workspaceMemberId, naukriAccountId))
       .catch(() => 0);
 
     return count > 0;
@@ -288,14 +348,15 @@ export class ExtensionSocketGateway
     workspaceMemberId: string,
     eventName: string,
     payload: unknown,
+    naukriAccountId?: string,
   ): Promise<boolean> {
-    if (!(await this.hasSandboxExtension(workspaceMemberId))) {
+    if (!(await this.hasSandboxExtension(workspaceMemberId, naukriAccountId))) {
       return false;
     }
 
     if (this.server) {
       this.server
-        .to(this.getSandboxExtensionRoom(workspaceMemberId))
+        .to(this.getSandboxExtensionRoom(workspaceMemberId, naukriAccountId))
         .emit(eventName, payload);
 
       return true;
@@ -303,6 +364,7 @@ export class ExtensionSocketGateway
 
     const message: SandboxEmitMessage = {
       workspaceMemberId,
+      ...(naukriAccountId !== undefined && { naukriAccountId }),
       eventName,
       payload,
     };

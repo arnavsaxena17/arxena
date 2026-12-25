@@ -121,20 +121,16 @@ export class FacebookWhatsappChatApi {
       mediaFileName: fileName ?? 'AttachmentFile',
       mediaID: mediaID,
     };
-    // const personObj = await new FilterCandidates(
-    //   this.workspaceQueryService,
-    //   this.staticGraphQLService,
-    // ).getPersonDetailsByPhoneNumber(phoneNumberTo, apiToken);
-    const mostRecentMessageArr: ChatHistoryItem[] =
-      candidate?.chatMessages?.edges[0]?.node?.messageObj;
+    const sentTurn: ChatHistoryItem[] = [
+      { role: 'assistant', content: attachmentText },
+    ];
 
-    mostRecentMessageArr.push({ role: 'user', content: 'Sharing the JD' });
     console.log('sednTextMessageObj::', sendTextMessageObj);
     this.sendWhatsappAttachmentMessage(
       sendTextMessageObj,
       candidate,
       candidateJob,
-      mostRecentMessageArr,
+      sentTurn,
       chatControl,
       filePath,
       apiToken,
@@ -246,20 +242,6 @@ export class FacebookWhatsappChatApi {
             console.error(
               'Failed to upload JD to WhatsApp the second time. Bad luck! :(',
             );
-            const phoneNumberTo = attachmentMessage?.phoneNumberTo;
-            const personObj = await new FilterCandidates(
-              this.workspaceQueryService,
-              this.staticGraphQLService,
-            ).getPersonDetailsByPhoneNumber(phoneNumberTo, apiToken);
-            const mostRecentMessageArr: ChatHistoryItem[] =
-              personObj?.candidates?.edges[0]?.node?.chatMessages?.edges[0]
-                ?.node?.messageObj;
-
-            mostRecentMessageArr.push({
-              role: 'user',
-              content: 'Failed to send JD to the candidate.',
-            });
-
             const whatappUpdateMessageObj: whatappUpdateMessageObjType =
               await new FilterCandidates(
                 this.workspaceQueryService,
@@ -267,7 +249,12 @@ export class FacebookWhatsappChatApi {
               ).updateChatHistoryObjCreateChatMessageObj(
                 'failed',
                 candidate,
-                mostRecentMessageArr,
+                [
+                  {
+                    role: 'user',
+                    content: 'Failed to send JD to the candidate.',
+                  },
+                ],
                 chatControl,
                 apiToken,
               );

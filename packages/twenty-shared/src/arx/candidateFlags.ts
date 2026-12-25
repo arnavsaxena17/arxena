@@ -93,14 +93,18 @@ export type CandidateInterviewSlot = {
 // D6: the slots offered to this candidate in one scheduling round. Which slots
 // are taken is read across the project's candidates (bookedSlot), so two
 // candidates never get the same one.
+export type CandidateInterviewWith = 'recruiter' | 'client';
+
 export type CandidateInterviewRound = {
   roundId: string;
   slots: CandidateInterviewSlot[];
+  interviewWith?: CandidateInterviewWith;
 };
 
 export type CandidateBookedSlot = CandidateInterviewSlot & {
   roundId: string | null;
   bookedAt: string;
+  interviewWith?: CandidateInterviewWith;
 };
 
 // Who last wrote candConversationStatus. A recruiter correction outranks the

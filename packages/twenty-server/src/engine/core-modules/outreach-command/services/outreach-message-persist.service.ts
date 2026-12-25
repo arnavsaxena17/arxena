@@ -857,27 +857,12 @@ export class OutreachMessagePersistService {
     channel: OutreachTranscriptChannel,
   ): Promise<ChatMessageRecord | null> {
     const rows = await messageRepository.find({
-      where: { candidateId },
+      where: { candidateId, channel },
       order: { updatedAt: 'DESC' },
-      take: 20,
+      take: 1,
     });
-    const byChannel = rows.find((row) => row.channel === channel);
 
-    if (isDefined(byChannel)) {
-      return byChannel;
-    }
-
-    if (channel === 'LINKEDIN') {
-      return (
-        rows.find(
-          (row) =>
-            row.typeOfMessage === 'linkedin' ||
-            `${row.phoneFrom ?? ''} ${row.phoneTo ?? ''}`.includes('linkedin'),
-        ) ?? null
-      );
-    }
-
-    return null;
+    return rows[0] ?? null;
   }
 
   // Workflow action side-effects only for Stage B / Stage C runs.

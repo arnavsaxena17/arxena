@@ -40,10 +40,10 @@ export type OutreachTabRow = {
   employees?: string;
   segment?: string;
   icpFit?: string;
-  // Pipeline state, CRM rows only: the candidate's own status and the
-  // conversation stage the candidate lane drives. Ephemeral rows have neither.
-  status?: string;
+  // CRM rows only: the conversation stage the candidate lane drives, and why it
+  // closed. Ephemeral rows have neither.
   candConversationStatus?: string;
+  rejectionReason?: string;
   // The subset of candidateFlags the agent needs to answer "who is already
   // booked / waiting on the recruiter / stopped". Kept flat so a filter or a
   // groupBy can read it like any other column.
@@ -75,7 +75,7 @@ type CandidateRecord = ObjectLiteral & {
   name?: string | null;
   projectId?: string | null;
   peopleId?: string | null;
-  status?: string | null;
+  rejectionReason?: string | null;
   candConversationStatus?: string | null;
   source?: string | null;
   candidateFlags?: unknown;
@@ -714,7 +714,7 @@ export class OutreachTabService {
             id: true,
             name: true,
             peopleId: true,
-            status: true,
+            rejectionReason: true,
             candConversationStatus: true,
             source: true,
             candidateFlags: true,
@@ -760,7 +760,7 @@ export class OutreachTabService {
             companyName: person?.jobCompanyName ?? undefined,
             locationName: person?.locationName ?? undefined,
             linkedinUrl: person?.linkedinLink?.primaryLinkUrl ?? undefined,
-            status: candidate.status ?? undefined,
+            rejectionReason: candidate.rejectionReason ?? undefined,
             candConversationStatus:
               candidate.candConversationStatus ?? undefined,
             interviewRound: flags.interviewRound ?? undefined,

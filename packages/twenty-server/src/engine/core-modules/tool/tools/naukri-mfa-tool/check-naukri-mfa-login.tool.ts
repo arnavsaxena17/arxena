@@ -79,6 +79,7 @@ export class CheckNaukriMfaLoginTool implements Tool {
         const opened = await this.naukriMfaService.openLoginUrlInSandbox({
           workspaceId: context.workspaceId,
           workspaceMemberId: context.workspaceMemberId ?? null,
+          naukriAccountId: session.naukriAccountId,
           loginUrl,
         });
 
@@ -98,6 +99,7 @@ export class CheckNaukriMfaLoginTool implements Tool {
           result: {
             status: 'SUCCESS',
             loginUrl,
+            naukriAccountId: session.naukriAccountId ?? null,
             username: session.username ?? null,
             companyId: session.companyId ?? null,
           },

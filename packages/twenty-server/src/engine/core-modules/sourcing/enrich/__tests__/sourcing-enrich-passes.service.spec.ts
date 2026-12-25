@@ -3,7 +3,11 @@ import { SourcingEnrichPassesService } from 'src/engine/core-modules/sourcing/en
 const minutesAgo = (minutes: number) =>
   new Date(Date.now() - minutes * 60_000).toISOString();
 
-const resdexRow = (id: string, linkAgeMinutes: number) => ({
+const resdexRow = (
+  id: string,
+  linkAgeMinutes: number,
+  naukriAccountId?: string,
+) => ({
   id,
   otherFields: {
     dataSource: 'resdex_naukri',
@@ -11,6 +15,7 @@ const resdexRow = (id: string, linkAgeMinutes: number) => ({
     uniqueStringKey: `key-${id}`,
     profileUrl: `https://resdex.test/${id}/new`,
     profileLinkReadAt: minutesAgo(linkAgeMinutes),
+    ...(naukriAccountId !== undefined && { naukriAccountId }),
   },
 });
 
@@ -19,13 +24,16 @@ const setup = ({
   credits,
   events = [],
   phones = {},
+  busyDesktops = [],
 }: {
   people: ReturnType<typeof resdexRow>[];
   credits: number;
   events?: Record<string, unknown>[];
   phones?: Record<string, string>;
+  busyDesktops?: string[];
 }) => {
   const append = jest.fn();
+  const registerSandboxToken = jest.fn().mockResolvedValue(true);
   const emitToSandbox = jest.fn().mockResolvedValue(true);
   const repositories: Record<string, unknown[]> = {
     person: people.map(({ id }) => ({
@@ -44,7 +52,16 @@ const setup = ({
   };
   const service = new SourcingEnrichPassesService(
     { add: jest.fn() } as never,
-    { get: jest.fn(), set: jest.fn(), del: jest.fn() } as never,
+    {
+      get: jest.fn(async (key: string) =>
+        busyDesktops.some((desktop) => key.endsWith(`paging:${desktop}`))
+          ? 'paging'
+          : undefined,
+      ),
+      set: jest.fn(),
+      del: jest.fn(),
+      acquireLock: jest.fn().mockResolvedValue(true),
+    } as never,
     {
       read: jest
         .fn()
@@ -71,6 +88,7 @@ const setup = ({
     {
       hasSandboxExtension: jest.fn().mockResolvedValue(true),
       emitToSandbox,
+      registerSandboxToken,
     } as never,
     { get: jest.fn().mockReturnValue('https://server.test') } as never,
     {
@@ -79,6 +97,14 @@ const setup = ({
         find: async () => repositories[name],
         findOne: async () => ({ name: 'Project' }),
       })),
+    } as never,
+    {
+      resolve: async ({ accountId }: { accountId?: string }) =>
+        accountId === undefined
+          ? { outcome: 'NONE' }
+          : accountId === 'removed'
+            ? { outcome: 'NOT_FOUND', message: '' }
+            : { outcome: 'RESOLVED', account: { id: accountId } },
     } as never,
   );
 
@@ -176,6 +202,46 @@ describe('SourcingEnrichPassesService', () => {
     expect(append.mock.calls[0][2]).toMatchObject({
       naukriOpened: ['paid'],
       pending: ['waiting'],
+    });
+  });
+
+  it('should open each profile in the account that found it', async () => {
+    const { service, append, emitToSandbox } = setup({
+      people: [resdexRow('one', 1, 'a'), resdexRow('two', 1, 'b')],
+      credits: 10,
+    });
+
+    await service.run({ ...job, rowKeys: ['one', 'two'] });
+
+    expect(
+      emitToSandbox.mock.calls.map(([, , payload, accountId]) => [
+        accountId,
+        payload.urls,
+      ]),
+    ).toEqual([
+      ['a', ['https://resdex.test/one/new']],
+      ['b', ['https://resdex.test/two/new']],
+    ]);
+    expect(append.mock.calls[0][2]).toMatchObject({ resdexCredits: 2 });
+  });
+
+  it('should keep opening other accounts when one is busy or removed', async () => {
+    const { service, append } = setup({
+      people: [
+        resdexRow('busy', 1, 'a'),
+        resdexRow('gone', 1, 'removed'),
+        resdexRow('open', 1, 'b'),
+      ],
+      credits: 10,
+      busyDesktops: ['workspace:member:a'],
+    });
+
+    await service.run({ ...job, rowKeys: ['busy', 'gone', 'open'] });
+
+    expect(append.mock.calls[0][2]).toMatchObject({
+      naukriOpened: ['open'],
+      pending: ['busy', 'gone'],
+      resdexCredits: 1,
     });
   });
 });

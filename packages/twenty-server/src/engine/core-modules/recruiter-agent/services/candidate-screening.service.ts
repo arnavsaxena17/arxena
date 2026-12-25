@@ -175,6 +175,9 @@ export class CandidateScreeningService {
       { screeningAnswers: answers },
       status ?? undefined,
       { [questionId]: answer },
+      status === 'CONVERSATION_CLOSED'
+        ? `Disqualified by a screening answer. Asked: "${question.text}" The candidate answered: "${answer}" (scored ${score}; screening total ${result.total} of ${result.maxScore}).`
+        : null,
     );
 
     // Every answer re-scores fitment. The screening plan already scored it, so
@@ -204,11 +207,11 @@ export class CandidateScreeningService {
     result: ScreeningResult,
   ): CandidateConversationStatus | null {
     if (result.outcome === 'fail' && result.disqualifiedBy.length > 0) {
-      return 'CANDIDATE_DECLINED_OPPORTUNITY';
+      return 'CONVERSATION_CLOSED';
     }
 
     if (result.outcome === 'pass') {
-      return 'CONVERSATION_CLOSED_TO_BE_CONTACTED';
+      return 'SCREENING_COMPLETE';
     }
 
     return null;
@@ -271,6 +274,7 @@ export class CandidateScreeningService {
     patch: Parameters<typeof mergeCandidateFlags>[1],
     conversationStatus?: CandidateConversationStatus,
     otherFieldsPatch?: Record<string, string>,
+    rejectionReason: string | null = null,
   ): Promise<void> {
     await this.globalWorkspaceOrmManager.executeInWorkspaceContext(async () => {
       const repository =
@@ -294,7 +298,10 @@ export class CandidateScreeningService {
       await repository.update(candidate.id, {
         candidateFlags: merged,
         ...(conversationStatus
-          ? { candConversationStatus: conversationStatus }
+          ? {
+              candConversationStatus: conversationStatus,
+              rejectionReason,
+            }
           : {}),
         ...(otherFields ? { otherFields } : {}),
       } as Parameters<typeof repository.update>[1]);

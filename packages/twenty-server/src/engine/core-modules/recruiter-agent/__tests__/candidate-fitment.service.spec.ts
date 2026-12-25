@@ -283,13 +283,15 @@ describe('CandidateFitmentService.failForTerminalStatus', () => {
       workspaceId: WORKSPACE_ID,
       projectId: 'p1',
       candidateId: 'c1',
-      status: 'CANDIDATE_DECLINED_OPPORTUNITY',
+      status: 'CONVERSATION_CLOSED',
+      rejectionReason: 'Expects 60L against a budget of 40L.',
     });
 
     expect(result.scored).toBe(true);
     expect(written(writeOtherFields)).toMatchObject({
       fitmentOutcome: 'fail',
       fitmentScore: 0,
+      fitmentReason: 'Closed: Expects 60L against a budget of 40L.',
       fitmentPreviousOutcome: 'pass',
     });
   });

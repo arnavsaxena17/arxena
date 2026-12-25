@@ -6,7 +6,7 @@ export const StartNaukriMfaLoginToolInputZodSchema = z.object({
     .uuid()
     .optional()
     .describe(
-      'Vault credential id from list_credentials for the Naukri recruiter login. When omitted, the latest stored credential for service "naukri" is used.',
+      'Vault credential id from list_credentials for the Naukri recruiter login. When omitted, the account this chat already uses, or the only one stored. Required when several are stored and none was chosen yet.',
     ),
 });
 
@@ -15,7 +15,7 @@ export const CheckNaukriMfaLoginToolInputZodSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The token from the scan link returned by start_naukri_mfa_login. When omitted, the latest Naukri MFA session in this conversation is checked.',
+      'The token from the scan link returned by start_naukri_mfa_login. When omitted, the latest Naukri MFA session in this conversation is checked. Pass it when two accounts are signing in at once.',
     ),
   waitSeconds: z
     .number()

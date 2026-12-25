@@ -15,12 +15,14 @@ import {
   type CandidateFlags,
   type CandidateInterviewRound,
   type CandidateInterviewSlot,
+  type CandidateInterviewWith,
   type CandidateLaneEventAttention,
   type CandidateLaneEventKind,
   type CandidateLaneTurn,
   type CandidateStatusSource,
   type CandidateWakeUp,
   type CandidateWakeUpKind,
+  getCandidateConversationStatusDefinition,
   isCandidateConversationStatus,
   mergeCandidateFlags,
   type MessagingChannel,
@@ -223,6 +225,7 @@ export class CandidateLaneService
     candidateIds,
     stage,
     interviewSlots,
+    interviewWith,
   }: {
     workspaceId: string;
     userId?: string | null;
@@ -230,6 +233,7 @@ export class CandidateLaneService
     candidateIds: string[];
     stage: CandidateChatStage | 'startVideoInterviewChat';
     interviewSlots?: CandidateInterviewSlot[];
+    interviewWith?: CandidateInterviewWith;
   }): Promise<{ started: string[]; skipped: string[]; rejected: string[] }> {
     // The retired video stage is startChat now: the link is a tool there
     const normalizedStage = normalizeCandidateChatStage(stage) ?? 'startChat';
@@ -288,7 +292,11 @@ export class CandidateLaneService
           workspaceId,
           candidate,
           {
-            interviewRound: { roundId, slots: interviewSlots ?? [] },
+            interviewRound: {
+              roundId,
+              slots: interviewSlots ?? [],
+              ...(interviewWith && { interviewWith }),
+            },
             bookedSlot: null,
           },
           'INTERVIEW_SLOTS_SHARED',
@@ -1334,6 +1342,7 @@ export class CandidateLaneService
           bookedSlot: {
             ...offered,
             roundId: round.roundId,
+            ...(round.interviewWith && { interviewWith: round.interviewWith }),
             bookedAt: new Date().toISOString(),
           },
         },
@@ -1744,6 +1753,7 @@ export class CandidateLaneService
     patch: Partial<CandidateFlags>,
     conversationStatus?: CandidateConversationStatus,
     statusSource?: CandidateStatusSource,
+    rejectionReason?: string | null,
   ): Promise<void> {
     await this.withRepository<CandidateRecord>(
       workspaceId,
@@ -1770,7 +1780,10 @@ export class CandidateLaneService
         await repository.update(candidate.id, {
           candidateFlags: merged,
           ...(conversationStatus
-            ? { candConversationStatus: conversationStatus }
+            ? {
+                candConversationStatus: conversationStatus,
+                rejectionReason: rejectionReason ?? null,
+              }
             : {}),
         });
         candidate.candidateFlags = merged;
@@ -1836,11 +1849,13 @@ export class CandidateLaneService
     projectId,
     candidateIds,
     status,
+    rejectionReason,
   }: {
     workspaceId: string;
     projectId?: string | null;
     candidateIds: string[];
     status: CandidateConversationStatus;
+    rejectionReason?: string | null;
   }): Promise<{ updated: string[]; skipped: string[] }> {
     const candidates = await this.withRepository<
       CandidateRecord,
@@ -1865,6 +1880,9 @@ export class CandidateLaneService
         // A status set through this path is the recruiter's correction, and it
         // outranks the classifier until the candidate speaks again
         'recruiter',
+        getCandidateConversationStatusDefinition(status)?.isTerminal
+          ? rejectionReason
+          : null,
       );
       updated.push(candidate.id);
     }

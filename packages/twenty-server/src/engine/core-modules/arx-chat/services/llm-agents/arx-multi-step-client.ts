@@ -15,7 +15,6 @@ import {
 
 import { CandidateEngagementArx } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement';
 import { ChatControls } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/chat-controls';
-import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { HumanLikeLLM } from 'src/engine/core-modules/arx-chat/services/llm-agents/human-or-bot-classification';
 import { ToolCallingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/tool-calling-agents';
 import { MessagingControls } from 'src/engine/core-modules/arx-chat/services/messaging-controls';
@@ -24,8 +23,6 @@ import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/cal
 import { type CandidateChatSendOutcome } from 'src/engine/core-modules/arx-chat/utils/candidate-chat-send-outcome.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
-
-// import { Transformations } from '../candidate-engagement/transformations';
 
 export class OpenAIArxMultiStepClient {
   constructor(
@@ -61,14 +58,13 @@ export class OpenAIArxMultiStepClient {
           reason: 'No system prompt was available for this stage.',
         };
       }
-      const updatedMostRecentMessagesBasedOnNewSystemPrompt: ChatHistoryItem[] =
-        await new FilterCandidates(
-          this.workspaceQueryService,
-          this.staticGraphQLService,
-        ).updateMostRecentMessagesBasedOnNewSystemPrompt(
-          mostRecentMessageArr,
-          newSystemPrompt,
-        );
+      const systemTurn: ChatHistoryItem = {
+        role: 'system',
+        content: newSystemPrompt,
+      };
+
+      mostRecentMessageArr.unshift(systemTurn);
+      const turnStart = mostRecentMessageArr.length;
       const tools = await new ChatControls(
         this.workspaceQueryService,
         this.staticGraphQLService,
@@ -76,7 +72,7 @@ export class OpenAIArxMultiStepClient {
         this.calendarEmailService,
       ).getTools(candidateJob, chatControl);
       const responseMessage = await this.getHumanLikeResponseMessageFromLLM(
-        updatedMostRecentMessagesBasedOnNewSystemPrompt,
+        mostRecentMessageArr,
         tools,
         apiToken,
       );
@@ -100,59 +96,49 @@ export class OpenAIArxMultiStepClient {
         };
       }
 
-      let toolCallOutcome: CandidateChatSendOutcome | null = null;
+      const sendTurn = (text: string) =>
+        new MessagingControls(
+          this.workspaceQueryService,
+          this.staticGraphQLService,
+          this.workspaceMemberUnipileService,
+        ).sendWhatsappMessageToCandidate(
+          text,
+          this.candidate,
+          candidateJob,
+          [systemTurn, ...mostRecentMessageArr.slice(turnStart)],
+          'createCompletion',
+          chatControl,
+          apiToken,
+          isChatEnabled,
+        );
 
-      if (responseMessage?.tool_calls && isChatEnabled) {
-        const toolCallResult =
-          await this.addResponseAndToolCallsToMessageHistory(
+      if (responseMessage.tool_calls && isChatEnabled) {
+        try {
+          await this.runToolCalls(
             responseMessage,
             candidateJob,
             mostRecentMessageArr,
             chatControl,
             apiToken,
-            isChatEnabled,
           );
-
-        mostRecentMessageArr = toolCallResult.messages;
-        toolCallOutcome = toolCallResult.outcome;
+        } catch (error) {
+          // The tools already ran, so record them without messaging the candidate
+          mostRecentMessageArr.push({
+            role: 'assistant',
+            content: '#DONTRESPOND#',
+          });
+          await sendTurn('#DONTRESPOND#');
+          throw error;
+        }
       }
-      console.log(
-        'Sending message to candidate from addResponseAndToolCallsToMessageHistory_stage1',
-        mostRecentMessageArr.slice(-1)[0].content,
-      );
-      console.log(
-        'Message text in stage 1 received based on which we will decide whether to send message or not::',
-        mostRecentMessageArr.slice(-1)[0].content,
-      );
       // A model that only called send_document writes no text, so the turn
       // would fail with "produced no message" and the lane would retry. Send
       // the caption as the message instead.
       const lastContent = mostRecentMessageArr.slice(-1)[0].content || '';
-      const messageText =
-        lastContent || this.getDocumentCaption(responseMessage);
 
-      const stageOneOutcome = await new MessagingControls(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-        this.workspaceMemberUnipileService,
-      ).sendWhatsappMessageToCandidate(
-        messageText,
-        this.candidate,
-        candidateJob,
-        mostRecentMessageArr,
-        'runCandidateFacingAgentsAlongWithToolCalls_stage1',
-        chatControl,
-        apiToken,
-        isChatEnabled,
+      return await sendTurn(
+        lastContent || this.getDocumentCaption(responseMessage),
       );
-
-      // A tool-call follow-up that went out is a sent turn even when the first
-      // reply was suppressed
-      if (stageOneOutcome.sent || toolCallOutcome?.sent) {
-        return { sent: true };
-      }
-
-      return stageOneOutcome;
     } catch (error) {
       console.log(
         'There has been an error in runCandidateFacingAgentsAlongWithToolCalls::',
@@ -192,7 +178,6 @@ export class OpenAIArxMultiStepClient {
         return null;
       }
 
-      console.log('mostRecentMessageArr:::', mostRecentMessageArr);
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         const response = await chatClient.client.chat.completions.create({
           model: chatClient.model,
@@ -268,187 +253,82 @@ export class OpenAIArxMultiStepClient {
       : '';
   }
 
-  async addResponseAndToolCallsToMessageHistory(
+  // Answers every tool call and asks the model again until it stops calling
+  // tools. Appends to mostRecentMessageArr.
+  private async runToolCalls(
     responseMessage: ChatCompletionMessage,
     candidateJob: Project,
     mostRecentMessageArr: ChatHistoryItem[],
     chatControl: ChatControlsObjType,
     apiToken: string,
-    isChatEnabled = true,
-  ): Promise<{
-    messages: ChatHistoryItem[];
-    outcome: CandidateChatSendOutcome | null;
-  }> {
-    try {
-      const toolCalls = responseMessage?.tool_calls;
-
-      console.log(
-        'We have made a total of ',
-        toolCalls?.length,
-        ' tool calls in current chatResponseMessage',
+  ): Promise<void> {
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+    const chatClient =
+      await this.workspaceQueryService.getWorkspaceChatCompletionClient(
+        workspaceId,
       );
-      const workspaceId =
-        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-      const chatClient =
-        await this.workspaceQueryService.getWorkspaceChatCompletionClient(
-          workspaceId,
-        );
 
-      if (!chatClient) {
-        console.log(
-          'addResponseAndToolCallsToMessageHistory: no chat-completions provider is configured for this workspace; skipping tool-call follow-up',
-        );
+    if (!chatClient) {
+      throw new Error('No chat-completions provider is configured');
+    }
 
-        return { messages: mostRecentMessageArr, outcome: null };
-      }
+    const availableFunctions = new ToolCallingAgents(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+      this.workspaceMemberUnipileService,
+      this.calendarEmailService,
+    ).getAvailableFunctions(candidateJob, apiToken);
+    const tools = await new ChatControls(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+      this.workspaceMemberUnipileService,
+      this.calendarEmailService,
+    ).getTools(candidateJob, chatControl);
+    let toolCalls = responseMessage.tool_calls;
 
-      if (toolCalls) {
-        for (const toolCall of toolCalls) {
-          const functionName = toolCall.function.name;
+    while (toolCalls?.length) {
+      for (const toolCall of toolCalls) {
+        const functionName = toolCall.function.name;
+        let content: string;
 
-          console.log('Function name is:', functionName);
-          const availableFunctions = new ToolCallingAgents(
-            this.workspaceQueryService,
-            this.staticGraphQLService,
-            this.workspaceMemberUnipileService,
-            this.calendarEmailService,
-          ).getAvailableFunctions(candidateJob, apiToken);
-          const functionToCall = Object.hasOwn(availableFunctions, functionName)
-            ? availableFunctions[
+        // Providers reject a call that has no result, so an unknown or failed
+        // tool is answered too
+        try {
+          content = Object.hasOwn(availableFunctions, functionName)
+            ? await availableFunctions[
                 functionName as keyof typeof availableFunctions
-              ]
-            : undefined;
-
-          // A model can name a tool that is not registered for this stage; a
-          // thrown TypeError would fail the whole turn, so answer the call with
-          // a message instead
-          if (typeof functionToCall !== 'function') {
-            mostRecentMessageArr.push({
-              tool_call_id: toolCall.id,
-              role: 'tool',
-              name: functionName,
-              content: `The tool "${functionName}" is not available here. Answer the candidate without it.`,
-            });
-            continue;
-          }
-
-          const functionArgs = JSON.parse(toolCall.function.arguments);
-          const responseFromFunction = await functionToCall(
-            functionArgs,
-            this.candidate,
-            candidateJob,
-            chatControl,
-            apiToken,
-          );
-
-          mostRecentMessageArr.push({
-            tool_call_id: toolCall.id,
-            role: 'tool',
-            name: functionName,
-            content: responseFromFunction,
-          });
+              ](
+                JSON.parse(toolCall.function.arguments),
+                this.candidate,
+                candidateJob,
+                chatControl,
+                apiToken,
+              )
+            : `The tool "${functionName}" is not available here. Answer the candidate without it.`;
+        } catch (error) {
+          console.error(`Candidate chat tool ${functionName} failed:`, error);
+          content = `The tool "${functionName}" failed. Do not tell the candidate it succeeded.`;
         }
-        const tools = await new ChatControls(
-          this.workspaceQueryService,
-          this.staticGraphQLService,
-          this.workspaceMemberUnipileService,
-          this.calendarEmailService,
-        ).getTools(candidateJob, chatControl);
-        const response = await chatClient.client.chat.completions.create({
-          model: chatClient.model,
-          messages: this.buildChatCompletionMessages(mostRecentMessageArr),
-          tools: tools,
-          tool_choice: 'auto',
-          ...chatClient.reasoningParams,
+
+        mostRecentMessageArr.push({
+          tool_call_id: toolCall.id,
+          role: 'tool',
+          name: functionName,
+          content,
         });
-
-        console.log(
-          'BOT_MESSAGE in runCandidateFacingAgentsAlongWithToolCalls_stage2 :',
-          'at::',
-          new Date().toString(),
-          ' ::: ',
-          JSON.stringify(responseMessage),
-        );
-        mostRecentMessageArr.push(response.choices[0].message);
-        const firstStageMessageArr = mostRecentMessageArr.slice(-1);
-        let nestedOutcome: CandidateChatSendOutcome | null = null;
-
-        if (response?.choices[0]?.message?.tool_calls) {
-          console.log(
-            'More Tool Calls inside of the addResponseAndToolCallsToMessageHistory. RECURSION Initiated:::: processorType::',
-          );
-          const nested = await this.addResponseAndToolCallsToMessageHistory(
-            response.choices[0].message,
-            candidateJob,
-            mostRecentMessageArr,
-            chatControl,
-            apiToken,
-            isChatEnabled,
-          );
-
-          mostRecentMessageArr = nested.messages;
-          nestedOutcome = nested.outcome;
-        } else {
-          console.log(
-            'No Tool Calls received this in sub-response of the big response::',
-          );
-        }
-        const messageArr_stage2 = mostRecentMessageArr.slice(-1);
-
-        if (messageArr_stage2[0].content != firstStageMessageArr[0].content) {
-          console.log(
-            'Sending message to candidate from addResponseAndToolCallsToMessageHistory_stage2',
-            messageArr_stage2,
-          );
-          const stageTwoOutcome = await new MessagingControls(
-            this.workspaceQueryService,
-            this.staticGraphQLService,
-            this.workspaceMemberUnipileService,
-          ).sendWhatsappMessageToCandidate(
-            response?.choices[0]?.message?.content ||
-              this.getDocumentCaption(responseMessage),
-            this.candidate,
-            candidateJob,
-            messageArr_stage2,
-            'addResponseAndToolCallsToMessageHistory_stage2',
-            chatControl,
-            apiToken,
-            isChatEnabled,
-          );
-
-          return {
-            messages: mostRecentMessageArr,
-            outcome: stageTwoOutcome.sent
-              ? stageTwoOutcome
-              : (nestedOutcome ?? stageTwoOutcome),
-          };
-        } else {
-          console.log(
-            'The message we tried to send but sending is is ::',
-            messageArr_stage2[0].content,
-            'processorType',
-          );
-        }
-
-        return { messages: mostRecentMessageArr, outcome: nestedOutcome };
-      } else {
-        console.log('No tool calls in response message');
       }
 
-      return { messages: mostRecentMessageArr, outcome: null };
-    } catch (error) {
-      console.log('Error in addResponseAndToolCallsToMessageHistory:', error);
+      const response = await chatClient.client.chat.completions.create({
+        model: chatClient.model,
+        messages: this.buildChatCompletionMessages(mostRecentMessageArr),
+        tools,
+        tool_choice: 'auto',
+        ...chatClient.reasoningParams,
+      });
 
-      return {
-        messages: mostRecentMessageArr,
-        outcome: {
-          sent: false,
-          reason:
-            error instanceof Error
-              ? error.message
-              : 'Error running the tool-call follow-up',
-        },
-      };
+      mostRecentMessageArr.push(response.choices[0].message);
+      toolCalls = response.choices[0].message.tool_calls;
     }
   }
 

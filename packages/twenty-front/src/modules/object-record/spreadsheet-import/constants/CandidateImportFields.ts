@@ -26,27 +26,6 @@ export const getCandidateSpecificImportFields = (
   return [
     createField({
       iconName: 'IconUsers',
-      label: 'Status',
-      key: 'status',
-      fieldType: {
-        type: 'select',
-        options: [
-          { label: 'Not Interested', value: 'NOT_INTERESTED' },
-          { label: 'Interested', value: 'INTERESTED' },
-          { label: 'CV Received', value: 'CV_RECEIVED' },
-          { label: 'Not Fit', value: 'NOT_FIT' },
-          { label: 'Sourced', value: 'SOURCED' },
-          { label: 'Screening', value: 'SCREENING' },
-          { label: 'Recruiter Interview', value: 'RECRUITER_INTERVIEW' },
-          { label: 'CV Sent', value: 'CV_SENT' },
-          { label: 'Client Interview', value: 'CLIENT_INTERVIEW' },
-          { label: 'Negotiation', value: 'NEGOTIATION' },
-        ],
-      },
-      fieldMetadataType: FieldMetadataType.SELECT,
-    }),
-    createField({
-      iconName: 'IconUsers',
       label: 'Conversation Status',
       key: 'candConversationStatus',
       fieldType: {

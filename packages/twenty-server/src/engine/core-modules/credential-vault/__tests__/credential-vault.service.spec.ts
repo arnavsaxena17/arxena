@@ -96,10 +96,14 @@ const createRepository = () => {
 
 const createEncryptionService = () => ({
   encryptVersioned: jest.fn(
-    (value: PlaintextString) => `enc:v2:${Buffer.from(value).toString('base64')}` as EncryptedString,
+    (value: PlaintextString) =>
+      `enc:v2:${Buffer.from(value).toString('base64')}` as EncryptedString,
   ),
-  decryptVersionedOrThrow: jest.fn((value: EncryptedString) =>
-    Buffer.from(value.replace('enc:v2:', ''), 'base64').toString('utf8') as PlaintextString,
+  decryptVersionedOrThrow: jest.fn(
+    (value: EncryptedString) =>
+      Buffer.from(value.replace('enc:v2:', ''), 'base64').toString(
+        'utf8',
+      ) as PlaintextString,
   ),
 });
 
@@ -114,6 +118,30 @@ describe('CredentialVaultService', () => {
 
     return { service, repository, encryption };
   };
+
+  it('should keep both Naukri accounts when a second one reuses the label', async () => {
+    const { service, repository } = setup();
+    const store = (username: string, password: string) =>
+      service.upsertEntry({
+        workspaceId: WORKSPACE_ID,
+        workspaceMemberId: MEMBER_ID,
+        service: 'naukri',
+        label: 'Naukri login',
+        kind: CredentialVaultEntryKind.PASSWORD,
+        payload: { username, password },
+      });
+
+    const first = await store('a@example.com', 'one');
+    const second = await store('b@example.com', 'two');
+    const firstAgain = await store('A@example.com', 'three');
+    const secondAgain = await store('b@example.com', 'four');
+
+    expect(second.id).not.toBe(first.id);
+    expect(second.label).toBe('Naukri login (b@example.com)');
+    expect(firstAgain.id).toBe(first.id);
+    expect(secondAgain.id).toBe(second.id);
+    expect(repository.rows).toHaveLength(2);
+  });
 
   it('encrypts the payload and never stores plaintext', async () => {
     const { service, repository } = setup();

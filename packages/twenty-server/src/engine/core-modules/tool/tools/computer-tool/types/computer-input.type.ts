@@ -23,8 +23,15 @@ export type ComputerToolInput = {
   command?: string;
   expression?: string;
   app?: string;
+  naukriAccountId?: string;
   credentialId?: string;
-  credentialField?: 'username' | 'password' | 'cookie' | 'otp' | 'apiKey' | 'phone';
+  credentialField?:
+    | 'username'
+    | 'password'
+    | 'cookie'
+    | 'otp'
+    | 'apiKey'
+    | 'phone';
   selector?: string;
   loadingMessage: string;
   completedMessage?: string;

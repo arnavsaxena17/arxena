@@ -17,7 +17,14 @@ const conversationStageSchema = z.object({
   stageOfTheConversation: z.enum(
     CLASSIFIABLE_CANDIDATE_CONVERSATION_STATUS_VALUES,
   ),
+  // Free text for a closing status, null otherwise
+  rejectionReason: z.string().nullable(),
 });
+
+export type ConversationStageClassification = {
+  status: CandidateConversationStatus;
+  rejectionReason: string | null;
+};
 
 // Project prompts were copied onto each project with the status list of the
 // time. This section is generated from the shared list, so new statuses reach
@@ -29,7 +36,9 @@ This list replaces any status list above. Return exactly one of these values. Wh
 
 ${buildCandidateConversationStatusGlossary({ classifiableOnly: true })}
 
-Priority when several fit: CANDIDATE_OPTED_OUT > WRONG_CONTACT > CANDIDATE_DECLINED_OPPORTUNITY > CANDIDATE_SALARY_OUT_OF_RANGE > CANDIDATE_REFUSES_TO_RELOCATE > INTERVIEW_RESCHEDULE_REQUESTED > INTERVIEW_SCHEDULED > CANDIDATE_HAS_QUESTION_FOR_RECRUITER > CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT > CONVERSATION_CLOSED_TO_BE_CONTACTED > the rest.`;
+Priority when several fit: CANDIDATE_OPTED_OUT > WRONG_CONTACT > CONVERSATION_CLOSED > INTERVIEW_RESCHEDULE_REQUESTED > INTERVIEW_SCHEDULED > CANDIDATE_HAS_QUESTION_FOR_RECRUITER > CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT > SCREENING_COMPLETE > the rest.
+
+With CONVERSATION_CLOSED, CANDIDATE_OPTED_OUT or WRONG_CONTACT, also write rejectionReason: a detailed explanation in your own words for the recruiter. Give every reason involved, what the candidate actually said (quote the key words), the figures or places mentioned, how they compare with what this project asks for, and anything that could change their mind. State only what the conversation shows. For every other status rejectionReason is null.`;
 
 // The lane seeds a stage with a placeholder user message ("startChat",
 // "startMeetingSchedulingChat"). It is not something the candidate said, and
@@ -76,7 +85,7 @@ export class StageWiseClassification {
     candidateId: string,
     projectId: string,
     apiToken: string,
-  ): Promise<CandidateConversationStatus | null> {
+  ): Promise<ConversationStageClassification | null> {
     // const stagePrompt = await new PromptingAgents(this.workspaceQueryService).getStagePrompt();
     console.log('Getting stage from projectIdy:::', projectId);
     console.log('Getting stage from candidateId:::', candidateId);
@@ -92,7 +101,7 @@ export class StageWiseClassification {
     const mostRecentMessageArr: ChatHistoryItem[] = new FilterCandidates(
       this.workspaceQueryService,
       this.staticGraphQLService,
-    ).getMostRecentMessageFromMessagesList(messages);
+    ).buildChatHistory(messages, candidateId);
 
     const humanReadableConversation =
       buildHumanReadableConversation(mostRecentMessageArr);
@@ -193,6 +202,7 @@ Judge salary, location and experience fit ONLY against the requirements above.`;
         // is kept; it used to reset the candidate to "No Conversation"
         const conversationStage = JSON.parse(content) as {
           stageOfTheConversation: CandidateConversationStatus;
+          rejectionReason?: string | null;
         };
 
         if (conversationStage && conversationStage.stageOfTheConversation) {
@@ -201,7 +211,10 @@ Judge salary, location and experience fit ONLY against the requirements above.`;
             conversationStage.stageOfTheConversation,
           );
 
-          return conversationStage.stageOfTheConversation;
+          return {
+            status: conversationStage.stageOfTheConversation,
+            rejectionReason: conversationStage.rejectionReason ?? null,
+          };
         } else {
           console.log('Invalid conversation stage structure');
           return null;

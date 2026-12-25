@@ -10,6 +10,7 @@ import { ComputerService } from 'src/engine/core-modules/computer/computer.servi
 import { CredentialVaultService } from 'src/engine/core-modules/credential-vault/services/credential-vault.service';
 import { type ComputerOutputFile } from 'src/engine/core-modules/computer/drivers/interfaces/computer-driver.interface';
 import { buildComputerSessionId } from 'src/engine/core-modules/computer/utils/build-computer-session-id.util';
+import { NaukriAccountService } from 'src/engine/core-modules/naukri-mfa/services/naukri-account.service';
 import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
 import { FileUrlService } from 'src/engine/core-modules/file/file-url/file-url.service';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
@@ -30,6 +31,8 @@ export type ComputerToolOutput = {
   // can verify what happened without paying for an image.
   text?: string;
   windowTitle?: string;
+  // The stored Naukri login whose desktop this is
+  naukriAccount?: string;
   // noVNC page where the user can watch or take over the desktop
   streamUrl?: string;
   files?: Array<{
@@ -58,12 +61,17 @@ const withGarbledKeysRepaired = (parameters: ToolInput): ToolInput => {
   return repaired as ToolInput;
 };
 
+// Actions that plainly need a Naukri account; any other may run on the
+// member's own desktop while no account is chosen
+const isNaukriAction = (input: ComputerToolInput): boolean =>
+  /naukri/i.test([input.url, input.app, input.command].join(' '));
+
 @Injectable()
 export class ComputerTool implements Tool {
   private readonly logger = new Logger(ComputerTool.name);
 
   description =
-    'Operate a real graphical desktop with a browser in a sandbox. Use it when a task needs a website a human would click through (filling a form, reading a page rendered by JavaScript, logging into a site) and no API is available. Every action returns the visible text of the frontmost window, which is cheap; screenshot costs far more tokens, so read_text or a normal action first and only screenshot when you need to see layout. Prefer eval over click: eval runs JavaScript in the page and can find and activate an element by its text or selector exactly, while click needs pixel coordinates you have to guess. Use exec to run shell commands in the sandbox, for example to download and install software a site requires. The desktop is per user and persists across calls and conversations, so a login or a filled form survives a context reset. The screen is 1280x800; coordinates are pixels from the top-left.';
+    'Operate a real graphical desktop with a browser in a sandbox. Use it when a task needs a website a human would click through (filling a form, reading a page rendered by JavaScript, logging into a site) and no API is available. Every action returns the visible text of the frontmost window, which is cheap; screenshot costs far more tokens, so read_text or a normal action first and only screenshot when you need to see layout. Prefer eval over click: eval runs JavaScript in the page and can find and activate an element by its text or selector exactly, while click needs pixel coordinates you have to guess. Use exec to run shell commands in the sandbox, for example to download and install software a site requires. The desktop is per user (one more for each stored Naukri login, see naukriAccountId) and persists across calls and conversations, so a login or a filled form survives a context reset. The screen is 1280x800; coordinates are pixels from the top-left.';
 
   inputSchema = ComputerToolInputZodSchema;
 
@@ -74,6 +82,7 @@ export class ComputerTool implements Tool {
     private readonly fileService: FileService,
     private readonly applicationService: ApplicationService,
     private readonly credentialVaultService: CredentialVaultService,
+    private readonly naukriAccountService: NaukriAccountService,
   ) {}
 
   async execute(
@@ -84,6 +93,36 @@ export class ComputerTool implements Tool {
     const executionId = v4();
 
     try {
+      const resolution = await this.naukriAccountService.resolve({
+        workspaceId: context.workspaceId,
+        workspaceMemberId: context.workspaceMemberId,
+        threadId: context.threadId,
+        accountId: input.naukriAccountId,
+      });
+
+      if (
+        resolution.outcome === 'NOT_FOUND' ||
+        (resolution.outcome === 'AMBIGUOUS' && isNaukriAction(input))
+      ) {
+        return {
+          success: false,
+          message: 'No desktop action ran',
+          error: resolution.message,
+        };
+      }
+
+      const naukriAccount =
+        resolution.outcome === 'RESOLVED' ? resolution.account : undefined;
+
+      if (naukriAccount && input.naukriAccountId) {
+        await this.naukriAccountService.select({
+          workspaceId: context.workspaceId,
+          workspaceMemberId: context.workspaceMemberId,
+          threadId: context.threadId,
+          accountId: naukriAccount.id,
+        });
+      }
+
       const credentialValue = await this.resolveCredentialValue(input, context);
 
       if (input.action === 'fill_credential' && !credentialValue) {
@@ -112,7 +151,12 @@ export class ComputerTool implements Tool {
           credentialValue,
         },
         {
-          sessionId: buildComputerSessionId(context),
+          sessionId: buildComputerSessionId({
+            workspaceId: context.workspaceId,
+            workspaceMemberId: context.workspaceMemberId,
+            threadId: context.threadId,
+            naukriAccountId: naukriAccount?.id,
+          }),
         },
       );
 
@@ -134,6 +178,7 @@ export class ComputerTool implements Tool {
             summary: result.summary,
             text: result.text,
             windowTitle: result.windowTitle,
+            naukriAccount: naukriAccount?.label,
             streamUrl: result.streamUrl,
             files: uploadedFiles,
           },
@@ -148,6 +193,7 @@ export class ComputerTool implements Tool {
           summary: result.summary,
           text: result.text,
           windowTitle: result.windowTitle,
+          naukriAccount: naukriAccount?.label,
           streamUrl: result.streamUrl,
           files: uploadedFiles,
         },
@@ -184,6 +230,9 @@ export class ComputerTool implements Tool {
     const header = [
       result?.summary ?? output.message,
       result?.windowTitle ? `window: ${result.windowTitle}` : '',
+      result?.naukriAccount
+        ? `desktop of Naukri account: ${result.naukriAccount}`
+        : '',
       result?.streamUrl ? `live view: ${result.streamUrl}` : '',
       output.error ? `error: ${output.error}` : '',
     ]

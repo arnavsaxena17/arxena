@@ -80,15 +80,6 @@ export class ToolCallingAgents {
           apiToken,
         ),
 
-      update_candidate_profile: (
-        inputs: any,
-        candidate: CandidateNode,
-        candidateJob: Project,
-        chatControl: ChatControlsObjType,
-        apiToken: string,
-      ) =>
-        this.updateCandidateProfile(inputs, candidate, candidateJob, apiToken),
-
       update_answer: (
         inputs: { question: string; answer: string },
         candidate: CandidateNode,
@@ -389,33 +380,6 @@ export class ToolCallingAgents {
     }
   }
 
-  async updateCandidateProfile(
-    inputs: any,
-    candidate: CandidateNode,
-    candidateJob: Project,
-    apiToken: string,
-  ) {
-    try {
-      console.log('UPDATE CANDIDATE PROFILE CALLED AND UPDATING TO ::', inputs);
-      console.log(
-        'Function Called:  candidateProfileDataNodeObj:any',
-        candidate,
-      );
-      // const status: statuses = 'RECRUITER_INTERVIEW';
-      await new ToolCallsProcessing(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-        this.workspaceMemberUnipileService,
-      ).updateCandidateStatus(candidate, inputs.candidateStatus, apiToken);
-
-      return 'Updated the candidate profile.';
-    } catch (error) {
-      console.log('Error in updateCandidateProfile:', error);
-
-      return 'Could not update the candidate profile. Do not tell the candidate it was updated.';
-    }
-  }
-
   async updateAnswer(
     inputs: { question: string; answer: string },
     candidate: CandidateNode,
@@ -508,7 +472,7 @@ export class ToolCallingAgents {
       return 'Could not record the answer: that question is not in the plan.';
     }
 
-    if (status === 'CANDIDATE_DECLINED_OPPORTUNITY') {
+    if (status === 'CONVERSATION_CLOSED') {
       return `Recorded. The answer disqualifies the candidate (${result.disqualifiedBy.join(', ')}). Stop the screening, thank them, and tell them the recruiter will be in touch.`;
     }
 

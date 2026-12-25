@@ -23,7 +23,7 @@ const CORE_COLUMN_IDS: Record<string, string> = {
   domain: 'domain',
   industry: 'industry',
   employees: 'employees',
-  status: 'status',
+  rejectionReason: 'rejectionReason',
   candConversationStatus: 'candConversationStatus',
   bookedSlot: 'bookedSlot',
   stopChat: 'stopChat',

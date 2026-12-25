@@ -131,29 +131,12 @@ export class CandidateEngagementArx {
 
   async getChatTemplateFromChatControls(
     chatControl: ChatControlsObjType,
-    sortedMessagesList: MessageNode[],
-    candidateJob: Project,
     candidate: CandidateNode,
-    apiToken: string,
     chatReply: chatControlType,
     workspaceMember: WorkspaceMemberArxGraphqlNode,
     chatFlowConfigObj: Record<string, ChatFlowConfig>,
   ) {
     const config = chatFlowConfigObj[chatReply].templateConfig;
-    const isFirstMessage = candidate?.chatMessages?.edges.length === 0;
-    const messageSetup = config.messageSetup(isFirstMessage);
-    const chatHistory = sortedMessagesList[0]?.messageObj || [];
-    if (messageSetup.requiresSystemPrompt) {
-      const SYSTEM_PROMPT = await this.getSystemPrompt(
-        candidate,
-        candidateJob,
-        chatControl,
-        apiToken,
-      );
-      chatHistory.push({ role: 'system', content: SYSTEM_PROMPT });
-    }
-    chatHistory.push({ role: 'user', content: messageSetup.userContent });
-
     const whatsappTemplate =
       candidate?.whatsappProvider || config.defaultTemplate;
 
@@ -176,7 +159,6 @@ export class CandidateEngagementArx {
     }
 
     let messageTo: string = workspaceMember.phoneNumber ?? '';
-    console.log('This is workspace member:', workspaceMember);
 
     if (
       messagingChannelEquals(
@@ -208,7 +190,7 @@ export class CandidateEngagementArx {
       messages: [{ content: chatReply }],
       lastEngagementChatControl: chatControl.chatControlType,
       messageType: 'candidateMessage',
-      messageObj: chatHistory,
+      messageObj: [{ role: 'user', content: chatReply }],
       whatsappDeliveryStatus: 'startChatTriggered',
       externalMessageId: 'NA',
       typeOfMessage:
@@ -264,22 +246,9 @@ export class CandidateEngagementArx {
       console.log('jobTitle in google contacts::', jobTitle);
     }
 
-    console.log('Candidate ID to start chat::', candidateId);
-    const messagesList: MessageNode[] = await new FilterCandidates(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    ).fetchAllChatMessages(candidateId, apiToken);
-    console.log('messagesList::', messagesList);
-    const sortedMessagesList: MessageNode[] = messagesList.sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
     const whatappUpdateMessageObj = await this.getChatTemplateFromChatControls(
       chatControl,
-      sortedMessagesList,
-      candidateJob,
       candidate,
-      apiToken,
       chatReply,
       workspaceMember,
       chatFlowConfigObj,
@@ -324,9 +293,8 @@ export class CandidateEngagementArx {
       const mostRecentMessageArr: ChatHistoryItem[] = new FilterCandidates(
         this.workspaceQueryService,
         this.staticGraphQLService,
-      ).getMostRecentMessageFromMessagesList(messagesList);
+      ).buildChatHistory(messagesList, candidateId);
 
-      // if (mostRecentMessageArr?.length > 0) {
       console.log(
         'Taking MULTI Step Client for - Prompt Engineering type:',
         process.env.PROMPT_ENGINEERING_TYPE,
@@ -346,12 +314,6 @@ export class CandidateEngagementArx {
         chatControl,
         apiToken,
       );
-      // } else {
-      //   console.log(
-      //     'mostRecentMessageArr?.length is not greater than 0, hence no engagement:: (length)::',
-      //     mostRecentMessageArr?.length,
-      //   );
-      // }
     } catch (error) {
       console.log('This is the error in processCandidate', error);
 

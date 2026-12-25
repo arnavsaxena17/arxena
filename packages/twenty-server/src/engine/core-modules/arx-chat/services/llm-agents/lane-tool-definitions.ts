@@ -38,23 +38,6 @@ export const LANE_TOOL_DEFINITIONS = {
       },
     },
   },
-  update_candidate_profile: {
-    type: 'function',
-    function: {
-      name: 'update_candidate_profile',
-      description: 'Update the candidate profile',
-      parameters: {
-        type: 'object',
-        properties: {
-          candidateStatus: {
-            type: 'string',
-            description: 'The status of the candidate',
-          },
-        },
-        required: ['candidateStatus'],
-      },
-    },
-  },
   update_answer: {
     type: 'function',
     function: {
@@ -231,7 +214,6 @@ export const LANE_STAGE_TOOLS: Record<string, LaneToolName[]> = {
   startChat: [
     'share_jd',
     'send_document',
-    'update_candidate_profile',
     'update_answer',
     'record_screening_answer',
     'escalate_to_recruiter',

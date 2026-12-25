@@ -2,7 +2,6 @@ import {
   CandidateNode,
   chatMessageType,
   emptyCandidateProfileObj,
-  graphqlQueryToCreateOneNewChatMessage,
   graphqlToFetchChatMessageByExternalMessageId,
   graphQlToFetchChatMessages,
   graphqlToUpdateChatMessage,

@@ -14,6 +14,7 @@ import {
   CandidateEdge,
   CandidateNode,
   ChatControlsObjType,
+  ChatHistoryItem,
   graphqlToFetchAllCandidateData,
   graphqlToUpdateChatMessage,
   graphQltoUpdateOneCandidate,
@@ -666,16 +667,6 @@ export class ArxChatEndpoint {
     }
 
     console.log('Workspace member profile', workspaceMember);
-    const chatMessages = personObj?.candidates?.edges.filter(
-      (candidate) => candidate.node.project.id == candidateJob?.id,
-    )[0]?.node?.chatMessages?.edges;
-    let chatHistory = chatMessages?.[0]?.node?.messageObj || [];
-    const chatControl: ChatControlsObjType = {
-      chatControlType: 'startChat',
-    };
-    chatHistory = personObj?.candidates?.edges.filter(
-      (candidate) => candidate.node.project.id == candidateJob?.id,
-    )[0]?.node?.chatMessages?.edges[0]?.node?.messageObj;
     let messageTo: string =
       personObj?.phones?.primaryPhoneNumber?.length == 10
         ? '91' + personObj?.phones?.primaryPhoneNumber
@@ -706,41 +697,14 @@ export class ArxChatEndpoint {
       )[0]?.node.whatsappProvider,
     );
 
-    const whatappUpdateMessageObj: whatappUpdateMessageObjType = {
-      id: uuidv4(),
-      candidateProfile: personObj?.candidates?.edges?.filter(
-        (candidate) => candidate.node.project.id == candidateJob?.id,
-      )[0]?.node as CandidateNode,
-      candidateFirstName: personObj?.name?.firstName || '',
-      phoneNumberFrom: workspaceMember.phoneNumber || '',
-      whatsappMessageType:
-        personObj?.candidates?.edges.filter(
-          (candidate) => candidate.node.project.id == candidateJob?.id,
-        )[0]?.node.whatsappProvider || 'application03_any_source_passive_chat_any',
-      phoneNumberTo: messageTo,
-      messages: [{ content: request?.body?.messageToSend }],
-      messageType: 'recruiterMessage',
-      messageObj: chatHistory,
-      lastEngagementChatControl: chatControl.chatControlType,
-      whatsappDeliveryStatus: 'created',
-      externalMessageId: 'startChat',
-      typeOfMessage:
-        toMessagingChannelTransportKey(
-          personObj?.candidates?.edges.filter(
-            (candidate) => candidate.node.project.id == candidateJob?.id,
-          )[0]?.node.messagingChannel,
-        ) ||
-        process.env.DEFAULT_WHATSAPP_CLIENT ||
-        'whatsapp-unipile',
-    };
-
     // Use MessagingControls to send the message (handles all messaging channels)
     const candidateNode = personObj?.candidates?.edges?.filter(
       (candidate) => candidate.node.project.id == candidateJob?.id,
     )[0]?.node as CandidateNode;
 
-    const candidateChatHistory =
-      candidateNode?.chatMessages?.edges[0]?.node?.messageObj || [];
+    const sentTurn: ChatHistoryItem[] = [
+      { role: 'assistant', content: messageToSend },
+    ];
     const candidateChatControl: ChatControlsObjType = {
       chatControlType: 'startChat',
     };
@@ -755,7 +719,7 @@ export class ArxChatEndpoint {
       phoneNumberTo: messageTo,
       messages: [{ content: messageToSend }],
       messageType: 'botMessage',
-      messageObj: candidateChatHistory,
+      messageObj: sentTurn,
       lastEngagementChatControl: candidateChatControl.chatControlType,
       whatsappDeliveryStatus: 'created',
       externalMessageId: 'startChat',
@@ -770,7 +734,7 @@ export class ArxChatEndpoint {
       whatappUpdateMessageObjForSending,
       candidateNode,
       candidateJob as Project,
-      candidateChatHistory,
+      sentTurn,
       candidateChatControl,
       apiToken,
     );

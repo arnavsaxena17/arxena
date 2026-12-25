@@ -37,9 +37,3 @@ export const CREATE_CV_SENT_LOGIC_FUNCTION_UNIVERSAL_IDENTIFIER =
     applicationUniversalIdentifier: APPLICATION_UNIVERSAL_IDENTIFIER,
     name: 'create-cv-sent',
   });
-
-export const SET_CANDIDATE_STATUS_CV_SENT_LOGIC_FUNCTION_UNIVERSAL_IDENTIFIER =
-  getLogicFunctionUniversalIdentifier({
-    applicationUniversalIdentifier: APPLICATION_UNIVERSAL_IDENTIFIER,
-    name: 'set-candidate-status-cv-sent',
-  });

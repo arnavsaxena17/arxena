@@ -1,7 +1,8 @@
 // The candidate chat's view of where a conversation stands. One list drives
 // the field options, the classifier, the UI labels and what the recruiter
-// agent is told. Values are never renamed: the field's select options are
-// keyed by value, and a renamed value would lose its data on the next sync.
+// agent is told. The field's select options are keyed by value, so a value that
+// is renamed or removed must be added to RETIRED_CANDIDATE_CONVERSATION_STATUSES
+// on the server: the metadata sync uses that map to carry stored rows over.
 
 export type CandidateConversationStatusGroup =
   | 'not_started'
@@ -51,7 +52,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
   },
   {
     value: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-    label: 'Started No Response',
+    label: 'No Response',
     color: 'yellow',
     group: 'awaiting_reply',
     rank: 10,
@@ -60,19 +61,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
     isClassifiable: true,
     attention: 'none',
     description:
-      'We sent the opening message; the candidate has not replied at all.',
-  },
-  {
-    value: 'SHARED_JD_HAS_NOT_RESPONDED',
-    label: 'Shared JD No Response',
-    color: 'orange',
-    group: 'awaiting_reply',
-    rank: 20,
-    isTerminal: false,
-    isSystemSet: false,
-    isClassifiable: true,
-    attention: 'none',
-    description: 'We shared the JD; the candidate has not replied since.',
+      'We sent the opening message or the JD; the candidate has not replied since.',
   },
   {
     value: 'CANDIDATE_ASKED_TO_CONNECT_LATER',
@@ -98,7 +87,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
     isClassifiable: true,
     attention: 'note',
     description:
-      'The candidate said they are interested, but the screening questions (CTC, notice period, experience…) are not yet asked or not yet answered.',
+      'The candidate said they are interested, but the screening questions (CTC, notice period, experience…) are not yet asked or not yet all answered. Also use it when they answer the rest but will not share salary in chat (e.g. "can discuss on a call").',
   },
   {
     value: 'STOPPED_RESPONDING_ON_QUESTIONS',
@@ -112,19 +101,6 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
     attention: 'note',
     description:
       'The candidate answered some screening questions, then went quiet.',
-  },
-  {
-    value: 'CANDIDATE_IS_RELUCTANT_TO_DISCUSS_COMPENSATION',
-    label: "Won't Share Compensation",
-    color: 'sky',
-    group: 'in_progress',
-    rank: 40,
-    isTerminal: false,
-    isSystemSet: false,
-    isClassifiable: true,
-    attention: 'note',
-    description:
-      'Interested and answering, but will not share current or expected salary in chat (e.g. "can discuss on a call").',
   },
   {
     value: 'CANDIDATE_HAS_QUESTION_FOR_RECRUITER',
@@ -153,7 +129,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
       'The candidate asked for a call, next steps or a meeting time, or chased us for an update.',
   },
   {
-    value: 'CONVERSATION_CLOSED_TO_BE_CONTACTED',
+    value: 'SCREENING_COMPLETE',
     label: 'Screening Complete',
     color: 'blue',
     group: 'needs_recruiter',
@@ -219,7 +195,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
   },
   {
     value: 'INTERVIEW_SCHEDULED',
-    label: 'Interview Scheduled',
+    label: 'Interview Time Confirmed',
     color: 'green',
     group: 'interview',
     rank: 80,
@@ -227,36 +203,12 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
     isSystemSet: true,
     isClassifiable: true,
     attention: 'turn',
-    description: 'The candidate confirmed an interview time.',
-  },
-  {
-    value: 'CANDIDATE_SALARY_OUT_OF_RANGE',
-    label: 'Salary Out of Range',
-    color: 'red',
-    group: 'closed',
-    rank: 90,
-    isTerminal: true,
-    isSystemSet: false,
-    isClassifiable: true,
-    attention: 'note',
     description:
-      "Current or expected salary is outside the project's range (see the project's instructions).",
+      'The candidate confirmed an interview time, with the recruiter or the client. The booked slot says which when it is known.',
   },
   {
-    value: 'CANDIDATE_REFUSES_TO_RELOCATE',
-    label: "Won't Relocate",
-    color: 'red',
-    group: 'closed',
-    rank: 90,
-    isTerminal: true,
-    isSystemSet: false,
-    isClassifiable: true,
-    attention: 'note',
-    description: 'The candidate clearly will not move to the job location.',
-  },
-  {
-    value: 'CANDIDATE_DECLINED_OPPORTUNITY',
-    label: 'Declined Role',
+    value: 'CONVERSATION_CLOSED',
+    label: 'Closed',
     color: 'red',
     group: 'closed',
     rank: 95,
@@ -265,7 +217,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
     isClassifiable: true,
     attention: 'note',
     description:
-      'The candidate said no to this role. Overrides everything else except Do Not Contact.',
+      "The conversation is over for this role: the candidate said no, clearly will not move to the job location, or their salary is outside the project's range (see the project's instructions). rejectionReason says why in detail.",
   },
   {
     value: 'WRONG_CONTACT',
