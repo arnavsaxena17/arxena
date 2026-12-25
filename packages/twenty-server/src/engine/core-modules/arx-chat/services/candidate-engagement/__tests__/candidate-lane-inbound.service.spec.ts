@@ -7,6 +7,8 @@ const buildService = ({
   workspaceIds = ['workspace-1'],
   rowsByWorkspace = {} as Record<string, unknown[]>,
   boundRecruiter = false,
+  isClient = false,
+  isClosedCandidate = false,
   decisionsConfigured = false,
   decisionChoice = null as string | null,
   decisionConfidence = 0.9,
@@ -67,7 +69,11 @@ const buildService = ({
   };
 
   const clientLaneInboundService = {
-    isClientPhone: jest.fn().mockResolvedValue(false),
+    isClientPhone: jest.fn().mockResolvedValue(isClient),
+  };
+
+  const closedCandidateInboundService = {
+    isClosedCandidatePhone: jest.fn().mockResolvedValue(isClosedCandidate),
   };
 
   return {
@@ -76,6 +82,7 @@ const buildService = ({
       decisionsService as never,
       userWorkspaceRepository as never,
       clientLaneInboundService as never,
+      closedCandidateInboundService as never,
     ),
     decisionsService,
     clientLaneInboundService,
@@ -218,6 +225,22 @@ describe('CandidateLaneInboundService', () => {
     ).resolves.toBe('recruiter');
   });
 
+  it.each([
+    [{}, 'closed_candidate'],
+    [{ isClient: true }, 'client'],
+    [{ boundRecruiter: true }, 'recruiter'],
+  ])('routes a closed candidate with %j to %s', async (roles, lane) => {
+    const { service } = buildService({ isClosedCandidate: true, ...roles });
+
+    await expect(
+      service.resolveLaneForInbound({
+        phoneNumber: '918850185934',
+        phoneNumberId: '407894769081859',
+        text: 'Any update?',
+      }),
+    ).resolves.toBe(lane);
+  });
+
   it('keeps a dual-role candidate reply on the candidate lane', async () => {
     const { service, decisionsService } = buildService({
       rowsByWorkspace: { 'workspace-1': [engagedCandidateRow] },
@@ -283,6 +306,44 @@ describe('CandidateLaneInboundService', () => {
         phoneNumber: '918850185934',
         phoneNumberId: '407894769081859',
         text: 'ok',
+      }),
+    ).resolves.toBe('candidate');
+    expect(decisionsService.evaluate).not.toHaveBeenCalled();
+  });
+
+  it('sends a client with a login to the client lane without reading the text', async () => {
+    const { service, decisionsService } = buildService({
+      rowsByWorkspace: { 'workspace-1': [] },
+      boundRecruiter: true,
+      isClient: true,
+      decisionsConfigured: true,
+      decisionChoice: 'recruiter_command',
+    });
+
+    await expect(
+      service.resolveLaneForInbound({
+        phoneNumber: '919800000101',
+        phoneNumberId: '407894769081859',
+        text: 'Can you check the status of the job ops head?',
+      }),
+    ).resolves.toBe('client');
+    expect(decisionsService.evaluate).not.toHaveBeenCalled();
+  });
+
+  it('keeps a client who is an engaged candidate off the recruiter lane', async () => {
+    const { service, decisionsService } = buildService({
+      rowsByWorkspace: { 'workspace-1': [engagedCandidateRow] },
+      boundRecruiter: true,
+      isClient: true,
+      decisionsConfigured: true,
+      decisionChoice: 'recruiter_command',
+    });
+
+    await expect(
+      service.resolveLaneForInbound({
+        phoneNumber: '919800000101',
+        phoneNumberId: '407894769081859',
+        text: 'show me candidates for the desk role',
       }),
     ).resolves.toBe('candidate');
     expect(decisionsService.evaluate).not.toHaveBeenCalled();

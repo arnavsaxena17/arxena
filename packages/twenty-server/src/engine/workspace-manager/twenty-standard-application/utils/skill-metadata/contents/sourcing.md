@@ -35,7 +35,7 @@ Look up the project and prior user context. Infer routine choices; ask in one ba
 - A source that errors or returns nothing: take the next one that fits (table below). On a rate limit (429, quota) stop that source, note it in the ledger, and switch — never retry in a loop. Track searches, yields and rate limits in `get_sourcing_ledger`; decide from that, not memory.
 - **Look at what was searched before you search.** `get_sourcing_ledger` lists every search with its tier, reason, matches and pages left. Do not fill the form again for a search that is there: resume it when pages are left, skip it when it is exhausted. A changed geography or a changed filter is a new search; the same words again are not.
 - **One turn, one plan.** Do the steps the recruiter asked for in their order and do not insert others (another status check, another rejudge, applicant lists they did not mention). Each repeat costs minutes and brings nobody new.
-- Best effort: stop as soon as the target is met — that many qualified, contactable profiles (pass the judge and have a phone, email or LinkedIn URL). Exhaustive: stop only when the frontier has no unattempted query and every pair is terminal, or the run cap is spent; never stop on a target.
+- Best effort: stop as soon as the target is met. Exhaustive: stop only when the frontier has no unattempted query and every pair is terminal, or the run cap is spent; never stop on a target.
 
 The destination (Find, Save to CRM, Start outreach) comes from the system prompt. On Find the search writes the tab (**Results and write contract**); never `create_candidate` or `create_one_company`.
 
@@ -56,13 +56,21 @@ Read a source's section before its first call: `load_skills(["sourcing"], sectio
 | People, with a normal LinkedIn account | `search_linkedin_classic_people` | `linkedin` |
 | Companies by size, growth, revenue; saved account lists | `search_linkedin_sales_navigator_companies`, else `search_linkedin_classic_companies` | `linkedin` |
 | Sales Navigator filters without a seat (paid) | `search_harvest_leads`, `search_harvest_accounts` | `harvest` |
+<!-- search-bright-data-people-provider-row:start -->
 | A large population by title, industry and place (paid, cheap); funded companies | `search_bright_data_people`, `search_bright_data_companies` | `bright-data` |
+<!-- search-bright-data-people-provider-row:end -->
+<!-- search-bright-data-companies-provider-row:start -->
 | One known company or person by website or LinkedIn URL | `lookup_bright_data` | `bright-data` |
+<!-- search-bright-data-companies-provider-row:end -->
+<!-- search-serp-people-provider-row:start -->
 | Who holds one role; a LinkedIn URL | `search_google_list` | `web` |
+<!-- search-serp-people-provider-row:end -->
 | A list no database holds: speakers, award winners, news | `search_web_list` | `web` |
 | Who runs named companies | `map_target_seats`, `find_people_by_company` | `target-hunt` |
 | LinkedIn job adverts | `search_linkedin_classic_jobs` | `linkedin` |
-| Outlets on a map | `local_businesses` | none |
+| Outlets on a map, one lookup | `local_businesses` | none |
+| Outlets across a whole city | `app_plan_local_business_city_coverage`, then `app_fetch_and_upsert_local_businesses` once its cost estimate is approved | none |
+| The real company behind a raw employer or brand name | `resolve_company_from_raw_name` | none |
 
 A tool missing from your list is switched off or not connected: skip it and say so. Use the first source with the fields the request needs; move on when the user names another, it fails or it returns nothing. A source the brief did not pick is refused.
 

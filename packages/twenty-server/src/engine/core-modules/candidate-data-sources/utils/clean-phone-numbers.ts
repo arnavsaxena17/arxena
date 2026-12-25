@@ -19,7 +19,7 @@ export class CleanPhoneNumbers {
         }
       }
 
-      const parsedNumber = this.phoneUtil.parse(phoneNumber, defaultRegion);
+      const parsedNumber = this.parseCleanable(phoneNumber, defaultRegion);
       let cleanPhoneNumber = `${parsedNumber.getCountryCode()}${parsedNumber.getNationalNumber()}`;
 
       if (phoneNumber.includes('E+')) {
@@ -33,6 +33,29 @@ export class CleanPhoneNumbers {
       // Text that is not a phone ("View phone number") must not travel on as
       // one: the CRM refuses it and the whole Person with it
       return '';
+    }
+  }
+
+  // Uploads clean a number more than once, and cleaning drops the "+". Read
+  // 14155552671 as the US number it is, not as an Indian one
+  private parseCleanable(phoneNumber: string, defaultRegion: string) {
+    const parsedNumber = this.phoneUtil.parse(phoneNumber, defaultRegion);
+
+    if (
+      !/^\d{11,15}$/.test(phoneNumber) ||
+      this.phoneUtil.isValidNumber(parsedNumber)
+    ) {
+      return parsedNumber;
+    }
+
+    try {
+      const internationalNumber = this.phoneUtil.parse(`+${phoneNumber}`);
+
+      return this.phoneUtil.isValidNumber(internationalNumber)
+        ? internationalNumber
+        : parsedNumber;
+    } catch {
+      return parsedNumber;
     }
   }
 

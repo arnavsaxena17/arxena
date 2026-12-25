@@ -14,6 +14,7 @@ const buildService = ({
     | { text: string; files: unknown[] }
     | null,
   candidateRows = [] as Array<Record<string, unknown>>,
+  canViewShortlists = true,
 } = {}) => {
   const dataSource = {
     query: jest.fn(async (query: string) => {
@@ -70,6 +71,14 @@ const buildService = ({
     findLatestForClientContact: jest.fn().mockResolvedValue(null),
   };
   const fileService = { getFileContentById: jest.fn() };
+  const clientAccessService = {
+    getAccess: jest.fn().mockResolvedValue({
+      canViewShortlists,
+      canGiveFeedback: true,
+      canShareRequirements: true,
+      hiddenCompanyNames: [],
+    }),
+  };
   const userWorkspaceRepository = {
     findOne: jest.fn().mockResolvedValue({ id: 'uw-1' }),
   };
@@ -90,6 +99,7 @@ const buildService = ({
       userWorkspaceRepository as never,
       workspaceRepository as never,
       dataSource as never,
+      clientAccessService as never,
     ),
     dataSource,
     clientAgentRouterService,
@@ -171,17 +181,36 @@ describe('ClientOutboundService', () => {
       expect.objectContaining({
         threadId: 'thread-1',
         systemPromptOverride: 'PROMPT',
-        browsingContext: {
+        browsingContext: expect.objectContaining({
           type: 'whatsapp',
           lane: 'client',
           clientContactId: CLIENT_CONTACT_ID,
-        },
+          simulation: false,
+        }),
       }),
     );
     expect(whatsappCloudSenderService.sendText).toHaveBeenCalledWith(
       '919999999999',
       expect.stringContaining('Hello from the client lane'),
     );
+  });
+
+  it('shares nothing when the contact may not view shortlists', async () => {
+    const { service, dataSource, agentChatStreamingService } = buildService({
+      candidateRows: [{ id: 'candidate-1' }],
+      canViewShortlists: false,
+    });
+
+    const result = await service.shareShortlistToClient({
+      workspaceId: WORKSPACE_ID,
+      projectId: PROJECT_ID,
+      clientContactId: CLIENT_CONTACT_ID,
+      candidateIds: ['candidate-1'],
+    });
+
+    expect(result).toMatchObject({ sent: false, shared: 0 });
+    expect(dataSource.query).not.toHaveBeenCalled();
+    expect(agentChatStreamingService.streamAgentChat).not.toHaveBeenCalled();
   });
 
   it('marks candidates as shared and shares the shortlist', async () => {

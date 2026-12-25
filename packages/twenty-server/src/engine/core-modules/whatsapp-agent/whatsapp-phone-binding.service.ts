@@ -6,8 +6,10 @@ import { DataSource, Repository } from 'typeorm';
 
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
+import { UserRoleService } from 'src/engine/metadata-modules/user-role/user-role.service';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
+import { STANDARD_ROLE } from 'src/engine/workspace-manager/twenty-standard-application/constants/standard-role.constant';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 import { PersonResolverService } from 'src/modules/person-link/services/person-resolver.service';
 
@@ -44,6 +46,7 @@ export class WhatsappPhoneBindingService {
     private readonly dataSource: DataSource,
     private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
     private readonly personResolverService: PersonResolverService,
+    private readonly userRoleService: UserRoleService,
     @Optional()
     private readonly whatsappLeadIntakeService?: WhatsappLeadIntakeService,
     @Optional()
@@ -120,6 +123,7 @@ export class WhatsappPhoneBindingService {
         payload,
         workspaceId: userWorkspace.workspaceId,
         userId: userWorkspace.userId,
+        userWorkspaceId,
       }).catch((error) => {
         this.logger.error(
           `Client contact provisioning failed for ${phoneE164}: ${
@@ -175,10 +179,12 @@ export class WhatsappPhoneBindingService {
     payload,
     workspaceId,
     userId,
+    userWorkspaceId,
   }: {
     payload: WhatsappSignupRefPayload;
     workspaceId: string;
     userId: string;
+    userWorkspaceId: string;
   }): Promise<void> {
     if (payload.role !== 'client') {
       return;
@@ -191,6 +197,10 @@ export class WhatsappPhoneBindingService {
 
       return;
     }
+
+    // First, so a failure further down never leaves the login with the
+    // default member role, which can read every record
+    await this.assignClientRole({ workspaceId, userWorkspaceId });
 
     const schema = getWorkspaceSchemaName(workspaceId);
     const authContext = buildSystemAuthContext(workspaceId);
@@ -286,6 +296,45 @@ export class WhatsappPhoneBindingService {
         ],
       );
     }, authContext);
+  }
+
+  private async assignClientRole({
+    workspaceId,
+    userWorkspaceId,
+  }: {
+    workspaceId: string;
+    userWorkspaceId: string;
+  }): Promise<void> {
+    const currentRoles = await this.userRoleService.getRolesByUserWorkspaces({
+      userWorkspaceIds: [userWorkspaceId],
+      workspaceId,
+    });
+    const isWorkspaceOwner = (currentRoles.get(userWorkspaceId) ?? []).some(
+      (role) =>
+        role.universalIdentifier === STANDARD_ROLE.admin.universalIdentifier,
+    );
+
+    if (isWorkspaceOwner) {
+      return;
+    }
+
+    const clientRoles: Array<{ id: string }> = await this.dataSource.query(
+      `SELECT id FROM core."role"
+       WHERE "workspaceId" = $1 AND "universalIdentifier" = $2 LIMIT 1`,
+      [workspaceId, STANDARD_ROLE.client.universalIdentifier],
+    );
+
+    if (!clientRoles[0]) {
+      throw new Error(
+        `Workspace ${workspaceId} has no Client role; run the workspace upgrade`,
+      );
+    }
+
+    await this.userRoleService.assignRoleToManyUserWorkspace({
+      workspaceId,
+      userWorkspaceIds: [userWorkspaceId],
+      roleId: clientRoles[0].id,
+    });
   }
 
   private async handoffCompletedIntake({

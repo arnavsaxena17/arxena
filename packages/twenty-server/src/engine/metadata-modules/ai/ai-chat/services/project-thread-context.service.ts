@@ -4,6 +4,9 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { getCandidateConversationStatusDefinition } from 'twenty-shared/arx';
 import { DataSource, type EntityManager } from 'typeorm';
 
+import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
+import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
+import { redactCompanyNames } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
 import { DESK_PROJECT_NAME } from 'src/engine/metadata-modules/ai/ai-chat/constants/desk-project-name.constant';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
@@ -20,6 +23,7 @@ type ProjectRow = {
   searchName: string | null;
   specificCriteria: string | null;
   talentConsiderations: string | null;
+  candidateGuidance: string | null;
 };
 
 type OpenTaskRow = {
@@ -40,6 +44,7 @@ export class ProjectThreadContextService {
   constructor(
     @InjectDataSource()
     private readonly dataSource: DataSource,
+    private readonly clientAccessService: ClientAccessService,
   ) {}
 
   async getThreadProjectId(threadId: string): Promise<string | null> {
@@ -81,9 +86,11 @@ export class ProjectThreadContextService {
         clientRequirements: string | null;
         clientBrief: string | null;
       }> = await this.dataSource.query(
-        `SELECT id, name, "searchName", "jobLocation", "clientRequirements", "clientBrief"
-         FROM "${schema}"."_project" WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
-        [projectId],
+        `SELECT p.id, p.name, p."searchName", p."jobLocation", p."clientRequirements", p."clientBrief"
+         FROM "${schema}"."_project" p
+         WHERE p.id = $1 AND p."deletedAt" IS NULL
+           AND ${clientProjectScopeSql(schema, '$2')} LIMIT 1`,
+        [projectId, clientContactId],
       );
 
       const project = projects[0];
@@ -135,7 +142,12 @@ export class ProjectThreadContextService {
         `Client contact id: ${clientContactId}. Only this client's projects and shared candidates are in scope.`,
       );
 
-      return lines.join('\n\n');
+      const { hiddenCompanyNames } = await this.clientAccessService.getAccess({
+        workspaceId,
+        clientContactId,
+      });
+
+      return redactCompanyNames(lines.join('\n\n'), hiddenCompanyNames);
     } catch (error) {
       this.logger.warn(
         `Client brief failed for ${projectId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -221,8 +233,9 @@ export class ProjectThreadContextService {
 
     try {
       const projects: ProjectRow[] = await this.dataSource.query(
-        `SELECT id, name, "searchName", "specificCriteria", "talentConsiderations"
-         FROM "${schema}"."_project" WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
+        `SELECT p.id, p.name, p."searchName", p."specificCriteria", p."talentConsiderations",
+                to_jsonb(p) ->> 'candidateGuidance' AS "candidateGuidance"
+         FROM "${schema}"."_project" p WHERE p.id = $1 AND "deletedAt" IS NULL LIMIT 1`,
         [projectId],
       );
 
@@ -247,6 +260,12 @@ export class ProjectThreadContextService {
           `Talent considerations:\n${truncate(project.talentConsiderations)}`,
         );
       }
+
+      lines.push(
+        project.candidateGuidance
+          ? `Candidate guidance (all the candidate chat is told about this role):\n${truncate(project.candidateGuidance)}`
+          : 'Candidate guidance: none yet. The candidate chat does not see the instructions above; draft guidance and save it with set_candidate_guidance once the recruiter approves.',
+      );
 
       const pipeline = await this.summarisePipeline(schema, projectId);
 

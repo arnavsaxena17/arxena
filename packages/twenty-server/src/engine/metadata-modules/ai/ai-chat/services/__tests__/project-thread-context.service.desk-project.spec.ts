@@ -30,7 +30,10 @@ describe('ProjectThreadContextService desk project', () => {
       ),
     };
 
-    const service = new ProjectThreadContextService(dataSource as never);
+    const service = new ProjectThreadContextService(
+      dataSource as never,
+      {} as never,
+    );
 
     return { service, dataSource, transactionManager };
   };
@@ -87,7 +90,10 @@ describe('ProjectThreadContextService desk project', () => {
       query: jest.fn().mockRejectedValue(new Error('relation does not exist')),
       transaction: jest.fn(),
     };
-    const service = new ProjectThreadContextService(dataSource as never);
+    const service = new ProjectThreadContextService(
+      dataSource as never,
+      {} as never,
+    );
 
     await expect(
       service.getOrCreateDeskProjectId(workspaceId),

@@ -11,6 +11,7 @@ import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
 import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/workspace-cache-storage.module';
 import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-billing.module';
 import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.module';
+import { UserRoleModule } from 'src/engine/metadata-modules/user-role/user-role.module';
 import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
 import { AiModelsModule } from 'src/engine/metadata-modules/ai/ai-models/ai-models.module';
 
@@ -41,6 +42,7 @@ import { WhatsappLaneIdentityService } from './whatsapp-lane-identity.service';
     TokenModule,
     WorkspaceCacheStorageModule,
     PersonLinkModule,
+    UserRoleModule,
     TypeOrmModule.forFeature([
       UserWorkspaceEntity,
       WorkspaceEntity,

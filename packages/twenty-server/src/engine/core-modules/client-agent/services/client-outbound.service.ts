@@ -9,6 +9,7 @@ import { FileFolder } from 'twenty-shared/types';
 import { ClientAgentRouterService } from 'src/engine/core-modules/client-agent/client-agent-router.service';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import { ClientLaneGuardService } from 'src/engine/core-modules/client-agent/services/client-lane-guard.service';
 import {
   ClientPromptService,
@@ -72,6 +73,7 @@ export class ClientOutboundService {
     private readonly workspaceRepository: Repository<WorkspaceEntity>,
     @InjectDataSource()
     private readonly dataSource: DataSource,
+    private readonly clientAccessService: ClientAccessService,
   ) {}
 
   // Starts a client conversation stage (startClientChat / shareShortlist /
@@ -311,15 +313,33 @@ export class ClientOutboundService {
   }): Promise<ClientOutboundResult & { shared: number }> {
     const schema = getWorkspaceSchemaName(workspaceId);
     const shared: string[] = [];
+    const access = await this.clientAccessService.getAccess({
+      workspaceId,
+      clientContactId,
+    });
+
+    // Before anything is marked as shared
+    if (!access.canViewShortlists) {
+      return {
+        sent: false,
+        reason:
+          'This client contact may not view shortlists. Turn on "can view shortlists" on the contact first.',
+        shared: 0,
+      };
+    }
+
 
     for (const candidateId of candidateIds) {
       const updated: Array<{ id: string }> = await this.dataSource.query(
-        `UPDATE "${schema}"."_candidate"
-         SET "sharedAt" = COALESCE("sharedAt", NOW()),
-             "clientDecision" = COALESCE("clientDecision", 'PENDING'),
-             "updatedAt" = NOW()
-         WHERE id = $1 AND "projectId" = $2 AND "deletedAt" IS NULL
-         RETURNING id`,
+        // Wrapped in a SELECT: a bare UPDATE returns [rows, count], never empty
+        `WITH updated AS (
+           UPDATE "${schema}"."_candidate"
+           SET "sharedAt" = COALESCE("sharedAt", NOW()),
+               "clientDecision" = COALESCE("clientDecision", 'PENDING'),
+               "updatedAt" = NOW()
+           WHERE id = $1 AND "projectId" = $2 AND "deletedAt" IS NULL
+           RETURNING id
+         ) SELECT id FROM updated`,
         [candidateId, projectId],
       );
 

@@ -234,10 +234,12 @@ export class DocumentSharingService {
     workspaceId,
     userId,
     projectId,
+    outcome,
   }: {
     workspaceId: string;
     userId?: string | null;
     projectId: string;
+    outcome: 'FILLED' | 'CLOSED';
   }): Promise<boolean> {
     const apiToken = await this.getToken(workspaceId, userId);
 
@@ -247,7 +249,7 @@ export class DocumentSharingService {
 
     const response = await this.staticGraphQLService.executeGraphQL(
       UpdateOneProject,
-      { idToUpdate: projectId, input: { isActive: false } },
+      { idToUpdate: projectId, input: { isActive: false, projectStatus: outcome } },
       apiToken,
     );
 

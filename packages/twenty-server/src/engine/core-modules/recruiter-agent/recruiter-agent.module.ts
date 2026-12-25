@@ -18,6 +18,7 @@ import { CandidateNewsListener } from 'src/engine/core-modules/recruiter-agent/l
 import { CandidateCvFitmentListener } from 'src/engine/core-modules/recruiter-agent/listeners/candidate-cv-fitment.listener';
 import { AgentTaskWakeRecoveryService } from 'src/engine/core-modules/recruiter-agent/services/agent-task-wake-recovery.service';
 import { AgentTaskWakeService } from 'src/engine/core-modules/recruiter-agent/services/agent-task-wake.service';
+import { CandidateJobStatusService } from 'src/engine/core-modules/recruiter-agent/services/candidate-job-status.service';
 import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
 import { CandidateNewsDebounceService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news-debounce.service';
@@ -29,6 +30,7 @@ import { DocumentSharingService } from 'src/engine/core-modules/recruiter-agent/
 import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
 import { ProjectFitmentRubricService } from 'src/engine/core-modules/recruiter-agent/services/project-fitment-rubric.service';
 import { RecruiterAgentToolServiceImpl } from 'src/engine/core-modules/recruiter-agent/services/recruiter-agent-tool.service';
+import { RecruiterJobStatusService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-job-status.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { ScreeningPlanService } from 'src/engine/core-modules/recruiter-agent/services/screening-plan.service';
 import { RECRUITER_AGENT_TOOL_SERVICE_TOKEN } from 'src/engine/core-modules/tool-provider/constants/recruiter-agent-tool-service.token';
@@ -64,6 +66,8 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
     RecruiterApiTokenService,
     AgentTaskWakeService,
     AgentTaskWakeRecoveryService,
+    CandidateJobStatusService,
+    RecruiterJobStatusService,
     CandidateLaneService,
     CandidateNewsService,
     CandidateNewsDebounceService,
@@ -90,6 +94,7 @@ import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.mod
   ],
   exports: [
     RECRUITER_AGENT_TOOL_SERVICE_TOKEN,
+    RecruiterApiTokenService,
     CandidateLaneService,
     CandidateScreeningService,
     CandidateFitmentService,

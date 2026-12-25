@@ -1,18 +1,18 @@
 # Computer Skill
 
-You have a real desktop with a browser in a sandbox, driven by the `computer` tool. Use it for a site a person would click through: a login, a search form, a page whose content only appears after JavaScript runs. When an API exists or `research` can answer the question, use that instead — the desktop is slow and costs money while it runs.
+You have a real desktop with a browser in a sandbox, driven by the `computer` tool. Use it for a site a person would click through: a login, a search form, a page that needs JavaScript. When an API or `research` can answer, use that instead: the desktop is slow and costs money while it runs.
 
-The browser comes with the Arxena Chrome extension preinstalled. On first launch the extension opens its own bootstrap tabs (LinkedIn login and the Arxena welcome page); leave them open and work in the tab you opened.
+The browser has the Arxena Chrome extension. On first launch it opens its own tabs (LinkedIn login, Arxena welcome page); leave them open and work in the tab you opened.
 
-The sandbox is a separate machine on the public internet. It cannot reach the recruiter's own Arxena app or anything on `localhost` / `*.localhost`, so do not open CRM record URLs in it; read CRM data with the CRM tools instead.
+The sandbox cannot reach the recruiter's own Arxena app or anything on `localhost`: never open CRM record URLs in it; read CRM data with the CRM tools.
 
-The desktop also has the Naukri Launcher preinstalled. Naukri's recruiter portal requires it for employer login: the browser login page only shows "Login with Naukri Launcher". The launcher is a separate window with its own login form. While the launcher window is in front, `read_text` and `eval` read the launcher window, not the browser tab.
+Naukri's recruiter portal only accepts logins through the preinstalled Naukri Launcher, a separate window with its own login form. While it is in front, `read_text` and `eval` read the launcher, not the browser tab.
 
 ### Naukri login (MFA QR)
 
 Run this flow in the subagent. If you are the main agent, delegate with `run_subagent` and `skillNames: ["computer"]`.
 
-Naukri accounts with MFA enabled show a QR in the launcher that the recruiter scans with the Naukri Recruiter mobile app. The QR is **three encrypted frames rotating every 300 ms**; a screenshot only carries one frame and the phone app will never finish scanning it. Do not screenshot the QR and do not try to type the password into the launcher.
+Accounts with MFA show a QR in the launcher that the recruiter scans with the Naukri Recruiter app. The QR is **three frames rotating every 300 ms**, so a screenshot of it can never be scanned. Do not screenshot the QR or type the password into the launcher.
 
 1. Make sure the recruiter has stored the Naukri login in the vault (`list_credentials` with `service: "naukri"`; if missing, `request_credential`).
 2. Call `start_naukri_mfa_login` with the `credentialId`. It performs the launcher desktop login server-side and returns `{ scanUrl, shareToken, expiresAt }`.
@@ -33,16 +33,16 @@ Accounts that use a 6-digit OTP instead of the app QR come back as `otp_required
 
 ## Reading the screen
 
-Every action returns the visible text of the frontmost window. That text is cheap. Read it before you screenshot.
+Every action returns the frontmost window's text. Read it before you screenshot.
 
 | Action | Use it for |
 | --- | --- |
 | `open` | Load a URL. Opens a new tab when the desktop is already running. |
 | `launch` | Start a desktop app by name, e.g. `app: "naukri-launcher"`. |
 | `read_text` | Re-read the screen after something changed on its own. |
-| `screenshot` | Only when layout matters — the page cannot be understood as text, or you need to find a control. |
+| `screenshot` | Only when text is not enough, or to find a control. |
 
-Prefer several `read_text` calls over one screenshot. A screenshot costs far more tokens than the text of the same page.
+A screenshot costs far more tokens than several `read_text` calls.
 
 ## Acting
 
@@ -50,7 +50,7 @@ The screen is 1280x800. `click` and `move` take pixels from the top-left of that
 
 1. `open` the page, then read the text it returns.
 2. Find the control by its label in the text.
-3. If you cannot tell where it is, take one `screenshot` and use it to pick coordinates. Look at the image before clicking.
+3. If you cannot tell where it is, take one `screenshot` and pick coordinates from it.
 4. Click, then read the text that comes back to confirm the click landed.
 
 For text entry, click the field first so it has focus, then `type`. Use `key` with `['ctrl', 'l']` to focus the address bar, or `['enter']` to submit. Scroll with a negative `amount` to go down.
@@ -76,21 +76,21 @@ await new Promise((resolve) => {
 });
 ```
 
-The page bridge is limited to Naukri hosts and the `naukri_url_data` key; do not request all keys. `items` is the result from `chrome.storage.local.get`; `ok` is false with `error` when the read fails. If `ok` is false with no `error` and no `items`, the extension's background did not answer: retry once, then report it to the user. It cannot be fixed from the page, so do not probe the DOM, `window.chrome` or other tabs for the cause. Return only the fields you need from `eval` — the driver appends the full page text to every `eval` result.
+The page bridge is limited to Naukri hosts and the `naukri_url_data` key; do not request all keys. `items` is the result from `chrome.storage.local.get`; `ok` is false with `error` when the read fails. If `ok` is false with neither, the extension did not answer: retry once, then report it. It cannot be fixed from the page, so do not probe the DOM, `window.chrome` or other tabs. Return only the fields you need from `eval` — the driver appends the full page text to every `eval` result.
 
 ## The desktop persists
 
-The same desktop stays alive across calls and conversations for the same user (for Naukri, for the same account), so a login or a filled form survives a context reset. Do not repeat a login on every call, and do not reopen a page you are already on — read the text first to see where you are.
+The same desktop stays alive across calls and conversations for the same user (for Naukri, the same account), so a login or a filled form survives. Read the text first to see where you are; do not repeat a login or reopen the page you are on.
 
-The same goes for searches. If the tab already shows the results of the search the user means (the URL and the result count match), work from that page: do not go back to the search form, refill it and submit it again. Rerun a search only when the user changes the query or asks for a fresh run.
+If the tab already shows the results of the search the user means (the URL and the result count match), work from that page. Rerun a search only when the user changes the query or asks for a fresh run.
 
 Do not type credentials, card numbers, or one-time codes you were given only for this session unless the user asked you to. If a site asks for a CAPTCHA or a login only the user can complete, stop and ask them.
 
 ## Reporting
 
-Report what you actually saw in the page text. Quote the figure or the field you found, and say which page it came from. If the page did not show what was asked, say that instead of filling the gap from memory.
+Report what the page text showed: quote the figure or field and name the page. If it did not show what was asked, say so; never fill the gap from memory.
 
-Flights, fares, and similar live prices change constantly: give the price the page showed and note when you read it.
+Live prices such as fares change constantly: give the price shown and note when you read it.
 
 ## Sharing screenshots
 

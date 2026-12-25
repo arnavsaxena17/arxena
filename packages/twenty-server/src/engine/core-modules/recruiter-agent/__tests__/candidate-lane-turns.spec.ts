@@ -42,6 +42,7 @@ const build = ({ candidateFlags = {} as Record<string, unknown> } = {}) => {
     {} as never,
     {} as never,
     cache as never,
+    {} as never,
   );
 
   return { service, candidate, cache, messageQueueService, repository };

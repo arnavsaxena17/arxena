@@ -7,6 +7,10 @@ import {
   UNLISTED_LIBRARY_TOOLS,
 } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-catalog.const';
 import { SEARCH_EXA_APP_TOOL_NAME } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
+import {
+  ALL_SEARCH_TOOLS_ENABLED,
+  filterSearchSkillContent,
+} from 'src/engine/core-modules/arxena-tools/utils/search-tools-config';
 import { ACTION_TOOL_IDS } from 'src/engine/core-modules/tool-provider/constants/action-tool-label.constant';
 import {
   getSkillContent,
@@ -240,7 +244,11 @@ describe('standard skill content', () => {
     it.each(Object.entries(skills))(
       'should keep %s within its token budget',
       (skillName, content) => {
-        const tokens = Math.ceil(content.length / CHARACTERS_PER_TOKEN);
+        // Provider markers are stripped before the model reads a skill
+        const tokens = Math.ceil(
+          filterSearchSkillContent(content, ALL_SEARCH_TOOLS_ENABLED).length /
+            CHARACTERS_PER_TOKEN,
+        );
 
         expect(tokens).toBeLessThanOrEqual(budgetFor(skillName) ?? 0);
       },

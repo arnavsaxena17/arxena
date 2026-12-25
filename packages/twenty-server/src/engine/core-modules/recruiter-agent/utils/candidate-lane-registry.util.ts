@@ -6,6 +6,8 @@ import {
   type ScreeningResult,
 } from 'twenty-shared/arx';
 
+import { type CandidateJobStatus } from 'src/engine/core-modules/recruiter-agent/services/candidate-job-status.service';
+
 // What the candidate-lane tool code (built with `new`, outside Nest DI) needs
 // from CandidateLaneService. A dependency-free registry, so arx-chat files can
 // reach the service without importing it and closing an import cycle.
@@ -77,6 +79,19 @@ export type CandidateLaneBridge = {
     turnId: string;
     error: string;
   }): Promise<void>;
+  // Where this candidate stands, in words they may hear. The recruiter is told
+  // when an update is owed, and always when inboundText is given (a message on
+  // a closed chat, which no agent will read).
+  getJobStatus(input: {
+    workspaceId: string;
+    candidateId: string;
+    inboundText?: string;
+  }): Promise<CandidateJobStatus | null>;
+  // What the recruiter approved for candidates to be told about the role
+  getCandidateGuidance(input: {
+    workspaceId: string;
+    candidateId: string;
+  }): Promise<string | null>;
 };
 
 let registeredCandidateLane: CandidateLaneBridge | null = null;

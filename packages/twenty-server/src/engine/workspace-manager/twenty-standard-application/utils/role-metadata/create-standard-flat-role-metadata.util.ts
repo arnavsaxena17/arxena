@@ -26,6 +26,28 @@ export const STANDARD_FLAT_ROLE_METADATA_BUILDERS_BY_ROLE_NAME = {
         canBeAssignedToApiKeys: true,
       },
     }),
+  // Client logins talk to the client agent only. It reads what they may see
+  // through its own checked queries, so the login itself gets no access.
+  client: (args: Omit<CreateStandardRoleArgs, 'context'>) =>
+    createStandardRoleFlatMetadata({
+      ...args,
+      context: {
+        roleName: 'client',
+        label: 'Client',
+        description: 'Client contact with no access to workspace records',
+        icon: 'IconUserStar',
+        isEditable: false,
+        canUpdateAllSettings: false,
+        canAccessAllTools: false,
+        canReadAllObjectRecords: false,
+        canUpdateAllObjectRecords: false,
+        canSoftDeleteAllObjectRecords: false,
+        canDestroyAllObjectRecords: false,
+        canBeAssignedToUsers: true,
+        canBeAssignedToAgents: false,
+        canBeAssignedToApiKeys: false,
+      },
+    }),
 } satisfies {
   [P in AllStandardRoleName]: (
     args: Omit<CreateStandardRoleArgs, 'context'>,

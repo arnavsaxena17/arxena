@@ -23,8 +23,10 @@ export class RecruiterAgentToolProvider implements ToolProvider {
     private readonly recruiterAgentToolService: RecruiterAgentToolService | null,
   ) {}
 
-  async isAvailable(_context: ToolProviderContext): Promise<boolean> {
-    return this.recruiterAgentToolService !== null;
+  // Never in the client lane: a tool found by name there would answer with
+  // recruiter data
+  async isAvailable(context: ToolProviderContext): Promise<boolean> {
+    return this.recruiterAgentToolService !== null && context.lane !== 'client';
   }
 
   async generateDescriptors(

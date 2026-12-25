@@ -3,6 +3,8 @@ import { InjectDataSource } from '@nestjs/typeorm';
 
 import { DataSource } from 'typeorm';
 
+import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
+import { redactCompanyNames } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
 import {
   CLIENT_CHAT_GUARDRAILS,
   REQUEST_FEEDBACK_STAGE,
@@ -36,6 +38,7 @@ export class ClientPromptService {
   constructor(
     @InjectDataSource()
     private readonly dataSource: DataSource,
+    private readonly clientAccessService: ClientAccessService,
   ) {}
 
   async buildClientChatPrompt({
@@ -102,7 +105,12 @@ export class ClientPromptService {
       );
     }
 
-    return parts.join('\n\n');
+    const { hiddenCompanyNames } = await this.clientAccessService.getAccess({
+      workspaceId,
+      clientContactId,
+    });
+
+    return redactCompanyNames(parts.join('\n\n'), hiddenCompanyNames);
   }
 
   private replace(

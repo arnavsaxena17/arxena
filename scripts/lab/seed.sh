@@ -2,6 +2,7 @@
 # Seed a lab workspace with a recruiter, a client contact and N demo candidates.
 #
 #   scripts/lab/seed.sh [--workspace <id>] [--recruiter-phone <e164>] [--client-phone <e164>] [--candidates <n>]
+#   scripts/lab/seed.sh client <client-id> [phone]   # give one existing contact a test phone and login
 #
 # Idempotent: existing rows are reused by phone/email. Prints the ids the other
 # lab scripts need (project, client contact, candidate ids).
@@ -16,6 +17,70 @@ CLIENT_NAME="${LAB_CLIENT_NAME:-Meera Iyer}"
 CLIENT_EMAIL="${LAB_CLIENT_EMAIL:-meera.iyer@acmehealth.example}"
 CANDIDATE_COUNT="${LAB_CANDIDATE_COUNT:-20}"
 PROJECT_NAME="${LAB_PROJECT_NAME:-Senior Backend Engineer}"
+
+# Gives an existing client contact what WhatsApp needs: a phone, a CLIENT_TYPE
+# member and a login. Reuses whatever is already there.
+seed_client() {
+  local id="$1" phone="${2:-}" existing_phone
+  if ! [[ "$id" =~ ^[0-9a-fA-F-]{36}$ ]]; then
+    echo "usage: scripts/lab/seed.sh client <client-id> [phone]" >&2
+    exit 1
+  fi
+  existing_phone="$(lab_client_phone "$id")"
+  if [ -n "$existing_phone" ]; then
+    phone="$existing_phone"
+  elif [ -z "$phone" ]; then
+    # Stable per contact, in the range the lab uses for clients
+    phone="+9198000$(printf '%05d' $(( 16#${id:0:6} % 90000 + 10000 )))"
+  fi
+  phone="+${phone//[^0-9]/}"
+
+  if [ -z "$existing_phone" ] && [ -n "$(lab_who "$phone")" ]; then
+    echo "$phone already belongs to someone else; pass another: seed.sh client $id <phone>" >&2
+    exit 1
+  fi
+
+  lab_psql -q -v id="$id" -v phone="$phone" -v workspace="$LAB_WORKSPACE" <<SQL
+BEGIN;
+SELECT cc."personId" AS person_id, COALESCE(cc."userId"::text, '') AS user_id,
+       COALESCE(p."nameFirstName", split_part(cc.name, ' ', 1)) AS first,
+       COALESCE(p."nameLastName", '') AS last,
+       COALESCE(NULLIF(p."emailsPrimaryEmail", ''), 'lab-client-' || left(cc.id::text, 8) || '@example.com') AS email
+FROM "$LAB_SCHEMA"."_clientContact" cc
+JOIN "$LAB_SCHEMA".person p ON p.id = cc."personId"
+WHERE cc.id = :'id' AND cc."deletedAt" IS NULL \gset
+UPDATE "$LAB_SCHEMA".person SET "phonesPrimaryPhoneNumber" = :'phone'
+WHERE id = :'person_id' AND COALESCE("phonesPrimaryPhoneNumber", '') = '';
+INSERT INTO core."user" (email, "firstName", "lastName", "isEmailVerified")
+VALUES (:'email', :'first', :'last', true)
+ON CONFLICT (email) WHERE "deletedAt" IS NULL DO UPDATE SET "firstName" = core."user"."firstName"
+RETURNING id AS user_id \gset
+INSERT INTO core."userWorkspace" ("userId", "workspaceId", "whatsappPhoneE164", "whatsappStatus", "whatsappConnectedAt")
+VALUES (:'user_id', :'workspace', :'phone', 'ACTIVE', NOW())
+ON CONFLICT ("userId", "workspaceId") WHERE "deletedAt" IS NULL DO UPDATE
+  SET "whatsappPhoneE164" = EXCLUDED."whatsappPhoneE164", "whatsappStatus" = 'ACTIVE';
+INSERT INTO "$LAB_SCHEMA"."workspaceMember" ("nameFirstName", "nameLastName", "userEmail", "userId", "typeWorkspaceMember", "colorScheme")
+SELECT :'first', :'last', :'email', :'user_id', 'CLIENT_TYPE', 'System'
+WHERE NOT EXISTS (SELECT 1 FROM "$LAB_SCHEMA"."workspaceMember" WHERE "userId" = :'user_id' AND "deletedAt" IS NULL);
+UPDATE "$LAB_SCHEMA"."_clientContact"
+SET "userId" = :'user_id',
+    "workspaceMemberId" = (SELECT id FROM "$LAB_SCHEMA"."workspaceMember" WHERE "userId" = :'user_id' AND "deletedAt" IS NULL LIMIT 1)
+WHERE id = :'id';
+COMMIT;
+SQL
+
+  # Through the app, so the login gets the Client role and caches are refreshed
+  (cd "$SCRIPT_DIR/../../packages/twenty-server" &&
+    node dist/command/command.js upgrade:2-25:add-client-role -w "$LAB_WORKSPACE" > /dev/null)
+
+  echo "client contact $id: $phone"
+  lab_who "$phone" | awk -F'|' '{ print "  " $1 ": " $2 " (" $3 ")" }'
+}
+
+if [ "${1:-}" = "client" ]; then
+  seed_client "${2:-}" "${3:-}"
+  exit 0
+fi
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -68,13 +133,13 @@ if [ -z "$CLIENT_CONTACT_ID" ]; then
   CLIENT_USER_ID=$(lab_psql -tA -c "
     INSERT INTO core.\"user\" (email, \"firstName\", \"lastName\", \"isEmailVerified\")
     VALUES ('$CLIENT_EMAIL', '$CLIENT_FIRST', '$CLIENT_LAST', true)
-    ON CONFLICT (email) DO UPDATE SET \"firstName\" = EXCLUDED.\"firstName\"
+    ON CONFLICT (email) WHERE \"deletedAt\" IS NULL DO UPDATE SET \"firstName\" = EXCLUDED.\"firstName\"
     RETURNING id;")
 
   lab_psql -q -c "
     INSERT INTO core.\"userWorkspace\" (\"userId\", \"workspaceId\", \"whatsappPhoneE164\", \"whatsappStatus\", \"whatsappConnectedAt\")
     VALUES ('$CLIENT_USER_ID', '$LAB_WORKSPACE', '$CLIENT_PHONE', 'ACTIVE', NOW())
-    ON CONFLICT (\"userId\", \"workspaceId\") DO UPDATE
+    ON CONFLICT (\"userId\", \"workspaceId\") WHERE \"deletedAt\" IS NULL DO UPDATE
       SET \"whatsappPhoneE164\" = EXCLUDED.\"whatsappPhoneE164\",
           \"whatsappStatus\" = 'ACTIVE',
           \"whatsappConnectedAt\" = COALESCE(core.\"userWorkspace\".\"whatsappConnectedAt\", NOW());"
@@ -155,9 +220,9 @@ BEGIN
 
     IF c_id IS NULL THEN
       INSERT INTO \"$LAB_SCHEMA\".\"_candidate\"
-        (name, \"peopleId\", \"projectId\", status, \"messagingChannel\", \"candConversationStatus\",
+        (name, \"peopleId\", \"projectId\", \"messagingChannel\", \"candConversationStatus\",
          \"candidateFlags\", source, campaign)
-      VALUES (names[i], p_id, '$PROJECT_ID', 'SOURCED', 'WHATSAPP_OFFICIAL', NULL,
+      VALUES (names[i], p_id, '$PROJECT_ID', 'WHATSAPP_OFFICIAL', NULL,
         '{\"startChat\": false, \"stopChat\": false, \"startOutreach\": false, \"stopOutreach\": false, \"wakeUps\": [], \"laneTurns\": []}'::jsonb,
         'lab_seed', 'lab_seed');
     END IF;

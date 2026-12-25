@@ -22,8 +22,9 @@ delayed jobs are compressed to a few seconds.
 | Script | What it does |
 |---|---|
 | `lib.sh` | Shared helpers: `lab_send`, `lab_send_document`, `lab_transcript`, `lab_wait_for_reply`, `lab_wait_for_server`, `lab_now`. Source it. |
+| `seed.sh client <client-id> [phone]` | Gives one existing client contact a test phone and login, so you can speak as them. |
 | `seed.sh` | Ensures a recruiter, a client contact (CLIENT_TYPE member + user + phone binding + `clientContact` + person), a project and N demo candidates exist. Prints the ids to export. |
-| `flow.sh` | `say recruiter\|client\|candidate <phone> "message"` (sends and waits for the reply), `doc <phone> <filename> [caption]`, `transcript <phone> [n]`, `status`, `wait <phone> <sinceIso> [timeout]`. |
+| `flow.sh` | `say recruiter\|client "message"`, `say client <client-id> "message"`, `say candidate\|any <phone> "message"` (sends, waits, and prints who the number belongs to and which agent answered; the recruiter and client forms fail if another agent answers), `doc <phone> <filename> [caption]`, `transcript <phone> [n]`, `status`, `wait <phone> <sinceIso> [timeout]`. |
 | `run-flow.sh` | Walks the whole lifecycle in order, one step at a time, answering the agent's numbered questions with `1` when it asks. |
 
 ## Quick start
@@ -39,6 +40,10 @@ bash scripts/lab/flow.sh say recruiter "The client shared the JD for Senior Back
 
 # talk as the client
 bash scripts/lab/flow.sh say client "We need a Senior Backend Engineer in Bengaluru, hybrid, 35-45 LPA."
+
+# talk as a specific client contact, or from any number
+bash scripts/lab/flow.sh say client <client-id> "Can you check the status of the job ops head?"
+bash scripts/lab/flow.sh say any +919800000101 "Can you check the status of the job ops head?"
 
 # talk as a candidate
 bash scripts/lab/flow.sh say candidate +919900000201 "I am interested. My notice period is 30 days."

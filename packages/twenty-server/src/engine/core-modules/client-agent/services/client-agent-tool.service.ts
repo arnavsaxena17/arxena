@@ -12,12 +12,24 @@ import {
 import { FileFolder } from 'twenty-shared/types';
 
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
-import { AccessTokenService } from 'src/engine/core-modules/auth/token/services/access-token.service';
+import {
+  type ClientAccess,
+  ClientAccessService,
+} from 'src/engine/core-modules/client-agent/services/client-access.service';
+import { ClientJobStatusService } from 'src/engine/core-modules/client-agent/services/client-job-status.service';
+import { ClientRequestTaskService } from 'src/engine/core-modules/client-agent/services/client-request-task.service';
 import { ClientLaneGuardService } from 'src/engine/core-modules/client-agent/services/client-lane-guard.service';
+import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
+import { redactCompanyNamesDeep } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { AuthProviderEnum } from 'src/engine/core-modules/workspace/types/workspace.type';
 import { ClientNewsService } from 'src/engine/core-modules/recruiter-agent/services/client-news.service';
+import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
+import { jobLabel } from 'src/engine/core-modules/recruiter-agent/utils/job-status.util';
+import {
+  getJobStatusSchema,
+  toJobStatusOutput,
+} from 'src/engine/core-modules/recruiter-agent/utils/job-status-tool.util';
 import { type ClientAgentToolName } from 'src/engine/core-modules/tool-provider/constants/client-agent-tool-names.const';
 import { type ClientAgentToolService } from 'src/engine/core-modules/tool-provider/interfaces/client-agent-tool-service.interface';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
@@ -30,10 +42,6 @@ const failure = (message: string, error?: unknown): ToolOutput => ({
   success: false,
   message,
   error: error instanceof Error ? error.message : (error as string | undefined),
-});
-
-const projectIdSchema = z.object({
-  projectId: z.string().uuid().describe('The project id'),
 });
 
 const listShortlistedSchema = z.object({
@@ -82,6 +90,40 @@ const sendFileSchema = z.object({
   caption: z.string().optional(),
 });
 
+// Which permission switch each tool needs. Counts in get_job_status stay
+// available: the switch only hides who the candidates are.
+const TOOL_SWITCHES: Partial<
+  Record<
+    ClientAgentToolName,
+    { switchName: keyof Omit<ClientAccess, 'hiddenCompanyNames'>; refusal: string }
+  >
+> = {
+  list_shortlisted_candidates: {
+    switchName: 'canViewShortlists',
+    refusal: 'This contact may not view shortlists; share counts only',
+  },
+  get_candidate_summary: {
+    switchName: 'canViewShortlists',
+    refusal: 'This contact may not view shortlists; share counts only',
+  },
+  give_candidate_feedback: {
+    switchName: 'canGiveFeedback',
+    refusal: 'This contact may not give feedback; ask them to go through the recruiter',
+  },
+  share_requirement: {
+    switchName: 'canShareRequirements',
+    refusal: 'This contact may not share requirements; ask them to go through the recruiter',
+  },
+  update_project_requirements: {
+    switchName: 'canShareRequirements',
+    refusal: 'This contact may not share requirements; ask them to go through the recruiter',
+  },
+  attach_jd_to_project: {
+    switchName: 'canShareRequirements',
+    refusal: 'This contact may not share requirements; ask them to go through the recruiter',
+  },
+};
+
 // Client-lane tools. Every tool resolves the client contact from the thread
 // context and checks the project belongs to that contact before reading or
 // writing. The model's projectId is never trusted on its own.
@@ -95,8 +137,11 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
     private readonly fileService: FileService,
     private readonly whatsappCloudSenderService: WhatsappCloudSenderService,
     private readonly agentMessageLogService: AgentMessageLogService,
+    private readonly clientAccessService: ClientAccessService,
+    private readonly clientJobStatusService: ClientJobStatusService,
+    private readonly clientRequestTaskService: ClientRequestTaskService,
     private readonly staticGraphQLService?: StaticGraphQLService,
-    private readonly accessTokenService?: AccessTokenService,
+    private readonly recruiterApiTokenService?: RecruiterApiTokenService,
   ) {}
 
   // Tags a file the client lane sends or receives to the client contact and
@@ -115,7 +160,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
     fileCategory?: string;
     projectId?: string | null;
   }): Promise<string | null> {
-    if (!this.staticGraphQLService || !this.accessTokenService) {
+    if (!this.staticGraphQLService || !this.recruiterApiTokenService) {
       return null;
     }
 
@@ -126,15 +171,10 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
     }
 
     try {
-      const apiToken = context.userId
-        ? (
-            await this.accessTokenService.generateAccessToken({
-              userId: context.userId,
-              workspaceId: context.workspaceId,
-              authProvider: AuthProviderEnum.Password,
-            })
-          ).token
-        : null;
+      // System access: the client's own login has no record access
+      const apiToken = await this.recruiterApiTokenService.getToken({
+        workspaceId: context.workspaceId,
+      });
 
       if (!apiToken) {
         return null;
@@ -173,39 +213,23 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
 
   generateClientAgentTools(context: ToolProviderContext): ToolSet {
     const tools = {
-      get_project_progress: {
+      get_job_status: {
         description:
-          "Client-safe progress for one of the client's projects: how many candidates are shared, in interview, offered, or rejected. Never returns internal pipeline or fitment data.",
-        inputSchema: projectIdSchema,
-        execute: async (input: z.infer<typeof projectIdSchema>) => {
+          "Status of one of the client's jobs, open or closed: shared candidates and the client's decisions, updates meant for the client, and their next steps. Use it for any \"what's the status\" question. Pass the job as the client named it, or nothing for the current one. It returns everything the client may know; do not add anything it leaves out.",
+        inputSchema: getJobStatusSchema,
+        execute: async (input: z.infer<typeof getJobStatusSchema>) => {
           try {
-            const scope = await this.resolveProjectScope(context, input.projectId);
+            const outcome = await this.clientJobStatusService.getStatus({
+              workspaceId: context.workspaceId,
+              clientContactId: this.resolveClientContactId(context),
+              job: input.job,
+              projectId: input.projectId,
+              threadProjectId: context.projectId,
+            });
 
-            if (!scope) {
-              return failure('Project not found for this client');
-            }
-
-            const rows: Array<{ decision: string | null; count: string }> =
-              await this.dataSource.query(
-                `SELECT "clientDecision" AS decision, COUNT(*)::text AS count
-                 FROM "${getWorkspaceSchemaName(context.workspaceId)}"."_candidate"
-                 WHERE "projectId" = $1 AND "deletedAt" IS NULL
-                   AND "sharedAt" IS NOT NULL
-                 GROUP BY 1`,
-                [input.projectId],
-              );
-
-            const byDecision = Object.fromEntries(
-              rows.map((row) => [row.decision ?? 'PENDING', Number(row.count)]),
-            );
-
-            return {
-              success: true,
-              message: `Project ${scope.label}: ${rows.reduce((sum, row) => sum + Number(row.count), 0)} shared candidate(s).`,
-              result: { projectId: input.projectId, byDecision },
-            };
+            return toJobStatusOutput(outcome);
           } catch (error) {
-            return failure('get_project_progress failed', error);
+            return failure('get_job_status failed', error);
           }
         },
       },
@@ -487,13 +511,17 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
             }
 
             const updated: Array<{ id: string }> = await this.dataSource.query(
-              `UPDATE "${getWorkspaceSchemaName(context.workspaceId)}"."_candidate"
-               SET "clientFeedback" = $3,
-                   "clientDecision" = COALESCE($4, "clientDecision"),
-                   "updatedAt" = NOW()
-               WHERE "projectId" = $1 AND id = $2 AND "deletedAt" IS NULL
-                 AND "sharedAt" IS NOT NULL
-               RETURNING id`,
+              // Wrapped in a SELECT: a bare UPDATE returns [rows, count], which
+              // is never empty and reported feedback on unshared candidates
+              `WITH updated AS (
+                 UPDATE "${getWorkspaceSchemaName(context.workspaceId)}"."_candidate"
+                 SET "clientFeedback" = $3,
+                     "clientDecision" = COALESCE($4, "clientDecision"),
+                     "updatedAt" = NOW()
+                 WHERE "projectId" = $1 AND id = $2 AND "deletedAt" IS NULL
+                   AND "sharedAt" IS NOT NULL
+                 RETURNING id
+               ) SELECT id FROM updated`,
               [input.projectId, input.candidateId, input.feedback, input.decision ?? null],
             );
 
@@ -537,12 +565,16 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               return failure('Project not found for this client');
             }
 
-            await this.dataSource.query(
-              `INSERT INTO "${getWorkspaceSchemaName(context.workspaceId)}"."_task"
-                 (title, body, status, "createdBySource", "updatedBySource")
-               VALUES ($1, $2, 'TODO', 'AGENT', 'AGENT')`,
-              [`Client requested more candidates: ${scope.label}`, input.note],
-            );
+            const taskId = await this.clientRequestTaskService.create({
+              workspaceId: context.workspaceId,
+              projectId: input.projectId,
+              clientContactId: scope.clientContactId,
+              recruiterId:
+                scope.recruiterId ??
+                (await this.resolveDefaultRecruiterId(context.workspaceId)),
+              title: `Client requested more candidates: ${scope.label}`,
+              note: input.note,
+            });
 
             await this.publishClientEvent({
               context,
@@ -559,7 +591,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
             return {
               success: true,
               message: `Requested more candidates for ${scope.label}. The recruiter has been notified.`,
-              result: { projectId: input.projectId },
+              result: { projectId: input.projectId, taskId },
             };
           } catch (error) {
             return failure('request_more_candidates failed', error);
@@ -654,7 +686,43 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
       },
     } satisfies Record<ClientAgentToolName, ToolSet[string]>;
 
-    return tools;
+    return this.withClientAccess(context, tools);
+  }
+
+  // Applied around every tool, so a tool added later is covered too: the
+  // contact's switches are checked first, and an end client they may not see
+  // is removed from whatever the tool returns.
+  private withClientAccess(
+    context: ToolProviderContext,
+    tools: ToolSet,
+  ): ToolSet {
+    return Object.fromEntries(
+      Object.entries(tools).map(([toolName, tool]) => [
+        toolName,
+        {
+          ...tool,
+          execute: async (input: unknown, options: unknown) => {
+            const clientContactId = this.resolveClientContactId(context);
+            const access = await this.clientAccessService.getAccess({
+              workspaceId: context.workspaceId,
+              clientContactId,
+            });
+            const rule = TOOL_SWITCHES[toolName as ClientAgentToolName];
+
+            if (clientContactId && rule && !access[rule.switchName]) {
+              return failure(rule.refusal);
+            }
+
+            const output = await tool.execute?.(
+              input as never,
+              options as never,
+            );
+
+            return redactCompanyNamesDeep(output, access.hiddenCompanyNames);
+          },
+        },
+      ]),
+    ) as ToolSet;
   }
 
   private resolveClientContactId(context: ToolProviderContext): string | null {
@@ -756,33 +824,41 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
   private async resolveProjectScope(
     context: ToolProviderContext,
     projectId: string,
-  ): Promise<{ id: string; label: string } | null> {
+  ): Promise<{
+    id: string;
+    label: string;
+    clientContactId: string;
+    recruiterId: string | null;
+  } | null> {
     const clientContactId = this.resolveClientContactId(context);
 
     if (!clientContactId) {
       return null;
     }
 
-    const rows: Array<{ id: string; name: string | null; searchName: string | null }> =
-      await this.dataSource.query(
-        `SELECT p.id, p.name, p."searchName"
-         FROM "${getWorkspaceSchemaName(context.workspaceId)}"."_project" p
-         WHERE p.id = $1 AND p."deletedAt" IS NULL
-           AND (
-             p."primaryClientContactId" = $2
-             OR EXISTS (
-               SELECT 1 FROM "${getWorkspaceSchemaName(context.workspaceId)}"."_clientContact" cc
-               WHERE cc."id" = $2 AND cc."projectId" = p.id AND cc."deletedAt" IS NULL
-             )
-           )
-         LIMIT 1`,
-        [projectId, clientContactId],
-      );
-
+    const schema = getWorkspaceSchemaName(context.workspaceId);
+    const rows: Array<{
+      id: string;
+      name: string | null;
+      searchName: string | null;
+      recruiterId: string | null;
+    }> = await this.dataSource.query(
+      `SELECT p.id, p.name, p."searchName", p."recruiterId"
+       FROM "${schema}"."_project" p
+       WHERE p.id = $1 AND p."deletedAt" IS NULL
+         AND ${clientProjectScopeSql(schema, '$2')}
+       LIMIT 1`,
+      [projectId, clientContactId],
+    );
     const row = rows[0];
 
     return row
-      ? { id: row.id, label: row.searchName?.trim() || row.name?.trim() || row.id }
+      ? {
+          id: row.id,
+          label: jobLabel(row),
+          clientContactId,
+          recruiterId: row.recruiterId,
+        }
       : null;
   }
 

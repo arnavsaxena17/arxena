@@ -20,7 +20,7 @@ routes:
 ---
 # Hiring Funnel
 
-Work back from the hires to how many candidates each stage needs. The plan sets the sourcing target and tells you, later, whether to propose another sourcing wave. It is saved on the project in `outreachConfig.hiringPlan`.
+Work back from the hires to how many candidates each stage needs. The plan sets the sourcing target and later tells you whether to propose another wave. It is saved on the project in `outreachConfig.hiringPlan`.
 
 ## When
 
@@ -73,7 +73,7 @@ Do not propose sourcing the whole longlist at once.
 1. **First wave**: about 40–50% of the mapped target.
 2. After **5–7 working days** (or once most of the wave has had its follow-ups), call `get_hiring_plan_progress`. Compare real reach and interest with the plan's rates.
 3. **Next wave** = what the real rates say is still needed to reach the shortlist target, plus 10–20% buffer. If the real rates are far below plan, tell the recruiter the plan was optimistic and re-plan with the real rates rather than quietly sourcing more.
-4. Schedule the check as a task (`create_one_task`, due in 5–7 days, target the project) so you are woken to do it.
+4. Schedule the check as a task (`create_one_task`, due in 5–7 days, target the project) so it wakes you.
 
 Sourcing costs money: always ask the recruiter before a wave.
 
@@ -137,6 +137,6 @@ The pool is not static. The server re-scores on its own: a CV landing at the `cv
 | Shortlist to client | `share_shortlist_to_client` | Client lane | Feedback after 2 days |
 | Offer | `share_document` + `record_candidate_stage` (`offer`) | Candidate lane | Signed copy after 2 days |
 | Joining | `record_candidate_stage` (`joining`, `joined: true`) | Candidate lane | 1 day before |
-| Close | `update_one_project` (`FILLED`, outreach `PAUSED`) | Notify client lane | — |
+| Close | `close_position` (`FILLED`), then outreach `PAUSED` | Notify client lane | — |
 
 The main agent never messages a candidate or client directly. Use the lane tools. Ask before starting candidate chats, sending CVs, or sending offers. Pre-inform the recruiter about scheduled tasks; report on wake and close or reschedule each task. A stop remains in force until `resume_candidate_chat`. A signed offer is acceptance, not a CV.

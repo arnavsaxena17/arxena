@@ -1,14 +1,19 @@
 ## Source: Google and web lists
 
-`search_google_list` runs one Google search and writes the people or companies it finds to the tab. `search_web_list` has an LLM search the web and list what it finds, each row with the page that named it. `google_serp_search` returns raw results to you and writes nothing.
+`search_web_list` has an LLM search the web and list what it finds, each row with the page that named it.
+<!-- search-serp-people-learn-tools-line:start -->
+`search_google_list` runs one Google search and writes the people or companies it finds to the tab. `google_serp_search` returns raw results to you and writes nothing.
+<!-- search-serp-people-learn-tools-line:end -->
 
 ### When to use
 
 | Need | Call |
 | --- | --- |
+<!-- search-serp-people-provider-row:start -->
 | Who holds a role at one company | `search_google_list`, people: `site:linkedin.com/in "plant head" "Clariant"` |
 | A person's LinkedIn URL | `google_serp_search`: `"Ashish Kumar" Salesforce linkedin` |
 | A company's LinkedIn page | `google_serp_search`: `clariant.com linkedin` |
+<!-- search-serp-people-provider-row:end -->
 | Speakers, award winners, association members, people in the news | `search_web_list`, in plain words |
 
 ### When not to
@@ -38,6 +43,7 @@
 
 Google is billed per request of 10 results. Web lists have a small model cost per call.
 
+<!-- search-serp-people-provider-row:start -->
 ### Worked example
 
 ```
@@ -47,3 +53,4 @@ search_google_list({
   "maxUsd": 0.02
 })
 ```
+<!-- search-serp-people-provider-row:end -->

@@ -28,6 +28,7 @@ import {
 } from 'twenty-shared';
 import { NameProcessor } from '../../workspace-modifications/object-apis/data/nameProcessor';
 
+import { isNonEmptyString } from '@sniptt/guards';
 import { isDefined } from 'twenty-shared/utils';
 import { DataProcessingUtils } from 'src/engine/core-modules/candidate-data-sources/utils/data-processing.utils';
 import {
@@ -78,6 +79,11 @@ import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-gra
 import { JwtWrapperService } from 'src/engine/core-modules/jwt/services/jwt-wrapper.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { PersonResolverService } from 'src/modules/person-link/services/person-resolver.service';
+import { type PersonIdentity } from 'src/modules/person-link/types/person-identity.type';
+import {
+  canIdentifyPerson,
+  normalizePersonIdentity,
+} from 'src/modules/person-link/utils/normalize-person-identity.util';
 import { ProcessCandidatesService } from '../jobs/process-candidates.service';
 import { CandidateWorkspaceGraphQLService } from './candidate-workspace-graphql.service';
 import { OtherFieldsService } from './other-fields.service';
@@ -1005,6 +1011,16 @@ export class CandidateService {
           continue;
         }
 
+        // Nothing says who this is. Creating a blank Person helps nobody; the
+        // Candidate step reports the row as failed
+        if (
+          !canIdentifyPerson(
+            normalizePersonIdentity(this.buildUploadPersonIdentity(profile)),
+          )
+        ) {
+          continue;
+        }
+
         // One bad profile must not abort the rest of the upload batch
         try {
           const existingCandForPerson = findExistingCandidateForUpload(
@@ -1897,6 +1913,31 @@ export class CandidateService {
           console.log('No candidates were created in the response');
         }
 
+        // The batch is saved all or nothing: when it is refused, save the rows
+        // one by one so that one bad row does not cost the others
+        const errorByKey = new Map<string, string>();
+        const batchError = response?.data?.errors?.[0]?.message;
+
+        if (batchError && candidatesToCreate.length > 1) {
+          for (const [index, candidate] of candidatesToCreate.entries()) {
+            const rowResponse = await this.createCandidates(
+              [candidate],
+              apiToken,
+            );
+            const createdId =
+              rowResponse?.data?.data?.createCandidates?.[0]?.id;
+
+            if (createdId) {
+              tracking.candidateIdMap.set(candidateKeys[index], createdId);
+            } else {
+              errorByKey.set(
+                candidateKeys[index],
+                rowResponse?.data?.errors?.[0]?.message ?? batchError,
+              );
+            }
+          }
+        }
+
         // createCandidates logs and swallows its errors, so look at what is
         // missing rather than at the response
         for (const key of candidateKeys) {
@@ -1908,7 +1949,8 @@ export class CandidateService {
             tracking.failedProfiles.push(
               this.describeFailedProfile(
                 profile,
-                response?.data?.errors?.[0]?.message ??
+                errorByKey.get(key) ??
+                  batchError ??
                   'The candidate could not be created',
               ),
             );
@@ -1933,23 +1975,9 @@ export class CandidateService {
     tracking: { patchedPersonIds?: Set<string> },
     apiToken: string,
   ): Promise<string> {
-    const person = mapArxCandidateToPersonNode(profile);
     const resolution = await this.personResolverService.resolveOne({
       workspaceId,
-      identity: {
-        personId: readCrmPersonId(profile),
-        uniqueStringKey: person.uniqueStringKey,
-        name:
-          `${person.name?.firstName ?? ''} ${person.name?.lastName ?? ''}`.trim() ||
-          profile.fullName,
-        email: person.emails?.primaryEmail,
-        // Uploads keep the country code but drop its "+"
-        phone: person.phones?.primaryPhoneNumber
-          ? `+${person.phones.primaryPhoneNumber.replace(/^\+/, '')}`
-          : null,
-        linkedinUrl: person.linkedinLink?.primaryLinkUrl,
-        companyName: person.jobCompanyName,
-      },
+      identity: this.buildUploadPersonIdentity(profile),
     });
 
     if (resolution.outcome === 'missing') {
@@ -1967,6 +1995,27 @@ export class CandidateService {
     }
 
     return resolution.personId;
+  }
+
+  private buildUploadPersonIdentity(
+    profile: PersonCandidateDraft,
+  ): PersonIdentity {
+    const person = mapArxCandidateToPersonNode(profile);
+
+    return {
+      personId: readCrmPersonId(profile),
+      uniqueStringKey: person.uniqueStringKey,
+      name:
+        `${person.name?.firstName ?? ''} ${person.name?.lastName ?? ''}`.trim() ||
+        profile.fullName,
+      email: person.emails?.primaryEmail,
+      // Uploads keep the country code but drop its "+"
+      phone: person.phones?.primaryPhoneNumber
+        ? `+${person.phones.primaryPhoneNumber.replace(/^\+/, '')}`
+        : null,
+      linkedinUrl: person.linkedinLink?.primaryLinkUrl,
+      companyName: person.jobCompanyName,
+    };
   }
 
   private async findProjectCandidateByPersonId(
@@ -2009,7 +2058,12 @@ export class CandidateService {
     apiToken: string,
   ): Promise<any> {
     console.log('Creating candidates, count:', manyCandidateObjects?.length);
-    const graphqlVariables = { data: manyCandidateObjects };
+    // An empty name is refused by the CRM; left out, it defaults to blank
+    const graphqlVariables = {
+      data: manyCandidateObjects.map(({ name, ...candidate }) =>
+        isNonEmptyString(name) ? { name, ...candidate } : candidate,
+      ),
+    };
     try {
       const response = await this.staticGraphQLService.executeGraphQL(
         CreateManyCandidates,

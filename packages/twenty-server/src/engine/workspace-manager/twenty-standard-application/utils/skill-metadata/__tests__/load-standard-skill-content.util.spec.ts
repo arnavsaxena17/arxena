@@ -7,14 +7,13 @@ describe('loadStandardSkillContent', () => {
     const content = loadStandardSkillContent('sourcing');
 
     expect(content).toContain('# Sourcing Skill');
-    expect(content).toContain('## Sources');
+    expect(content).toContain('## Choose the source');
     expect(content).toContain('## Scoring');
-    expect(content).toContain('## Places on a map');
     expect(content).toContain('app_plan_local_business_city_coverage');
     expect(content).toContain('resolve_company_from_raw_name');
     expect(content).toBe(getSkillContent('sourcing'));
     expect(loadStandardSkillContent('search')).toBe(content);
-    expect(content.indexOf('## Sources')).toBeLessThan(
+    expect(content.indexOf('## Choose the source')).toBeLessThan(
       content.indexOf('## Scoring'),
     );
   });
@@ -27,14 +26,12 @@ describe('loadStandardSkillContent', () => {
     expect(content).toContain('Canvas search');
   });
 
-  it('preserves Apollo marker comments for runtime filtering', () => {
+  it('preserves provider marker comments for runtime filtering', () => {
     const content = loadStandardSkillContent('sourcing');
 
     expect(content).toContain(
-      '<!-- search-apollo-companies-provider-row:start -->',
+      '<!-- search-bright-data-companies-provider-row:start -->',
     );
-    expect(content).toContain(
-      '<!-- search-apollo-people-provider-row:start -->',
-    );
+    expect(content).toContain('<!-- search-serp-people-provider-row:start -->');
   });
 });

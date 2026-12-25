@@ -249,7 +249,10 @@ describe('WhatsappWebhook conversation lab endpoints', () => {
 
     await expect(
       controller.labInbound({ fromPhone: '123', message: 'hi' }),
-    ).rejects.toThrow('fromPhone and message are required');
+    ).rejects.toThrow('fromPhone and message (or document) are required');
+    await expect(
+      controller.labInbound({ fromPhone: '+919800000101', message: '' }),
+    ).rejects.toThrow('fromPhone and message (or document) are required');
   });
 
   it('merges workspace chat messages and the core lead transcript by phone', async () => {

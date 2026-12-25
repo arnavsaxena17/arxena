@@ -57,6 +57,10 @@ import { CANDIDATE_WAKE_JOB_NAME } from 'src/engine/core-modules/recruiter-agent
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
 import { CandidateNewsService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news.service';
 import { CandidateScreeningService } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
+import {
+  type CandidateJobStatus,
+  CandidateJobStatusService,
+} from 'src/engine/core-modules/recruiter-agent/services/candidate-job-status.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { type CandidateWakeJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
 import {
@@ -176,7 +180,7 @@ type CandidateRecord = ObjectLiteral & {
 
 type ProjectRecord = ObjectLiteral & {
   id: string;
-  specificCriteria?: string | null;
+  candidateGuidance?: string | null;
   startChatSpreadMinutesPerMessage?: number | null;
   startChatMaxSpreadMinutes?: number | null;
 };
@@ -205,6 +209,7 @@ export class CandidateLaneService
     private readonly dataSource: DataSource,
     @InjectCacheStorage(CacheStorageNamespace.EngineRecruiterAgent)
     private readonly cache: CacheStorageService,
+    private readonly candidateJobStatusService: CandidateJobStatusService,
   ) {}
 
   onModuleInit(): void {
@@ -929,7 +934,7 @@ export class CandidateLaneService
     const question = flags.awaitingHuman?.question ?? null;
 
     if (appliesToAllCandidates && candidate.projectId) {
-      await this.appendToProjectBrief({
+      await this.appendToCandidateGuidance({
         workspaceId,
         projectId: candidate.projectId,
         line: `Candidate FAQ — Q: ${question ?? '(question)'} A: ${answer}`,
@@ -1674,7 +1679,73 @@ export class CandidateLaneService
     return rows.length > 0;
   }
 
-  private async appendToProjectBrief({
+  async getJobStatus({
+    workspaceId,
+    candidateId,
+    inboundText,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    inboundText?: string;
+  }): Promise<CandidateJobStatus | null> {
+    const result = await this.candidateJobStatusService.getStatus({
+      workspaceId,
+      candidateId,
+    });
+
+    if (result && (result.needsRecruiterUpdate || inboundText)) {
+      const candidate = await this.findCandidate(workspaceId, candidateId);
+
+      if (candidate) {
+        await this.emitLaneEvent({
+          workspaceId,
+          candidate,
+          kind: 'question_asked',
+          attention: 'turn',
+          question: inboundText
+            ? `Wrote on a closed chat: "${inboundText}"`
+            : 'Asked for an update on their application, and was told the recruiter will update them',
+        });
+      }
+    }
+
+    return result?.status ?? null;
+  }
+
+  async getCandidateGuidance(input: {
+    workspaceId: string;
+    candidateId: string;
+  }): Promise<string | null> {
+    return this.candidateJobStatusService.getGuidance(input);
+  }
+
+  async setCandidateGuidance({
+    workspaceId,
+    projectId,
+    guidance,
+  }: {
+    workspaceId: string;
+    projectId: string;
+    guidance: string;
+  }): Promise<boolean> {
+    return this.withRepository<ProjectRecord, boolean>(
+      workspaceId,
+      'project',
+      async (repository) => {
+        if (!(await repository.findOne({ where: { id: projectId } }))) {
+          return false;
+        }
+
+        await repository.update(projectId, { candidateGuidance: guidance });
+
+        return true;
+      },
+    );
+  }
+
+  // The recruiter chose to give this answer to every candidate, so it is
+  // already approved for them
+  private async appendToCandidateGuidance({
     workspaceId,
     projectId,
     line,
@@ -1694,10 +1765,10 @@ export class CandidateLaneService
         }
 
         const dated = `${new Date().toISOString().slice(0, 10)}: ${line}`;
-        const existing = project.specificCriteria?.trim();
+        const existing = project.candidateGuidance?.trim();
 
         await repository.update(projectId, {
-          specificCriteria: existing ? `${existing}\n${dated}` : dated,
+          candidateGuidance: existing ? `${existing}\n${dated}` : dated,
         });
       },
     );

@@ -44,7 +44,7 @@ const buildService = ({
   };
 
   return {
-    service: new ClientPromptService(dataSource as never),
+    service: new ClientPromptService(dataSource as never, { getAccess: jest.fn().mockResolvedValue({ canViewShortlists: true, canGiveFeedback: true, canShareRequirements: true, hiddenCompanyNames: [] }) } as never),
     dataSource,
   };
 };

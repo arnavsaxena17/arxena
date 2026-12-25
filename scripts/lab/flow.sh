@@ -2,7 +2,9 @@
 # Drive the recruiting flow in the Conversation Lab.
 #
 #   scripts/lab/flow.sh say recruiter "message"        # send as the recruiter, wait for the reply
-#   scripts/lab/flow.sh say client "message"           # send as the client contact
+#   scripts/lab/flow.sh say client "message"           # send as the default client contact
+#   scripts/lab/flow.sh say client <client-id> "message"  # send as that client contact
+#   scripts/lab/flow.sh say any <phone> "message"      # send from any number, report who answered
 #   scripts/lab/flow.sh say candidate <phone> "message"
 #   scripts/lab/flow.sh doc <phone> <filename> [caption]
 #   scripts/lab/flow.sh transcript <phone> [count]
@@ -19,9 +21,10 @@ source "$SCRIPT_DIR/lib.sh"
 RECRUITER_PHONE="${LAB_RECRUITER_PHONE:-+918411937769}"
 CLIENT_PHONE="${LAB_CLIENT_PHONE:-+919800000101}"
 PROJECT_ID="${LAB_PROJECT_ID:-}"
+UUID_PATTERN="^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
 
 usage() {
-  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
 }
 
@@ -31,30 +34,61 @@ shift || true
 case "$cmd" in
   say)
     role="${1:-}"; shift || true
+    # Which agent must answer. Every form goes through the same routing as a
+    # real message; nothing here can force one.
+    expected=""
     case "$role" in
       recruiter)
         phone="$RECRUITER_PHONE"
-        message="${1:-}"
+        expected="recruiter"
         ;;
       client)
         phone="$CLIENT_PHONE"
-        message="${1:-}"
+        expected="client"
+        if [[ "${1:-}" =~ $UUID_PATTERN ]]; then
+          client_id="$1"; shift
+          phone="$(lab_client_phone "$client_id")"
+          if [ -z "$phone" ]; then
+            echo "client contact $client_id has no phone (or does not exist). Give them a test phone and login first:" >&2
+            echo "  bash scripts/lab/seed.sh client $client_id" >&2
+            exit 1
+          fi
+        fi
         ;;
-      candidate)
+      candidate|any)
         phone="${1:-}"; shift || true
-        message="${1:-}"
         ;;
       *) usage ;;
     esac
-    if [ -z "$message" ]; then usage; fi
-    since="$(lab_now)"
-    lab_send "$phone" "$message"
-    echo "sent as $role ($phone): $message"
-    if lab_wait_for_reply "$phone" "$since" "${LAB_REPLY_TIMEOUT:-240}"; then
-      echo "--- reply ---"
-      lab_transcript "$phone" 3
+    message="${1:-}"
+    if [ -z "$phone" ] || [ -z "$message" ]; then usage; fi
+
+    who="$(lab_who "$phone")"
+    echo "from: $phone"
+    if [ -n "$who" ]; then
+      echo "$who" | awk -F'|' '{ print "  " $1 ": " $2 " (" $3 ")" }'
     else
+      echo "  unknown number"
+    fi
+    if [ "$(echo "$who" | grep -c '^client contact|' || true)" -gt 1 ]; then
+      echo "warning: more than one client contact has this phone; the server uses the first one listed" >&2
+    fi
+
+    since="$(lab_now)"
+    if ! lab_send "$phone" "$message"; then
+      echo "could not reach $LAB_SERVER; is the server running (or restarting)?" >&2
+      exit 1
+    fi
+    echo "sent: $message"
+    if ! lab_wait_for_reply "$phone" "$since" "${LAB_REPLY_TIMEOUT:-240}"; then
       echo "no reply within ${LAB_REPLY_TIMEOUT:-240}s; check the server/worker logs" >&2
+      exit 1
+    fi
+    echo "answered by: $LAB_ANSWERED_BY"
+    echo "--- reply ---"
+    lab_transcript "$phone" 3
+    if [ -n "$expected" ] && [ "$LAB_ANSWERED_BY" != "$expected" ]; then
+      echo "WRONG AGENT: expected $expected, answered by $LAB_ANSWERED_BY" >&2
       exit 1
     fi
     ;;
@@ -87,9 +121,9 @@ case "$cmd" in
       SELECT name, \"projectStatus\", \"isActive\", \"outreachStatus\"
       FROM \"$LAB_SCHEMA\".\"_project\" WHERE id = '$PROJECT_ID';"
     lab_psql -c "
-      SELECT name, status, \"candConversationStatus\", \"clientDecision\",
+      SELECT name, \"candConversationStatus\", \"clientDecision\",
              \"sharedAt\" IS NOT NULL AS shared,
-             offer->>'acceptanceStatus' AS offer_status,
+             COALESCE(offer->>'acceptanceStatus', CASE WHEN offer->>'acceptedAt' IS NOT NULL THEN 'accepted' END) AS offer_status,
              joining->>'status' AS joining_status,
              joining->>'joiningDate' AS joining_date
       FROM \"$LAB_SCHEMA\".\"_candidate\"

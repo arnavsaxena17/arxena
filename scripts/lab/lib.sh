@@ -70,28 +70,72 @@ for m in d['messages'][-int(sys.argv[1]):]:
 " "$count"
 }
 
-# Wait until the transcript for a phone has a new row after a timestamp.
+# Wait for a reply to a phone after a timestamp. The message we sent does not
+# count. Sets LAB_ANSWERED_BY to recruiter, client, candidate, "lead intake" or
+# unknown.
 #   lab_wait_for_reply <phone> <sinceIso> [timeoutSeconds]
+LAB_ANSWERED_BY=""
 lab_wait_for_reply() {
   local phone="${1//[^0-9]/}"
   local since="$2"
   local timeout="${3:-180}"
   local deadline=$(( $(date +%s) + timeout ))
+  LAB_ANSWERED_BY=""
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    local found
-    found=$(curl -s "$LAB_SERVER/webhook/lab/transcript?phone=$phone" | python3 -c "
+    LAB_ANSWERED_BY=$(curl -s "$LAB_SERVER/webhook/lab/transcript?phone=$phone" | python3 -c "
 import sys, json
-d = json.load(sys.stdin)
-since = sys.argv[1]
-rows = [m for m in d['messages'] if (m.get('createdAt') or '') > since]
-print('yes' if rows else 'no')
-" "$since")
-    if [ "$found" = "yes" ]; then
+agents = {'agent_out': 'recruiter', 'client_out': 'client', 'lead_out': 'lead intake'}
+inbound = {'agent_in', 'client_in', 'lead_in', 'email_out', 'calendar_out'}
+for m in json.load(sys.stdin)['messages']:
+    kind = m.get('typeOfMessage') or ''
+    if (m.get('createdAt') or '') <= sys.argv[1] or kind in inbound or m.get('name') == 'candidateMessage':
+        continue
+    print(agents.get(kind) or ('candidate' if m.get('name') == 'botMessage' else 'unknown'))
+    break
+" "$since" || true)
+    if [ -n "$LAB_ANSWERED_BY" ]; then
       return 0
     fi
     sleep 3
   done
   return 1
+}
+
+# Everyone a phone number belongs to, one per line: role|name|id
+#   lab_who <phone>
+lab_who() {
+  local digits="${1//[^0-9]/}"
+  local last10="${digits: -10}"
+  lab_psql -tA -v phone="+$digits" -v needle="%$last10%" -v workspace="$LAB_WORKSPACE" <<SQL
+SELECT 'client contact|' || COALESCE(cc.name, '?') || '|' || cc.id
+FROM "$LAB_SCHEMA"."_clientContact" cc
+JOIN "$LAB_SCHEMA".person p ON p.id = cc."personId"
+WHERE cc."deletedAt" IS NULL
+  AND (p."phonesPrimaryPhoneNumber" ILIKE :'needle' OR p."phonesAdditionalPhones"::text ILIKE :'needle')
+ORDER BY cc."createdAt";
+SELECT 'candidate|' || COALESCE(c.name, '?') || '|' || c.id
+FROM "$LAB_SCHEMA"."_candidate" c
+JOIN "$LAB_SCHEMA".person p ON p.id = c."peopleId"
+WHERE c."deletedAt" IS NULL
+  AND (p."phonesPrimaryPhoneNumber" ILIKE :'needle' OR p."phonesAdditionalPhones"::text ILIKE :'needle')
+ORDER BY c."updatedAt" DESC;
+SELECT 'login (' || COALESCE(r.label, 'no role') || ')|' || u.email || '|' || uw.id
+FROM core."userWorkspace" uw
+JOIN core."user" u ON u.id = uw."userId"
+LEFT JOIN core."roleTarget" rt ON rt."userWorkspaceId" = uw.id
+LEFT JOIN core."role" r ON r.id = rt."roleId"
+WHERE uw."workspaceId" = :'workspace' AND uw."deletedAt" IS NULL AND uw."whatsappPhoneE164" = :'phone';
+SQL
+}
+
+# The phone of a client contact, or nothing.
+#   lab_client_phone <clientContactId>
+lab_client_phone() {
+  lab_psql -tA -v id="$1" <<SQL
+SELECT p."phonesPrimaryPhoneNumber" FROM "$LAB_SCHEMA"."_clientContact" cc
+JOIN "$LAB_SCHEMA".person p ON p.id = cc."personId"
+WHERE cc.id = :'id' AND cc."deletedAt" IS NULL;
+SQL
 }
 
 # Wait for the server to answer /healthz.

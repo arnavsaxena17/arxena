@@ -15,11 +15,14 @@ describe('WhatsappLaneIdentityService', () => {
   };
 
   let service: WhatsappLaneIdentityService;
-  let userWorkspaceRepository: { findOne: jest.Mock };
+  let userWorkspaceRepository: { findOne: jest.Mock; find: jest.Mock };
   let dataSource: { query: jest.Mock };
 
   beforeEach(async () => {
-    userWorkspaceRepository = { findOne: jest.fn() };
+    userWorkspaceRepository = {
+      findOne: jest.fn(),
+      find: jest.fn().mockResolvedValue([]),
+    };
     dataSource = { query: jest.fn() };
 
     const moduleRef = await Test.createTestingModule({
@@ -37,7 +40,8 @@ describe('WhatsappLaneIdentityService', () => {
   });
 
   it('returns the bound userWorkspace without simulation', async () => {
-    userWorkspaceRepository.findOne.mockResolvedValue(userWorkspace);
+    userWorkspaceRepository.find.mockResolvedValue([userWorkspace]);
+    dataSource.query.mockResolvedValue([]);
 
     const identity = await service.resolveRecruiter({
       phoneE164,
@@ -52,9 +56,7 @@ describe('WhatsappLaneIdentityService', () => {
   });
 
   it('falls back to a workspaceMember phone in simulation mode', async () => {
-    userWorkspaceRepository.findOne
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(userWorkspace);
+    userWorkspaceRepository.findOne.mockResolvedValueOnce(userWorkspace);
     dataSource.query
       .mockResolvedValueOnce([{ id: workspaceId }])
       .mockResolvedValueOnce([{ exists: true }])
@@ -73,7 +75,6 @@ describe('WhatsappLaneIdentityService', () => {
   });
 
   it('skips workspaces whose workspaceMember has no phoneNumber column', async () => {
-    userWorkspaceRepository.findOne.mockResolvedValue(null);
     dataSource.query
       .mockResolvedValueOnce([{ id: workspaceId }])
       .mockResolvedValueOnce([{ exists: false }]);
@@ -88,9 +89,7 @@ describe('WhatsappLaneIdentityService', () => {
   });
 
   it('resolves a client contact through its workspaceMember in simulation mode', async () => {
-    userWorkspaceRepository.findOne
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(userWorkspace);
+    userWorkspaceRepository.findOne.mockResolvedValueOnce(userWorkspace);
     dataSource.query
       .mockResolvedValueOnce([{ id: workspaceId }])
       .mockResolvedValueOnce([{ userId: null, workspaceMemberId: 'member-1' }])
@@ -109,8 +108,6 @@ describe('WhatsappLaneIdentityService', () => {
   });
 
   it('does not simulate when simulation is not allowed', async () => {
-    userWorkspaceRepository.findOne.mockResolvedValue(null);
-
     const identity = await service.resolveClient({
       phoneE164,
       allowSimulation: false,
@@ -118,5 +115,33 @@ describe('WhatsappLaneIdentityService', () => {
 
     expect(identity).toBeNull();
     expect(dataSource.query).not.toHaveBeenCalled();
+  });
+
+  it('never resolves a client login as the recruiter', async () => {
+    userWorkspaceRepository.find.mockResolvedValue([userWorkspace]);
+    dataSource.query.mockResolvedValue([{ id: 'member-1' }]);
+
+    await expect(
+      service.resolveRecruiter({ phoneE164, allowSimulation: false }),
+    ).resolves.toBeNull();
+  });
+
+  it('prefers the client login when the phone is bound in two workspaces', async () => {
+    const clientLogin = { ...userWorkspace, id: 'user-workspace-2' };
+
+    userWorkspaceRepository.find.mockResolvedValue([
+      userWorkspace,
+      clientLogin,
+    ]);
+    dataSource.query
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'member-2' }]);
+
+    const identity = await service.resolveClient({
+      phoneE164,
+      allowSimulation: false,
+    });
+
+    expect(identity?.userWorkspace).toBe(clientLogin);
   });
 });

@@ -2,8 +2,9 @@ import { ClientAgentToolServiceImpl } from 'src/engine/core-modules/client-agent
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
 
 const buildService = ({
-  projectRows = [] as Array<{ id: string; name: string | null; searchName: string | null }>,
+  projectRows = [] as Array<Record<string, unknown>>,
   candidateRows = [] as Array<Record<string, unknown>>,
+  access = {} as Record<string, unknown>,
 } = {}) => {
   const dataSource = {
     query: jest.fn(async (query: string) => {
@@ -30,6 +31,25 @@ const buildService = ({
     getAgentPhoneNumberId: jest.fn().mockReturnValue('agent-number-id'),
   };
   const agentMessageLogService = { log: jest.fn() };
+  const clientAccessService = {
+    getAccess: jest.fn().mockResolvedValue({
+      canViewShortlists: true,
+      canGiveFeedback: true,
+      canShareRequirements: true,
+      hiddenCompanyNames: [],
+      ...access,
+    }),
+  };
+  const clientJobStatusService = {
+    getStatus: jest.fn().mockResolvedValue({ kind: 'not_found' }),
+  };
+  const clientRequestTaskService = {
+    create: jest.fn().mockResolvedValue('task-1'),
+  };
+  const staticGraphQLService = {};
+  const recruiterApiTokenService = {
+    getToken: jest.fn().mockResolvedValue(null),
+  };
 
   return {
     service: new ClientAgentToolServiceImpl(
@@ -39,7 +59,15 @@ const buildService = ({
       fileService as never,
       whatsappCloudSenderService as never,
       agentMessageLogService as never,
+      clientAccessService as never,
+      clientJobStatusService as never,
+      clientRequestTaskService as never,
+      staticGraphQLService as never,
+      recruiterApiTokenService as never,
     ),
+    clientRequestTaskService,
+    recruiterApiTokenService,
+    fileService,
     dataSource,
     clientNewsService,
     clientLaneGuardService,
@@ -60,8 +88,8 @@ describe('ClientAgentToolServiceImpl scoping', () => {
     const { service } = buildService({ projectRows: [] });
     const tools = service.generateClientAgentTools(context('client-1'));
 
-    const result = await tools.get_project_progress.execute!(
-      { projectId: '11111111-1111-4111-8111-111111111111' },
+    const result = await tools.list_shortlisted_candidates.execute!(
+      { projectId: '11111111-1111-4111-8111-111111111111', limit: 10 },
       {} as never,
     );
 
@@ -93,8 +121,8 @@ describe('ClientAgentToolServiceImpl scoping', () => {
     });
     const tools = service.generateClientAgentTools(context('client-1'));
 
-    await tools.get_project_progress.execute!(
-      { projectId: 'project-1' },
+    await tools.list_shortlisted_candidates.execute!(
+      { projectId: 'project-1', limit: 10 },
       {} as never,
     );
 
@@ -127,5 +155,101 @@ describe('ClientAgentToolServiceImpl scoping', () => {
         projectId: 'project-1',
       }),
     );
+  });
+
+  it.each([
+    ['list_shortlisted_candidates', { canViewShortlists: false }],
+    ['get_candidate_summary', { canViewShortlists: false }],
+    ['give_candidate_feedback', { canGiveFeedback: false }],
+    ['share_requirement', { canShareRequirements: false }],
+    ['update_project_requirements', { canShareRequirements: false }],
+    ['attach_jd_to_project', { canShareRequirements: false }],
+  ])('refuses %s when its switch is off', async (toolName, access) => {
+    const { service, dataSource } = buildService({
+      projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
+      access,
+    });
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    const result = await tools[toolName].execute!(
+      { projectId: 'project-1' },
+      {} as never,
+    );
+
+    expect(result).toMatchObject({
+      success: false,
+      message: expect.stringContaining('may not'),
+    });
+    expect(dataSource.query).not.toHaveBeenCalled();
+  });
+
+  it('removes a hidden end client from every tool result', async () => {
+    const { service } = buildService({
+      projectRows: [
+        {
+          id: 'project-1',
+          name: null,
+          searchName: 'Ops Head — Modern Insulators — Abu Road',
+        },
+      ],
+      access: { hiddenCompanyNames: ['Modern Insulators Ltd'] },
+    });
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    const result = await tools.update_project_requirements.execute!(
+      { projectId: 'project-1', requirement: 'Needs 10 years' },
+      {} as never,
+    );
+
+    expect(JSON.stringify(result)).not.toMatch(/modern insulators/i);
+    expect(JSON.stringify(result)).toContain('the end client');
+  });
+
+  it('turns a request for more candidates into a task for the job recruiter', async () => {
+    const { service, clientRequestTaskService } = buildService({
+      projectRows: [
+        {
+          id: 'project-1',
+          name: 'Plant Head',
+          searchName: null,
+          recruiterId: 'recruiter-1',
+        },
+      ],
+    });
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    const result = await tools.request_more_candidates.execute!(
+      { projectId: 'project-1', note: 'Five more, please' },
+      {} as never,
+    );
+
+    expect(result).toMatchObject({ success: true });
+    expect(clientRequestTaskService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        clientContactId: 'client-1',
+        recruiterId: 'recruiter-1',
+        note: 'Five more, please',
+      }),
+    );
+  });
+
+  it('files a JD with system access, not the client login', async () => {
+    const { service, recruiterApiTokenService } = buildService({
+      projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
+    });
+    const tools = service.generateClientAgentTools({
+      ...context('client-1'),
+      userId: 'client-user',
+    });
+
+    await tools.attach_jd_to_project.execute!(
+      { projectId: 'project-1', fileId: 'file-1' },
+      {} as never,
+    );
+
+    expect(recruiterApiTokenService.getToken).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+    });
   });
 });

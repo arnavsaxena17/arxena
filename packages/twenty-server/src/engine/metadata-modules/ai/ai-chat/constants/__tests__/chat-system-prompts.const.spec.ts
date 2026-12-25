@@ -24,7 +24,9 @@ describe('CHAT_SYSTEM_PROMPTS.CORE', () => {
     const core = CHAT_SYSTEM_PROMPTS.CORE;
 
     expect(core).toContain('planning, reviewing or explaining search keywords');
-    expect(core).toContain('`sources`');
+    expect(core).toContain(
+      'When the user names the sources, pass their guides as `skillSections`',
+    );
   });
 });
 
@@ -42,10 +44,10 @@ describe('CHAT_SYSTEM_PROMPTS chat-only sections', () => {
 
   it('should require ask_question when Outreach projectId is missing', () => {
     expect(CHAT_SYSTEM_PROMPTS.CHAT_UI).toContain(
-      'Exception — Outreach `projectId`',
+      'If the campaign page has no `projectId`, ask which project before any paid fetch',
     );
     expect(CHAT_SYSTEM_PROMPTS.CHAT_UI).toContain(
-      "Never pick a project from `find_many_projects` without the user's answer",
+      "Never choose a project without the user's answer",
     );
   });
 

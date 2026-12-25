@@ -89,6 +89,7 @@ import { CandidateEngagementDataUpdateService } from './services/candidate-engag
 import { EngagedCandidateProcessor } from './services/candidate-engagement/engaged-candidate-processor.job';
 import { EngagedCandidateQueueService } from './services/candidate-engagement/engaged-candidate-queue.service';
 import { CandidateLaneInboundService } from './services/candidate-engagement/candidate-lane-inbound.service';
+import { ClosedCandidateInboundService } from './services/candidate-engagement/closed-candidate-inbound.service';
 import { ClientLaneInboundService } from './services/client-engagement/client-lane-inbound.service';
 import { ClientAgentModule } from 'src/engine/core-modules/client-agent/client-agent.module';
 import { ExtensionUnipileConnectionStatusService } from './services/candidate-engagement/extension-unipile-connection-status.service';
@@ -193,6 +194,7 @@ import { CredentialVaultModule } from 'src/engine/core-modules/credential-vault/
     EngagedCandidateQueueService,
     EngagedCandidateProcessor,
     CandidateLaneInboundService,
+    ClosedCandidateInboundService,
     ClientLaneInboundService,
     GmailDraftShortlistQueueService,
     GmailDraftShortlistQueueProcessor,

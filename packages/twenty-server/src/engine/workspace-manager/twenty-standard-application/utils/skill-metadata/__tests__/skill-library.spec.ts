@@ -1,12 +1,14 @@
 import {
   ALL_SEARCH_TOOLS_ENABLED,
   filterSearchSkillContent,
+  getDisabledSearchToolNames,
   type SearchToolsConfig,
 } from 'src/engine/core-modules/arxena-tools/utils/search-tools-config';
 import { buildRoutingLines } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/build-routing-lines.util';
 import { selectSkillSections } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/select-skill-sections.util';
 import {
   getSkillContent,
+  getSkillFragment,
   getSkillFrontMatter,
   isSubagentOnlySkill,
   listSubagentOnlySkillNames,
@@ -85,20 +87,37 @@ describe('skill library', () => {
   });
 
   it.each(Object.keys(ALL_SEARCH_TOOLS_ENABLED))(
-    'should change the skill text when %s is disabled',
+    'should not name a switched-off tool when %s is disabled',
     (flag) => {
-      const content =
-        PROVIDER_FILTERED_SKILL_NAMES.map(getSkillContent).join('\n');
-      const filtered = filterSearchSkillContent(content, {
-        ...ALL_SEARCH_TOOLS_ENABLED,
-        [flag]: false,
-      });
-
-      expect(filtered).not.toEqual(
-        filterSearchSkillContent(content, ALL_SEARCH_TOOLS_ENABLED),
+      const config = { ...ALL_SEARCH_TOOLS_ENABLED, [flag]: false };
+      const filtered = filterSearchSkillContent(
+        PROVIDER_FILTERED_SKILL_NAMES.map(getSkillContent).join('\n'),
+        config,
       );
+
+      for (const toolName of getDisabledSearchToolNames(config)) {
+        expect(filtered).not.toContain(toolName);
+      }
     },
   );
+
+  // Only the switches whose provider the skills still describe
+  it.each([
+    'isSearchBrightDataEnabled',
+    'isSearchSerpEnabled',
+    'isSearchExaEnabled',
+  ])('should change the skill text when %s is disabled', (flag) => {
+    const content =
+      PROVIDER_FILTERED_SKILL_NAMES.map(getSkillContent).join('\n');
+    const filtered = filterSearchSkillContent(content, {
+      ...ALL_SEARCH_TOOLS_ENABLED,
+      [flag]: false,
+    });
+
+    expect(filtered).not.toEqual(
+      filterSearchSkillContent(content, ALL_SEARCH_TOOLS_ENABLED),
+    );
+  });
 });
 
 describe('selectSkillSections', () => {
@@ -222,9 +241,11 @@ describe('skill front matter and playbooks', () => {
   });
 
   it('should resolve a shared fragment into every skill that includes it', () => {
-    const sentence = 'Evidence comes in levels, cheapest first:';
-
-    expect(getSkillContent('sourcing')).toContain(sentence);
-    expect(getSkillContent('sourcing').split(sentence).length - 1).toBe(2);
+    expect(getSkillContent('sourcing')).toContain(
+      getSkillFragment('boolean-title-strings'),
+    );
+    expect(getSkillContent('validate-profiles')).toContain(
+      getSkillFragment('worthiness-gates'),
+    );
   });
 });

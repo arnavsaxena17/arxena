@@ -7,6 +7,7 @@ import {
   parseCandidateFlags,
 } from 'twenty-shared/arx';
 
+import { ClosedCandidateInboundService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/closed-candidate-inbound.service';
 import { ClientLaneInboundService } from 'src/engine/core-modules/arx-chat/services/client-engagement/client-lane-inbound.service';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -21,10 +22,14 @@ const DECISION_TIMEOUT_MS = 3_000;
 const DECISION_CONFIDENCE_THRESHOLD = 0.6;
 
 const CANDIDATE_CHOICE = 'candidate_reply';
-const CLIENT_CHOICE = 'client_message';
 const RECRUITER_CHOICE = 'recruiter_command';
 
-export type InboundLane = 'candidate' | 'client' | 'recruiter';
+export type InboundLane =
+  | 'candidate'
+  | 'client'
+  | 'recruiter'
+  // Known to us, but the chat is over: a fixed status answer, no agent
+  | 'closed_candidate';
 
 type CandidateRow = {
   id: string;
@@ -70,6 +75,7 @@ export class CandidateLaneInboundService {
     @InjectRepository(UserWorkspaceEntity)
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
     private readonly clientLaneInboundService: ClientLaneInboundService,
+    private readonly closedCandidateInboundService: ClosedCandidateInboundService,
   ) {}
 
   // True when the sender phone has an open candidate conversation in any
@@ -148,9 +154,9 @@ export class CandidateLaneInboundService {
   }
 
   // The same phone can be a bound Ask-AI recruiter, an engaged candidate, and
-  // a client contact. Precedence when the text cannot decide: candidate >
-  // client > recruiter. A candidate reply must never get a signup link, and a
-  // client message must never reach recruiter tools.
+  // a client contact. Precedence: candidate > client > recruiter. A client's
+  // number never reaches the recruiter agent, whatever the text says. Only a
+  // recruiter who is also an engaged candidate is split by message text.
   async resolveLaneForInbound({
     phoneNumber,
     phoneNumberId,
@@ -173,34 +179,40 @@ export class CandidateLaneInboundService {
       workspaceId,
       scanAllWorkspaces,
     });
+    // Not scoped to projectId: a client asking about a project they are not
+    // linked to is still a client
     const isClient = await this.clientLaneInboundService.isClientPhone({
       phoneNumber,
       phoneNumberId,
-      projectId,
       workspaceId,
       scanAllWorkspaces,
     });
 
-    if (!isEngagedCandidate && !isClient) {
-      return 'recruiter';
+    if (!isEngagedCandidate) {
+      if (isClient) {
+        return 'client';
+      }
+
+      if (await this.isBoundRecruiterPhone(phoneNumber, workspaceId)) {
+        return 'recruiter';
+      }
+
+      // Checked last: everyone else unknown goes to lead intake
+      return (await this.closedCandidateInboundService.isClosedCandidatePhone({
+        phoneNumber,
+        phoneNumberId,
+        workspaceId,
+        scanAllWorkspaces,
+      }))
+        ? 'closed_candidate'
+        : 'recruiter';
     }
 
-    const isBoundRecruiter = await this.isBoundRecruiterPhone(phoneNumber, workspaceId);
-
-    if (!isBoundRecruiter) {
-      return isEngagedCandidate ? 'candidate' : 'client';
+    if (isClient || !(await this.isBoundRecruiterPhone(phoneNumber, workspaceId))) {
+      return 'candidate';
     }
 
-    const decided = await this.classifyDualRoleMessage(text, {
-      isEngagedCandidate,
-      isClient,
-    });
-
-    if (decided) {
-      return decided;
-    }
-
-    return isEngagedCandidate ? 'candidate' : 'client';
+    return (await this.classifyRecruiterOrCandidate(text)) ?? 'candidate';
   }
 
   // Delivery statuses carry the wamid of the message that was sent, not the
@@ -267,32 +279,13 @@ export class CandidateLaneInboundService {
     return Boolean(userWorkspace);
   }
 
-  private async classifyDualRoleMessage(
+  private async classifyRecruiterOrCandidate(
     text?: string | null,
-    roles: { isEngagedCandidate: boolean; isClient: boolean } = {
-      isEngagedCandidate: true,
-      isClient: false,
-    },
-  ): Promise<InboundLane | null> {
+  ): Promise<'recruiter' | 'candidate' | null> {
     const message = (text ?? '').trim();
 
     if (message.length === 0 || !this.decisionsService.isConfigured()) {
       return null;
-    }
-
-    const criteria: Record<string, string> = {
-      [RECRUITER_CHOICE]:
-        'A recruiter asking the assistant to search, filter, update or report on candidates, projects or the desk, or issuing a command like /reset.',
-    };
-
-    if (roles.isEngagedCandidate) {
-      criteria[CANDIDATE_CHOICE] =
-        'A candidate replying about their own job application: availability, salary, notice period, interview times, screening answers, or a short acknowledgement like "yes", "sure", "that works".';
-    }
-
-    if (roles.isClient) {
-      criteria[CLIENT_CHOICE] =
-        'A client sharing or updating a requirement, asking about pipeline progress or shortlisted candidates, giving candidate feedback, or asking for more candidates.';
     }
 
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
@@ -305,8 +298,13 @@ export class CandidateLaneInboundService {
             lane: {
               type: 'choice',
               instructions:
-                'This WhatsApp number has more than one role. Is the message a recruiter using the Ask-AI assistant, a candidate replying in their recruiting conversation, or a client talking about their project?',
-              criteria,
+                'This WhatsApp number is both a recruiter account and an engaged candidate. Is the message a recruiter using the Ask-AI assistant, or a candidate replying in their recruiting conversation?',
+              criteria: {
+                [RECRUITER_CHOICE]:
+                  'A recruiter asking the assistant to search, filter, update or report on candidates, projects or the desk, or issuing a command like /reset.',
+                [CANDIDATE_CHOICE]:
+                  'A candidate replying about their own job application: availability, salary, notice period, interview times, screening answers, or a short acknowledgement like "yes", "sure", "that works".',
+              },
             },
           },
         }),
@@ -332,19 +330,7 @@ export class CandidateLaneInboundService {
         return null;
       }
 
-      if (answer.choice === RECRUITER_CHOICE) {
-        return 'recruiter';
-      }
-
-      if (answer.choice === CANDIDATE_CHOICE && roles.isEngagedCandidate) {
-        return 'candidate';
-      }
-
-      if (answer.choice === CLIENT_CHOICE && roles.isClient) {
-        return 'client';
-      }
-
-      return null;
+      return answer.choice === RECRUITER_CHOICE ? 'recruiter' : 'candidate';
     } catch (error) {
       this.logger.warn(
         `Lane decision failed, keeping the message on the candidate lane: ${

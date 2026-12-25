@@ -53,6 +53,11 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const OPT_OUT_PATTERN =
   /^(stop|unsubscribe|opt out|opt-out|do not message|don't message|dont message|remove me)\b/i;
 
+// Every client contact's number lands here, including contacts who have no
+// login yet, so they get an answer instead of silence
+const NOT_SET_UP_REPLY =
+  'This chat is not set up for you yet. Please contact your recruiter directly and ask them to connect you.';
+
 const isOptOutMessage = (text?: string | null): boolean =>
   typeof text === 'string' && OPT_OUT_PATTERN.test(text.trim());
 
@@ -137,6 +142,10 @@ export class ClientAgentService {
 
     if (!userWorkspace) {
       this.logger.warn(`Client phone ${phoneE164} has no bound user workspace`);
+      await this.whatsappCloudSenderService.sendText(
+        fromPhone,
+        NOT_SET_UP_REPLY,
+      );
 
       return;
     }
@@ -165,6 +174,10 @@ export class ClientAgentService {
     if (!clientContact) {
       this.logger.warn(
         `No client contact for phone ${phoneE164} in workspace ${workspace.id}`,
+      );
+      await this.whatsappCloudSenderService.sendText(
+        fromPhone,
+        NOT_SET_UP_REPLY,
       );
 
       return;

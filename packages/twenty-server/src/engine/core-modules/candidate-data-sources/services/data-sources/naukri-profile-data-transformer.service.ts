@@ -232,7 +232,11 @@ export class NaukriProfileDataTransformerService extends BaseDataSourceTransform
 
     // Clean profile URL (remove query parameters)
     if (profileUrl.includes('?')) {
-      profileUrl = profileUrl.split('?')[0];
+      // A Resdex link names its profile only in the query; without it every
+      // profile has the same link and all but one row is dropped as a duplicate
+      if (!extractResdexUniqId(profileUrl)) {
+        profileUrl = profileUrl.split('?')[0];
+      }
     }
 
     userProfile.profileUrl = profileUrl;

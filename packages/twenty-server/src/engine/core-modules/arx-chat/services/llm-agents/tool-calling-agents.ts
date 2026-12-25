@@ -57,6 +57,14 @@ export class ToolCallingAgents {
 
   getAvailableFunctions(candidateJob: Project, apiToken: string) {
     return {
+      get_job_status: (
+        _inputs: unknown,
+        candidate: CandidateNode,
+        _candidateJob: Project,
+        _chatControl: ChatControlsObjType,
+        apiToken: string,
+      ) => this.getJobStatus(candidate, apiToken),
+
       share_jd: (
         inputs: any,
         candidate: CandidateNode,
@@ -622,6 +630,27 @@ export class ToolCallingAgents {
       .join(', ');
 
     return `Not booked: ${booking.reason}. ${freeSlots ? `Offer one of these free slots instead: ${freeSlots}.` : 'No offered slots are free; tell the candidate the recruiter will share new times.'}`;
+  }
+
+  // The candidate comes from the chat, never from the model, so nobody can ask
+  // about someone else
+  async getJobStatus(
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<string> {
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+    const status =
+      workspaceId && candidate?.id
+        ? await getCandidateLane()?.getJobStatus({
+            workspaceId,
+            candidateId: candidate.id,
+          })
+        : null;
+
+    return status
+      ? JSON.stringify(status)
+      : 'Status unavailable. Tell the candidate the recruiter will update them.';
   }
 
   // D8: a question only the recruiter or client can answer. The candidate

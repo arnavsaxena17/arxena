@@ -7,6 +7,7 @@ import { DataSource, Repository } from 'typeorm';
 import { WorkflowFormWhatsappDecisionService } from 'src/engine/core-modules/arx-chat/services/workflow-approval/workflow-form-whatsapp-decision.service';
 import { VoiceCallService } from 'src/engine/core-modules/arx-chat/services/voice-call/voice-call.service';
 import { CandidateLaneInboundService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-lane-inbound.service';
+import { ClosedCandidateInboundService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/closed-candidate-inbound.service';
 import { IncomingWhatsappMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/incoming-messages';
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
 import { WhatsappReadReceiptService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-read-receipt.service';
@@ -56,6 +57,7 @@ export class WhatsappWebhook {
     private readonly messageQueueService?: MessageQueueService,
     private readonly gtmInboundReplyWindowService?: OutreachInboundReplyWindowService,
     private readonly whatsappLeadIntakeService?: WhatsappLeadIntakeService,
+    private readonly closedCandidateInboundService?: ClosedCandidateInboundService,
   ) {}
 
   // Resume pending FORM steps from Official WhatsApp Flow / quick-reply
@@ -343,6 +345,31 @@ export class WhatsappWebhook {
         .handleInbound({ message, phoneE164, fromPhone, projectId })
         .catch((error) => {
           this.logger.error('WhatsApp client inbound failed', error as Error);
+        });
+      if (isChatSimulationContextActive()) await processing;
+
+      return;
+    }
+
+    // A candidate whose chat is closed: a fixed status answer and an alert to
+    // the recruiter
+    if (
+      hasMessages &&
+      !isChatKilled('agent') &&
+      isAgentNumber &&
+      inboundLane === 'closed_candidate' &&
+      this.closedCandidateInboundService
+    ) {
+      response.sendStatus(200);
+      const processing = this.closedCandidateInboundService
+        .handleInbound({
+          message: value.messages[0],
+          phoneNumber: inboundSenderPhone,
+          phoneNumberId,
+          scanAllWorkspaces: isChatSimulationContextActive(),
+        })
+        .catch((error) => {
+          this.logger.error('Closed candidate inbound failed', error as Error);
         });
       if (isChatSimulationContextActive()) await processing;
 

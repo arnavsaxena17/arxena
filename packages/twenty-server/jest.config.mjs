@@ -15,6 +15,10 @@ const jestConfig = {
   displayName: 'twenty-server',
   rootDir: './',
   testEnvironment: 'node',
+  // Jest defaults to one worker per core, each around 500 MB. Beside a running
+  // server and worker that exhausts memory and hangs the machine.
+  maxWorkers: 3,
+  workerIdleMemoryLimit: '1GB',
   setupFiles: ['<rootDir>/jest.env-setup.ts'],
   setupFilesAfterEnv: ['./setupTests.ts'],
   transformIgnorePatterns: [

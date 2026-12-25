@@ -4,6 +4,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
+import { STANDARD_ROLE } from 'src/engine/workspace-manager/twenty-standard-application/constants/standard-role.constant';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 export type LaneIdentity = {
@@ -36,11 +37,16 @@ export class WhatsappLaneIdentityService {
     phoneE164: string;
     allowSimulation: boolean;
   }): Promise<LaneIdentity | null> {
-    const bound = await this.userWorkspaceRepository.findOne({
+    const bindings = await this.userWorkspaceRepository.find({
       where: { whatsappPhoneE164: phoneE164 },
+      order: { createdAt: 'ASC' },
     });
 
-    if (bound) {
+    for (const bound of bindings) {
+      if (await this.isClientLogin(bound)) {
+        continue;
+      }
+
       return {
         workspaceId: bound.workspaceId,
         userWorkspace: bound,
@@ -103,9 +109,21 @@ export class WhatsappLaneIdentityService {
     phoneE164: string;
     allowSimulation: boolean;
   }): Promise<LaneIdentity | null> {
-    const bound = await this.userWorkspaceRepository.findOne({
+    const bindings = await this.userWorkspaceRepository.find({
       where: { whatsappPhoneE164: phoneE164 },
+      order: { createdAt: 'ASC' },
     });
+    const clientBindings: UserWorkspaceEntity[] = [];
+
+    for (const binding of bindings) {
+      if (await this.isClientLogin(binding)) {
+        clientBindings.push(binding);
+      }
+    }
+
+    // One phone can be bound in several workspaces. The client login is the
+    // workspace they are a client of, so it wins over a recruiter binding.
+    const bound = clientBindings[0] ?? bindings[0];
 
     if (bound) {
       return {
@@ -175,6 +193,34 @@ export class WhatsappLaneIdentityService {
     }
 
     return null;
+  }
+
+  // A login that belongs to a client contact. An admin is a workspace owner,
+  // who keeps the recruiter agent even when they are also a client contact.
+  // to_jsonb, because older workspaces have no typeWorkspaceMember column.
+  async isClientLogin({
+    id,
+    userId,
+    workspaceId,
+  }: Pick<
+    UserWorkspaceEntity,
+    'id' | 'userId' | 'workspaceId'
+  >): Promise<boolean> {
+    const rows: Array<{ id: string }> = await this.dataSource.query(
+      `SELECT wm.id
+       FROM "${getWorkspaceSchemaName(workspaceId)}"."workspaceMember" wm
+       WHERE wm."userId" = $1 AND wm."deletedAt" IS NULL
+         AND to_jsonb(wm) ->> 'typeWorkspaceMember' = 'CLIENT_TYPE'
+         AND NOT EXISTS (
+           SELECT 1 FROM core."roleTarget" rt
+           JOIN core."role" r ON r.id = rt."roleId"
+           WHERE rt."userWorkspaceId" = $2 AND r."universalIdentifier" = $3
+         )
+       LIMIT 1`,
+      [userId, id, STANDARD_ROLE.admin.universalIdentifier],
+    );
+
+    return rows.length > 0;
   }
 
   private async hasColumn(

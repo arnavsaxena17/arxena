@@ -1,6 +1,8 @@
 // The recruiter agent's tools (RecruiterAgentToolProvider). Listed here so
 // skill content checks know them without building the tool set.
 export const RECRUITER_AGENT_TOOL_NAMES = [
+  'get_job_status',
+  'set_candidate_guidance',
   'focus_project',
   'start_candidate_stage',
   'stop_candidate_chats',

@@ -1,20 +1,31 @@
 import { buildLaneBrief } from 'src/engine/core-modules/recruiter-agent/utils/build-lane-brief.util';
 
 describe('buildLaneBrief', () => {
-  it('should carry the recruiter instructions verbatim', () => {
+  it('should carry the approved candidate guidance verbatim', () => {
     const brief = buildLaneBrief({
-      project: {
-        name: 'Plant Head',
-        specificCriteria:
-          '2026-12-01: salary max 18L\n2026-12-02: no relocation',
-      },
+      project: { name: 'Plant Head' },
+      candidateGuidance:
+        '2026-12-01: six-day week\n2026-12-02: no relocation support',
       candidate: { name: 'Asha Rao' },
       stage: 'startChat',
     });
 
-    expect(brief).toContain('salary max 18L');
-    expect(brief).toContain('no relocation');
+    expect(brief).toContain('six-day week');
+    expect(brief).toContain('no relocation support');
     expect(brief).toContain('override anything you infer');
+  });
+
+  it('should leave the internal criteria out of the candidate chat', () => {
+    const project = {
+      name: 'Plant Head',
+      specificCriteria: 'salary max 18L',
+      talentConsiderations: 'prefers ex-cement',
+    };
+    const brief = buildLaneBrief({ project, stage: 'startChat' });
+
+    expect(brief).toContain('Plant Head');
+    expect(brief).not.toContain('18L');
+    expect(brief).not.toContain('ex-cement');
   });
 
   it('should list the offered slots and forbid inventing a time', () => {

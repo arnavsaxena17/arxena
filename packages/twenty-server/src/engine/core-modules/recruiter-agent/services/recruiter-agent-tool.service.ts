@@ -19,10 +19,15 @@ import {
 } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
 import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
+import { RecruiterJobStatusService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-job-status.service';
 import { ScreeningPlanService } from 'src/engine/core-modules/recruiter-agent/services/screening-plan.service';
 import { type RecruiterAgentToolName } from 'src/engine/core-modules/tool-provider/constants/recruiter-agent-tool-names.const';
 import { type RecruiterAgentToolService } from 'src/engine/core-modules/tool-provider/interfaces/recruiter-agent-tool-service.interface';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
+import {
+  getJobStatusSchema,
+  toJobStatusOutput,
+} from 'src/engine/core-modules/recruiter-agent/utils/job-status-tool.util';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 import { WhatsappAgentService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.service';
 
@@ -129,6 +134,22 @@ const readAttachmentTextSchema = z.object({
 
 const closePositionSchema = z.object({
   projectId: z.string().uuid().describe('The project to close'),
+  outcome: z
+    .enum(['FILLED', 'CLOSED'])
+    .describe('FILLED when a candidate joined; CLOSED when the job ended without a hire'),
+});
+
+const setCandidateGuidanceSchema = z.object({
+  projectId: z.string().uuid().describe('The project'),
+  guidance: z
+    .string()
+    .min(1)
+    .describe(
+      'The full text the candidate chat will follow, replacing what is saved. Leave out internal limits and judgements, such as the maximum salary.',
+    ),
+  approved: z
+    .boolean()
+    .describe('True only after the recruiter approved this exact text'),
 });
 
 const focusProjectSchema = z.object({
@@ -347,10 +368,60 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     private readonly screeningPlanService: ScreeningPlanService,
     private readonly clientOutboundService: ClientOutboundService,
     private readonly documentSharingService: DocumentSharingService,
+    private readonly recruiterJobStatusService: RecruiterJobStatusService,
   ) {}
 
   generateRecruiterAgentTools(context: ToolProviderContext): ToolSet {
     const tools = {
+      get_job_status: {
+        description:
+          "Everything about where one job stands, in one call: funnel, plan versus actual, sourcing and spend, shared candidates, open questions, interviews, notes, tasks, and next steps for the recruiter, client and candidates. Use it for any \"what's the status\" question instead of reading each part. Pass the job as the recruiter named it, or nothing for the current project.",
+        inputSchema: getJobStatusSchema,
+        execute: async (input: z.infer<typeof getJobStatusSchema>) => {
+          try {
+            return toJobStatusOutput(
+              await this.recruiterJobStatusService.getStatus({
+                workspaceId: context.workspaceId,
+                job: input.job,
+                projectId: input.projectId,
+                threadProjectId: context.projectId,
+              }),
+            );
+          } catch (error) {
+            return failure('get_job_status failed', error);
+          }
+        },
+      },
+      set_candidate_guidance: {
+        description:
+          "Save what the candidate chat may tell candidates about a role. The candidate chat never sees specificCriteria or talentConsiderations, so draft guidance from them, show it to the recruiter with ask_question, and call this with approved=true only after they agree.",
+        inputSchema: setCandidateGuidanceSchema,
+        execute: async (input: z.infer<typeof setCandidateGuidanceSchema>) => {
+          if (!input.approved) {
+            return failure(
+              'Not saved. Show the recruiter this text and call again once they approve it.',
+            );
+          }
+
+          try {
+            const saved = await this.candidateLaneService.setCandidateGuidance({
+              workspaceId: context.workspaceId,
+              projectId: input.projectId,
+              guidance: input.guidance,
+            });
+
+            return saved
+              ? {
+                  success: true,
+                  message: 'Candidate guidance saved.',
+                  result: { projectId: input.projectId },
+                }
+              : failure('Project not found');
+          } catch (error) {
+            return failure('set_candidate_guidance failed', error);
+          }
+        },
+      },
       focus_project: {
         description:
           'Desk thread only: move the WhatsApp conversation to one project. Sends "Now on: <project>" to the recruiter; their next messages go to that project\'s thread. Call it once the conversation is about one project, and after creating a project from a new requirement.',
@@ -1134,7 +1205,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       close_position: {
         description:
-          'Close a position once the candidate has joined: marks the project inactive so it stops appearing as open.',
+          'Close a position, either because it was filled or because the job ended. Marks the project inactive and records which. If you do not know which it was, ask the recruiter first.',
         inputSchema: closePositionSchema,
         execute: async (input: z.infer<typeof closePositionSchema>) => {
           try {
@@ -1142,6 +1213,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
               workspaceId: context.workspaceId,
               userId: context.userId,
               projectId: input.projectId,
+              outcome: input.outcome,
             });
 
             if (!ok) {
@@ -1150,8 +1222,11 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             return {
               success: true,
-              message: 'Position closed.',
-              result: { projectId: input.projectId },
+              message:
+                input.outcome === 'FILLED'
+                  ? 'Position marked as filled.'
+                  : 'Position closed.',
+              result: { projectId: input.projectId, outcome: input.outcome },
             };
           } catch (error) {
             return failure('close_position failed', error);

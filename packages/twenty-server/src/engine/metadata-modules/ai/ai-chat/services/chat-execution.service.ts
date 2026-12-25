@@ -164,6 +164,8 @@ export type ChatExecutionResult = {
   hasNoMoreAvailableCredits: () => boolean;
 };
 
+const JOB_STATUS_TOOL_NAME = 'get_job_status';
+
 @Injectable()
 export class ChatExecutionService {
   private readonly logger = new Logger(ChatExecutionService.name);
@@ -334,7 +336,10 @@ export class ChatExecutionService {
     ]);
     const preloadedToolNameList = isClientLane
       ? []
-      : getPreloadToolNames(mainAgentExcludedToolNames);
+      : [
+          JOB_STATUS_TOOL_NAME,
+          ...getPreloadToolNames(mainAgentExcludedToolNames),
+        ];
 
     this.logger.log(
       `[AI_CHAT] catalogs tools=${toolCatalog.length} skills=${skillCatalog.length} ` +
@@ -515,6 +520,11 @@ export class ChatExecutionService {
         }
       : {
           // ...directTools,
+          // Bound directly so a status question takes one call, with no
+          // discovery step
+          ...(preloadedTools[JOB_STATUS_TOOL_NAME]
+            ? { [JOB_STATUS_TOOL_NAME]: preloadedTools[JOB_STATUS_TOOL_NAME] }
+            : {}),
           [ASK_QUESTION_TOOL_NAME]: createAskQuestionTool(),
           ...(pausingToolNames.includes(REQUEST_FORM_TOOL_NAME)
             ? { [REQUEST_FORM_TOOL_NAME]: createRequestFormTool() }

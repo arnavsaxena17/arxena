@@ -44,6 +44,7 @@ import { AgentChatService } from './services/agent-chat.service';
 import { AgentTitleGenerationService } from './services/agent-title-generation.service';
 import { ChatExecutionService } from './services/chat-execution.service';
 import { MessagePruningService } from './services/message-pruning.service';
+import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import { ProjectThreadContextService } from './services/project-thread-context.service';
 import { SystemPromptBuilderService } from './services/system-prompt-builder.service';
 
@@ -91,6 +92,8 @@ import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent
     ChatExecutionService,
     MessagePruningService,
     ProjectThreadContextService,
+    // Here and not in ClientAgentModule, which imports this module
+    ClientAccessService,
     ResumeWaitingAgentRunJob,
     StreamAgentChatJob,
     SubagentRunStoreService,
@@ -103,6 +106,7 @@ import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent
     provideWorkspaceScopedRepository(FileEntity),
   ],
   exports: [
+    ClientAccessService,
     AgentChatService,
     AgentChatStreamingService,
     SystemPromptBuilderService,

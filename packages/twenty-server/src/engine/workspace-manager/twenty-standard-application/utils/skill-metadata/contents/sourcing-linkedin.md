@@ -20,7 +20,10 @@ Current title and employer matter, the role is outside India or senior, or the u
 ### When not to
 
 - A mid-level role in India where a phone number is needed: `naukri` first.
-- Thousands of people: the seat is rate-limited. Use `bright-data`.
+- Thousands of people: the seat is rate-limited.
+<!-- search-bright-data-people-source-section:start -->
+- For thousands of people, use `bright-data`.
+<!-- search-bright-data-people-source-section:end -->
 - No seat with the filters you need: `harvest` has the Sales Navigator filters for a fee.
 
 ### Build the query

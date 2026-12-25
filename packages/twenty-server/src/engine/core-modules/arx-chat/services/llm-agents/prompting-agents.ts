@@ -109,6 +109,33 @@ export class PromptingAgents {
   // The plan lives on the project (or, for per_candidate, on the candidate).
   // Reached through the candidate-lane registry because this class is built
   // with `new`, outside Nest DI.
+  private async getCandidateGuidance(
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<string | null> {
+    const candidateLane = getCandidateLane();
+
+    if (!candidateLane || !candidate?.id) {
+      return null;
+    }
+
+    try {
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+      return workspaceId
+        ? await candidateLane.getCandidateGuidance({
+            workspaceId,
+            candidateId: candidate.id,
+          })
+        : null;
+    } catch (error) {
+      console.error('Error fetching the candidate guidance:', error);
+
+      return null;
+    }
+  }
+
   private async getScreeningPlanForCandidate(
     candidate: CandidateNode,
     apiToken: string,
@@ -447,6 +474,7 @@ export class PromptingAgents {
     );
     const brief = buildLaneBrief({
       project: candidateJob,
+      candidateGuidance: await this.getCandidateGuidance(candidate, apiToken),
       candidate,
       stage: stage ?? null,
       directive: directive ?? null,

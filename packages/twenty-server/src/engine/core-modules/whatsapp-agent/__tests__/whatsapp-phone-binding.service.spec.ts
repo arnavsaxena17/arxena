@@ -2,8 +2,10 @@ import { Test } from '@nestjs/testing';
 import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
+import { UserRoleService } from 'src/engine/metadata-modules/user-role/user-role.service';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 
+import { STANDARD_ROLE } from 'src/engine/workspace-manager/twenty-standard-application/constants/standard-role.constant';
 import { PersonResolverService } from 'src/modules/person-link/services/person-resolver.service';
 
 import { WhatsappCloudSenderService } from '../whatsapp-cloud-sender.service';
@@ -35,6 +37,11 @@ describe('WhatsappPhoneBindingService', () => {
     update: jest.Mock;
   };
 
+  let userRoleService: {
+    getRolesByUserWorkspaces: jest.Mock;
+    assignRoleToManyUserWorkspace: jest.Mock;
+  };
+
   const signupRef = createWhatsappSignupRef(phoneE164)!;
 
   beforeEach(async () => {
@@ -59,6 +66,11 @@ describe('WhatsappPhoneBindingService', () => {
       getRepository: jest.fn().mockResolvedValue(workspaceMemberRepository),
     };
 
+    userRoleService = {
+      getRolesByUserWorkspaces: jest.fn().mockResolvedValue(new Map()),
+      assignRoleToManyUserWorkspace: jest.fn().mockResolvedValue(undefined),
+    };
+
     const moduleRef = await Test.createTestingModule({
       providers: [
         WhatsappPhoneBindingService,
@@ -67,6 +79,7 @@ describe('WhatsappPhoneBindingService', () => {
           useValue: repository,
         },
         { provide: WhatsappCloudSenderService, useValue: sender },
+        { provide: UserRoleService, useValue: userRoleService },
         { provide: getDataSourceToken(), useValue: dataSource },
         {
           provide: GlobalWorkspaceOrmManager,
@@ -249,6 +262,7 @@ describe('WhatsappPhoneBindingService', () => {
       })
       .mockResolvedValueOnce(null);
     dataSource.query
+      .mockResolvedValueOnce([{ id: 'client-role' }])
       .mockResolvedValueOnce([]) // existing clientContact
       .mockResolvedValueOnce([]) // contact a recruiter added earlier
       .mockResolvedValueOnce([]); // insert clientContact
@@ -263,6 +277,11 @@ describe('WhatsappPhoneBindingService', () => {
     expect(workspaceMemberRepository.insert).toHaveBeenCalledWith(
       expect.objectContaining({ typeWorkspaceMember: 'CLIENT_TYPE' }),
     );
+    expect(userRoleService.assignRoleToManyUserWorkspace).toHaveBeenCalledWith({
+      workspaceId,
+      userWorkspaceIds: [userWorkspaceId],
+      roleId: 'client-role',
+    });
     expect(dataSource.query).toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO'),
       expect.arrayContaining([
@@ -291,6 +310,7 @@ describe('WhatsappPhoneBindingService', () => {
       })
       .mockResolvedValueOnce(null);
     dataSource.query
+      .mockResolvedValueOnce([{ id: 'client-role' }])
       .mockResolvedValueOnce([]) // no contact for this member yet
       .mockResolvedValueOnce([{ id: 'contact-1' }]); // added by a recruiter
 
@@ -308,5 +328,39 @@ describe('WhatsappPhoneBindingService', () => {
       expect.stringContaining('INSERT INTO'),
       expect.anything(),
     );
+  });
+
+  it('keeps the admin role of a workspace owner who signs up as a client', async () => {
+    const clientRef = createClientWhatsappSignupRef({
+      phoneE164,
+      workspaceId,
+    })!;
+
+    repository.findOne
+      .mockResolvedValueOnce({
+        id: userWorkspaceId,
+        workspaceId,
+        userId: 'user-1',
+        whatsappPhoneE164: null,
+      })
+      .mockResolvedValueOnce(null);
+    userRoleService.getRolesByUserWorkspaces.mockResolvedValue(
+      new Map([
+        [
+          userWorkspaceId,
+          [{ universalIdentifier: STANDARD_ROLE.admin.universalIdentifier }],
+        ],
+      ]),
+    );
+
+    await service.bindPhoneToUserWorkspace({
+      ref: clientRef.ref,
+      sig: clientRef.sig,
+      userWorkspaceId,
+    });
+
+    expect(
+      userRoleService.assignRoleToManyUserWorkspace,
+    ).not.toHaveBeenCalled();
   });
 });

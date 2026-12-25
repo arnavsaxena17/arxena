@@ -4,6 +4,14 @@ import { type ChatCompletionTool } from 'openai/resources';
 // the same tool was declared in two or three arrays, so a change to one copy
 // left the others behind.
 export const LANE_TOOL_DEFINITIONS = {
+  get_job_status: {
+    type: 'function',
+    function: {
+      name: 'get_job_status',
+      description:
+        "Where this candidate stands in this role and what happens next. Call it when they ask about their application's status or next steps, and pass on only what it returns. Never add a reason or say they were rejected.",
+    },
+  },
   share_jd: {
     type: 'function',
     function: {
@@ -212,6 +220,7 @@ export type LaneToolName = keyof typeof LANE_TOOL_DEFINITIONS;
 // startChat, not a stage, so it is listed there.
 export const LANE_STAGE_TOOLS: Record<string, LaneToolName[]> = {
   startChat: [
+    'get_job_status',
     'share_jd',
     'send_document',
     'update_answer',
@@ -222,6 +231,7 @@ export const LANE_STAGE_TOOLS: Record<string, LaneToolName[]> = {
     'wait_then',
   ],
   startMeetingSchedulingChat: [
+    'get_job_status',
     'schedule_meeting',
     'send_document',
     'update_answer',

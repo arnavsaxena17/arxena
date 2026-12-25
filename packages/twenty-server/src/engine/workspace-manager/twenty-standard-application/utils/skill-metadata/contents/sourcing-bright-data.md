@@ -1,5 +1,6 @@
 ## Source: Bright Data
 
+<!-- search-bright-data-people-source-section:start -->
 A copy of public LinkedIn data, searched with structured filters (called Ludicrous): `search_bright_data_people`, `search_bright_data_companies`. `lookup_bright_data` (called Instant) finds one known company or person.
 
 ### When to use
@@ -26,7 +27,10 @@ A copy of public LinkedIn data, searched with structured filters (called Ludicro
 
 ### Lookup
 
-Pass one bare value: `stripe.com`, `https://www.linkedin.com/company/abfrl`, or a short name. A website or URL keeps only the exact match; a name brings near matches to check. No match on a website: try the company name, then `search_google_list`.
+Pass one bare value: `stripe.com`, `https://www.linkedin.com/company/abfrl`, or a short name. A website or URL keeps only the exact match; a name brings near matches to check. No match on a website: try the company name.
+<!-- search-serp-people-learn-tools-line:start -->
+If that finds nothing either, use `search_google_list`.
+<!-- search-serp-people-learn-tools-line:end -->
 
 ### Too many, too few
 
@@ -51,3 +55,4 @@ search_bright_data_people({
   "tier": "Ceramics"
 })
 ```
+<!-- search-bright-data-people-source-section:end -->

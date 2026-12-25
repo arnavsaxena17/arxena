@@ -39,6 +39,7 @@ const buildService = () => {
       candidateLaneService as never,
       clientOutboundService as never,
     ),
+    staticGraphQLService,
     candidateLaneService,
     clientOutboundService,
   };
@@ -99,15 +100,23 @@ describe('DocumentSharingService', () => {
     expect(ok).toBe(true);
   });
 
-  it('closes a position by marking the project inactive', async () => {
-    const { service } = buildService();
+  it('closes a position and records whether it was filled', async () => {
+    const { service, staticGraphQLService } = buildService();
 
     const ok = await service.closePosition({
       workspaceId: WORKSPACE_ID,
       projectId: '44444444-4444-4444-8444-444444444444',
+      outcome: 'FILLED',
     });
 
     expect(ok).toBe(true);
+    expect(staticGraphQLService.executeGraphQL).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        input: { isActive: false, projectStatus: 'FILLED' },
+      }),
+      expect.anything(),
+    );
   });
 
   it('extracts the text of an attachment', async () => {

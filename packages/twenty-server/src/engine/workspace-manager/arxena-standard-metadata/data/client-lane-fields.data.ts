@@ -40,6 +40,12 @@ export const CLIENT_DECISION_OPTIONS = [
   selectOption('REJECTED', 'Rejected', 'red', 4),
 ];
 
+export const AUDIENCE_OPTIONS = [
+  selectOption('RECRUITER', 'Recruiter only', 'gray', 0),
+  selectOption('CLIENT', 'Client', 'blue', 1),
+  selectOption('CANDIDATE', 'Candidate', 'green', 2),
+];
+
 export const getClientLaneFieldsData = (
   objectsNameIdMap: Record<string, string>,
 ): ArxenaFieldWithObject[] => [
@@ -139,7 +145,35 @@ export const getClientLaneFieldsData = (
     },
   },
 
+  // note and task — who may be told about the record. Recruiters always see it.
+  ...['note', 'task'].map((objectName) => ({
+    objectName,
+    field: {
+      description:
+        'Who the agents may share this with. Recruiters always see everything.',
+      icon: 'IconEye',
+      label: 'Audience',
+      name: 'audience',
+      objectMetadataId: objectsNameIdMap[objectName],
+      type: 'SELECT',
+      options: AUDIENCE_OPTIONS,
+      defaultValue: "'RECRUITER'",
+    },
+  })),
+
   // project — client lane fields
+  {
+    objectName: 'project',
+    field: {
+      description:
+        'What the candidate chat may tell candidates about this role. Approved by the recruiter; internal criteria stay out of it.',
+      icon: 'IconMessage2',
+      label: 'Candidate Guidance',
+      name: 'candidateGuidance',
+      objectMetadataId: objectsNameIdMap.project,
+      type: 'TEXT',
+    },
+  },
   {
     objectName: 'project',
     field: {

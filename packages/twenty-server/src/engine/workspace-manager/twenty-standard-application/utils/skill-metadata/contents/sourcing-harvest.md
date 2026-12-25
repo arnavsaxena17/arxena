@@ -9,7 +9,9 @@ The request needs Sales Navigator filters (seniority, function, company size, gr
 ### When not to
 
 - The account has Sales Navigator: `linkedin` gives the same filters free.
+<!-- search-bright-data-people-source-section:start -->
 - Title, industry and place are enough: `bright-data` costs half.
+<!-- search-bright-data-people-source-section:end -->
 - A role at companies already named: `find_people_by_company`. Never loop `search_harvest_leads` per company.
 - Saved lead or account lists: Harvest cannot read them.
 
@@ -17,7 +19,13 @@ The request needs Sales Navigator filters (seniority, function, company size, gr
 
 - Titles, places and headquarters are plain text, one value per entry and no commas. Any one entry matches.
 - `industries`, `functions` and `seniority` are names; the server looks up Harvest's ids. Use LinkedIn's own industry names. An unknown name is refused before anything is charged.
-- `currentCompanies` and `pastCompanies` take LinkedIn company URLs, not names. Get them with `lookup_bright_data` or `search_google_list`.
+- `currentCompanies` and `pastCompanies` take LinkedIn company URLs, not names.
+<!-- search-bright-data-people-source-section:start -->
+- `lookup_bright_data` finds a company's LinkedIn URL.
+<!-- search-bright-data-people-source-section:end -->
+<!-- search-serp-people-provider-row:start -->
+- `search_google_list` finds a company's LinkedIn URL.
+<!-- search-serp-people-provider-row:end -->
 - `search` takes Boolean text and matches anywhere on the profile. Keep it for what the filters cannot say.
 - A pasted Sales Navigator people search: send `salesNavUrl` alone.
 - Companies: `annualRevenue` is in millions (`"10-100;USD"`), `departmentHeadcount` names the function (`"10-100;Engineering"`), `companyHeadcountGrowth` is a percent range.

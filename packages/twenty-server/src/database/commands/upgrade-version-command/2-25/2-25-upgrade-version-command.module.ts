@@ -213,6 +213,9 @@ import { VideoInterviewApplicationModule } from 'src/engine/workspace-manager/vi
 import { StandardObjectsPrefillModule } from 'src/engine/workspace-manager/standard-objects-prefill-data/standard-objects-prefill.module';
 import { WorkspaceMigrationModule } from 'src/engine/workspace-manager/workspace-migration/workspace-migration.module';
 import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-runner/workspace-migration-runner.module';
+import { AddClientRoleCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797900000000-add-client-role.command';
+import { AddAudienceAndCandidateGuidanceFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1798000000000-add-audience-and-candidate-guidance-fields.command';
+import { UserRoleModule } from 'src/engine/metadata-modules/user-role/user-role.module';
 
 @Module({
   imports: [
@@ -230,8 +233,11 @@ import { WorkspaceMigrationRunnerModule } from 'src/engine/workspace-manager/wor
     FieldMetadataModule,
     WorkspaceModificationsModule,
     WorkspaceDataSourceModule,
+    UserRoleModule,
   ],
   providers: [
+    AddClientRoleCommand,
+    AddAudienceAndCandidateGuidanceFieldsCommand,
     BackfillMessageListMembersJunctionTargetCommand,
     EnsureArxWorkspaceIndexesCommand,
     AddArxenaRecordActionCommandMenuItemsCommand,

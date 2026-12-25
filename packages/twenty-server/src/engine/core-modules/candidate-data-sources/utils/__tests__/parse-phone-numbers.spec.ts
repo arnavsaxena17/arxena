@@ -54,4 +54,21 @@ describe('DataProcessingUtils.parsePhoneNumbers', () => {
       { number: '2071838750', callingCode: '+44', countryCode: 'GB' },
     ]);
   });
+
+  it.each([
+    ['+1 415 555 2671', '14155552671', 'US'],
+    ['+971 50 123 4567', '971501234567', 'AE'],
+    ['+91 98765 43210', '919876543210', 'IN'],
+  ])(
+    'should read %s the same when it is cleaned twice',
+    (raw, number, region) => {
+      const once = dataProcessingUtils.cleanPhoneNumber(raw);
+
+      expect(once).toBe(number);
+      expect(dataProcessingUtils.parsePhoneNumbers([once])).toMatchObject({
+        primaryPhoneNumber: number,
+        primaryPhoneCountryCode: region,
+      });
+    },
+  );
 });

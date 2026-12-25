@@ -146,7 +146,7 @@ describe('SystemPromptBuilderService', () => {
       // CORE is the search-core stub; the routing lines live in the skills
       expect(prompt).toContain(CHAT_SYSTEM_PROMPTS.CORE);
       expect(prompt).toContain('## In-app Ask AI');
-      expect(prompt).toContain('## Asking the user questions');
+      expect(prompt).toContain('### Asking questions');
       expect(prompt).toContain('Record References');
       expect(prompt).not.toContain(CHAT_SYSTEM_PROMPTS.MCP_TRANSPORT);
     });
@@ -213,7 +213,7 @@ describe('SystemPromptBuilderService', () => {
       expect(inAppPrompt).not.toContain('## WhatsApp client channel');
       expect(whatsappPrompt).toContain('## WhatsApp channel rules');
       expect(whatsappPrompt).toContain('## WhatsApp recruiter channel');
-      expect(whatsappPrompt).toContain('No capability menus');
+      expect(whatsappPrompt).toContain('no capability menus');
       expect(whatsappPrompt).toContain('under 4,000 characters');
       expect(whatsappPrompt).toContain('There is no app page to open');
       // Record-reference markup is an in-app affordance; WhatsApp shows it raw
@@ -336,7 +336,7 @@ describe('SystemPromptBuilderService', () => {
       expect(instructions).not.toContain('Category `ARXENA`');
       expect(instructions).toContain('Anti-bloat');
       expect(instructions).toContain('not in-app Ask AI');
-      expect(instructions).not.toContain('## Asking the user questions');
+      expect(instructions).not.toContain('### Asking questions');
       expect(instructions).not.toContain('## In-app Ask AI');
       expect(instructions).not.toContain('[[record:');
       expect(instructions).not.toContain('<browsing_context>');

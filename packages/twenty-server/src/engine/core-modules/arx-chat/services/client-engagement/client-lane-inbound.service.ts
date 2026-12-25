@@ -4,17 +4,11 @@ import { Repository } from 'typeorm';
 
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
-import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
+import { STANDARD_ROLE } from 'src/engine/workspace-manager/twenty-standard-application/constants/standard-role.constant';
 
 // Phone numbers are stored with and without country codes, so match on the
 // last 10 digits the same way the candidate lookup does.
 const PHONE_MATCH_DIGITS = 10;
-// The webhook ack waits on this lookup, so keep the decision call short.
-const DECISION_TIMEOUT_MS = 3_000;
-const DECISION_CONFIDENCE_THRESHOLD = 0.6;
-
-const CLIENT_CHOICE = 'client_message';
-const RECRUITER_CHOICE = 'recruiter_command';
 
 type ClientContactRow = {
   id: string;
@@ -30,7 +24,6 @@ export class ClientLaneInboundService {
 
   constructor(
     private readonly workspaceQueryService: WorkspaceQueryService,
-    private readonly decisionsService: DecisionsService,
     @InjectRepository(UserWorkspaceEntity)
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
   ) {}
@@ -92,7 +85,13 @@ export class ClientLaneInboundService {
               workspaceId,
             )) as ClientContactRow[];
 
-          return rows.length > 0 ? workspaceId : null;
+          if (rows.length === 0) {
+            return null;
+          }
+
+          return (await this.isWorkspaceOwnerPhone(digits, workspaceId))
+            ? null
+            : workspaceId;
         },
         { requiredTable: '_clientContact', workspaceIds },
       );
@@ -108,120 +107,25 @@ export class ClientLaneInboundService {
     return matched;
   }
 
-  // The same phone can be a bound Ask-AI recruiter and a client contact. When
-  // both are true the message text decides: a recruiter command stays on the
-  // recruiter lane, anything else is a client message. The client lane wins
-  // when the decision model is unavailable or unsure, because a client message
-  // must never reach recruiter tools.
-  async resolveLaneForInbound({
-    phoneNumber,
-    phoneNumberId,
-    text,
-  }: {
-    phoneNumber?: string | null;
-    phoneNumberId?: string | null;
-    text?: string | null;
-  }): Promise<'client' | 'recruiter'> {
-    const isClient = await this.isClientPhone({ phoneNumber, phoneNumberId });
-
-    if (!isClient) {
-      return 'recruiter';
-    }
-
-    const isBoundRecruiter = await this.isBoundRecruiterPhone(phoneNumber);
-
-    if (!isBoundRecruiter) {
-      return 'client';
-    }
-
-    const looksLikeRecruiterCommand = await this.classifyDualRoleMessage(text);
-
-    return looksLikeRecruiterCommand ? 'recruiter' : 'client';
-  }
-
-  private async isBoundRecruiterPhone(
-    phoneNumber?: string | null,
+  // Someone who signed up as a client and created their own workspace is both
+  // its admin and a client contact in it. They keep the recruiter agent there.
+  private async isWorkspaceOwnerPhone(
+    digits: string,
+    workspaceId: string,
   ): Promise<boolean> {
-    const digits = (phoneNumber ?? '').replace(/\D/g, '');
-
-    if (digits.length === 0) {
-      return false;
-    }
-
-    const phoneE164 = `+${digits}`;
-
-    const userWorkspace = await this.userWorkspaceRepository.findOne({
-      where: { whatsappPhoneE164: phoneE164 },
-      select: { id: true },
-    });
-
-    return Boolean(userWorkspace);
-  }
-
-  private async classifyDualRoleMessage(
-    text?: string | null,
-  ): Promise<boolean> {
-    const message = (text ?? '').trim();
-
-    if (message.length === 0 || !this.decisionsService.isConfigured()) {
-      return false;
-    }
-
-    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-
-    try {
-      const result = await Promise.race([
-        this.decisionsService.evaluate({
-          state: { message },
-          questions: {
-            lane: {
-              type: 'choice',
-              instructions:
-                'This WhatsApp number is both a recruiter account and a client contact. Is the message a recruiter using the Ask-AI assistant, or a client talking about their project?',
-              criteria: {
-                [RECRUITER_CHOICE]:
-                  'A recruiter asking the assistant to search, filter, update or report on candidates, projects or the desk, or issuing a command like /reset.',
-                [CLIENT_CHOICE]:
-                  'A client sharing or updating a requirement, asking about pipeline progress or shortlisted candidates, giving candidate feedback, or asking for more candidates.',
-              },
-            },
-          },
-        }),
-        new Promise<never>((_, reject) => {
-          timeoutHandle = setTimeout(
-            () => reject(new Error('Lane decision timed out')),
-            DECISION_TIMEOUT_MS,
-          );
-        }),
-      ]);
-
-      const answer = result.answers.lane;
-
-      if (!answer || answer.type !== 'choice') {
-        return false;
-      }
-
-      const confidence =
-        answer.probabilities[answer.choice] ??
-        (answer.choice === RECRUITER_CHOICE ? 1 : 0);
-
-      if (confidence < DECISION_CONFIDENCE_THRESHOLD) {
-        return false;
-      }
-
-      return answer.choice === RECRUITER_CHOICE;
-    } catch (error) {
-      this.logger.warn(
-        `Lane decision failed, keeping the message on the client lane: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+    const rows: Array<{ id: string }> =
+      await this.userWorkspaceRepository.query(
+        `SELECT uw.id
+         FROM core."userWorkspace" uw
+         JOIN core."roleTarget" rt
+           ON rt."userWorkspaceId" = uw.id AND rt."workspaceId" = uw."workspaceId"
+         JOIN core."role" r ON r.id = rt."roleId"
+         WHERE uw."whatsappPhoneE164" = $1 AND uw."workspaceId" = $2
+           AND uw."deletedAt" IS NULL AND r."universalIdentifier" = $3
+         LIMIT 1`,
+        [`+${digits}`, workspaceId, STANDARD_ROLE.admin.universalIdentifier],
       );
 
-      return false;
-    } finally {
-      if (timeoutHandle) {
-        clearTimeout(timeoutHandle);
-      }
-    }
+    return rows.length > 0;
   }
 }

@@ -7,17 +7,16 @@ import {
 } from 'twenty-shared/arx';
 
 // What the candidate chat is told about the candidate and the role, beyond the
-// transcript. The recruiter's saved instructions used to reach only the main
-// agent's thread brief, so a "salary max 18L, no relocation" line on the
-// project was invisible to the agent negotiating with the candidate.
+// transcript. Only guidance the recruiter approved for candidates goes in: the
+// project's internal criteria (salary caps, what is weighed) stay out, because
+// a prompt that must not be repeated can still be repeated.
 export type LaneBriefInput = {
   project?: {
     name?: string | null;
     jobLocation?: string | null;
     companyDetails?: string | null;
-    specificCriteria?: string | null;
-    talentConsiderations?: string | null;
   } | null;
+  candidateGuidance?: string | null;
   candidate?: {
     name?: string | null;
     candConversationStatus?: string | null;
@@ -84,11 +83,8 @@ export const buildLaneBrief = (input: LaneBriefInput): string => {
   // soften a hard limit
   sections.push(
     section('Recruiter instructions (these override anything you infer)', [
-      project?.specificCriteria?.trim()
-        ? `- ${project.specificCriteria.trim().split('\n').join('\n- ')}`
-        : '',
-      project?.talentConsiderations?.trim()
-        ? `- What the recruiter weighs: ${project.talentConsiderations.trim()}`
+      input.candidateGuidance?.trim()
+        ? `- ${input.candidateGuidance.trim().split('\n').join('\n- ')}`
         : '',
     ]),
   );

@@ -272,6 +272,20 @@ export class WhatsappAgentService {
       return;
     }
 
+    // Second check behind the webhook router: this agent can read every record,
+    // so a client login must never get a turn here, even if routing failed
+    if (await this.whatsappLaneIdentityService?.isClientLogin(userWorkspace)) {
+      this.logger.error(
+        `Client login ${userWorkspace.id} reached the recruiter agent; refusing the turn`,
+      );
+      await this.whatsappCloudSenderService.sendText(
+        fromPhone,
+        'Sorry — something went wrong on my side. Try again in a moment.',
+      );
+
+      return;
+    }
+
     if (
       userWorkspace.whatsappStatus === 'PAUSED' ||
       userWorkspace.whatsappStatus === 'BLOCKED'

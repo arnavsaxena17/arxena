@@ -2,7 +2,7 @@
 // client-lane allowlist in chat-execution can be checked without building the
 // tool set.
 export const CLIENT_AGENT_TOOL_NAMES = [
-  'get_project_progress',
+  'get_job_status',
   'list_shortlisted_candidates',
   'get_candidate_summary',
   'share_requirement',

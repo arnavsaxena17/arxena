@@ -55,6 +55,15 @@ describe('NaukriProfileDataTransformerService', () => {
     expect(first.uniqueStringKey).not.toBe(second.uniqueStringKey);
   });
 
+  it('should keep the Resdex id when the link comes in profile_url', () => {
+    const draft = transformer.transformToUserProfile(
+      { name: 'Ramesh Kumar', profile_url: PROFILE_URL },
+      context,
+    );
+
+    expect(draft.profileUrl).toBe(PROFILE_URL);
+  });
+
   it('should keep a real name and its name-based key', () => {
     const draft = transformer.transformToUserProfile(
       {
@@ -127,7 +136,9 @@ describe('NaukriProfileDataTransformerService', () => {
     expect(draft.resumeHeadline).toBe(
       'Unit Head with 29 years in Plant Operations',
     );
-    expect(draft.functionalArea).toBe('Production, Manufacturing & Engineering');
+    expect(draft.functionalArea).toBe(
+      'Production, Manufacturing & Engineering',
+    );
     expect(draft.role).toBe('Plant / Factory Head');
     expect(draft.skills).toBe('SAP,5S');
     expect(draft.languages).toEqual(['English', 'Hindi']);

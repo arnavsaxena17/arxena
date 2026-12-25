@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 
 import { DataSource } from 'typeorm';
 
+import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
 import { AgentMessageLogService } from 'src/engine/core-modules/whatsapp-agent/agent-message-log.service';
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
@@ -61,7 +62,13 @@ export class ClientAgentRouterService {
     replyToMessageId: string | null;
     projectId?: string | null;
   }): Promise<ClientRoute> {
-    if (isNonEmpty(projectId)) {
+    // A supplied project only counts when it is linked to this contact
+    if (
+      isNonEmpty(projectId) &&
+      (await this.findClientProjects({ workspaceId, clientContactId })).some(
+        (project) => project.id === projectId,
+      )
+    ) {
       return this.routeToProject({
         workspaceId,
         userWorkspaceId,
@@ -403,17 +410,13 @@ export class ClientAgentRouterService {
     workspaceId: string;
     clientContactId: string;
   }): Promise<ClientProjectSummary[]> {
+    const schema = getWorkspaceSchemaName(workspaceId);
+    // Closed jobs are included: a client may still ask about them
     const rows: ProjectRow[] = await this.dataSource.query(
       `SELECT p.id, p.name, p."searchName"
        FROM "${getWorkspaceSchemaName(workspaceId)}"."_project" p
-       WHERE p."deletedAt" IS NULL AND p."isActive" IS TRUE
-         AND (
-           p."primaryClientContactId" = $1
-           OR EXISTS (
-             SELECT 1 FROM "${getWorkspaceSchemaName(workspaceId)}"."_clientContact" cc
-             WHERE cc."id" = $1 AND cc."projectId" = p.id AND cc."deletedAt" IS NULL
-           )
-         )
+       WHERE p."deletedAt" IS NULL AND ${clientProjectScopeSql(schema, '$1')}
+       ORDER BY p."isActive" DESC NULLS LAST, p."updatedAt" DESC
        LIMIT 500`,
       [clientContactId],
     );

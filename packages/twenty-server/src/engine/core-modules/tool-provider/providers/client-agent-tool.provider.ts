@@ -23,8 +23,10 @@ export class ClientAgentToolProvider implements ToolProvider {
     private readonly clientAgentToolService: ClientAgentToolService | null,
   ) {}
 
-  async isAvailable(_context: ToolProviderContext): Promise<boolean> {
-    return this.clientAgentToolService !== null;
+  // Tools are looked up by name and both agents have a get_job_status, so each
+  // set only exists in its own lane
+  async isAvailable(context: ToolProviderContext): Promise<boolean> {
+    return this.clientAgentToolService !== null && context.lane === 'client';
   }
 
   async generateDescriptors(
