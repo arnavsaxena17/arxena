@@ -1,0 +1,217 @@
+const candidateDetails = jest.fn();
+const createChatControl = jest.fn();
+const processCandidate = jest.fn();
+const processEngagementOperations = jest.fn();
+const lane = {
+  markLaneTurnHeld: jest.fn(),
+  markLaneTurnSent: jest.fn(),
+  markLaneTurnFailed: jest.fn(),
+};
+
+jest.mock(
+  'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates',
+  () => ({
+    FilterCandidates: jest.fn(() => ({
+      getCandidateDetailsById: candidateDetails,
+      fetchCandidateByCandidateId: candidateDetails,
+    })),
+  }),
+);
+jest.mock(
+  'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement',
+  () => ({
+    CandidateEngagementArx: {
+      create: () => ({ createChatControl, processCandidate }),
+    },
+  }),
+);
+jest.mock(
+  'src/engine/core-modules/arx-chat/services/candidate-engagement/engaged-candidate-queue.service',
+  () => ({
+    EngagedCandidateQueueService: jest.fn(() => ({
+      checkMessageDuplicateForCandidate: async () => false,
+      processEngagementOperations,
+    })),
+  }),
+);
+jest.mock(
+  'src/engine/core-modules/arx-chat/services/workspace-member-arx.service',
+  () => ({
+    WorkspaceMemberArxService: jest.fn(() => ({
+      getByProject: async () => ({}),
+    })),
+  }),
+);
+jest.mock(
+  'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service',
+  () => ({ WorkspaceMemberUnipileService: class {} }),
+);
+jest.mock('src/engine/core-modules/arx-chat/utils/calendar-email', () => ({
+  CalendarEmailService: class {},
+}));
+jest.mock(
+  'src/engine/core-modules/workspace-modifications/workspace-modifications.service',
+  () => ({ WorkspaceQueryService: class {} }),
+);
+jest.mock('src/engine/core-modules/graphql/static-graphql.service', () => ({
+  StaticGraphQLService: class {},
+}));
+jest.mock(
+  'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util',
+  () => ({ getCandidateLane: () => lane }),
+);
+
+import { EngagedCandidateProcessor } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/engaged-candidate-processor.job';
+
+// 02:00 and 11:00 in India, where candidates are assumed to be by default
+const NIGHT = new Date('2026-12-11T20:30:00.000Z');
+const DAY = new Date('2026-12-11T05:30:00.000Z');
+const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
+const HALF_HOUR_MS = 30 * 60 * 1000;
+
+const buildCandidate = (candidateFlags: Record<string, unknown>) => ({
+  id: 'candidate-1',
+  candidateFlags,
+  people: { phones: { primaryPhoneNumber: '919999999999' } },
+  project: { id: 'project-1' },
+});
+
+const stageStart = {
+  candidateId: 'candidate-1',
+  workspaceId: 'TBD',
+  timestamp: 0,
+  interimChat: 'startChat',
+  apiToken: 'recruiter-token',
+  chatControlType: 'startChat',
+  isIncomingMessage: true,
+  laneTurnId: 'turn-1',
+};
+
+describe('EngagedCandidateProcessor at night', () => {
+  const add = jest.fn();
+  let processor: EngagedCandidateProcessor;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now: NIGHT });
+    delete process.env.CHAT_SIMULATION;
+    delete process.env.DEFAULT_CANDIDATE_TIME_ZONE;
+    candidateDetails.mockResolvedValue(buildCandidate({ startChat: true }));
+    processCandidate.mockResolvedValue({ sent: true });
+    processor = new EngagedCandidateProcessor(
+      {
+        getWorkspaceIdFromToken: async () => 'workspace-1',
+        getDataSourceSchema: () => 'schema',
+        getApiKeys: async () => [{ id: 'key-1' }],
+        apiKeyService: {
+          generateApiKeyToken: async () => ({ token: 'workspace-token' }),
+        },
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { add } as never,
+    );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    delete process.env.CHAT_SIMULATION;
+  });
+
+  it('should hold a message we start until 07:00 without writing to the chat', async () => {
+    await processor.handle(stageStart);
+
+    expect(processCandidate).not.toHaveBeenCalled();
+    expect(processEngagementOperations).not.toHaveBeenCalled();
+
+    const [jobName, data, options] = add.mock.calls[0];
+
+    expect(jobName).toBe('EngagedCandidateProcessor');
+    expect(data).toMatchObject({
+      interimChat: 'startChat',
+      workspaceId: 'workspace-1',
+      wasHeldOvernight: true,
+    });
+    // With an id the queue would drop a second message asked for overnight
+    expect(options.id).toBeUndefined();
+    expect(options.delay).toBeGreaterThanOrEqual(FIVE_HOURS_MS);
+    expect(options.delay).toBeLessThan(FIVE_HOURS_MS + HALF_HOUR_MS);
+    expect(lane.markLaneTurnHeld).toHaveBeenCalledWith(
+      expect.objectContaining({ turnId: 'turn-1' }),
+    );
+    expect(lane.markLaneTurnFailed).not.toHaveBeenCalled();
+  });
+
+  it('should send the held message in the morning with a fresh token', async () => {
+    jest.setSystemTime(DAY);
+
+    await processor.handle({
+      ...stageStart,
+      workspaceId: 'workspace-1',
+      wasHeldOvernight: true,
+    });
+
+    expect(add).not.toHaveBeenCalled();
+    expect(processCandidate).toHaveBeenCalledTimes(1);
+    expect(processCandidate.mock.calls[0][3]).toBe('workspace-token');
+    expect(lane.markLaneTurnSent).toHaveBeenCalled();
+  });
+
+  it('should not send a held message when the stage was cancelled overnight', async () => {
+    jest.setSystemTime(DAY);
+    candidateDetails.mockResolvedValue(buildCandidate({ startChat: false }));
+
+    await processor.handle({
+      ...stageStart,
+      workspaceId: 'workspace-1',
+      wasHeldOvernight: true,
+    });
+
+    expect(createChatControl).not.toHaveBeenCalled();
+    expect(processCandidate).not.toHaveBeenCalled();
+    expect(lane.markLaneTurnFailed).toHaveBeenCalled();
+  });
+
+  it('should drop, not hold, a message for a stopped chat', async () => {
+    candidateDetails.mockResolvedValue(
+      buildCandidate({ startChat: true, stopChat: true }),
+    );
+
+    await processor.handle(stageStart);
+
+    expect(add).not.toHaveBeenCalled();
+    expect(processCandidate).not.toHaveBeenCalled();
+  });
+
+  it('should reply at night to a candidate who has just written', async () => {
+    await processor.handle({
+      candidateId: 'candidate-1',
+      workspaceId: 'workspace-1',
+      timestamp: 0,
+      isIncomingMessage: true,
+    });
+
+    expect(add).not.toHaveBeenCalled();
+    expect(processCandidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('should send the one-hour interview reminder at night', async () => {
+    await processor.handle({
+      ...stageStart,
+      interimChat: 'secondInterviewReminder',
+    });
+
+    expect(add).not.toHaveBeenCalled();
+    expect(processCandidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not hold anything in chat simulation', async () => {
+    process.env.CHAT_SIMULATION = 'true';
+
+    await processor.handle(stageStart);
+
+    expect(add).not.toHaveBeenCalled();
+    expect(processCandidate).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,7 +1,14 @@
 import { Injectable } from '@nestjs/common';
+import { isNonEmptyString } from '@sniptt/guards';
+import {
+  isDefined,
+  parsePhoneInput,
+  phonesFieldToE164,
+  toPhonesField,
+  toWhatsappDigits,
+} from 'twenty-shared/utils';
 import { NameProcessor } from '../../workspace-modifications/object-apis/data/nameProcessor';
 import { isStorablePhone } from 'src/engine/core-modules/candidate-data-sources/utils/is-storable-phone.util';
-import { CleanPhoneNumbers } from 'src/engine/core-modules/candidate-data-sources/utils/clean-phone-numbers';
 
 export interface NameProcessorResult {
   first_name: string;
@@ -14,11 +21,9 @@ export interface NameProcessorResult {
 @Injectable()
 export class DataProcessingUtils {
   private nameProcessor: NameProcessor;
-  private phoneNumberCleaner: CleanPhoneNumbers;
 
   constructor() {
     this.nameProcessor = new NameProcessor();
-    this.phoneNumberCleaner = new CleanPhoneNumbers();
   }
   /**
    * Process a full name into individual components using NameProcessor
@@ -81,7 +86,7 @@ export class DataProcessingUtils {
         candidateData.phone_numbers;
       const phone = this.cleanPhoneNumbers(phoneRaw)[0];
       if (phone) {
-        return `spreadsheet_import|phone:${phone}`;
+        return `spreadsheet_import|phone:${toWhatsappDigits(phone)}`;
       }
     }
 
@@ -136,63 +141,19 @@ export class DataProcessingUtils {
     return uniqueStringKey;
   }
 
-  /**
-   * Clean and standardize phone numbers using advanced phone number parsing
-   */
-  cleanPhoneNumbers(phoneNumbers: any): string[] {
-    if (!phoneNumbers) return [];
+  // Every phone in an upload value as E.164 (+919820976134), without repeats
+  cleanPhoneNumbers(phoneData: unknown): string[] {
+    const values = Array.isArray(phoneData) ? phoneData : [phoneData];
 
-    const phones = Array.isArray(phoneNumbers) ? phoneNumbers : [phoneNumbers];
-
-    return phones
-      .map((phone) => {
-        // Extract phone number from object structures
-        if (typeof phone === 'object' && phone !== null) {
-          const po = phone as Record<string, unknown>;
-          if (
-            typeof po.primaryPhoneNumber === 'string' &&
-            po.primaryPhoneNumber.trim()
-          ) {
-            return po.primaryPhoneNumber;
-          }
-          if (phone.number) return phone.number;
-          if (phone.value) return phone.value;
-          if (phone.formattedNumber) return phone.formattedNumber;
-          if (phone.phoneNumber) return phone.phoneNumber;
-          return null;
-        }
-        return phone;
-      })
-      .filter((phone) => phone && typeof phone === 'string')
-      .map((phone) => {
-        try {
-          // Pre-validate 91 prefix for India ISD code before cleaning
-          const phoneStr = phone.toString();
-          if (
-            phoneStr.startsWith('91') &&
-            !phoneStr.startsWith('+91') &&
-            phoneStr.length !== 12
-          ) {
-            // If starts with 91 but not 12 digits, remove 91 prefix
-            phone = phoneStr.substring(2);
-          }
-
-          // Use the advanced phone number cleaning utility
-          return this.phoneNumberCleaner.cleanPhoneNumber(phone.toString());
-        } catch (error) {
-          console.warn(`Failed to clean phone number: ${phone}`, error);
-          // Fallback to basic cleaning
-          return phone.replace(/[^\d+]/g, '');
-        }
-      })
-      .filter((phone) => phone && phone.length >= 10)
-      .filter((phone, index, array) => array.indexOf(phone) === index); // Remove duplicates
+    return [...new Set(values.flatMap((value) => this.readPhones(value)))];
   }
 
-  /**
-   * Parse comma-separated phone numbers and create structured phone object
-   */
-  parsePhoneNumbers(phoneData: any): {
+  cleanPhoneNumber(phoneNumber: string): string {
+    return this.cleanPhoneNumbers(phoneNumber)[0] ?? '';
+  }
+
+  // The phones field to save: the first number is the primary one
+  parsePhoneNumbers(phoneData: unknown): {
     primaryPhoneNumber: string;
     primaryPhoneCountryCode: string;
     primaryPhoneCallingCode: string;
@@ -202,145 +163,77 @@ export class DataProcessingUtils {
       countryCode: string;
     }>;
   } {
-    let primaryPhoneNumber = '';
-    let primaryPhoneCountryCode = '';
-    let primaryPhoneCallingCode = '';
-    const additionalPhones: Array<{
-      number: string;
-      callingCode: string;
-      countryCode: string;
-    }> = [];
-
-    if (!phoneData) {
-      return {
-        primaryPhoneNumber,
-        primaryPhoneCountryCode,
-        primaryPhoneCallingCode,
-        additionalPhones,
-      };
-    }
-
-    // Handle different input formats
-    let phoneNumbers: string[] = [];
-
-    if (typeof phoneData === 'string') {
-      // Split by comma and clean each phone number
-      phoneNumbers = phoneData
-        .split(',')
-        .map((phone) => phone.trim())
-        .filter((phone) => phone);
-    } else if (Array.isArray(phoneData)) {
-      // Handle array of phone numbers
-      phoneNumbers = phoneData
-        .map((phone) => {
-          if (typeof phone === 'string') {
-            return phone;
-          } else if (typeof phone === 'object' && phone) {
-            return (
-              phone.primaryPhoneNumber ||
-              phone.number ||
-              phone.value ||
-              phone.formattedNumber ||
-              phone.phoneNumber ||
-              ''
-            );
-          }
-          return '';
-        })
-        .filter((phone) => phone && phone.trim());
-    } else if (typeof phoneData === 'object') {
-      // Handle object with phone number properties
-      if (phoneData.primaryPhoneNumber) {
-        phoneNumbers = [phoneData.primaryPhoneNumber];
-      } else if (phoneData.number) {
-        phoneNumbers = [phoneData.number];
-      } else if (phoneData.value) {
-        phoneNumbers = [phoneData.value];
-      } else if (phoneData.phoneNumber) {
-        phoneNumbers = [phoneData.phoneNumber];
-      }
-    }
-
-    if (phoneNumbers.length === 0) {
-      return {
-        primaryPhoneNumber,
-        primaryPhoneCountryCode,
-        primaryPhoneCallingCode,
-        additionalPhones,
-      };
-    }
-
-    // Clean all phone numbers
-    const cleanedPhones = phoneNumbers
-      .map((phone) => this.cleanPhoneNumber(phone))
-      .filter((phone) => phone);
-
     // One number the CRM would refuse must not cost the whole Person, so only
     // numbers that pass its own check are kept
-    const [primaryPhone, ...otherPhones] = cleanedPhones
-      .map((phone) => this.describePhone(phone))
+    const [primaryPhone, ...additionalPhones] = this.cleanPhoneNumbers(
+      phoneData,
+    )
+      .map((e164) => {
+        const phones = toPhonesField(e164);
+
+        return {
+          number: phones.primaryPhoneNumber,
+          callingCode: phones.primaryPhoneCallingCode,
+          countryCode: phones.primaryPhoneCountryCode,
+        };
+      })
       .filter(isStorablePhone);
 
-    if (primaryPhone) {
-      primaryPhoneNumber = primaryPhone.number;
-      primaryPhoneCountryCode = primaryPhone.countryCode;
-      primaryPhoneCallingCode = primaryPhone.callingCode;
-      additionalPhones.push(...otherPhones);
-    }
-
     return {
-      primaryPhoneNumber,
-      primaryPhoneCountryCode,
-      primaryPhoneCallingCode,
+      primaryPhoneNumber: primaryPhone?.number ?? '',
+      primaryPhoneCountryCode: primaryPhone?.countryCode ?? '',
+      primaryPhoneCallingCode: primaryPhone?.callingCode ?? '',
       additionalPhones,
     };
   }
 
-  private describePhone(cleanedPhone: string): {
-    number: string;
-    callingCode: string;
-    countryCode: string;
-  } {
-    // Cleaned numbers always start with their country code but carry no "+";
-    // without it a US number would be read as an Indian one
-    const parsedNumber = this.phoneNumberCleaner.parsePhoneNumber(
-      `+${cleanedPhone.replace(/^\+/, '')}`,
-    );
-    const callingCode = this.phoneNumberCleaner.getCountryCode(parsedNumber);
-    // The CRM's phone country code is the ISO region (IN), not the calling
-    // code (91): '91' is refused as an invalid country code
-    const regionCode = this.phoneNumberCleaner.getRegionCode(parsedNumber);
-
-    return {
-      number: cleanedPhone,
-      callingCode: callingCode ? `+${callingCode}` : '',
-      countryCode: regionCode || (callingCode === 91 ? 'IN' : ''),
-    };
-  }
-
-  /**
-   * Clean a single phone number string
-   */
-  cleanPhoneNumber(phoneNumber: string): string {
-    if (!phoneNumber || typeof phoneNumber !== 'string') return '';
-
-    try {
-      // Pre-validate 91 prefix for India ISD code
-      if (
-        phoneNumber.startsWith('91') &&
-        !phoneNumber.startsWith('+91') &&
-        phoneNumber.length !== 12
-      ) {
-        // If starts with 91 but not 12 digits, remove 91 prefix
-        phoneNumber = phoneNumber.substring(2);
-      }
-
-      return this.phoneNumberCleaner.cleanPhoneNumber(phoneNumber);
-    } catch (error) {
-      console.warn(`Failed to clean phone number: ${phoneNumber}`, error);
-      // Fallback to basic cleaning
-      return phoneNumber.replace(/[^\d+]/g, '');
+  private readPhones(value: unknown): string[] {
+    if (typeof value === 'string' || typeof value === 'number') {
+      return String(value)
+        .split(',')
+        .map((part) => parsePhoneInput(part))
+        .filter(isDefined);
     }
+
+    if (typeof value !== 'object' || value === null) {
+      return [];
+    }
+
+    const phone = value as Record<string, unknown>;
+    const number =
+      phone.primaryPhoneNumber ||
+      phone.number ||
+      phone.value ||
+      phone.formattedNumber ||
+      phone.phoneNumber;
+    const callingCode = phone.primaryPhoneCallingCode || phone.callingCode;
+    const countryCode = phone.primaryPhoneCountryCode || phone.countryCode;
+    const additionalPhones = Array.isArray(phone.additionalPhones)
+      ? phone.additionalPhones.flatMap((additional) =>
+          this.readPhones(additional),
+        )
+      : [];
+
+    // A stored phone keeps its country beside the number. Reading the number
+    // alone would turn a foreign one into an Indian one
+    if (isNonEmptyString(callingCode) || isNonEmptyString(countryCode)) {
+      const e164 = phonesFieldToE164({
+        primaryPhoneNumber: String(number ?? ''),
+        primaryPhoneCallingCode: isNonEmptyString(callingCode)
+          ? callingCode
+          : null,
+        primaryPhoneCountryCode: isNonEmptyString(countryCode)
+          ? countryCode
+          : null,
+      });
+
+      return e164 ? [e164, ...additionalPhones] : additionalPhones;
+    }
+
+    return [
+      ...(typeof number === 'object' ? [] : this.readPhones(number)),
+      ...additionalPhones,
+    ];
   }
 
   /**

@@ -13,6 +13,14 @@ const closedRow = {
   isProjectActive: true,
 };
 
+const personRow = {
+  id: 'person-1',
+  number: '9900000202',
+  callingCode: '+91',
+  countryCode: 'IN',
+  additionalPhones: null,
+};
+
 const buildService = (rows: unknown[]) => {
   const keys = new Set<string>();
   const save = jest.fn();
@@ -21,11 +29,7 @@ const buildService = (rows: unknown[]) => {
   ]);
   const getJobStatus = jest.fn().mockResolvedValue({
     role: 'Plant Head',
-    stage: 'awaiting_update',
-    summary: 'The recruiter will update you.',
-    interview: null,
-    joiningDate: null,
-    nextSteps: ['Nothing is needed from you now.'],
+    isUpdateComingFromRecruiter: true,
   });
 
   registerCandidateLane({ getJobStatus } as never);
@@ -40,7 +44,8 @@ const buildService = (rows: unknown[]) => {
         executeQueryAcrossWorkspaces: async (
           callback: (id: string, schema: string) => Promise<unknown>,
         ) => [await callback('workspace-1', 'schema')],
-        executeWorkspaceRawQuery: async () => rows,
+        executeWorkspaceRawQuery: async (query: string) =>
+          query.includes('.person person') ? [personRow] : rows,
       } as never,
       {
         executeInWorkspaceContext: async (callback: () => Promise<unknown>) =>
@@ -103,7 +108,7 @@ describe('ClosedCandidateInboundService', () => {
 
     expect(sendText).toHaveBeenCalledWith(
       '919900000202',
-      expect.stringContaining('The recruiter will update you'),
+      expect.stringContaining('The recruiter has it and will get back to you'),
     );
     expect(sendText.mock.calls[0][1]).not.toMatch(/reject|closed/i);
     expect(getJobStatus).toHaveBeenCalledWith(

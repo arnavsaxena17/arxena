@@ -14,6 +14,7 @@ import {
   ApplicationException,
   ApplicationExceptionCode,
 } from 'src/engine/core-modules/application/application.exception';
+import { CLIENT_CONTACT_SWITCH_DEFAULTS } from 'src/engine/core-modules/client-agent/constants/client-contact-switch-defaults.constant';
 import { formatValidationErrors } from 'src/engine/core-modules/tool-provider/utils/format-validation-errors.util';
 import { ALL_FLAT_ENTITY_MAPS_PROPERTIES } from 'src/engine/metadata-modules/flat-entity/constant/all-flat-entity-maps-properties.constant';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
@@ -96,6 +97,7 @@ export class ArxenaStandardApplicationService {
     const manifest = buildArxenaStandardManifest(isOrgChartEnabled);
 
     await this.stashRetiredCandidateStatuses(workspaceId);
+    await this.foldClientContactSwitches(workspaceId);
 
     try {
       await this.applicationManifestMigrationService.syncMetadataFromManifest({
@@ -175,6 +177,34 @@ export class ArxenaStandardApplicationService {
        WHERE ${stashedValues
          .map(({ column }) => `"${column}" IS NOT NULL`)
          .join(' OR ')}`,
+    );
+  }
+
+  // The client contact permission switches used to be boolean columns, which the
+  // sync drops. Copied here because any upgrade command can be the first to
+  // sync. A key already in otherFields is newer, so it wins.
+  private async foldClientContactSwitches(workspaceId: string): Promise<void> {
+    const schemaName = getWorkspaceSchemaName(workspaceId);
+    const columns: Array<{ column_name: string }> =
+      await this.coreDataSource.query(
+        `SELECT column_name
+         FROM information_schema.columns
+         WHERE table_schema = $1 AND table_name = '_clientContact'
+           AND column_name = ANY($2::text[])`,
+        [schemaName, Object.keys(CLIENT_CONTACT_SWITCH_DEFAULTS)],
+      );
+
+    if (columns.length === 0) {
+      return;
+    }
+
+    await this.coreDataSource.query(
+      `UPDATE "${schemaName}"."_clientContact"
+       SET "otherFields" =
+         jsonb_strip_nulls(jsonb_build_object(${columns
+           .map(({ column_name: name }) => `'${name}', "${name}"`)
+           .join(', ')}))
+         || COALESCE(NULLIF("otherFields", 'null'::jsonb), '{}'::jsonb)`,
     );
   }
 

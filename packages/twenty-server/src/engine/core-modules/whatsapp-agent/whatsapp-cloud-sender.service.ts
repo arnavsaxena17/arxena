@@ -10,7 +10,7 @@ import {
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import { stripRecordReferences } from 'src/engine/core-modules/whatsapp-agent/utils/whatsapp-agent-reply.util';
-import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { isWhatsappSendSimulated } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 
 const MAX_WHATSAPP_TEXT_LENGTH = 4000;
 const MEDIA_UPLOAD_TIMEOUT_MS = 60_000;
@@ -100,7 +100,9 @@ export class WhatsappCloudSenderService {
       return [];
     }
 
-    if (isChatSimulationEnabled()) {
+    if (isWhatsappSendSimulated(to)) {
+      this.logger.log(`[SIMULATED, not sent] WhatsApp to ${to}: ${body}`);
+
       return chunkWhatsappText(
         stripRecordReferences(body),
         MAX_WHATSAPP_TEXT_LENGTH,
@@ -222,7 +224,11 @@ export class WhatsappCloudSenderService {
       return null;
     }
 
-    if (isChatSimulationEnabled()) {
+    if (isWhatsappSendSimulated(to)) {
+      this.logger.log(
+        `[SIMULATED, not sent] WhatsApp template ${templateName} to ${to}: ${parameters.join(' | ')}`,
+      );
+
       return { messageId: `sim_${randomUUID()}` };
     }
 
@@ -303,7 +309,11 @@ export class WhatsappCloudSenderService {
       return null;
     }
 
-    if (isChatSimulationEnabled()) {
+    if (isWhatsappSendSimulated(to)) {
+      this.logger.log(
+        `[SIMULATED, not sent] WhatsApp ${kind} to ${to}: ${filename}${caption ? ` - ${caption}` : ''}`,
+      );
+
       return { messageId: `sim_${randomUUID()}` };
     }
 

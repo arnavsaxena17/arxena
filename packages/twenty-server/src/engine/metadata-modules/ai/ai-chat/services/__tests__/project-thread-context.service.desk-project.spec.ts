@@ -33,6 +33,8 @@ describe('ProjectThreadContextService desk project', () => {
     const service = new ProjectThreadContextService(
       dataSource as never,
       {} as never,
+      {} as never,
+      {} as never,
     );
 
     return { service, dataSource, transactionManager };
@@ -92,6 +94,8 @@ describe('ProjectThreadContextService desk project', () => {
     };
     const service = new ProjectThreadContextService(
       dataSource as never,
+      {} as never,
+      {} as never,
       {} as never,
     );
 

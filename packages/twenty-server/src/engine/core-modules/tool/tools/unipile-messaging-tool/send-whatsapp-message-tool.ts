@@ -58,6 +58,17 @@ export class SendWhatsappMessageTool implements Tool {
       };
     }
 
+    const attendeeId = buildWhatsappAttendeeIdFromPhone(phone);
+
+    if (!attendeeId) {
+      return {
+        success: false,
+        message: 'Failed to send WhatsApp message',
+        error:
+          'Phone number needs its country code, for example +91 98765 43210',
+      };
+    }
+
     try {
       const isMockUnipileEnabled =
         await this.featureFlagService.isFeatureEnabled(
@@ -84,7 +95,6 @@ export class SendWhatsappMessageTool implements Tool {
       }
 
       const messagingService = createWhatsappUnipileMessagingServiceForTools();
-      const attendeeId = buildWhatsappAttendeeIdFromPhone(phone);
       const result = await messagingService.sendMessage(
         unipileAccountId,
         [attendeeId],

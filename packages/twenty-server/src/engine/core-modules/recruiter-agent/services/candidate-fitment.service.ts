@@ -6,7 +6,6 @@ import {
   type FitmentCriterion,
   type FitmentStage,
   type FitmentVerdict,
-  getCandidateConversationStatusDefinition,
   normalizeFitmentScore,
   parseCandidateFlags,
   scoreScreeningAnswers,
@@ -118,56 +117,6 @@ export class CandidateFitmentService {
     });
 
     return { scored: true, previous, next, stage };
-  }
-
-  // A terminal conversation status is a fact, not a judgement: the candidate
-  // said no, or the salary is out of range. It fails fitment whatever the
-  // score, with no model call.
-  async failForTerminalStatus({
-    workspaceId,
-    projectId,
-    candidateId,
-    status,
-    rejectionReason,
-  }: {
-    workspaceId: string;
-    projectId: string;
-    candidateId: string;
-    status: string;
-    rejectionReason?: string | null;
-  }): Promise<FitmentRescoreResult> {
-    const candidate = await this.findCandidate(workspaceId, candidateId);
-
-    if (!candidate) {
-      return { scored: false, reason: 'candidate_not_found' };
-    }
-
-    const definition = getCandidateConversationStatusDefinition(status);
-
-    if (!definition?.isTerminal) {
-      return { scored: false, reason: 'not_terminal' };
-    }
-
-    const previous = this.readPreviousResult(candidate.otherFields);
-    const next: ScoredFitment = {
-      score: 0,
-      outcome: 'fail',
-      threshold: previous?.threshold ?? 0.5,
-      failedMustHaves: [],
-      unknownKeys: [],
-      reason: `Closed: ${rejectionReason || definition.label}`,
-    };
-
-    await this.writeResult({
-      workspaceId,
-      projectId,
-      candidateId,
-      result: next,
-      stage: 'conversation',
-      previous,
-    });
-
-    return { scored: true, previous, next, stage: 'conversation' };
   }
 
   // The screening plan already scored every answer, so the conversation stage

@@ -223,13 +223,13 @@ describe('CandidateLaneService wake dedupe', () => {
     await service.scheduleWakeUp({
       workspaceId: WORKSPACE_ID,
       candidateId: 'c1',
-      kind: 'nudge_no_reply',
+      kind: 'chat_follow_up',
       at,
     });
     await service.scheduleWakeUp({
       workspaceId: WORKSPACE_ID,
       candidateId: 'c1',
-      kind: 'nudge_no_reply',
+      kind: 'chat_follow_up',
       at,
     });
 
@@ -245,7 +245,7 @@ describe('CandidateLaneService wake dedupe', () => {
       service.scheduleWakeUp({
         workspaceId: WORKSPACE_ID,
         candidateId: 'c1',
-        kind: 'nudge_no_reply',
+        kind: 'chat_follow_up',
         at,
       }),
     ).rejects.toThrow('redis down');
@@ -258,7 +258,7 @@ describe('CandidateLaneService wake dedupe', () => {
       candidateFlags: {
         wakeUps: [
           {
-            kind: 'nudge_no_reply',
+            kind: 'chat_follow_up',
             at: at.toISOString(),
             scheduledAt: new Date().toISOString(),
             stage: 'startChat',
@@ -273,12 +273,12 @@ describe('CandidateLaneService wake dedupe', () => {
     await service.handleWake({
       workspaceId: WORKSPACE_ID,
       candidateId: 'c1',
-      kind: 'nudge_no_reply',
+      kind: 'chat_follow_up',
       at: at.toISOString(),
     });
 
     expect(cache.setIfAbsent).toHaveBeenCalledWith(
-      `candidate-wake-ran:c1:nudge_no_reply:${at.getTime()}`,
+      `candidate-wake-ran:c1:chat_follow_up:${at.getTime()}`,
       true,
       expect.any(Number),
     );
@@ -300,5 +300,41 @@ describe('CandidateLaneService setMessagingChannel', () => {
 
     expect(result).toEqual({ updated: ['c1'], skipped: [] });
     expect(candidate.messagingChannel).toBe('WHATSAPP_OFFICIAL');
+  });
+});
+
+describe('CandidateLaneService setConversationStatus', () => {
+  it('should record that the candidate chat set the status', async () => {
+    const { service, candidate, repository } = build();
+
+    repository.find.mockResolvedValue([candidate]);
+
+    await service.setConversationStatus({
+      workspaceId: WORKSPACE_ID,
+      candidateIds: ['c1'],
+      status: 'SCREENING_COMPLETE',
+      source: 'candidate_chat',
+    });
+
+    expect(candidate.candConversationStatus).toBe('SCREENING_COMPLETE');
+    expect(candidate.candidateFlags).toMatchObject({
+      statusSource: 'candidate_chat',
+    });
+  });
+
+  it('should stop the chat for good when the candidate opts out', async () => {
+    const { service, candidate, repository } = build();
+
+    repository.find.mockResolvedValue([candidate]);
+
+    await service.setConversationStatus({
+      workspaceId: WORKSPACE_ID,
+      candidateIds: ['c1'],
+      status: 'CANDIDATE_OPTED_OUT',
+      rejectionReason: 'asked us to stop',
+      source: 'candidate_chat',
+    });
+
+    expect(candidate.candidateFlags).toMatchObject({ stopChat: true });
   });
 });

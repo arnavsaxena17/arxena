@@ -59,3 +59,32 @@ export const isWithinCandidateSendWindow = ({
 
   return hour >= startHour && hour < endHour;
 };
+
+// How long a message we start has to wait for the window to open; 0 when open
+export const getCandidateSendDelayMs = ({
+  timeZone,
+  now = new Date(),
+}: {
+  timeZone: string;
+  now?: Date;
+}): number => {
+  if (isWithinCandidateSendWindow({ timeZone, now })) {
+    return 0;
+  }
+
+  const [hour, minute, second] = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  })
+    .format(now)
+    .split(':')
+    .map(Number);
+  const secondsIntoDay = hour * 3600 + minute * 60 + second;
+  const secondsUntilOpen =
+    (CANDIDATE_SEND_WINDOW_START_HOUR * 3600 - secondsIntoDay + 86400) % 86400;
+
+  return secondsUntilOpen * 1000;
+};

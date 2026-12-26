@@ -63,7 +63,8 @@ export class SpreadsheetImportTwentyTransformerService extends BaseDataSourceTra
       phonesShape &&
       typeof phonesShape === 'object' &&
       typeof phonesShape.primaryPhoneNumber === 'string'
-        ? phonesShape.primaryPhoneNumber
+        ? // Whole, so the number keeps its country
+          phonesShape
         : undefined;
 
     const phoneNumberKey =

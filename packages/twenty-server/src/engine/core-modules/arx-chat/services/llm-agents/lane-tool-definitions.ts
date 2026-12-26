@@ -1,4 +1,8 @@
 import { type ChatCompletionTool } from 'openai/resources';
+import {
+  buildCandidateConversationStatusGlossary,
+  CANDIDATE_CONVERSATION_STATUS_VALUES,
+} from 'twenty-shared/arx';
 
 // The candidate lane's tools, defined once and selected per stage. Before this
 // the same tool was declared in two or three arrays, so a change to one copy
@@ -9,7 +13,36 @@ export const LANE_TOOL_DEFINITIONS = {
     function: {
       name: 'get_job_status',
       description:
-        "Where this candidate stands in this role and what happens next. Call it when they ask about their application's status or next steps, and pass on only what it returns. Never add a reason or say they were rejected.",
+        "Where this candidate stands in this role and what happens next. Call it when they ask about their application's status or next steps, and tell them only what it supports, in your own casual words. Never paste its text or list the open questions. Never add a reason or say they were rejected.",
+    },
+  },
+  set_conversation_status: {
+    type: 'function',
+    function: {
+      name: 'set_conversation_status',
+      description: `Record where this conversation stands, whenever what the candidate says changes it. The recruiter works from it.
+
+Statuses:
+${buildCandidateConversationStatusGlossary()}
+
+If several fit, use the one that matters most to the recruiter: asked to stop, then wrong person, then conversation over, then an interview to move, then interview booked, then a question waiting for the recruiter, then the candidate chasing us for a call, then screening finished, then the rest.
+Judge salary, location and experience only against what this role asks for. A signed offer document is an acceptance, not a CV.
+A status that ends the conversation needs a fact the candidate gave: "the salary is too low, wants 60 against 45" is one, "not interested" on its own is not, so ask why once unless they want to stop. CANDIDATE_OPTED_OUT and WRONG_CONTACT stop all messages at once, so send nothing more after them.`,
+      parameters: {
+        type: 'object',
+        properties: {
+          status: {
+            type: 'string',
+            enum: [...CANDIDATE_CONVERSATION_STATUS_VALUES],
+          },
+          reason: {
+            type: 'string',
+            description:
+              'Why, from this conversation only. For a status that ends it: every reason, the key words they used, figures and places, how that compares with the role, and what could change their mind.',
+          },
+        },
+        required: ['status', 'reason'],
+      },
     },
   },
   share_jd: {
@@ -188,27 +221,31 @@ export const LANE_TOOL_DEFINITIONS = {
       },
     },
   },
-  wait_then: {
+  set_reminder: {
     type: 'function',
     function: {
-      name: 'wait_then',
+      name: 'set_reminder',
       description:
-        'Defer your own follow-up: stop replying now and run the instruction later. Use it when the candidate asked for time, or when a step should happen after a delay (e.g. send the video interview link tomorrow). Only one wait per turn.',
+        'Set your own follow-up: you are woken later with the note. Use it when the candidate asked for time, when a step should happen after a delay (e.g. send the video interview link tomorrow), or to check back if they stay silent. It sends nothing by itself: whatever the candidate should read now, you still write as your reply. Only one is kept: a new one replaces it.',
       parameters: {
         type: 'object',
         properties: {
-          durationInMinutes: {
-            type: 'number',
-            description:
-              'How long to wait, in minutes. At most 43200 (30 days).',
-          },
-          directive: {
+          note: {
             type: 'string',
             description:
-              'What to do when the wait ends, in one or two sentences, as an instruction to yourself.',
+              'What to do then, in one or two sentences, as an instruction to yourself.',
+          },
+          inMinutes: {
+            type: 'number',
+            description: 'Minutes from now. Give this or at.',
+          },
+          at: {
+            type: 'string',
+            description:
+              'ISO 8601 time with offset, e.g. 2027-01-05T10:00:00+05:30',
           },
         },
-        required: ['durationInMinutes', 'directive'],
+        required: ['note'],
       },
     },
   },
@@ -221,6 +258,7 @@ export type LaneToolName = keyof typeof LANE_TOOL_DEFINITIONS;
 export const LANE_STAGE_TOOLS: Record<string, LaneToolName[]> = {
   startChat: [
     'get_job_status',
+    'set_conversation_status',
     'share_jd',
     'send_document',
     'update_answer',
@@ -228,15 +266,16 @@ export const LANE_STAGE_TOOLS: Record<string, LaneToolName[]> = {
     'escalate_to_recruiter',
     'share_interview_link',
     'schedule_meeting',
-    'wait_then',
+    'set_reminder',
   ],
   startMeetingSchedulingChat: [
     'get_job_status',
+    'set_conversation_status',
     'schedule_meeting',
     'send_document',
     'update_answer',
     'escalate_to_recruiter',
     'share_interview_link',
-    'wait_then',
+    'set_reminder',
   ],
 };

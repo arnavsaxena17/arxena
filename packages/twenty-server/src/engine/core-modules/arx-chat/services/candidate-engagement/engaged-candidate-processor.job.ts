@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { CandidateEngagementArx } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
-import { ChatFlowConfigBuilder } from 'src/engine/core-modules/arx-chat/services/chat-flow-config';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
@@ -11,14 +11,28 @@ import {
 } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
-import { ChatControlsObjType, isCandidateFlagTrue } from 'twenty-shared';
+import { INTERVIEW_REMINDER_1H_PROMPT } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
 import {
+  getCandidateSendDelayMs,
+  resolveCandidateTimeZone,
+} from 'src/engine/core-modules/arx-chat/utils/candidate-send-window.util';
+import {
+  type CandidateNode,
+  ChatControlsObjType,
+  getCandidateChatControlValue,
+  isCandidateFlagTrue,
+} from 'twenty-shared';
+import {
+  DEFAULT_CHAT_FLOW_ORDER,
   determineActiveChatControl,
+  normalizeChatControlType,
   resolveInterimChatControl,
 } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/resolve-interim-chat-control.util';
 import { Process } from '../../../message-queue/decorators/process.decorator';
 import { Processor } from '../../../message-queue/decorators/processor.decorator';
+import { InjectMessageQueue } from '../../../message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from '../../../message-queue/message-queue.constants';
+import { MessageQueueService } from '../../../message-queue/services/message-queue.service';
 import { WorkspaceQueryService } from '../../../workspace-modifications/workspace-modifications.service';
 import { runInChatSimulation } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
@@ -42,27 +56,29 @@ export interface EngagedCandidateJobData {
   // context and its outbound is captured instead of sent.
   simulation?: boolean;
   phone?: string | null;
+  // Waited for the candidate's morning, so its token may have expired
+  wasHeldOvernight?: boolean;
 }
 
 const PROCESSING_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes timeout per candidate
+
+// Messages held overnight go out over the first half hour, not all at 07:00
+const MORNING_SPREAD_MS = 30 * 60 * 1000;
 
 @Injectable()
 @Processor(MessageQueue.engagedCandidateProcessingQueue)
 export class EngagedCandidateProcessor {
   private readonly logger = new Logger(EngagedCandidateProcessor.name);
-  private readonly chatFlowConfigBuilder: ChatFlowConfigBuilder;
 
   constructor(
     private readonly workspaceQueryService: WorkspaceQueryService,
     private readonly staticGraphQLService: StaticGraphQLService,
     private readonly workspaceMemberUnipileService: WorkspaceMemberUnipileService,
     private readonly calendarEmailService: CalendarEmailService,
+    @InjectMessageQueue(MessageQueue.engagedCandidateProcessingQueue)
+    private readonly messageQueueService: MessageQueueService,
   ) {
     this.logger.log('EngagedCandidateProcessor initialized');
-    this.chatFlowConfigBuilder = new ChatFlowConfigBuilder(
-      workspaceQueryService,
-      staticGraphQLService,
-    );
   }
 
   @Process(EngagedCandidateProcessor.name)
@@ -121,6 +137,7 @@ export class EngagedCandidateProcessor {
             apiToken,
             chatControlType,
             laneTurnId,
+            jobData,
           ),
         );
         return;
@@ -134,6 +151,7 @@ export class EngagedCandidateProcessor {
           candidateId,
           workspaceId,
           isIncomingMessage,
+          jobData,
         ),
       );
     } catch (error) {
@@ -149,15 +167,20 @@ export class EngagedCandidateProcessor {
     candidateId: string,
     workspaceId: string,
     interimChat: string,
-    apiToken: string,
+    requestApiToken: string,
     chatControlType: string = 'startChat',
-    laneTurnId?: string,
+    laneTurnId: string | undefined,
+    jobData: EngagedCandidateJobData,
   ): Promise<void> {
     this.logger.log(
       `Handling interim chat queue for candidate ${candidateId} with message: ${interimChat} and chat control: ${chatControlType}`,
     );
 
     try {
+      const apiToken = jobData.wasHeldOvernight
+        ? ((await this.getWorkspaceApiToken(workspaceId)) ?? requestApiToken)
+        : requestApiToken;
+
       // Step 0: Get workspace ID from token (moved from main thread)
       let actualWorkspaceId = workspaceId;
       if (workspaceId === 'TBD') {
@@ -189,6 +212,34 @@ export class EngagedCandidateProcessor {
         this.workspaceMemberUnipileService,
         this.calendarEmailService,
       );
+
+      // The night run switched the stage on. Off now means the recruiter
+      // cancelled it overnight, and the next step would switch it back on.
+      if (jobData.wasHeldOvernight) {
+        const heldCandidate = await new FilterCandidates(
+          this.workspaceQueryService,
+          this.staticGraphQLService,
+        ).getCandidateDetailsById(candidateId, apiToken);
+
+        if (
+          !getCandidateChatControlValue(
+            heldCandidate,
+            normalizeChatControlType(chatControlType),
+          )
+        ) {
+          this.logger.log(
+            `Stage ${chatControlType} was cancelled overnight for candidate ${candidateId}, dropping the held message`,
+          );
+          await this.settleLaneTurn(
+            actualWorkspaceId,
+            candidateId,
+            laneTurnId,
+            'failed',
+            'The stage was cancelled before the message went out.',
+          );
+          return;
+        }
+      }
 
       const chatControl = {
         chatControlType: chatControlType as any,
@@ -242,13 +293,26 @@ export class EngagedCandidateProcessor {
         return;
       }
 
+      // Held before the prompt is written to the chat, so the morning run
+      // starts clean and sees anything the candidate wrote overnight
+      if (
+        await this.holdUntilMorning(candidate, {
+          ...jobData,
+          workspaceId: actualWorkspaceId,
+        })
+      ) {
+        return;
+      }
+
       const workspaceMember = await new WorkspaceMemberArxService(
         this.staticGraphQLService,
       ).getByProject(candidateJob, apiToken);
       const chatReply = interimChat;
 
       // Set the appropriate message identifier based on messaging channel
-      let messageFrom = candidate?.people?.phones?.primaryPhoneNumber ?? '';
+      let messageFrom =
+        getWhatsappRecipient(candidate?.people?.phones) ||
+        (candidate?.people?.phones?.primaryPhoneNumber ?? '');
       let messageTo = workspaceMember?.phoneNumber || '';
       let messageType = 'string';
 
@@ -329,21 +393,15 @@ export class EngagedCandidateProcessor {
         'Created the interim chat message and processed engagement operations',
       );
 
-      // Step 5: Process the candidate for engagement after message processing,
-      // respecting silent hours for outgoing messages when enabled.
+      // Step 5: Process the candidate for engagement after message processing
       this.logger.log(
         `Processing candidate ${candidateId} for engagement after interim chat`,
       );
 
-      // The lab runs at any hour; a silent-hours wait would stall the test
-      const silentHoursEnabled =
-        process.env.ENGAGEMENT_SILENT_HOURS_ENABLED === 'true' &&
-        !isChatSimulationEnabled();
-
       const processCandidateNow = async () => {
         const chatFlowOrder =
           candidateJob.chatFlowOrder ||
-          this.chatFlowConfigBuilder.getDefaultChatFlowOrder();
+          DEFAULT_CHAT_FLOW_ORDER;
         const activeChatControl = this.resolveInterimChatControl(
           candidateProfileData,
           chatFlowOrder,
@@ -388,43 +446,6 @@ export class EngagedCandidateProcessor {
         }
       };
 
-      if (silentHoursEnabled) {
-        const now = new Date();
-        const currentHour = now.getHours();
-        const isWithinSilentHours = currentHour >= 23 || currentHour < 7;
-
-        if (isWithinSilentHours) {
-          const nextAllowed = new Date(now);
-
-          if (currentHour >= 23) {
-            nextAllowed.setDate(nextAllowed.getDate() + 1);
-          }
-
-          nextAllowed.setHours(7, 0, 0, 0);
-
-          const delayMs = nextAllowed.getTime() - now.getTime();
-
-          if (delayMs > 0) {
-            this.logger.log(
-              `Silent hours active (server time). Scheduling interim engagement for candidate ${candidateId} at ${nextAllowed.toISOString()} (delay ${delayMs}ms).`,
-            );
-
-            setTimeout(async () => {
-              try {
-                await processCandidateNow();
-              } catch (error) {
-                this.logger.error(
-                  `Error processing candidate ${candidateId} after silent hours (interim chat):`,
-                  error,
-                );
-              }
-            }, delayMs);
-
-            return;
-          }
-        }
-      }
-
       await processCandidateNow();
     } catch (error) {
       this.logger.error(
@@ -440,6 +461,88 @@ export class EngagedCandidateProcessor {
       );
       throw error;
     }
+  }
+
+  // The safety limit on messages we start: none from 23:00 to 07:00 where the
+  // candidate is. The job goes back on the queue, so a restart keeps it, and
+  // without an id: the queue drops a second pending job with the same id, which
+  // would lose whatever else is asked for overnight.
+  private async holdUntilMorning(
+    candidate: CandidateNode,
+    jobData: EngagedCandidateJobData,
+  ): Promise<boolean> {
+    // The lab runs at any hour. The candidate chose the interview time, and a
+    // reminder that waits can arrive after it.
+    if (
+      isChatSimulationEnabled() ||
+      jobData.interimChat === INTERVIEW_REMINDER_1H_PROMPT
+    ) {
+      return false;
+    }
+
+    const delayMs = getCandidateSendDelayMs({
+      timeZone: resolveCandidateTimeZone(
+        candidate as Parameters<typeof resolveCandidateTimeZone>[0],
+      ),
+    });
+
+    if (delayMs === 0) {
+      return false;
+    }
+
+    const sendDelayMs =
+      delayMs + Math.floor(Math.random() * MORNING_SPREAD_MS);
+    const sendAfter = new Date(Date.now() + sendDelayMs).toISOString();
+
+    await this.messageQueueService.add<EngagedCandidateJobData>(
+      EngagedCandidateProcessor.name,
+      { ...jobData, wasHeldOvernight: true },
+      { priority: 1, delay: sendDelayMs },
+    );
+    this.logger.log(
+      `Night-time for candidate ${jobData.candidateId}: message held until ${sendAfter}`,
+    );
+
+    if (jobData.laneTurnId) {
+      try {
+        await getCandidateLane()?.markLaneTurnHeld({
+          workspaceId: jobData.workspaceId,
+          candidateId: jobData.candidateId,
+          turnId: jobData.laneTurnId,
+          sendAfter,
+        });
+      } catch (error) {
+        // The message is already queued for the morning; failing here would
+        // report it as lost
+        this.logger.warn(
+          `Could not mark lane turn ${jobData.laneTurnId} as held: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    return true;
+  }
+
+  private async getWorkspaceApiToken(
+    workspaceId: string,
+  ): Promise<string | null> {
+    const schema = this.workspaceQueryService.getDataSourceSchema(workspaceId);
+    const apiKeys = await this.workspaceQueryService.getApiKeys(
+      workspaceId,
+      schema,
+    );
+
+    if (!apiKeys?.length) {
+      return null;
+    }
+
+    const token =
+      await this.workspaceQueryService.apiKeyService.generateApiKeyToken(
+        workspaceId,
+        apiKeys[0].id,
+      );
+
+    return token?.token ?? null;
   }
 
   // The agent holds a turn id and asks what became of it. Nothing else closes
@@ -488,6 +591,7 @@ export class EngagedCandidateProcessor {
     candidateId: string,
     workspaceId: string,
     isIncomingMessage: boolean = false,
+    jobData: EngagedCandidateJobData,
   ): Promise<void> {
     const startTime = Date.now();
     this.logger.log(
@@ -503,29 +607,10 @@ export class EngagedCandidateProcessor {
       });
 
       const processingPromise = async () => {
-        // Get API keys for the workspace
-        const schema =
-          this.workspaceQueryService.getDataSourceSchema(workspaceId);
-        const apiKeys = await this.workspaceQueryService.getApiKeys(
-          workspaceId,
-          schema,
-        );
+        const apiToken = await this.getWorkspaceApiToken(workspaceId);
 
-        if (!apiKeys || !apiKeys.length) {
-          this.logger.warn(`No API keys found for workspace ${workspaceId}`);
-          return;
-        }
-
-        // Generate token for the workspace
-        const token =
-          await this.workspaceQueryService.apiKeyService.generateApiKeyToken(
-            workspaceId,
-            apiKeys[0].id,
-          );
-        if (!token?.token) {
-          this.logger.warn(
-            `Could not generate token for workspace ${workspaceId}`,
-          );
+        if (!apiToken) {
+          this.logger.warn(`No API token for workspace ${workspaceId}`);
           return;
         }
 
@@ -533,7 +618,7 @@ export class EngagedCandidateProcessor {
         const candidate = await new FilterCandidates(
           this.workspaceQueryService,
           this.staticGraphQLService,
-        ).fetchCandidateByCandidateId(candidateId, token.token);
+        ).fetchCandidateByCandidateId(candidateId, apiToken);
 
         if (!candidate || !candidate.project) {
           this.logger.warn(
@@ -577,87 +662,17 @@ export class EngagedCandidateProcessor {
         // Get the candidate's project and determine which chat controls to process
         const job = candidate.project;
 
-        // If silent hours are enabled for outgoing messages, and this is not an
-        // incoming message, delay processing until the next allowed time
-        // (23:00–07:00 window in server local time).
-        const silentHoursEnabled =
-          process.env.ENGAGEMENT_SILENT_HOURS_ENABLED === 'true' &&
-          !isChatSimulationEnabled();
-
-        if (silentHoursEnabled && !isIncomingMessage) {
-          const now = new Date();
-          const currentHour = now.getHours();
-          const isWithinSilentHours = currentHour >= 23 || currentHour < 7;
-
-          if (isWithinSilentHours) {
-            const nextAllowed = new Date(now);
-
-            if (currentHour >= 23) {
-              nextAllowed.setDate(nextAllowed.getDate() + 1);
-            }
-
-            nextAllowed.setHours(7, 0, 0, 0);
-
-            const delayMs = nextAllowed.getTime() - now.getTime();
-
-            if (delayMs > 0) {
-              this.logger.log(
-                `Silent hours active (server time). Scheduling engagement for candidate ${candidateId} at ${nextAllowed.toISOString()} (delay ${delayMs}ms).`,
-              );
-
-              setTimeout(async () => {
-                try {
-                  const refreshedCandidate = await new FilterCandidates(
-                    this.workspaceQueryService,
-                    this.staticGraphQLService,
-                  ).fetchCandidateByCandidateId(candidateId, token.token);
-
-                  if (!refreshedCandidate || !refreshedCandidate.project) {
-                    this.logger.warn(
-                      `Candidate ${candidateId} not found or has no active project at silent-hours resume time`,
-                    );
-                    return;
-                  }
-
-                  const refreshedJob = refreshedCandidate.project;
-                  const chatFlowOrderNow =
-                    refreshedJob.chatFlowOrder ||
-                    this.chatFlowConfigBuilder.getDefaultChatFlowOrder();
-                  const activeChatControlNow = this.determineActiveChatControl(
-                    refreshedCandidate,
-                    chatFlowOrderNow,
-                  );
-
-                  if (!activeChatControlNow) {
-                    this.logger.log(
-                      `No active chat control found for candidate ${candidateId} at silent-hours resume time`,
-                    );
-                    return;
-                  }
-
-                  await candidateEngagement.processCandidate(
-                    refreshedCandidate,
-                    refreshedJob,
-                    activeChatControlNow,
-                    token.token,
-                  );
-                } catch (error) {
-                  this.logger.error(
-                    `Error processing candidate ${candidateId} after silent hours:`,
-                    error,
-                  );
-                }
-              }, delayMs);
-
-              // Early return: do not process immediately while in silent hours
-              return;
-            }
-          }
+        // A reply to someone who has just written goes out at any hour
+        if (
+          !isIncomingMessage &&
+          (await this.holdUntilMorning(candidate, jobData))
+        ) {
+          return;
         }
 
         const chatFlowOrder =
           job.chatFlowOrder ||
-          this.chatFlowConfigBuilder.getDefaultChatFlowOrder();
+          DEFAULT_CHAT_FLOW_ORDER;
 
         // Find appropriate chat control based on candidate's current state
         const activeChatControl = this.determineActiveChatControl(
@@ -681,7 +696,7 @@ export class EngagedCandidateProcessor {
           candidate,
           job,
           activeChatControl,
-          token.token,
+          apiToken,
         );
       };
 

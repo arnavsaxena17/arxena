@@ -5,6 +5,7 @@ import { type ModelMessage } from 'ai';
 import { IsNull, Repository } from 'typeorm';
 
 import { CacheLockService } from 'src/engine/core-modules/cache-lock/cache-lock.service';
+import { buildChaserMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/chaser-message.util';
 import { readLeadFileText } from 'src/engine/core-modules/recruiter-agent/utils/read-lead-file-text.util';
 import { WhatsappLeadAgentService } from './whatsapp-lead-agent.service';
 import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
@@ -16,14 +17,23 @@ import {
   extractText,
   type WhatsappInboundMessage,
 } from './utils/whatsapp-agent-reply.util';
+import {
+  FILE_WINDOW_CLOSED_REASON,
+  isReplyWindowOpen,
+  TEMPLATE_NOT_SENT_REASON,
+} from './utils/reply-window.util';
 
 const MAX_PROFILE_NAME_LENGTH = 100;
 const MAX_TRANSCRIPT_MESSAGES = 40;
-// Long enough to download a file and create the records
-const LEAD_LOCK_OPTIONS = { ms: 200, maxRetries: 450, ttl: 90_000 };
+// Longer than an agent turn, which can create or read an agreement
+const LEAD_LOCK_OPTIONS = { ms: 200, maxRetries: 750, ttl: 150_000 };
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_TEMP_FILE_BYTES = 20 * 1024 * 1024;
+
+export type LeadSendResult =
+  | { sent: true; text: string }
+  | { sent: false; reason: string };
 
 type IntakeLane = 'candidate' | 'client';
 
@@ -68,13 +78,145 @@ export class WhatsappLeadIntakeService {
     return Boolean(lead?.workspaceId) && !lead?.userWorkspaceId;
   }
 
+  // The lead behind a client contact without a login, or null when intake does
+  // not hold this number's conversation in this workspace
+  async findIntakeLead({
+    workspaceId,
+    phoneE164,
+  }: {
+    workspaceId: string;
+    phoneE164: string;
+  }): Promise<WhatsappLeadEntity | null> {
+    const lead = await this.leadRepository.findOne({
+      where: { phoneE164, workspaceId },
+    });
+
+    return lead && !lead.userWorkspaceId ? lead : null;
+  }
+
+  // Writes to the lead for the recruiter, in the conversation their replies
+  // come back to. Takes the same lock, so it never crosses a reply in progress.
+  async writeToLead({
+    lead,
+    workspaceId,
+    clientContactId,
+    projectId,
+    instruction,
+    firstName,
+    role,
+  }: {
+    lead: WhatsappLeadEntity;
+    workspaceId: string;
+    clientContactId: string;
+    projectId: string | null;
+    instruction: string;
+    firstName: string | null;
+    role: string | null;
+  }): Promise<LeadSendResult> {
+    return this.withLeadLock(lead.phoneE164, async () => {
+      const isWindowOpen = await this.isLeadWindowOpen(lead.id);
+      const text = await this.whatsappLeadAgentService.writeMessage({
+        workspaceId,
+        clientContactId,
+        projectId,
+        messages: await this.buildMessages(lead.id, null),
+        instruction,
+        isInsideTemplate: !isWindowOpen,
+      });
+
+      if (!text) {
+        return { sent: false, reason: 'The client chat chose not to write' };
+      }
+
+      const to = lead.phoneE164.replace(/\D/g, '');
+
+      if (isWindowOpen) {
+        return (await this.sendAndLog(lead, to, text))
+          ? { sent: true, text }
+          : { sent: false, reason: 'WhatsApp did not accept the message' };
+      }
+
+      const chaser = buildChaserMessage({
+        audience: 'client',
+        firstName,
+        role,
+        message: text,
+      });
+      const sent = await this.sender.sendTemplate({ to, ...chaser });
+
+      if (!sent) {
+        return { sent: false, reason: TEMPLATE_NOT_SENT_REASON };
+      }
+
+      await this.logMessage({
+        leadId: lead.id,
+        direction: 'out',
+        body: chaser.text,
+        externalMessageId: sent.messageId,
+      });
+
+      return { sent: true, text: chaser.text };
+    });
+  }
+
+  // Runs a file send in the lead's conversation and puts it in the transcript,
+  // so the intake agent knows what the client is replying to
+  async sendFileToLead({
+    lead,
+    description,
+    send,
+  }: {
+    lead: WhatsappLeadEntity;
+    description: string;
+    send: () => Promise<{ messageId: string | null } | null>;
+  }): Promise<LeadSendResult> {
+    return this.withLeadLock(lead.phoneE164, async () => {
+      if (!(await this.isLeadWindowOpen(lead.id))) {
+        return { sent: false, reason: FILE_WINDOW_CLOSED_REASON };
+      }
+
+      const sent = await send();
+
+      if (!sent) {
+        return { sent: false, reason: 'WhatsApp rejected the file' };
+      }
+
+      await this.logMessage({
+        leadId: lead.id,
+        direction: 'out',
+        body: description,
+        externalMessageId: sent.messageId,
+      });
+
+      return { sent: true, text: description };
+    });
+  }
+
+  private async isLeadWindowOpen(leadId: string): Promise<boolean> {
+    const lastInbound = await this.leadMessageRepository.findOne({
+      where: { leadId, direction: 'in' },
+      order: { createdAt: 'DESC' },
+    });
+
+    return isReplyWindowOpen(lastInbound?.createdAt);
+  }
+
+  private withLeadLock<TResult>(
+    phoneE164: string,
+    callback: () => Promise<TResult>,
+  ): Promise<TResult> {
+    return this.cacheLockService.withLock(
+      callback,
+      `whatsapp-lead:${phoneE164}`,
+      LEAD_LOCK_OPTIONS,
+    );
+  }
+
   // One message at a time per number: people send a CV and a text together, and
   // Meta redelivers webhooks, and either could create the records twice
   async handleUnknownNumber(input: LeadMessage): Promise<void> {
-    await this.cacheLockService.withLock(
-      () => this.handleLeadMessage(input),
-      `whatsapp-lead:${input.phoneE164}`,
-      LEAD_LOCK_OPTIONS,
+    await this.withLeadLock(input.phoneE164, () =>
+      this.handleLeadMessage(input),
     );
   }
 
@@ -185,11 +327,12 @@ export class WhatsappLeadIntakeService {
 
   private getStoredFile(
     lead: WhatsappLeadEntity,
-  ): { buffer: Buffer; filename: string } | null {
+  ): { buffer: Buffer; filename: string; mimeType: string } | null {
     return lead.fileBase64 && lead.filename
       ? {
           buffer: Buffer.from(lead.fileBase64, 'base64'),
           filename: lead.filename,
+          mimeType: lead.mimeType ?? 'application/octet-stream',
         }
       : null;
   }
@@ -399,7 +542,7 @@ export class WhatsappLeadIntakeService {
     lead: WhatsappLeadEntity,
     fromPhone: string,
     body: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const sent = await this.sender.sendText(fromPhone, body);
 
     for (const chunk of sent) {
@@ -410,6 +553,8 @@ export class WhatsappLeadIntakeService {
         externalMessageId: chunk.messageId,
       });
     }
+
+    return sent.length > 0;
   }
 
   private async saveTemporaryMedia(

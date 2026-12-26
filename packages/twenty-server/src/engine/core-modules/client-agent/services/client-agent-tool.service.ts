@@ -1,36 +1,42 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
 import { type ToolSet } from 'ai';
 import { DataSource } from 'typeorm';
 import { z } from 'zod';
 
-import {
-  buildClientLaneEventId,
-  type ClientLaneEvent,
-} from 'twenty-shared/arx';
 import { FileFolder } from 'twenty-shared/types';
 
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
+import { toPhoneDigits } from 'src/engine/core-modules/client-agent/utils/to-phone-digits.util';
 import {
   type ClientAccess,
   ClientAccessService,
 } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import { findDefaultRecruiterId } from 'src/engine/core-modules/client-agent/utils/find-default-recruiter-id.util';
 import { ClientJobStatusService } from 'src/engine/core-modules/client-agent/services/client-job-status.service';
-import { ClientRequestTaskService } from 'src/engine/core-modules/client-agent/services/client-request-task.service';
 import { ClientLaneGuardService } from 'src/engine/core-modules/client-agent/services/client-lane-guard.service';
 import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
+import { toSentFilename } from 'src/engine/core-modules/client-agent/utils/to-sent-filename.util';
 import { redactCompanyNamesDeep } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { ClientNewsService } from 'src/engine/core-modules/recruiter-agent/services/client-news.service';
+import { LaneNewsService } from 'src/engine/core-modules/recruiter-agent/services/lane-news.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
+import { ReminderService } from 'src/engine/core-modules/recruiter-agent/services/reminder.service';
 import { jobLabel } from 'src/engine/core-modules/recruiter-agent/utils/job-status.util';
 import {
   getJobStatusSchema,
   toJobStatusOutput,
 } from 'src/engine/core-modules/recruiter-agent/utils/job-status-tool.util';
+import { resolveReminderTime } from 'src/engine/core-modules/recruiter-agent/utils/reminder-time.util';
+import { CompanyDetailsLookupService } from 'src/engine/core-modules/service-agreement/services/company-details-lookup.service';
+import { ServiceAgreementService } from 'src/engine/core-modules/service-agreement/services/service-agreement.service';
+import { type AgreementScope } from 'src/engine/core-modules/service-agreement/types/service-agreement.type';
+import {
+  buildClientAgreementTools,
+  runAgreementTool,
+} from 'src/engine/core-modules/service-agreement/utils/build-client-agreement-tools.util';
 import { type ClientAgentToolName } from 'src/engine/core-modules/tool-provider/constants/client-agent-tool-names.const';
 import { type ClientAgentToolService } from 'src/engine/core-modules/tool-provider/interfaces/client-agent-tool-service.interface';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
@@ -56,21 +62,17 @@ const candidateSummarySchema = z.object({
 });
 
 const shareRequirementSchema = z.object({
-  projectId: z.string().uuid().optional(),
-  title: z.string().min(1).describe('Role title'),
+  projectId: z
+    .string()
+    .uuid()
+    .optional()
+    .describe('The role this adds to. Leave out for a new role'),
+  title: z.string().min(1).optional().describe('Role title, for a new role'),
   location: z.string().optional(),
   requirements: z
     .string()
     .min(1)
-    .describe("The requirement in the client's words"),
-});
-
-const updateRequirementsSchema = z.object({
-  projectId: z.string().uuid(),
-  requirement: z
-    .string()
-    .min(1)
-    .describe('One dated requirement line to append'),
+    .describe("What the client wants, in the client's words"),
 });
 
 const attachJdSchema = z.object({
@@ -93,15 +95,57 @@ const feedbackSchema = z.object({
     .optional(),
 });
 
-const requestMoreSchema = z.object({
+const passToRecruiterSchema = z.object({
   projectId: z.string().uuid(),
-  note: z.string().min(1).describe('What the client wants more of'),
+  note: z
+    .string()
+    .min(1)
+    .describe("What the client asked for or said, in the client's words"),
+});
+
+const setReminderSchema = z.object({
+  note: z
+    .string()
+    .min(1)
+    .describe('What to check or ask the client then, and what they said'),
+  inMinutes: z
+    .number()
+    .positive()
+    .optional()
+    .describe('Minutes from now. Give this or at.'),
+  at: z
+    .string()
+    .optional()
+    .describe('ISO 8601 time with offset, e.g. 2027-01-05T10:00:00+05:30'),
+  projectId: z
+    .string()
+    .uuid()
+    .optional()
+    .describe('The role it is about; leave out for the role of this chat'),
 });
 
 const sendFileSchema = z.object({
   fileId: z.string().min(1),
+  fileName: z
+    .string()
+    .optional()
+    .describe('The name the client sees, e.g. "Asha Rao CV"'),
   caption: z.string().optional(),
 });
+
+const recordSignedAgreementSchema = z.object({
+  fileId: z
+    .string()
+    .min(1)
+    .describe('The AgentChat fileId of the signed copy the client sent'),
+  fileName: z.string().optional().describe('The file name, when shown'),
+});
+
+const AGREEMENT_SWITCH = {
+  switchName: 'canShareRequirements',
+  refusal:
+    'This contact may not handle the agreement; ask them to go through the recruiter',
+} as const;
 
 // Which permission switch each tool needs. Counts in get_job_status stay
 // available: the switch only hides who the candidates are.
@@ -132,16 +176,13 @@ const TOOL_SWITCHES: Partial<
     refusal:
       'This contact may not share requirements; ask them to go through the recruiter',
   },
-  update_project_requirements: {
-    switchName: 'canShareRequirements',
-    refusal:
-      'This contact may not share requirements; ask them to go through the recruiter',
-  },
   attach_jd_to_project: {
     switchName: 'canShareRequirements',
     refusal:
       'This contact may not share requirements; ask them to go through the recruiter',
   },
+  send_service_agreement: AGREEMENT_SWITCH,
+  record_signed_agreement: AGREEMENT_SWITCH,
 };
 
 // Client-lane tools. Every tool resolves the client contact from the thread
@@ -149,17 +190,21 @@ const TOOL_SWITCHES: Partial<
 // writing. The model's projectId is never trusted on its own.
 @Injectable()
 export class ClientAgentToolServiceImpl implements ClientAgentToolService {
+  private readonly logger = new Logger(ClientAgentToolServiceImpl.name);
+
   constructor(
     @InjectDataSource()
     private readonly dataSource: DataSource,
-    private readonly clientNewsService: ClientNewsService,
+    private readonly laneNewsService: LaneNewsService,
     private readonly clientLaneGuardService: ClientLaneGuardService,
     private readonly fileService: FileService,
     private readonly whatsappCloudSenderService: WhatsappCloudSenderService,
     private readonly agentMessageLogService: AgentMessageLogService,
     private readonly clientAccessService: ClientAccessService,
     private readonly clientJobStatusService: ClientJobStatusService,
-    private readonly clientRequestTaskService: ClientRequestTaskService,
+    private readonly serviceAgreementService: ServiceAgreementService,
+    private readonly companyDetailsLookupService: CompanyDetailsLookupService,
+    private readonly reminderService: ReminderService,
     private readonly staticGraphQLService?: StaticGraphQLService,
     private readonly recruiterApiTokenService?: RecruiterApiTokenService,
   ) {}
@@ -235,7 +280,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
     const tools = {
       get_job_status: {
         description:
-          "Status of one of the client's jobs, open or closed: shared candidates and the client's decisions, updates meant for the client, and their next steps. Use it for any \"what's the status\" question. Pass the job as the client named it, or nothing for the current one. It returns everything the client may know; do not add anything it leaves out.",
+          "Status of one of the client's jobs, open or closed: shared candidates and the client's decisions, updates meant for the client, and what is waiting on them. Use it for any \"what's the status\" question. Pass the job as the client named it, or nothing for the current one. It returns everything the client may know; do not add anything it leaves out.",
         inputSchema: getJobStatusSchema,
         execute: async (input: z.infer<typeof getJobStatusSchema>) => {
           try {
@@ -355,7 +400,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
       },
       share_requirement: {
         description:
-          "Create a new project from a client requirement, or update an existing project's client requirements. Every new role or JD gets its own project: omit projectId for it. The recruiter is notified and decides when sourcing starts.",
+          "Save what the client wants on a role: a new role (leave out projectId and give the title), or a change or addition to one (give projectId; earlier lines are kept). Every new role or JD gets its own project. The recruiter's agent is told, and the recruiter decides when sourcing starts.",
         inputSchema: shareRequirementSchema,
         execute: async (input: z.infer<typeof shareRequirementSchema>) => {
           try {
@@ -380,17 +425,11 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
                 input.projectId,
                 input.requirements,
               );
-
-              await this.publishClientEvent({
+              await this.tellMainAgent({
                 context,
                 projectId: input.projectId,
-                kind: 'requirement_shared',
-                discriminator: input.requirements,
-                event: {
-                  attention: 'turn',
-                  projectName: scope.label,
-                  requirement: input.requirements,
-                },
+                toolName: 'share_requirement',
+                text: `added to the requirement for ${scope.label}: ${input.requirements}`,
               });
 
               return {
@@ -400,11 +439,14 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               };
             }
 
+            if (!input.title) {
+              return failure('A new role needs a title');
+            }
+
             const recruiterId = await findDefaultRecruiterId(
               this.dataSource,
               context.workspaceId,
             );
-
             const created: Array<{ id: string }> = await this.dataSource.query(
               `INSERT INTO "${getWorkspaceSchemaName(context.workspaceId)}"."_project"
                  (name, "searchName", "jobLocation", "clientRequirements", "primaryClientContactId", "recruiterId", "isActive", "createdBySource", "updatedBySource", "createdByName", "updatedByName")
@@ -418,20 +460,14 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
                 recruiterId,
               ],
             );
-
             const projectId = created[0]?.id ?? null;
 
             if (projectId) {
-              await this.publishClientEvent({
+              await this.tellMainAgent({
                 context,
                 projectId,
-                kind: 'requirement_shared',
-                discriminator: input.requirements,
-                event: {
-                  attention: 'turn',
-                  projectName: input.title,
-                  requirement: input.requirements,
-                },
+                toolName: 'share_requirement',
+                text: `shared a new role, ${input.title}${input.location ? ` in ${input.location}` : ''}, and this project was created for it: ${input.requirements}`,
               });
             }
 
@@ -442,49 +478,6 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
             };
           } catch (error) {
             return failure('share_requirement failed', error);
-          }
-        },
-      },
-      update_project_requirements: {
-        description:
-          'Append one dated requirement line to a project. Keeps every earlier line.',
-        inputSchema: updateRequirementsSchema,
-        execute: async (input: z.infer<typeof updateRequirementsSchema>) => {
-          try {
-            const scope = await this.resolveProjectScope(
-              context,
-              input.projectId,
-            );
-
-            if (!scope) {
-              return failure('Project not found for this client');
-            }
-
-            await this.appendRequirement(
-              context.workspaceId,
-              input.projectId,
-              input.requirement,
-            );
-
-            await this.publishClientEvent({
-              context,
-              projectId: input.projectId,
-              kind: 'requirement_shared',
-              discriminator: input.requirement,
-              event: {
-                attention: 'turn',
-                projectName: scope.label,
-                requirement: input.requirement,
-              },
-            });
-
-            return {
-              success: true,
-              message: `Requirement appended to ${scope.label}.`,
-              result: { projectId: input.projectId },
-            };
-          } catch (error) {
-            return failure('update_project_requirements failed', error);
           }
         },
       },
@@ -530,16 +523,11 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               ],
             );
 
-            await this.publishClientEvent({
+            await this.tellMainAgent({
               context,
               projectId: input.projectId,
-              kind: 'jd_uploaded',
-              discriminator: input.fileId,
-              event: {
-                attention: 'turn',
-                fileId: input.fileId,
-                projectName: scope.label,
-              },
+              toolName: 'attach_jd_to_project',
+              text: `${input.replacesExistingJd ? 'sent an updated JD' : 'sent the JD'} for ${scope.label} (fileId: ${input.fileId}).`,
             });
 
             return {
@@ -567,7 +555,10 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               return failure('Project not found for this client');
             }
 
-            const updated: Array<{ id: string }> = await this.dataSource.query(
+            const updated: Array<{
+              id: string;
+              name: string | null;
+            }> = await this.dataSource.query(
               // Wrapped in a SELECT: a bare UPDATE returns [rows, count], which
               // is never empty and reported feedback on unshared candidates
               `WITH updated AS (
@@ -577,8 +568,8 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
                      "updatedAt" = NOW()
                  WHERE "projectId" = $1 AND id = $2 AND "deletedAt" IS NULL
                    AND "sharedAt" IS NOT NULL
-                 RETURNING id
-               ) SELECT id FROM updated`,
+                 RETURNING id, name
+               ) SELECT id, name FROM updated`,
               [
                 input.projectId,
                 input.candidateId,
@@ -591,18 +582,11 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               return failure('Candidate is not shared on this project');
             }
 
-            await this.publishClientEvent({
+            await this.tellMainAgent({
               context,
               projectId: input.projectId,
-              kind: 'feedback_received',
-              discriminator: `${input.candidateId}:${input.decision ?? 'PENDING'}:${input.feedback}`,
-              event: {
-                attention: 'turn',
-                projectName: scope.label,
-                candidateId: input.candidateId,
-                feedback: input.feedback,
-                decision: input.decision ?? null,
-              },
+              toolName: 'give_candidate_feedback',
+              text: `gave feedback on ${updated[0].name ?? 'a candidate'} (candidateId: ${input.candidateId}) for ${scope.label}${input.decision ? `, decision ${input.decision}` : ', no decision yet'}: "${input.feedback}"`,
             });
 
             return {
@@ -618,11 +602,11 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
           }
         },
       },
-      request_more_candidates: {
+      pass_to_recruiter: {
         description:
-          'Send the main agent a client request to start sourcing or find more candidates on a project. The main agent asks the recruiter. Also creates a task for the recruiter.',
-        inputSchema: requestMoreSchema,
-        execute: async (input: z.infer<typeof requestMoreSchema>) => {
+          "Pass on anything the client asks for or says that no other tool records: start the search, more candidates, times for an interview, how an interview went, a question about fees. The recruiter's agent gets it and comes back; tell the client it is with the recruiter.",
+        inputSchema: passToRecruiterSchema,
+        execute: async (input: z.infer<typeof passToRecruiterSchema>) => {
           try {
             const scope = await this.resolveProjectScope(
               context,
@@ -633,39 +617,71 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               return failure('Project not found for this client');
             }
 
-            const taskId = await this.clientRequestTaskService.create({
-              workspaceId: context.workspaceId,
-              projectId: input.projectId,
-              clientContactId: scope.clientContactId,
-              recruiterId:
-                scope.recruiterId ??
-                (await findDefaultRecruiterId(
-                  this.dataSource,
-                  context.workspaceId,
-                )),
-              title: `Client requested more candidates: ${scope.label}`,
-              note: input.note,
-            });
-
-            await this.publishClientEvent({
+            await this.tellMainAgent({
               context,
               projectId: input.projectId,
-              kind: 'candidates_requested',
-              discriminator: input.note,
-              event: {
-                attention: 'turn',
-                projectName: scope.label,
-                note: input.note,
-              },
+              toolName: 'pass_to_recruiter',
+              text: `on ${scope.label}: "${input.note}"`,
             });
 
             return {
               success: true,
-              message: `Requested more candidates for ${scope.label}. The recruiter has been notified.`,
-              result: { projectId: input.projectId, taskId },
+              message: `Passed to the recruiter for ${scope.label}.`,
+              result: { projectId: input.projectId },
             };
           } catch (error) {
-            return failure('request_more_candidates failed', error);
+            return failure('pass_to_recruiter failed', error);
+          }
+        },
+      },
+      set_reminder: {
+        description:
+          "Follow up with this client later, for example when they say they will send something tomorrow. The recruiter's agent is woken then, checks whether it is still needed and has you write. One is kept per role: a new one replaces it. Not for the signed agreement: that follow-up is set for you.",
+        inputSchema: setReminderSchema,
+        execute: async (input: z.infer<typeof setReminderSchema>) => {
+          try {
+            const clientContactId = this.resolveClientContactId(context);
+            const requestedProjectId = input.projectId ?? context.projectId;
+
+            if (!clientContactId) {
+              return failure('No client contact in this thread');
+            }
+
+            // The desk chat's own project is not one of the client's roles
+            const scope = requestedProjectId
+              ? await this.resolveProjectScope(context, requestedProjectId)
+              : null;
+
+            if (!scope) {
+              return failure('Give the projectId of the role this is about');
+            }
+
+            const time = resolveReminderTime(input);
+
+            if ('error' in time) {
+              return failure(time.error);
+            }
+
+            const name = await this.findClientName(
+              context.workspaceId,
+              clientContactId,
+            );
+
+            await this.reminderService.setReminder({
+              workspaceId: context.workspaceId,
+              at: time.at,
+              note: `${name ?? 'The client'} on ${scope.label}: ${input.note}`,
+              setBy: 'client_chat',
+              projectId: scope.id,
+              clientContactId,
+            });
+
+            return {
+              success: true,
+              message: `Reminder set for ${time.at.toISOString()}.`,
+            };
+          } catch (error) {
+            return failure('The reminder was not set', error);
           }
         },
       },
@@ -707,7 +723,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               to: phone,
               kind,
               buffer: file.buffer,
-              filename: `file-${input.fileId}`,
+              filename: toSentFilename(input.fileName, file.mimeType),
               mimeType: file.mimeType,
               caption: input.caption,
             });
@@ -719,7 +735,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
             const attachmentId = await this.tagClientFile({
               context,
               fileId: input.fileId,
-              name: input.caption ?? undefined,
+              name: input.fileName ?? input.caption,
               fileCategory: kind === 'image' ? 'IMAGE' : 'TEXT_DOCUMENT',
             });
 
@@ -755,6 +771,44 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
             return failure('send_client_file failed', error);
           }
         },
+      },
+      ...buildClientAgreementTools({
+        serviceAgreementService: this.serviceAgreementService,
+        companyDetailsLookupService: this.companyDetailsLookupService,
+        resolveScope: async () => this.resolveAgreementScope(context),
+        delivery: { threadId: context.threadId, shouldLogMessage: true },
+      }),
+      record_signed_agreement: {
+        description:
+          'Check the signed service agreement the client sent back, save it and tell the recruiter. The fileId comes from the inbound WhatsApp attachment line.',
+        inputSchema: recordSignedAgreementSchema,
+        execute: ({
+          fileId,
+          fileName,
+        }: z.infer<typeof recordSignedAgreementSchema>) =>
+          runAgreementTool(async () => {
+            const file = await this.fileService.getFileContentById({
+              fileId,
+              workspaceId: context.workspaceId,
+              fileFolder: FileFolder.AgentChat,
+            });
+
+            if (!file) {
+              throw new Error('File not found');
+            }
+
+            return {
+              message: await this.serviceAgreementService.recordSignedCopy({
+                scope: this.resolveAgreementScope(context),
+                fileId,
+                file: {
+                  buffer: file.buffer,
+                  mimeType: file.mimeType,
+                  filename: fileName ?? fileId,
+                },
+              }),
+            };
+          }),
       },
     } satisfies Record<ClientAgentToolName, ToolSet[string]>;
 
@@ -797,6 +851,20 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
     ) as ToolSet;
   }
 
+  private resolveAgreementScope(context: ToolProviderContext): AgreementScope {
+    const clientContactId = this.resolveClientContactId(context);
+
+    if (!clientContactId) {
+      throw new Error('No client contact in this thread');
+    }
+
+    return {
+      workspaceId: context.workspaceId,
+      clientContactId,
+      projectId: context.projectId ?? null,
+    };
+  }
+
   private resolveClientContactId(context: ToolProviderContext): string | null {
     return context.clientContactId ?? null;
   }
@@ -808,34 +876,33 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
     workspaceId: string,
     clientContactId: string,
   ): Promise<string | null> {
-    const rows: Array<{ phone: string | null }> = await this.dataSource.query(
-      `SELECT person."phonesPrimaryPhoneNumber" AS phone
+    const rows: Array<{ phone: string | null; callingCode: string | null }> =
+      await this.dataSource.query(
+        `SELECT person."phonesPrimaryPhoneNumber" AS phone,
+              person."phonesPrimaryPhoneCallingCode" AS "callingCode"
        FROM "${getWorkspaceSchemaName(workspaceId)}"."_clientContact" cc
        LEFT JOIN "${getWorkspaceSchemaName(workspaceId)}".person person ON person.id = cc."personId"
        WHERE cc.id = $1 AND cc."deletedAt" IS NULL LIMIT 1`,
-      [clientContactId],
-    );
+        [clientContactId],
+      );
 
-    const phone = rows[0]?.phone;
+    const row = rows[0];
 
-    return phone && phone.trim().length > 0 ? phone.replace(/\D/g, '') : null;
+    return row ? toPhoneDigits(row.phone, row.callingCode) : null;
   }
 
-  private async publishClientEvent({
+  // The main agent decides what a client's message calls for; this only says
+  // what happened. A failure must not reach the client.
+  private async tellMainAgent({
     context,
     projectId,
-    kind,
-    discriminator,
-    event,
+    toolName,
+    text,
   }: {
     context: ToolProviderContext;
     projectId: string;
-    kind: ClientLaneEvent['kind'];
-    discriminator: string;
-    event: Omit<
-      ClientLaneEvent,
-      'v' | 'eventId' | 'clientContactId' | 'projectId' | 'kind' | 'at'
-    >;
+    toolName: ClientAgentToolName;
+    text: string;
   }): Promise<void> {
     const clientContactId = this.resolveClientContactId(context);
 
@@ -848,30 +915,50 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
       action: 'TOOL_CALLED',
       clientContactId,
       projectId,
-      toolName: kind,
+      toolName,
     });
 
-    await this.clientNewsService
-      .publishEvents({
+    try {
+      const name = await this.findClientName(
+        context.workspaceId,
+        clientContactId,
+      );
+
+      await this.laneNewsService.publish({
         workspaceId: context.workspaceId,
         projectId,
+        lane: 'client',
         events: [
           {
-            v: 1,
-            eventId: buildClientLaneEventId({
-              clientContactId,
-              kind,
-              discriminator,
-            }),
-            clientContactId,
-            projectId,
-            kind,
-            at: new Date().toISOString(),
-            ...event,
+            id: `${clientContactId}:${projectId}:${toolName}:${text}`,
+            text: `${name ?? 'The client'} (clientContactId: ${clientContactId}) ${text} (projectId: ${projectId})`,
           },
         ],
-      })
-      .catch(() => undefined);
+      });
+    } catch (error) {
+      this.logger.error(
+        `The main agent was not told about ${toolName} on project ${projectId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async findClientName(
+    workspaceId: string,
+    clientContactId: string,
+  ): Promise<string | null> {
+    const schema = getWorkspaceSchemaName(workspaceId);
+    const rows: Array<{ name: string | null }> = await this.dataSource.query(
+      `SELECT NULLIF(CONCAT_WS(', ',
+                COALESCE(NULLIF(TRIM(CONCAT(person."nameFirstName", ' ', person."nameLastName")), ''), cc.name),
+                company.name), '') AS name
+       FROM "${schema}"."_clientContact" cc
+       LEFT JOIN "${schema}".person person ON person.id = cc."personId"
+       LEFT JOIN "${schema}".company company ON company.id = cc."companyId"
+       WHERE cc.id = $1 LIMIT 1`,
+      [clientContactId],
+    );
+
+    return rows[0]?.name ?? null;
   }
 
   private async resolveProjectScope(
@@ -880,8 +967,6 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
   ): Promise<{
     id: string;
     label: string;
-    clientContactId: string;
-    recruiterId: string | null;
   } | null> {
     const clientContactId = this.resolveClientContactId(context);
 
@@ -894,9 +979,8 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
       id: string;
       name: string | null;
       searchName: string | null;
-      recruiterId: string | null;
     }> = await this.dataSource.query(
-      `SELECT p.id, p.name, p."searchName", p."recruiterId"
+      `SELECT p.id, p.name, p."searchName"
        FROM "${schema}"."_project" p
        WHERE p.id = $1 AND p."deletedAt" IS NULL
          AND ${clientProjectScopeSql(schema, '$2')}
@@ -905,14 +989,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
     );
     const row = rows[0];
 
-    return row
-      ? {
-          id: row.id,
-          label: jobLabel(row),
-          clientContactId,
-          recruiterId: row.recruiterId,
-        }
-      : null;
+    return row ? { id: row.id, label: jobLabel(row) } : null;
   }
 
   // attach_jd_to_project records every JD on the brief

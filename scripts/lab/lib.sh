@@ -101,6 +101,23 @@ for m in json.load(sys.stdin)['messages']:
   return 1
 }
 
+# SQL for a person's full number, joined from the calling code and the national
+# number the way the app stores them. Older lab rows hold the full number alone.
+#   lab_full_phone_sql <person alias>
+lab_full_phone_sql() {
+  echo "(CASE WHEN $1.\"phonesPrimaryPhoneNumber\" LIKE '+%' THEN '' ELSE COALESCE($1.\"phonesPrimaryPhoneCallingCode\", '') END || $1.\"phonesPrimaryPhoneNumber\")"
+}
+
+# SQL values for number, calling code and country, from an Indian +91 number.
+# The lab only makes up Indian people.
+lab_phone_values_sql() {
+  if ! [[ "$1" =~ ^\+91[0-9]{10}$ ]]; then
+    echo "$1 is not a +91 number with 10 digits; the lab only seeds Indian numbers" >&2
+    return 1
+  fi
+  echo "'${1#+91}', '+91', 'IN'"
+}
+
 # Everyone a phone number belongs to, one per line: role|name|id
 #   lab_who <phone>
 lab_who() {
@@ -132,7 +149,7 @@ SQL
 #   lab_client_phone <clientContactId>
 lab_client_phone() {
   lab_psql -tA -v id="$1" <<SQL
-SELECT p."phonesPrimaryPhoneNumber" FROM "$LAB_SCHEMA"."_clientContact" cc
+SELECT $(lab_full_phone_sql p) FROM "$LAB_SCHEMA"."_clientContact" cc
 JOIN "$LAB_SCHEMA".person p ON p.id = cc."personId"
 WHERE cc.id = :'id' AND cc."deletedAt" IS NULL;
 SQL

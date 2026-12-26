@@ -76,6 +76,7 @@ import { Select } from '@/ui/input/components/Select';
 import { CANDIDATE_CONVERSATION_STATUS_LABELS } from '@/candidate-table/constants/candidate-status-labels';
 import { REACT_APP_SERVER_BASE_URL } from '~/config';
 import { useTemplates } from './hooks/useTemplates';
+import { phonesFieldToE164 } from 'twenty-shared/utils';
 
 const AttachmentPanel = lazy(() => import('./AttachmentPanel'));
 
@@ -737,7 +738,10 @@ export const CandidateChatDrawer = React.memo(() => {
             setSendChannel(candidateChannel as MessagingChannel);
           }
           if (candidate?.people?.phones?.primaryPhoneNumber) {
-            setPhoneNumber(candidate.people.phones.primaryPhoneNumber);
+            setPhoneNumber(
+              phonesFieldToE164(candidate.people.phones) ??
+                candidate.people.phones.primaryPhoneNumber,
+            );
           }
         } else {
           applyTableRowAsCandidateData(selectedTableRow);

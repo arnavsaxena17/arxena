@@ -18,7 +18,6 @@ import { ClientAgentService } from './client-agent.service';
 import { ClientAgentToolServiceImpl } from './services/client-agent-tool.service';
 import { ClientJobStatusService } from './services/client-job-status.service';
 import { ClientLaneGuardService } from './services/client-lane-guard.service';
-import { ClientRequestTaskService } from './services/client-request-task.service';
 import { ClientOutboundService } from './services/client-outbound.service';
 import { ClientPromptService } from './services/client-prompt.service';
 
@@ -37,7 +36,6 @@ import { ClientPromptService } from './services/client-prompt.service';
   ],
   providers: [
     ClientJobStatusService,
-    ClientRequestTaskService,
     ClientAgentRouterService,
     ClientAgentService,
     ClientAgentToolServiceImpl,

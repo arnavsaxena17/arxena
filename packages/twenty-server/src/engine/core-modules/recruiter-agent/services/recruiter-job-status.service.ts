@@ -77,7 +77,6 @@ export type RecruiterJobStatus = {
   interviews: BookedInterview[];
   notes: JobStatusItem[];
   tasks: JobStatusItem[];
-  nextSteps: { recruiter: string[]; client: string[]; candidates: string[] };
 };
 
 export type RecruiterJobStatusResult =
@@ -94,7 +93,7 @@ type ProjectRow = JobStatusProject & {
 };
 
 // The recruiter's view of a job: every project, the whole funnel, sourcing
-// spend, and notes and next steps for all three audiences.
+// spend, notes and open tasks. What to do next is the agent's call.
 @Injectable()
 export class RecruiterJobStatusService {
   private readonly logger = new Logger(RecruiterJobStatusService.name);
@@ -188,21 +187,6 @@ export class RecruiterJobStatusService {
       this.findItems(schema, project.id, 'task'),
     ]);
     const status = resolveProjectStatus(project);
-    const awaitingDecision = sharedWithClient.filter(
-      (candidate) => candidate.decision === 'PENDING',
-    ).length;
-    const taskTitles = (audience: JobStatusItem['audience']): string[] =>
-      tasks
-        .filter((task) => task.audience === audience)
-        .map(
-          (task) =>
-            `${task.title ?? '(untitled)'}${task.about ? ` (${task.about})` : ''}`,
-        );
-    const screened =
-      byStatus[
-        getCandidateConversationStatusDefinition('SCREENING_COMPLETE')?.label ??
-          ''
-      ] ?? 0;
 
     return {
       job: {
@@ -229,31 +213,6 @@ export class RecruiterJobStatusService {
       interviews,
       notes,
       tasks,
-      nextSteps: {
-        recruiter: [
-          ...openQuestions.map(
-            (entry) =>
-              `Answer ${entry.name ?? 'a candidate'}: "${entry.question ?? ''}"`,
-          ),
-          ...(screened > 0
-            ? [`Decide on ${screened} candidate(s) who finished screening`]
-            : []),
-          ...taskTitles('RECRUITER'),
-        ],
-        client: [
-          ...(awaitingDecision > 0
-            ? [`Give a decision on ${awaitingDecision} shared candidate(s)`]
-            : []),
-          ...taskTitles('CLIENT'),
-        ],
-        candidates: [
-          ...interviews.map(
-            (entry) =>
-              `${entry.name ?? 'A candidate'}: interview at ${entry.start ?? 'a booked time'}`,
-          ),
-          ...taskTitles('CANDIDATE'),
-        ],
-      },
     };
   }
 

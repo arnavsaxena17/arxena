@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 
 import { DataSource, type ObjectLiteral } from 'typeorm';
 
+import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
 import { buildCreatedByFromSystem } from 'src/engine/core-modules/actor/utils/build-created-by-from-system.util';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
@@ -226,10 +227,14 @@ export class AgentMessageLogService {
     workspaceMemberId: string | null;
     userId: string | null;
   } | null> {
-    const digits = phoneE164.replace(/\D/g, '');
-    const needle = digits.slice(-10);
+    const schema = `"${getWorkspaceSchemaName(workspaceId)}"`;
+    const personIds = await findPersonIdsByPhone({
+      runQuery: (sql, parameters) => this.dataSource.query(sql, parameters),
+      schema,
+      phone: phoneE164,
+    });
 
-    if (needle.length < 10) {
+    if (personIds.length === 0) {
       return null;
     }
 
@@ -241,15 +246,11 @@ export class AgentMessageLogService {
       userId: string | null;
     }> = await this.dataSource.query(
       `SELECT cc."id", cc."personId", cc."companyId", cc."workspaceMemberId", cc."userId"
-       FROM "${getWorkspaceSchemaName(workspaceId)}"."_clientContact" cc
-       JOIN "${getWorkspaceSchemaName(workspaceId)}".person person ON person."id" = cc."personId"
+       FROM ${schema}."_clientContact" cc
        WHERE cc."deletedAt" IS NULL
-         AND (
-           person."phonesPrimaryPhoneNumber" ILIKE $1
-           OR person."phonesAdditionalPhones"::text ILIKE $1
-         )
+         AND cc."personId" = ANY($1::uuid[])
        ORDER BY cc."createdAt" ASC LIMIT 1`,
-      [`%${needle}%`],
+      [personIds],
     );
 
     return rows[0] ?? null;

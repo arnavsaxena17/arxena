@@ -7,32 +7,16 @@ import { ClientAccessService } from 'src/engine/core-modules/client-agent/servic
 import { redactCompanyNames } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
 import {
   CLIENT_CHAT_GUARDRAILS,
-  REQUEST_FEEDBACK_STAGE,
-  SHARE_SHORTLIST_STAGE,
-  START_CLIENT_CHAT_STAGE,
+  CLIENT_MESSAGE_STAGE,
   resolveClientChatPrompt,
-  type ClientChatStagePrompt,
 } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
-export type ClientChatStage =
-  | 'startClientChat'
-  | 'shareShortlist'
-  | 'requestFeedback';
-
-const STAGES: Record<ClientChatStage, ClientChatStagePrompt> = {
-  startClientChat: START_CLIENT_CHAT_STAGE,
-  shareShortlist: SHARE_SHORTLIST_STAGE,
-  requestFeedback: REQUEST_FEEDBACK_STAGE,
-};
-
 const MAX_SUMMARY_MESSAGES = 20;
 
-// Renders the client conversation prompt the same way the candidate lane
-// renders CANDIDATE_CHAT_PROMPT: the stage supplies the objective, the
-// instructions and the first message; the template, the guardrails and the
-// transcript summary are shared. This is what makes resolveClientChatPrompt,
-// CLIENT_CHAT_GUARDRAILS and the stage prompts live rather than dead code.
+// Renders the prompt for a message the recruiter's agent asked the client chat
+// to send: the shared template, the guardrails, the recent conversation and the
+// request itself.
 @Injectable()
 export class ClientPromptService {
   constructor(
@@ -45,17 +29,14 @@ export class ClientPromptService {
     workspaceId,
     projectId,
     clientContactId,
-    stage,
     instruction,
   }: {
     workspaceId: string;
     projectId: string | null;
     clientContactId: string;
-    stage: ClientChatStage;
-    instruction?: string | null;
+    instruction: string;
   }): Promise<string> {
     const schema = getWorkspaceSchemaName(workspaceId);
-    const stagePrompt = STAGES[stage];
 
     const [contact, project, projectPrompts, summary] = await Promise.all([
       this.findClientContact(schema, clientContactId),
@@ -88,22 +69,23 @@ export class ClientPromptService {
     };
 
     const stageValues = {
-      stageObjective: this.replace(stagePrompt.objective, variables),
-      stageInstructions: this.replace(stagePrompt.instructions, variables),
-      firstMessage: this.replace(stagePrompt.firstMessage, variables),
-      stagePromptName: stagePrompt.promptName,
+      stageObjective: this.replace(CLIENT_MESSAGE_STAGE.objective, variables),
+      stageInstructions: this.replace(
+        CLIENT_MESSAGE_STAGE.instructions,
+        variables,
+      ),
+      firstMessage: this.replace(CLIENT_MESSAGE_STAGE.firstMessage, variables),
+      stagePromptName: CLIENT_MESSAGE_STAGE.promptName,
     };
 
     const template = resolveClientChatPrompt(projectPrompts);
     const rendered = this.replace(template, { ...variables, ...stageValues });
 
-    const parts = [rendered.trim(), CLIENT_CHAT_GUARDRAILS];
-
-    if (instruction && instruction.trim().length > 0) {
-      parts.push(
-        `The recruiter asked you to pass this on to the client now:\n${instruction.trim()}`,
-      );
-    }
+    const parts = [
+      rendered.trim(),
+      CLIENT_CHAT_GUARDRAILS,
+      `The recruiter asked you to do this now:\n${instruction.trim()}`,
+    ];
 
     const { hiddenCompanyNames } = await this.clientAccessService.getAccess({
       workspaceId,
@@ -223,8 +205,7 @@ export class ClientPromptService {
     return rows
       .reverse()
       .map((row) => {
-        const speaker =
-          row.direction === 'client_in' ? 'Client' : 'Recruiter';
+        const speaker = row.direction === 'client_in' ? 'Client' : 'Recruiter';
         const text = (row.message ?? '').replace(/\s+/g, ' ').trim();
 
         return `${speaker}: ${text.slice(0, 400)}`;

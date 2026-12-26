@@ -165,6 +165,7 @@ export class DocumentSharingService {
     clientContactId,
     attachmentId,
     fileId,
+    fileName,
     caption,
   }: {
     workspaceId: string;
@@ -172,6 +173,7 @@ export class DocumentSharingService {
     clientContactId: string;
     attachmentId?: string;
     fileId?: string;
+    fileName?: string;
     caption?: string;
   }) {
     let resolvedFileId = fileId;
@@ -181,7 +183,10 @@ export class DocumentSharingService {
       const attachments = apiToken
         ? await new AttachmentProcessingService(
             this.staticGraphQLService,
-          ).fetchAttachmentsByTarget({ targetClientContactId: clientContactId }, apiToken)
+          ).fetchAttachmentsByTarget(
+            { targetClientContactId: clientContactId },
+            apiToken,
+          )
         : [];
       const match = attachments.find((item) => item.id === attachmentId);
       resolvedFileId = match?.file?.[0]?.fileId ?? undefined;
@@ -196,6 +201,7 @@ export class DocumentSharingService {
       projectId,
       clientContactId,
       fileId: resolvedFileId,
+      fileName,
       caption,
     });
   }
@@ -249,7 +255,10 @@ export class DocumentSharingService {
 
     const response = await this.staticGraphQLService.executeGraphQL(
       UpdateOneProject,
-      { idToUpdate: projectId, input: { isActive: false, projectStatus: outcome } },
+      {
+        idToUpdate: projectId,
+        input: { isActive: false, projectStatus: outcome },
+      },
       apiToken,
     );
 

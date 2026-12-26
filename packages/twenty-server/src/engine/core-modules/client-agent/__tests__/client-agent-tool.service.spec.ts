@@ -24,8 +24,8 @@ const buildService = ({
       return [];
     }),
   };
-  const clientNewsService = {
-    publishEvents: jest.fn().mockResolvedValue(undefined),
+  const laneNewsService = {
+    publish: jest.fn().mockResolvedValue(undefined),
   };
   const clientLaneGuardService = {
     audit: jest.fn(),
@@ -48,8 +48,12 @@ const buildService = ({
   const clientJobStatusService = {
     getStatus: jest.fn().mockResolvedValue({ kind: 'not_found' }),
   };
-  const clientRequestTaskService = {
-    create: jest.fn().mockResolvedValue('task-1'),
+  const serviceAgreementService = {
+    send: jest.fn().mockResolvedValue({ filename: 'agreement.pdf' }),
+    recordSignedCopy: jest.fn().mockResolvedValue('Saved.'),
+  };
+  const reminderService = {
+    setReminder: jest.fn().mockResolvedValue({ reminderId: 'task-1' }),
   };
   const staticGraphQLService = {};
   const recruiterApiTokenService = {
@@ -59,22 +63,25 @@ const buildService = ({
   return {
     service: new ClientAgentToolServiceImpl(
       dataSource as never,
-      clientNewsService as never,
+      laneNewsService as never,
       clientLaneGuardService as never,
       fileService as never,
       whatsappCloudSenderService as never,
       agentMessageLogService as never,
       clientAccessService as never,
       clientJobStatusService as never,
-      clientRequestTaskService as never,
+      serviceAgreementService as never,
+      { find: jest.fn() } as never,
+      reminderService as never,
       staticGraphQLService as never,
       recruiterApiTokenService as never,
     ),
-    clientRequestTaskService,
+    reminderService,
+    serviceAgreementService,
     recruiterApiTokenService,
     fileService,
     dataSource,
-    clientNewsService,
+    laneNewsService,
     clientLaneGuardService,
   };
 };
@@ -148,8 +155,8 @@ describe('ClientAgentToolServiceImpl scoping', () => {
     });
     const tools = service.generateClientAgentTools(context('client-1'));
 
-    await tools.update_project_requirements.execute!(
-      { projectId: 'project-1', requirement: 'Needs 10 years' },
+    await tools.share_requirement.execute!(
+      { projectId: 'project-1', requirements: 'Needs 10 years' },
       {} as never,
     );
 
@@ -167,7 +174,6 @@ describe('ClientAgentToolServiceImpl scoping', () => {
     ['get_candidate_summary', { canViewShortlists: false }],
     ['give_candidate_feedback', { canGiveFeedback: false }],
     ['share_requirement', { canShareRequirements: false }],
-    ['update_project_requirements', { canShareRequirements: false }],
     ['attach_jd_to_project', { canShareRequirements: false }],
   ])('refuses %s when its switch is off', async (toolName, access) => {
     const { service, dataSource } = buildService({
@@ -201,8 +207,8 @@ describe('ClientAgentToolServiceImpl scoping', () => {
     });
     const tools = service.generateClientAgentTools(context('client-1'));
 
-    const result = await tools.update_project_requirements.execute!(
-      { projectId: 'project-1', requirement: 'Needs 10 years' },
+    const result = await tools.share_requirement.execute!(
+      { projectId: 'project-1', requirements: 'Needs 10 years' },
       {} as never,
     );
 
@@ -210,32 +216,50 @@ describe('ClientAgentToolServiceImpl scoping', () => {
     expect(JSON.stringify(result)).toContain('the end client');
   });
 
-  it('turns a request for more candidates into a task for the job recruiter', async () => {
-    const { service, clientRequestTaskService } = buildService({
-      projectRows: [
-        {
-          id: 'project-1',
-          name: 'Plant Head',
-          searchName: null,
-          recruiterId: 'recruiter-1',
-        },
-      ],
+  it('passes a request on in the words of the client', async () => {
+    const { service, laneNewsService } = buildService({
+      projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
     });
     const tools = service.generateClientAgentTools(context('client-1'));
 
-    const result = await tools.request_more_candidates.execute!(
+    const result = await tools.pass_to_recruiter.execute!(
       { projectId: 'project-1', note: 'Five more, please' },
       {} as never,
     );
 
     expect(result).toMatchObject({ success: true });
-    expect(clientRequestTaskService.create).toHaveBeenCalledWith(
+    expect(laneNewsService.publish).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: 'project-1',
-        clientContactId: 'client-1',
-        recruiterId: 'recruiter-1',
-        note: 'Five more, please',
+        lane: 'client',
+        events: [
+          expect.objectContaining({
+            text: expect.stringMatching(/Plant Head[^]*Five more, please/),
+          }),
+        ],
       }),
+    );
+  });
+
+  it('names the candidate in the feedback the main agent gets', async () => {
+    const { service, laneNewsService } = buildService({
+      projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
+      candidateRows: [{ id: 'candidate-1', name: 'Asha Rao' }],
+    });
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    await tools.give_candidate_feedback.execute!(
+      {
+        projectId: 'project-1',
+        candidateId: 'candidate-1',
+        feedback: 'Too junior',
+        decision: 'REJECTED',
+      },
+      {} as never,
+    );
+
+    expect(laneNewsService.publish.mock.calls[0][0].events[0].text).toMatch(
+      /feedback on Asha Rao[^]*REJECTED[^]*Too junior/,
     );
   });
 
@@ -277,7 +301,7 @@ describe('ClientAgentToolServiceImpl scoping', () => {
   });
 
   it('asks for a separate project when the project already has a JD', async () => {
-    const { service, clientNewsService } = buildService({
+    const { service, laneNewsService } = buildService({
       projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
       jdRows: [{ id: 'project-1' }],
     });
@@ -292,7 +316,7 @@ describe('ClientAgentToolServiceImpl scoping', () => {
       success: false,
       message: expect.stringContaining('share_requirement'),
     });
-    expect(clientNewsService.publishEvents).not.toHaveBeenCalled();
+    expect(laneNewsService.publish).not.toHaveBeenCalled();
 
     await expect(
       tools.attach_jd_to_project.execute!(
@@ -300,5 +324,43 @@ describe('ClientAgentToolServiceImpl scoping', () => {
         {} as never,
       ),
     ).resolves.toMatchObject({ success: true });
+  });
+});
+
+describe('set_reminder in the client chat', () => {
+  const run = (
+    service: ReturnType<typeof buildService>['service'],
+    projectId?: string,
+  ) =>
+    service.generateClientAgentTools({ ...context('client-1'), projectId })
+      .set_reminder.execute!(
+      { note: 'Will send the JD', inMinutes: 60 },
+      {} as never,
+    );
+
+  it("should set it on the client's own role", async () => {
+    const { service, reminderService } = buildService({
+      projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
+    });
+
+    await expect(run(service, 'project-1')).resolves.toMatchObject({
+      success: true,
+    });
+    expect(reminderService.setReminder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        setBy: 'client_chat',
+        projectId: 'project-1',
+        clientContactId: 'client-1',
+      }),
+    );
+  });
+
+  it("should refuse a project that is not the client's", async () => {
+    const { service, reminderService } = buildService({ projectRows: [] });
+
+    await expect(run(service, 'project-9')).resolves.toMatchObject({
+      success: false,
+    });
+    expect(reminderService.setReminder).not.toHaveBeenCalled();
   });
 });

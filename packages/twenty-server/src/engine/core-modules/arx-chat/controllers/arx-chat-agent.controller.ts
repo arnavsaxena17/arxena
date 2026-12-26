@@ -23,6 +23,7 @@ import {
   Project,
   whatappUpdateMessageObjType,
 } from 'twenty-shared';
+import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 
 import { PageInfo } from 'cloudflare/core';
 import { CandidateEngagementArx } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement';
@@ -34,7 +35,6 @@ import {
   DEFAULT_START_CHAT_SPREAD_MINUTES_PER_MESSAGE,
 } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/start-chat-spread.util';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
-import { HumanLikeLLM } from 'src/engine/core-modules/arx-chat/services/llm-agents/human-or-bot-classification';
 import { ToolCallsProcessing } from 'src/engine/core-modules/arx-chat/services/llm-agents/tool-calls-processing';
 import { MessagingControls } from 'src/engine/core-modules/arx-chat/services/messaging-controls';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
@@ -667,10 +667,7 @@ export class ArxChatEndpoint {
     }
 
     console.log('Workspace member profile', workspaceMember);
-    let messageTo: string =
-      personObj?.phones?.primaryPhoneNumber?.length == 10
-        ? '91' + personObj?.phones?.primaryPhoneNumber
-        : personObj?.phones?.primaryPhoneNumber || '';
+    let messageTo: string;
     if (
       messagingChannelEquals(
         personObj?.candidates?.edges[0]?.node?.messagingChannel,
@@ -679,10 +676,7 @@ export class ArxChatEndpoint {
     ) {
       messageTo = personObj?.linkedinLink?.primaryLinkUrl || '';
     } else {
-      messageTo =
-        personObj?.phones?.primaryPhoneNumber?.length == 10
-          ? '91' + personObj?.phones?.primaryPhoneNumber
-          : personObj?.phones?.primaryPhoneNumber || '';
+      messageTo = getWhatsappRecipient(personObj?.phones);
     }
     console.log(
       'This is the messaging channel ::',
@@ -715,7 +709,9 @@ export class ArxChatEndpoint {
       candidateProfile: candidateNode,
       candidateFirstName: personObj?.name?.firstName || '',
       phoneNumberFrom: workspaceMember.phoneNumber || '',
-      whatsappMessageType: candidateNode?.whatsappProvider || 'application03_any_source_passive_chat_any',
+      whatsappMessageType:
+        candidateNode?.whatsappProvider ||
+        'application03_any_source_passive_chat_any',
       phoneNumberTo: messageTo,
       messages: [{ content: messageToSend }],
       messageType: 'botMessage',
@@ -810,23 +806,12 @@ export class ArxChatEndpoint {
       console.log('going to refresh chats');
       console.log('Fetching job IDs for candidates:', candidateIds);
 
-      const projectIds = await new FilterCandidates(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-      ).getProjectIdsFromCandidateIds(candidateIds, apiToken);
-      const results = await this.updateChat.processCandidatesChatsGetStatuses(
-        apiToken,
-        projectIds,
+      // The candidate chat sets the statuses itself; the counts are all that
+      // can fall behind
+      await this.updateChat.updateCandidatesWithChatCount(
         candidateIds,
-        'countChats',
+        apiToken,
       );
-
-      console.log(
-        'Have received results and will try and update the sheets also from the controlelr',
-      );
-      // await new GoogleSheetsService(
-      //   this.staticGraphQLService,
-      // ).updateGoogleSheetsWithChatData(results, apiToken);
 
       return { status: 'Success' };
     } catch (err) {
@@ -909,36 +894,6 @@ export class ArxChatEndpoint {
   @Post('remove-chats')
   async removeChats(@Req() request: any): Promise<object> {
     return { status: 'Success' };
-  }
-
-  @Post('check-human-like')
-  @UseGuards(JwtAuthGuard)
-  async checkHumanLike(@Req() request: any): Promise<object> {
-    console.log('This is the request body', request.body);
-    try {
-      const apiToken = request.headers.authorization
-        .split(' ')[1]
-        .replace(/[\r\n]+/g, '');
-
-      const personObj: PersonNode | undefined = await new FilterCandidates(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-      ).getPersonDetailsByPhoneNumber(request.body.phoneNumberFrom, apiToken);
-
-      console.log('Person object receiveed::', personObj);
-      const checkHumanLike = await new HumanLikeLLM(
-        this.workspaceQueryService,
-      ).checkIfResponseMessageSoundsHumanLike(
-        request.body.contentObj,
-        apiToken,
-      );
-
-      console.log('checkHumanLike:', checkHumanLike);
-
-      return { status: 'Success' };
-    } catch (err) {
-      return { status: err };
-    }
   }
 
   @Post('update-whatsapp-delivery-status')

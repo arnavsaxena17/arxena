@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { isCandidateFlagTrue, toCandidateSource } from 'twenty-shared/arx';
 
+import { buildChaserMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/chaser-message.util';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import { WhatsappRecruiterNotifierService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-recruiter-notifier.service';
@@ -13,6 +14,8 @@ import {
   describeWhatsappSendFailure,
   type WhatsappSendFailure,
 } from 'src/engine/core-modules/arx-chat/utils/whatsapp-send-failure.util';
+import { UNKNOWN_COUNTRY_REASON } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
+import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -67,10 +70,15 @@ export class WhatsappReengagementService {
       return { action: 'skipped', detail: 'The candidate chat is stopped' };
     }
 
-    const phone = candidate.people?.phones?.primaryPhoneNumber?.trim();
+    const phone = getWhatsappRecipient(candidate.people?.phones);
 
     if (!phone) {
-      return { action: 'skipped', detail: 'Candidate has no phone number' };
+      return {
+        action: 'skipped',
+        detail: candidate.people?.phones?.primaryPhoneNumber
+          ? UNKNOWN_COUNTRY_REASON
+          : 'Candidate has no phone number',
+      };
     }
 
     const candidateJob = candidate.project;
@@ -82,6 +90,45 @@ export class WhatsappReengagementService {
 
     const approvedTemplateNames =
       await this.templateSender.listApprovedTemplateNames(input.apiToken);
+
+    const chaser = buildChaserMessage({
+      audience: 'candidate',
+      firstName: candidate.name?.split(' ')[0],
+      role: candidateJob?.name,
+      message: input.failedMessageText ?? '',
+    });
+    // Its wording says there is an application under way, so it is only true,
+    // and only a utility message for Meta, once the candidate has replied
+    const canSendChaser =
+      Boolean(input.failedMessageText?.trim()) &&
+      approvedTemplateNames.includes(chaser.templateName) &&
+      (candidate.chatMessages?.edges ?? []).some(
+        ({ node }) => node.name === 'candidateMessage',
+      );
+
+    if (canSendChaser) {
+      const sent = await this.templateSender.sendWithParameters(
+        { recipient: phone, ...chaser },
+        input.apiToken,
+      );
+
+      if (sent.status === 'sent') {
+        await this.recordTemplateSend({
+          candidate,
+          workspaceMember,
+          templateName: chaser.templateName,
+          text: chaser.text,
+          phone,
+          apiToken: input.apiToken,
+        });
+
+        return {
+          action: 'retried_with_template',
+          templateName: chaser.templateName,
+          detail: 'The same message was sent inside the chaser template',
+        };
+      }
+    }
 
     const selection = await this.templateSelector.select({
       purpose: 'reengagement',
@@ -102,7 +149,7 @@ export class WhatsappReengagementService {
 
     const sendResult = await this.templateSender.sendTemplate(
       {
-        recipient: phone.length === 10 ? `91${phone}` : phone,
+        recipient: phone,
         templateName: selection.templateName,
         context,
       },
@@ -114,6 +161,7 @@ export class WhatsappReengagementService {
         candidate,
         workspaceMember,
         templateName: selection.templateName,
+        text: `[Template: ${selection.templateName}]`,
         phone,
         apiToken: input.apiToken,
       });
@@ -144,9 +192,7 @@ export class WhatsappReengagementService {
   }
 
   private buildTemplateContext(
-    candidate: Awaited<
-      ReturnType<FilterCandidates['getCandidateDetailsById']>
-    >,
+    candidate: Awaited<ReturnType<FilterCandidates['getCandidateDetailsById']>>,
     candidateJob: NonNullable<
       Awaited<ReturnType<FilterCandidates['getCandidateDetailsById']>>
     >['project'],
@@ -193,6 +239,7 @@ export class WhatsappReengagementService {
     candidate,
     workspaceMember,
     templateName,
+    text,
     phone,
     apiToken,
   }: {
@@ -203,6 +250,8 @@ export class WhatsappReengagementService {
       ReturnType<WorkspaceMemberArxService['getByProject']>
     >;
     templateName: string;
+    // What the transcript shows for it
+    text: string;
     phone: string;
     apiToken: string;
   }): Promise<void> {
@@ -219,11 +268,9 @@ export class WhatsappReengagementService {
           phoneNumberFrom: workspaceMember?.phoneNumber ?? '',
           whatsappMessageType: templateName,
           phoneNumberTo: phone,
-          messages: [{ content: `[Template: ${templateName}]` }],
+          messages: [{ content: text }],
           messageType: 'botMessage',
-          messageObj: [
-            { role: 'assistant', content: `[Template: ${templateName}]` },
-          ],
+          messageObj: [{ role: 'assistant', content: text }],
           lastEngagementChatControl: 'startChat',
           whatsappDeliveryStatus: 'sent',
           externalMessageId: `reengagement_${Date.now()}`,

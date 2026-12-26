@@ -1,4 +1,9 @@
-import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  forwardRef,
+  Inject,
+  Injectable,
+} from '@nestjs/common';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -29,7 +34,14 @@ import {
 import { NameProcessor } from '../../workspace-modifications/object-apis/data/nameProcessor';
 
 import { isNonEmptyString } from '@sniptt/guards';
-import { isDefined } from 'twenty-shared/utils';
+import {
+  getStoredNumberVariants,
+  isDefined,
+  isValidCountryCode,
+  parsePhoneInput,
+  toPhonesField,
+  toWhatsappDigits,
+} from 'twenty-shared/utils';
 import { DataProcessingUtils } from 'src/engine/core-modules/candidate-data-sources/utils/data-processing.utils';
 import {
   generateCompleteMappings,
@@ -55,6 +67,7 @@ import {
   CandidateUploadLookup,
   collectLinkedinIdentityKeysFromProfile,
   deduplicateProfilesForUpload,
+  extractPhoneRawForUploadDedup,
   extractUploadUrlBucket,
   findExistingCandidateForUpload,
   findExistingPersonByLinkedinIdentity,
@@ -244,16 +257,10 @@ export class CandidateService {
       lookup.byEmail.set(email.toLowerCase().trim(), node);
     }
 
-    const phone =
-      (people?.phones as { primaryPhoneNumber?: string } | undefined)
-        ?.primaryPhoneNumber ||
-      (node.phoneNumber as { primaryPhoneNumber?: string } | undefined)
-        ?.primaryPhoneNumber;
-    if (typeof phone === 'string' && phone.trim() !== '') {
-      const cleaned = this.dataProcessingUtils.cleanPhoneNumber(phone);
-      if (cleaned) {
-        lookup.byPhone.set(cleaned, node);
-      }
+    for (const phone of this.dataProcessingUtils.cleanPhoneNumbers(
+      people?.phones,
+    )) {
+      lookup.byPhone.set(phone, node);
     }
 
     const linkedinUrl =
@@ -392,19 +399,13 @@ export class CandidateService {
       if (emailData.primaryEmail && emailData.primaryEmail.trim() !== '') {
         emails.add(emailData.primaryEmail.toLowerCase().trim());
       }
-      const phoneData = this.dataProcessingUtils.parsePhoneNumbers(
-        p.phoneNumbers ?? p.phoneNumber,
+      const [phone] = this.dataProcessingUtils.cleanPhoneNumbers(
+        extractPhoneRawForUploadDedup(p),
       );
-      if (
-        phoneData.primaryPhoneNumber &&
-        phoneData.primaryPhoneNumber.trim() !== ''
-      ) {
-        const c = this.dataProcessingUtils.cleanPhoneNumber(
-          phoneData.primaryPhoneNumber,
+      if (phone) {
+        getStoredNumberVariants(phone).forEach((variant) =>
+          phones.add(variant),
         );
-        if (c) {
-          phones.add(c);
-        }
       }
       const urls = extractUploadUrlBucket(p);
       if (urls.linkedinNorm) {
@@ -2133,7 +2134,14 @@ export class CandidateService {
       const candidateNode =
         candidateResponse?.data?.data?.candidates?.edges[0]?.node;
       const personId = candidateNode?.peopleId;
-      const oldPhoneNumber = candidateNode?.people?.phones?.primaryPhoneNumber;
+      const currentCountry =
+        candidateNode?.people?.phones?.primaryPhoneCountryCode;
+      const typedPhone = String(value ?? '').trim();
+      // A number typed without a country stays in the person's current one
+      const e164 = parsePhoneInput(
+        typedPhone,
+        isValidCountryCode(currentCountry ?? '') ? currentCountry : undefined,
+      );
 
       if (!personId) {
         return {
@@ -2142,16 +2150,30 @@ export class CandidateService {
         };
       }
 
+      if (typedPhone !== '' && e164 === null) {
+        throw new BadRequestException(
+          `${typedPhone} is not a valid phone number. Include the country code, for example +91 98765 43210`,
+        );
+      }
+
       await this.updatePersonPhoneNumber(
         personId,
-        { primaryPhoneNumber: String(value) },
+        // The country is saved with the number: a new number under the old
+        // country would reach a stranger
+        {
+          ...(e164
+            ? toPhonesField(e164)
+            : {
+                primaryPhoneNumber: '',
+                primaryPhoneCallingCode: '',
+                primaryPhoneCountryCode: '',
+              }),
+          // Left out, the save clears them
+          additionalPhones:
+            candidateNode?.people?.phones?.additionalPhones ?? undefined,
+        },
         apiToken,
       );
-
-      // Only update whitelist if the phone number has actually changed
-      if (oldPhoneNumber !== value) {
-        // await this.updateWhatsAppWhitelist(oldPhoneNumber, value, apiToken);
-      }
 
       return { success: true };
     } catch (error) {
@@ -2180,10 +2202,10 @@ export class CandidateService {
     const personUpdateData = {
       phones: {
         primaryPhoneNumber: phoneData.primaryPhoneNumber,
-        ...(phoneData.primaryPhoneCountryCode && {
+        ...(isDefined(phoneData.primaryPhoneCountryCode) && {
           primaryPhoneCountryCode: phoneData.primaryPhoneCountryCode,
         }),
-        ...(phoneData.primaryPhoneCallingCode && {
+        ...(isDefined(phoneData.primaryPhoneCallingCode) && {
           primaryPhoneCallingCode: phoneData.primaryPhoneCallingCode,
         }),
         ...(phoneData.additionalPhones && {
@@ -3778,7 +3800,10 @@ export class CandidateService {
         profileUrl,
       });
 
-      if (!phoneNumber || phoneNumber.length < 3) {
+      const cleanedPhone = this.cleanPhoneNumber(phoneNumber);
+
+      // An empty value would clear the phone the person already has
+      if (!cleanedPhone) {
         console.log('Invalid phone number provided');
         return;
       }
@@ -3804,7 +3829,7 @@ export class CandidateService {
             candidate.peopleId || '',
             candidate.id,
             'phoneNumber',
-            this.cleanPhoneNumber(phoneNumber),
+            cleanedPhone,
             apiToken,
             'extension_update',
           );
@@ -4538,7 +4563,9 @@ export class CandidateService {
       // Reconstruct the exact spreadsheet_import key format used at import time.
       const spreadsheetKeys = [
         ...emails.map((email) => `spreadsheet_import|email:${email}`),
-        ...phones.map((phone) => `spreadsheet_import|phone:${phone}`),
+        ...phones.map(
+          (phone) => `spreadsheet_import|phone:${toWhatsappDigits(phone)}`,
+        ),
       ];
       if (spreadsheetKeys.length > 0) {
         orConditions.push({
@@ -4552,10 +4579,14 @@ export class CandidateService {
           people: { emails: { primaryEmail: { in: emails } } },
         });
       }
-      for (const phone of phones) {
+      if (phones.length > 0) {
         orConditions.push({
           people: {
-            phones: { primaryPhoneNumber: { ilike: `%${phone}%` } },
+            phones: {
+              primaryPhoneNumber: {
+                in: phones.flatMap(getStoredNumberVariants),
+              },
+            },
           },
         });
       }
@@ -4586,6 +4617,18 @@ export class CandidateService {
       }
 
       const candidateIds = candidates.edges
+        .filter((edge) => {
+          const person = edge?.node?.people;
+
+          // The query compares the number without its country
+          return (
+            emails.includes(person?.emails?.primaryEmail ?? '') ||
+            spreadsheetKeys.includes(person?.uniqueStringKey ?? '') ||
+            this.dataProcessingUtils
+              .cleanPhoneNumbers(person?.phones)
+              .some((phone) => phones.includes(phone))
+          );
+        })
         .map((edge) => edge?.node?.id)
         .filter(Boolean) as string[];
       const uniqueIds = [...new Set(candidateIds)];
@@ -5086,13 +5129,12 @@ export class CandidateService {
         keys.add(`spreadsheet_import|email:${email}`);
       }
 
-      const phoneRaw = candidate?.people?.phones?.primaryPhoneNumber || '';
-      const phone = phoneRaw
-        ? this.dataProcessingUtils.cleanPhoneNumbers(phoneRaw)[0]
-        : '';
+      const [phone] = this.dataProcessingUtils.cleanPhoneNumbers(
+        candidate?.people?.phones,
+      );
       if (phone) {
         phones.add(phone);
-        keys.add(`spreadsheet_import|phone:${phone}`);
+        keys.add(`spreadsheet_import|phone:${toWhatsappDigits(phone)}`);
       }
 
       if (candidate?.people?.uniqueStringKey) {
@@ -5136,7 +5178,13 @@ export class CandidateService {
     for (const part of this.chunkArray(tokens.phones, 30)) {
       if (part.length > 0) {
         await runFilter({
-          people: { phones: { primaryPhoneNumber: { in: part } } },
+          people: {
+            phones: {
+              primaryPhoneNumber: {
+                in: part.flatMap(getStoredNumberVariants),
+              },
+            },
+          },
         });
       }
     }
@@ -5350,10 +5398,9 @@ export class CandidateService {
         tokens.push(`email:${email}`);
       }
 
-      const phoneRaw = candidate?.people?.phones?.primaryPhoneNumber || '';
-      const phone = phoneRaw
-        ? this.dataProcessingUtils.cleanPhoneNumbers(phoneRaw)[0]
-        : '';
+      const [phone] = this.dataProcessingUtils.cleanPhoneNumbers(
+        candidate?.people?.phones,
+      );
       if (phone) {
         tokens.push(`phone:${phone}`);
       }

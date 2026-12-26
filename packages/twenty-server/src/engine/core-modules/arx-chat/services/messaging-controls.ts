@@ -17,13 +17,17 @@ import {
   isDoNotRespondReply,
 } from 'src/engine/core-modules/arx-chat/utils/candidate-chat-send-outcome.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
-import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import {
+  isChatSimulationEnabled,
+  isWhatsappSendSimulated,
+} from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { getMissingRecipientReason } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
 import {
   MessagingChannel,
   messagingChannelEquals,
   toMessagingChannelTransportKey,
 } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
+import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { SendEmailFunctionality } from 'src/engine/core-modules/arx-chat/utils/send-gmail';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -59,6 +63,25 @@ export class MessagingControls {
       this.workspaceMemberUnipileService,
       this.whatsappOutboundRateLimiter,
     );
+  }
+
+  // The allowlist is of WhatsApp numbers, so it never lets LinkedIn or email
+  // through: a wrong number on a person must not message them elsewhere.
+  private isCandidateSendSimulated(
+    candidate: CandidateNode | undefined,
+    recipientPhone: string | null | undefined,
+    channelOverride?: string,
+  ): boolean {
+    const channel =
+      channelOverride ||
+      candidate?.messagingChannel ||
+      MessagingChannel.WHATSAPP_OFFICIAL;
+    const transportKey =
+      toMessagingChannelTransportKey(channel) ?? 'whatsapp-official';
+
+    return transportKey.startsWith('whatsapp')
+      ? isWhatsappSendSimulated(recipientPhone)
+      : isChatSimulationEnabled();
   }
 
   /**
@@ -103,8 +126,7 @@ export class MessagingControls {
       );
 
       console.log(
-        'CHAT_SIMULATION: captured outbound message for candidate',
-        candidate.id,
+        `[SIMULATED, not sent] ${candidate.messagingChannel || MessagingChannel.WHATSAPP_OFFICIAL} to candidate ${candidate.id} (${whatappUpdateMessageObj.phoneNumberTo || 'no phone'}): ${content}`,
       );
 
       return { status: 'success' };
@@ -262,7 +284,7 @@ export class MessagingControls {
             apiToken,
           );
 
-          return result.status === 'success'
+          return result.status === 'success' && result.suppressed !== true
             ? { sent: true }
             : { sent: false, reason: result.message };
         } else {
@@ -389,7 +411,13 @@ export class MessagingControls {
 
       // Simulation: record the outbound row and stop before any provider call,
       // so a scripted conversation leaves a full transcript in chatMessage.
-      if (isChatSimulationEnabled()) {
+      if (
+        this.isCandidateSendSimulated(
+          candidate,
+          whatappUpdateMessageObj.phoneNumberTo,
+          channelOverride,
+        )
+      ) {
         return this.captureSimulatedOutboundMessage(
           whatappUpdateMessageObj,
           candidate,
@@ -416,6 +444,7 @@ export class MessagingControls {
       const missingRecipientReason = getMissingRecipientReason(
         whatsapp_key,
         whatappUpdateMessageObj.phoneNumberTo,
+        candidate?.people?.phones?.primaryPhoneNumber,
       );
 
       if (missingRecipientReason) {
@@ -627,12 +656,7 @@ export class MessagingControls {
     };
 
     const effectiveChannel = channelOverride || candidateNode?.messagingChannel;
-    const candidatePrimaryPhone =
-      candidateNode?.people?.phones?.primaryPhoneNumber ?? '';
-    let messageTo: string =
-      candidatePrimaryPhone.length === 10
-        ? '91' + candidatePrimaryPhone
-        : candidatePrimaryPhone;
+    let messageTo: string;
     if (
       messagingChannelEquals(
         effectiveChannel,
@@ -645,10 +669,7 @@ export class MessagingControls {
     ) {
       messageTo = candidateNode?.people?.emails?.primaryEmail ?? '';
     } else {
-      messageTo =
-        candidatePrimaryPhone.length === 10
-          ? '91' + candidatePrimaryPhone
-          : candidatePrimaryPhone;
+      messageTo = getWhatsappRecipient(candidateNode?.people?.phones);
     }
 
     const whatappUpdateMessageObj: whatappUpdateMessageObjType = {
@@ -656,7 +677,9 @@ export class MessagingControls {
       candidateProfile: candidateNode,
       candidateFirstName: candidateNode?.name || '',
       phoneNumberFrom: workspaceMember.phoneNumber || '',
-      whatsappMessageType: candidateNode?.whatsappProvider || 'application03_any_source_passive_chat_any',
+      whatsappMessageType:
+        candidateNode?.whatsappProvider ||
+        'application03_any_source_passive_chat_any',
       phoneNumberTo: messageTo,
       messages: [{ content: messageToSend }],
       messageType: 'botMessage',
@@ -749,7 +772,9 @@ export class MessagingControls {
       attachmentMessage,
     );
 
-    if (isChatSimulationEnabled()) {
+    if (
+      this.isCandidateSendSimulated(candidate, attachmentMessage.phoneNumberTo)
+    ) {
       const fileName = attachmentMessage.fileData?.fileName || 'attachment';
       const simulatedObj: whatappUpdateMessageObjType = {
         id: uuidv4(),
@@ -763,7 +788,8 @@ export class MessagingControls {
         lastEngagementChatControl: chatControl?.chatControlType ?? null,
         whatsappDeliveryStatus: 'sent',
         externalMessageId: `simulated_attachment_${uuidv4()}`,
-        typeOfMessage: candidate?.messagingChannel || MessagingChannel.WHATSAPP_OFFICIAL,
+        typeOfMessage:
+          candidate?.messagingChannel || MessagingChannel.WHATSAPP_OFFICIAL,
         whatsappMessageType: 'attachment',
       };
 
@@ -789,6 +815,7 @@ export class MessagingControls {
     const missingRecipientReason = getMissingRecipientReason(
       whatsapp_key,
       attachmentMessage.phoneNumberTo,
+      candidate?.people?.phones?.primaryPhoneNumber,
     );
 
     if (missingRecipientReason) {
@@ -881,20 +908,26 @@ export class MessagingControls {
 
     const name = attachment.name || 'attachment.pdf';
 
-    if (isChatSimulationEnabled()) {
+    if (
+      this.isCandidateSendSimulated(
+        candidate,
+        getWhatsappRecipient(candidate?.people?.phones),
+      )
+    ) {
       const simulatedObj: whatappUpdateMessageObjType = {
         id: uuidv4(),
         candidateProfile: candidate,
         candidateFirstName: candidate?.name || '',
         phoneNumberFrom: '',
-        phoneNumberTo: candidate?.people?.phones?.primaryPhoneNumber ?? '',
+        phoneNumberTo: getWhatsappRecipient(candidate?.people?.phones),
         messages: [{ content: `[JD shared: ${name}]` }],
         messageType: 'botMessage',
         messageObj: [],
         lastEngagementChatControl: chatControl?.chatControlType ?? null,
         whatsappDeliveryStatus: 'sent',
         externalMessageId: `simulated_jd_${uuidv4()}`,
-        typeOfMessage: candidate?.messagingChannel || MessagingChannel.WHATSAPP_OFFICIAL,
+        typeOfMessage:
+          candidate?.messagingChannel || MessagingChannel.WHATSAPP_OFFICIAL,
         whatsappMessageType: 'document',
       };
 
@@ -961,10 +994,7 @@ export class MessagingControls {
       phoneNumberTo = candidate.people?.linkedinLink?.primaryLinkUrl ?? '';
       phoneNumberFrom = workspaceMember.linkedinUrl || '';
     } else if (candidate?.people?.phones?.primaryPhoneNumber) {
-      phoneNumberTo =
-        candidate.people.phones.primaryPhoneNumber.length == 10
-          ? '91' + candidate.people.phones.primaryPhoneNumber
-          : candidate.people.phones.primaryPhoneNumber;
+      phoneNumberTo = getWhatsappRecipient(candidate.people.phones);
       phoneNumberFrom = workspaceMember.phoneNumber || '';
     } else {
       console.warn('No phone number found for candidate, using empty string');

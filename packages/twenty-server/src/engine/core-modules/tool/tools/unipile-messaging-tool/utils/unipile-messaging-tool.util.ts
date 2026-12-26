@@ -1,5 +1,6 @@
 import { isNonEmptyString } from '@sniptt/guards';
 import { isAxiosError } from 'axios';
+import { parsePhone, toWhatsappJid } from 'twenty-shared/utils';
 
 import { LinkedinUnipileMessagingService } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile/linkedin-unipile-messaging.service';
 import { WhatsappUnipileMessagingService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile/whatsapp-unipile-messaging.service';
@@ -34,10 +35,12 @@ export const truncateLinkedinConnectionRequestMessage = (
   return message.slice(0, LINKEDIN_CONNECTION_REQUEST_MAX_MESSAGE_LENGTH);
 };
 
-export const buildWhatsappAttendeeIdFromPhone = (phone: string): string => {
-  const normalizedPhoneNumber = phone.trim().replace(/[^\d+]/g, '');
+export const buildWhatsappAttendeeIdFromPhone = (
+  phone: string,
+): string | null => {
+  const e164 = parsePhone(phone);
 
-  return `${normalizedPhoneNumber}@s.whatsapp.net`;
+  return e164 ? toWhatsappJid(e164) : null;
 };
 
 const formatUnipileApiErrorBody = (data: unknown): string | undefined => {

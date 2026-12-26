@@ -1,5 +1,3 @@
-import { SchedulerRegistry } from '@nestjs/schedule';
-
 import fuzzy from 'fuzzy';
 import { ChatCompletionTool } from 'openai/resources';
 import {
@@ -11,12 +9,14 @@ import {
   workspaceMemberDisplayName,
   workspaceMemberEmail,
 } from 'twenty-shared';
+import {
+  getCandidateConversationStatusDefinition,
+  isCandidateConversationStatus,
+} from 'twenty-shared/arx';
 import { z } from 'zod';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { VideoInterviewChatProcesses } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/start-video-interview-chat-processes';
-import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
-import { ScheduledJobService } from 'src/engine/core-modules/arx-chat/services/scheduled-job.service';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
@@ -27,6 +27,10 @@ import {
 import { CalendarEventType } from 'src/engine/core-modules/calendar-events/services/calendar-data-objects-types';
 import { GmailMessageData } from 'src/engine/core-modules/gmail-sender/services/gmail-sender-objects-types';
 import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
+import {
+  type ReminderTimeInput,
+  resolveReminderTime,
+} from 'src/engine/core-modules/recruiter-agent/utils/reminder-time.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 import {
@@ -36,9 +40,6 @@ import {
 } from 'src/engine/core-modules/arx-chat/services/llm-agents/lane-tool-definitions';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { ToolCallsProcessing } from './tool-calls-processing';
-
-// A lane wait is a durable wake-up, so it is capped rather than unbounded
-const MAX_WAIT_MINUTES = 30 * 24 * 60;
 
 export class ToolCallingAgents {
   constructor(
@@ -52,8 +53,8 @@ export class ToolCallingAgents {
   });
 
   // Candidates this instance has already deferred a follow-up for. A tool
-  // instance lives for one turn, so this is the "one wait per turn" guard.
-  private readonly waitedThisTurn = new Set<string>();
+  // instance lives for one turn, so this is the "one reminder per turn" guard.
+  private readonly remindedThisTurn = new Set<string>();
 
   getAvailableFunctions(candidateJob: Project, apiToken: string) {
     return {
@@ -64,6 +65,14 @@ export class ToolCallingAgents {
         _chatControl: ChatControlsObjType,
         apiToken: string,
       ) => this.getJobStatus(candidate, apiToken),
+
+      set_conversation_status: (
+        inputs: { status?: string; reason?: string },
+        candidate: CandidateNode,
+        _candidateJob: Project,
+        _chatControl: ChatControlsObjType,
+        apiToken: string,
+      ) => this.setConversationStatus(inputs, candidate, apiToken),
 
       share_jd: (
         inputs: any,
@@ -136,65 +145,102 @@ export class ToolCallingAgents {
         apiToken: string,
       ) => this.escalateToRecruiter(inputs, candidate, apiToken),
 
-      wait_then: (
-        inputs: { durationInMinutes?: number; directive?: string },
+      set_reminder: (
+        inputs: ReminderTimeInput & { note?: string },
         candidate: CandidateNode,
         candidateJob: Project,
         chatControl: ChatControlsObjType,
         apiToken: string,
-      ) => this.waitThen(inputs, candidate, apiToken),
+      ) => this.setReminder(inputs, candidate, apiToken),
     };
   }
 
-  // The lane's own "wait then act": a durable wake-up, not a paused turn. The
-  // candidate model can defer its follow-up (e.g. send the video link
-  // tomorrow) without the master agent having to schedule it.
-  async waitThen(
-    inputs: { durationInMinutes?: number; directive?: string },
+  // The chat that spoke to the candidate says where things stand; nothing
+  // rereads the transcript to second-guess it
+  async setConversationStatus(
+    inputs: { status?: string; reason?: string },
     candidate: CandidateNode,
     apiToken: string,
   ): Promise<string> {
-    const directive = inputs?.directive?.trim();
-    const durationInMinutes = inputs?.durationInMinutes;
+    const status = inputs?.status;
+    const reason = inputs?.reason?.trim();
     const candidateLane = getCandidateLane();
 
-    if (!directive || !candidateLane || !candidate?.id) {
-      return 'Could not schedule the follow-up. Reply to the candidate now instead.';
+    if (!isCandidateConversationStatus(status)) {
+      return `"${status}" is not a status. Use one from the list.`;
     }
 
-    if (
-      typeof durationInMinutes !== 'number' ||
-      !Number.isFinite(durationInMinutes) ||
-      durationInMinutes <= 0
-    ) {
-      return 'The wait needs a positive number of minutes. Reply to the candidate now instead.';
+    const definition = getCandidateConversationStatusDefinition(status);
+
+    if (definition?.isTerminal && !reason) {
+      return 'Not saved: a status that ends the conversation needs the reason.';
     }
 
-    const cappedMinutes = Math.min(durationInMinutes, MAX_WAIT_MINUTES);
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+    if (!candidateLane || !candidate?.id || !workspaceId) {
+      return 'Could not save the status. Carry on with the conversation.';
+    }
+
+    await candidateLane.setConversationStatus({
+      workspaceId,
+      candidateIds: [candidate.id],
+      status,
+      rejectionReason: reason ?? null,
+      source: 'candidate_chat',
+    });
+
+    // The model once read "saved" as "sent" and ended the turn in silence
+    return status === 'CANDIDATE_OPTED_OUT' || status === 'WRONG_CONTACT'
+      ? `Saved: ${definition?.label ?? status}. Send nothing more.`
+      : `Saved: ${definition?.label ?? status}. This is a note for the recruiter; the candidate sees nothing until you write your reply.`;
+  }
+
+  // A durable wake-up of this same chat, not a paused turn. The candidate model
+  // can defer its follow-up without the main agent having to schedule it.
+  async setReminder(
+    inputs: ReminderTimeInput & { note?: string },
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<string> {
+    const note = inputs?.note?.trim();
+    const candidateLane = getCandidateLane();
+
+    if (!note || !candidateLane || !candidate?.id) {
+      return 'Could not set the reminder. Reply to the candidate now instead.';
+    }
+
+    const time = resolveReminderTime(inputs);
+
+    if ('error' in time) {
+      return `Reminder not set: ${time.error}`;
+    }
+
+    // A second call would replace the first, silently dropping the follow-up
+    // the model already committed to
+    if (this.remindedThisTurn.has(candidate.id)) {
+      return 'A reminder is already set for this turn. Reply to the candidate now instead.';
+    }
+
     const workspaceId =
       await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
 
     if (!workspaceId) {
-      return 'Could not schedule the follow-up. Reply to the candidate now instead.';
+      return 'Could not set the reminder. Reply to the candidate now instead.';
     }
 
-    // One wait per turn: a second call would replace the first, silently
-    // dropping the follow-up the model already committed to
-    if (this.waitedThisTurn.has(candidate.id)) {
-      return 'A follow-up is already scheduled for this turn. Reply to the candidate now instead.';
-    }
-
-    this.waitedThisTurn.add(candidate.id);
+    this.remindedThisTurn.add(candidate.id);
 
     await candidateLane.scheduleWakeUp({
       workspaceId,
       candidateId: candidate.id,
-      kind: 'scheduled_action',
-      at: new Date(Date.now() + cappedMinutes * 60 * 1000),
-      note: directive,
+      kind: 'chat_follow_up',
+      at: time.at,
+      note,
     });
 
-    return `Follow-up scheduled in ${cappedMinutes} minute(s). Reply with "#DONTRESPOND#" now; you will be woken to do it.`;
+    return `Reminder set for ${time.at.toISOString()}; you will be woken to do it. This sent nothing to the candidate. Write your message to them now, including the opening message if they have not had one. Reply with "#DONTRESPOND#" only if they need nothing from you now.`;
   }
 
   async shareInterviewLink(
@@ -267,6 +313,7 @@ export class ToolCallingAgents {
         workspaceId,
         candidateIds: [candidate.id],
         status: 'VIDEO_INTERVIEW_SHARED',
+        source: 'candidate_chat',
       });
     }
 
@@ -468,7 +515,7 @@ export class ToolCallingAgents {
       return 'Could not record the answer. Ask the candidate again, briefly.';
     }
 
-    const { result, status } = await candidateLane.recordScreeningAnswer({
+    const result = await candidateLane.recordScreeningAnswer({
       workspaceId,
       candidateId: candidate.id,
       questionId,
@@ -480,19 +527,14 @@ export class ToolCallingAgents {
       return 'Could not record the answer: that question is not in the plan.';
     }
 
-    if (status === 'CONVERSATION_CLOSED') {
-      return `Recorded. The answer disqualifies the candidate (${result.disqualifiedBy.join(', ')}). Stop the screening, thank them, and tell them the recruiter will be in touch.`;
-    }
-
-    if (result.outcome === 'pass') {
-      return `Recorded. Total ${result.total} of ${result.maxScore}, which passes. Tell the candidate the recruiter will get back to them with next steps.`;
-    }
-
-    if (result.outcome === 'incomplete') {
-      return `Recorded. Total so far ${result.total} of ${result.maxScore}. Ask the next question.`;
-    }
-
-    return `Recorded. Total ${result.total} of ${result.maxScore}, below the pass mark. Finish the remaining questions, then tell the candidate the recruiter will get back to them.`;
+    return [
+      `Recorded. Total ${result.total} of ${result.maxScore}, screening ${result.outcome}.`,
+      result.disqualifiedBy.length > 0
+        ? `This matches a disqualifying answer (${result.disqualifiedBy.join(', ')}).`
+        : '',
+    ]
+      .filter((line) => line.length > 0)
+      .join(' ');
   }
 
   async scheduleMeeting(
@@ -585,7 +627,6 @@ export class ToolCallingAgents {
 
     await this.scheduleReminderNotifications(
       candidate,
-      candidateJob,
       gptInputs?.startDateTime,
       gptInputs?.endDateTime,
       apiToken,
@@ -685,7 +726,6 @@ export class ToolCallingAgents {
 
   private async scheduleReminderNotifications(
     candidate: CandidateNode,
-    candidateJob: Project,
     meetingStartDateTime: string | undefined,
     meetingEndDateTime: string | undefined,
     apiToken: string,
@@ -696,8 +736,7 @@ export class ToolCallingAgents {
       return;
     }
 
-    // E2/D7: reminders are delayed jobs that survive restarts; only the
-    // meeting closure below still runs on an in-memory timer
+    // E2/D7: reminders are delayed jobs that survive restarts
     const candidateLane = getCandidateLane();
     const workspaceId = candidateLane
       ? await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken)
@@ -711,138 +750,6 @@ export class ToolCallingAgents {
         timeZone,
       });
     }
-
-    const remindersAreDurable = !!(candidateLane && workspaceId);
-    // Import the ScheduledJobService
-    const scheduledJobService = new ScheduledJobService(
-      new SchedulerRegistry(),
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    );
-    const meetingStartTime = new Date(meetingStartDateTime);
-
-    // 1. Schedule first reminder (8:30 PM the night before)
-    const nightBeforeMeeting = new Date(meetingStartTime);
-
-    nightBeforeMeeting.setDate(nightBeforeMeeting.getDate() - 1); // One day before
-    nightBeforeMeeting.setHours(20, 30, 0, 0); // 8:30 PM
-
-    const twoHoursBeforeMeeting = new Date(meetingStartTime);
-
-    twoHoursBeforeMeeting.setHours(twoHoursBeforeMeeting.getHours() - 2);
-
-    const twoMinutesFromNow = new Date();
-
-    console.log(
-      `- Test reminder  time now: ${twoMinutesFromNow.toISOString()}`,
-    );
-    twoMinutesFromNow.setMinutes(twoMinutesFromNow.getMinutes() + 2);
-    console.log(
-      `- Test reminder firstInterviewReminder 2 minutes from now: ${twoMinutesFromNow.toISOString()}`,
-    );
-    const fourMinutesFromNow = new Date();
-
-    fourMinutesFromNow.setMinutes(fourMinutesFromNow.getMinutes() + 4);
-    console.log(
-      `- Test reminder secondInterviewReminder 4 minutes from now: ${fourMinutesFromNow.toISOString()}`,
-    );
-    const meetingEndTime = new Date(meetingEndDateTime);
-    const afterMeetingEndTime = new Date(meetingEndTime);
-
-    afterMeetingEndTime.setMinutes(afterMeetingEndTime.getMinutes() + 5);
-    const sixMinutesFromNow = new Date();
-
-    sixMinutesFromNow.setMinutes(sixMinutesFromNow.getMinutes() + 6);
-    console.log(
-      `- Test reminder closeMeetingStatus 6 minutes from now: ${sixMinutesFromNow.toISOString()}`,
-    );
-    // Schedule the test reminder
-    // Data payload for the first reminder
-    const firstReminderData = {
-      action: 'firstInterviewReminder',
-      candidate,
-      candidateJob,
-      apiToken,
-      meetingStartTime,
-    };
-    const secondReminderData = {
-      action: 'secondInterviewReminder',
-      candidate,
-      candidateJob,
-      apiToken,
-      meetingStartTime,
-    };
-    const meetingClosureData = {
-      action: 'closeMeetingStatus',
-      candidate,
-      candidateJob,
-      apiToken,
-      meetingTime: meetingStartTime,
-    };
-
-    // Schedule the reminders/ tasks
-    if (process.env.NODE_ENV === 'production') {
-      if (!remindersAreDurable) {
-        scheduledJobService.scheduleJobForSpecificTime(
-          firstReminderData,
-          nightBeforeMeeting,
-        );
-        scheduledJobService.scheduleJobForSpecificTime(
-          secondReminderData,
-          twoHoursBeforeMeeting,
-        );
-      }
-      scheduledJobService.scheduleJobForSpecificTime(
-        meetingClosureData,
-        afterMeetingEndTime,
-      );
-    } else {
-      if (!remindersAreDurable) {
-        scheduledJobService.scheduleJobForSpecificTime(
-          firstReminderData,
-          twoMinutesFromNow,
-        );
-        scheduledJobService.scheduleJobForSpecificTime(
-          secondReminderData,
-          fourMinutesFromNow,
-        );
-      }
-      scheduledJobService.scheduleJobForSpecificTime(
-        meetingClosureData,
-        sixMinutesFromNow,
-      );
-    }
-
-    console.log(`Scheduled reminders for meeting with ${candidate?.name}:`);
-    console.log(`- First reminder: ${nightBeforeMeeting.toISOString()}`);
-    console.log(`- Second reminder: ${twoHoursBeforeMeeting.toISOString()}`);
-    console.log(`- closeMeetingStatus: ${afterMeetingEndTime.toISOString()}`);
-  }
-
-  async setupSecondReminderForMeeting(
-    candidate: CandidateNode,
-    candidateJob: Project,
-    apiToken: string,
-  ) {
-    const candidateId = candidate?.id;
-
-    await new UpdateChat(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    ).createInterimChatQueue('secondInterviewReminder', candidateId, apiToken);
-  }
-
-  async setupFirstReminderForMeeting(
-    candidate: CandidateNode,
-    candidateJob: Project,
-    apiToken: string,
-  ) {
-    const candidateId = candidate?.id;
-
-    await new UpdateChat(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    ).createInterimChatQueue('firstInterviewReminder', candidateId, apiToken);
   }
 
   // The tools a stage may call, as data. Adding a tool to a stage used to mean

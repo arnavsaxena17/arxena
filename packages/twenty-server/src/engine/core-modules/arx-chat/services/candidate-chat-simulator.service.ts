@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { randomUUID } from 'crypto';
 
+import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { IncomingWhatsappMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/incoming-messages';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
@@ -84,7 +85,8 @@ export class CandidateChatSimulatorService {
 
     const phoneNumberFrom = isLinkedin
       ? (candidate.people?.linkedinLink?.primaryLinkUrl ?? '')
-      : (candidate.people?.phones?.primaryPhoneNumber ?? '');
+      : getWhatsappRecipient(candidate.people?.phones) ||
+        (candidate.people?.phones?.primaryPhoneNumber ?? '');
 
     const incomingMessages = new IncomingWhatsappMessages(
       this.workspaceQueryService,

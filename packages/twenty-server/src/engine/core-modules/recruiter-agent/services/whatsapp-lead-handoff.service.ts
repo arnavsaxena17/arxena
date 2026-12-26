@@ -1,18 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
+import { randomUUID } from 'crypto';
+
 import { isNonEmptyString } from '@sniptt/guards';
-import {
-  buildClientLaneEventId,
-  type ClientLaneEvent,
-} from 'twenty-shared/arx';
 import { DataSource, IsNull, type ObjectLiteral } from 'typeorm';
 
 import { buildCreatedByFromSystem } from 'src/engine/core-modules/actor/utils/build-created-by-from-system.util';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { findDefaultRecruiterId } from 'src/engine/core-modules/client-agent/utils/find-default-recruiter-id.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { ClientNewsService } from 'src/engine/core-modules/recruiter-agent/services/client-news.service';
+import { LaneNewsService } from 'src/engine/core-modules/recruiter-agent/services/lane-news.service';
 import { readLeadFileText } from 'src/engine/core-modules/recruiter-agent/utils/read-lead-file-text.util';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
@@ -44,7 +42,8 @@ type ClientRequest = {
   workspaceId: string;
   projectId: string;
   clientContactId: string;
-  clientName: string | null;
+  // Who wrote and what this is, for the main agent
+  summary: string;
   details: string | null;
   file: WhatsappLeadFile | null;
 };
@@ -63,7 +62,7 @@ export class WhatsappLeadHandoffService {
     private readonly personResolverService: PersonResolverService,
     private readonly staticGraphQLService: StaticGraphQLService,
     private readonly recruiterApiTokenService: RecruiterApiTokenService,
-    private readonly clientNewsService: ClientNewsService,
+    private readonly laneNewsService: LaneNewsService,
     @InjectDataSource()
     private readonly dataSource: DataSource,
   ) {}
@@ -129,8 +128,8 @@ export class WhatsappLeadHandoffService {
     };
   }
 
-  // Creates the company, the contact and a draft project for one role, gives a
-  // recruiter a task to review them and tells the recruiter's agent
+  // Creates the company, the contact and a draft project for one role, and
+  // tells the recruiter's agent
   async submitClient({
     workspaceId,
     phoneE164,
@@ -183,24 +182,6 @@ export class WhatsappLeadHandoffService {
           recruiterId,
         });
 
-        // The project is saved, so failing here would make the client repeat
-        // themselves and create a second one
-        try {
-          await this.createReviewTask({
-            workspaceId,
-            recruiterId,
-            projectId: project.id,
-            clientContactId: contactId,
-            companyName,
-            phoneE164,
-            details,
-          });
-        } catch (error) {
-          this.logger.error(
-            `No review task for WhatsApp project ${project.id}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-
         return { projectId: project.id, clientContactId: contactId };
       },
     );
@@ -209,7 +190,7 @@ export class WhatsappLeadHandoffService {
       workspaceId,
       projectId,
       clientContactId,
-      clientName: profileName,
+      summary: `${profileName ?? 'Someone'} (${phoneE164}, clientContactId: ${clientContactId}) wrote in for the first time about a role: ${roleTitle} at ${companyName}. The company name is what they typed and nobody has checked it. This draft project was made for it (projectId: ${projectId})`,
       details,
       file,
     });
@@ -230,26 +211,18 @@ export class WhatsappLeadHandoffService {
     });
 
     const target = await this.runInWorkspace(workspaceId, async () => {
-      const [contactRepository, projectRepository] = await Promise.all([
-        this.getRepository(workspaceId, 'clientContact'),
-        this.getRepository(workspaceId, 'project'),
-      ]);
-      const contacts = await contactRepository.find({ where: { personId } });
-
-      if (contacts.length === 0) {
-        return null;
-      }
-
-      const project = await projectRepository.findOne({
-        where: contacts.map(({ id }) => ({ primaryClientContactId: id })),
-        order: { createdAt: 'DESC' },
-      });
+      const project = await this.findLatestClientProject(workspaceId, personId);
 
       if (!project) {
         return null;
       }
 
       if (isNonEmptyString(details)) {
+        const projectRepository = await this.getRepository(
+          workspaceId,
+          'project',
+        );
+
         await projectRepository.save({
           id: project.id,
           clientRequirements: appendText(project.clientRequirements, details),
@@ -265,11 +238,97 @@ export class WhatsappLeadHandoffService {
       ? this.attachJdAndNotify({
           workspaceId,
           ...target,
-          clientName: profileName,
+          summary: `${profileName ?? 'The client'} (${phoneE164}, clientContactId: ${target.clientContactId}) sent more on their role (projectId: ${target.projectId})`,
           details,
           file,
         })
       : null;
+  }
+
+  // Passes a client's message to the recruiter's agent. Unlike a submission
+  // nothing is saved, so a failure is thrown: the client must not be told it
+  // was passed on. Returns false when they have no project.
+  async passToRecruiter({
+    workspaceId,
+    phoneE164,
+    profileName,
+    note,
+  }: Pick<LeadHandoff, 'workspaceId' | 'phoneE164' | 'profileName'> & {
+    note: string;
+  }): Promise<boolean> {
+    const request = await this.findLatestClientRequest({
+      workspaceId,
+      phoneE164,
+      profileName,
+    });
+
+    if (!request) {
+      return false;
+    }
+
+    const isPublished = await this.laneNewsService.publish({
+      workspaceId,
+      projectId: request.projectId,
+      lane: 'client',
+      events: [
+        {
+          // A client may send the same reminder twice, and both count
+          id: `${request.projectId}:pass_to_recruiter:${randomUUID()}`,
+          text: `${profileName ?? 'The client'} (${phoneE164}, clientContactId: ${request.clientContactId}) wrote about their role (projectId: ${request.projectId}): "${note}"`,
+        },
+      ],
+    });
+
+    if (!isPublished) {
+      throw new Error('The recruiter could not be reached');
+    }
+
+    return true;
+  }
+
+  // The latest role this number sent, or null when it has sent none
+  async findLatestClientRequest({
+    workspaceId,
+    phoneE164,
+    profileName,
+  }: Pick<LeadHandoff, 'workspaceId' | 'phoneE164' | 'profileName'>): Promise<{
+    projectId: string;
+    clientContactId: string;
+  } | null> {
+    const personId = await this.resolvePersonId({
+      workspaceId,
+      phoneE164,
+      profileName,
+    });
+
+    return this.runInWorkspace(workspaceId, async () => {
+      const project = await this.findLatestClientProject(workspaceId, personId);
+
+      return project
+        ? {
+            projectId: project.id,
+            clientContactId: project.primaryClientContactId,
+          }
+        : null;
+    });
+  }
+
+  private async findLatestClientProject(
+    workspaceId: string,
+    personId: string,
+  ): Promise<SavedRecord | null> {
+    const [contactRepository, projectRepository] = await Promise.all([
+      this.getRepository(workspaceId, 'clientContact'),
+      this.getRepository(workspaceId, 'project'),
+    ]);
+    const contacts = await contactRepository.find({ where: { personId } });
+
+    return contacts.length === 0
+      ? null
+      : projectRepository.findOne({
+          where: contacts.map(({ id }) => ({ primaryClientContactId: id })),
+          order: { createdAt: 'DESC' },
+        });
   }
 
   private async attachJdAndNotify(
@@ -292,52 +351,34 @@ export class WhatsappLeadHandoffService {
   private async notifyRecruiter({
     workspaceId,
     projectId,
-    clientContactId,
-    clientName,
+    summary,
     details,
     file,
   }: ClientRequest): Promise<void> {
     try {
-      const event = {
-        v: 1 as const,
-        clientContactId,
-        clientName,
-        projectId,
-        attention: 'turn' as const,
-        at: new Date().toISOString(),
-      };
-      const events: ClientLaneEvent[] = [];
+      const facts = [
+        ...(isNonEmptyString(details) ? [`They wrote: "${details}"`] : []),
+        ...(file
+          ? [
+              `They sent the file "${file.filename}", which is on the project. Its text: ${(await readLeadFileText(file)) ?? '(could not be read)'}`,
+            ]
+          : []),
+      ];
 
-      if (isNonEmptyString(details)) {
-        events.push({
-          ...event,
-          kind: 'requirement_shared',
-          eventId: buildClientLaneEventId({
-            clientContactId,
-            kind: 'requirement_shared',
-            discriminator: `${projectId}:${details}`,
-          }),
-          requirement: details,
-        });
+      if (facts.length === 0) {
+        return;
       }
 
-      if (file) {
-        events.push({
-          ...event,
-          kind: 'jd_uploaded',
-          eventId: buildClientLaneEventId({
-            clientContactId,
-            kind: 'jd_uploaded',
-            discriminator: `${projectId}:${file.filename}:${file.buffer.length}`,
-          }),
-          documentText: await readLeadFileText(file),
-        });
-      }
-
-      await this.clientNewsService.publishEvents({
+      await this.laneNewsService.publish({
         workspaceId,
         projectId,
-        events,
+        lane: 'client',
+        events: [
+          {
+            id: `${projectId}:${details ?? ''}:${file ? `${file.filename}:${file.buffer.length}` : ''}`,
+            text: `${summary}. ${facts.join(' ')}`,
+          },
+        ],
       });
     } catch (error) {
       this.logger.error(
@@ -452,51 +493,6 @@ export class WhatsappLeadHandoffService {
     });
 
     return contact.id;
-  }
-
-  // The number is verified by WhatsApp; the company is only what they typed
-  private async createReviewTask({
-    workspaceId,
-    recruiterId,
-    projectId,
-    clientContactId,
-    companyName,
-    phoneE164,
-    details,
-  }: {
-    workspaceId: string;
-    recruiterId: string | null;
-    projectId: string;
-    clientContactId: string;
-    companyName: string;
-    phoneE164: string;
-    details: string | null;
-  }): Promise<void> {
-    const [taskRepository, taskTargetRepository] = await Promise.all([
-      this.getRepository(workspaceId, 'task'),
-      this.getRepository(workspaceId, 'taskTarget'),
-    ]);
-    const actors = this.buildActors();
-    const task = await taskRepository.save({
-      ...actors,
-      title: `Review new WhatsApp client: ${companyName}`,
-      bodyV2: {
-        markdown: [
-          `${phoneE164} says they are hiring for ${companyName}. The company is not verified: confirm it, then open the draft project.`,
-          details,
-        ]
-          .filter(isNonEmptyString)
-          .join('\n\n'),
-        blocknote: null,
-      },
-      status: 'TODO',
-      assigneeId: recruiterId,
-    });
-
-    await taskTargetRepository.save([
-      { ...actors, taskId: task.id, targetProjectId: projectId },
-      { ...actors, taskId: task.id, targetClientContactId: clientContactId },
-    ]);
   }
 
   private async attachFile({

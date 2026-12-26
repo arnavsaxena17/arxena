@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { toWhatsappJid } from 'twenty-shared/utils';
 
 import { FacebookWhatsappWorkflowFormTemplateService } from 'src/engine/core-modules/arx-chat/services/workflow-approval/facebook-whatsapp-workflow-form-template.service';
 import { formatWhatsappUnipileDetailsText } from 'src/engine/core-modules/arx-chat/services/workflow-approval/format-workflow-form-whatsapp-text.util';
@@ -198,8 +199,7 @@ export class ApprovalNotifierService {
       .join('\n')
       .trim();
 
-    const normalizedPhoneNumber = phone.replace(/[^\d+]/g, '');
-    const attendeeId = `${normalizedPhoneNumber}@s.whatsapp.net`;
+    const attendeeId = toWhatsappJid(phone);
 
     try {
       await this.whatsappUnipileRequestService.makeUnipileRequest(

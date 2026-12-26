@@ -10,6 +10,7 @@ import {
 import { isNonEmptyString } from '@sniptt/guards';
 import { FileFolder } from 'twenty-shared/types';
 
+import { toSentFilename } from 'src/engine/core-modules/client-agent/utils/to-sent-filename.util';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { AgentMessageLogService } from 'src/engine/core-modules/whatsapp-agent/agent-message-log.service';
 import { WhatsappCloudSenderService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-cloud-sender.service';
@@ -23,11 +24,6 @@ type SendFileRequest = {
   body?: { fileId?: string; caption?: string; to?: string; filename?: string };
   workspaceId?: string;
   userWorkspaceId?: string;
-};
-
-const extensionForMimeType = (mimeType: string): string => {
-  const subtype = mimeType.split('/')[1]?.split(';')[0]?.trim();
-  return isNonEmptyString(subtype) ? subtype.replace(/[^a-z0-9]/gi, '') : 'bin';
 };
 
 // Lets the agent hand a file back to the recruiter on WhatsApp. The file is
@@ -80,9 +76,7 @@ export class WhatsappAgentController {
         throw new HttpException('File not found', HttpStatus.NOT_FOUND);
       }
 
-      const resolvedFilename = isNonEmptyString(filename)
-        ? filename
-        : `file-${fileId}.${extensionForMimeType(file.mimeType)}`;
+      const resolvedFilename = toSentFilename(filename, file.mimeType);
       const kind = file.mimeType.startsWith(IMAGE_MIME_PREFIX)
         ? 'image'
         : 'document';

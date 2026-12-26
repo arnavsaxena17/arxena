@@ -225,7 +225,13 @@ export const buildAnswer = (
     )
     .filter((index) => index >= 0);
 
-  if (matchingIndices.length > 0) {
+  // "Not yet, but message Farah" picks an option and asks for more: only an
+  // answer that is nothing but options may drop the words
+  if (
+    matchingIndices.length > 0 &&
+    matchingIndices.length === tokens.length &&
+    (question.allowMultiSelect === true || tokens.length === 1)
+  ) {
     return question.allowMultiSelect === true
       ? { selectedOptionIndices: [...new Set(matchingIndices)] }
       : { selectedOptionIndices: [matchingIndices[0]] };

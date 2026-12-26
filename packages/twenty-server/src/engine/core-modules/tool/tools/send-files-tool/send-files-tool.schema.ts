@@ -53,7 +53,9 @@ export const SendFilesToolInputZodSchema = z.object({
   phone: z
     .string()
     .optional()
-    .describe('Recipient phone number (required for whatsapp channel)'),
+    .describe(
+      'Recipient phone number with country code, e.g. +919876543210 (required for whatsapp channel)',
+    ),
   whatsappUnipileAccountId: z
     .string()
     .optional()

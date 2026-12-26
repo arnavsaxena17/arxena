@@ -1,4 +1,5 @@
 import {
+  getCandidateSendDelayMs,
   isWithinCandidateSendWindow,
   resolveCandidateTimeZone,
 } from 'src/engine/core-modules/arx-chat/utils/candidate-send-window.util';
@@ -43,5 +44,23 @@ describe('resolveCandidateTimeZone', () => {
     expect(resolveCandidateTimeZone({ timeZone: 'Not/AZone' }, null)).toBe(
       'Asia/Kolkata',
     );
+  });
+});
+
+describe('getCandidateSendDelayMs', () => {
+  const HOUR_MS = 60 * 60 * 1000;
+
+  it.each([
+    ['23:00 waits eight hours', '2026-12-11T17:30:00.000Z', 8 * HOUR_MS],
+    ['03:30 waits until 07:00', '2026-12-11T22:00:00.000Z', 3.5 * HOUR_MS],
+    ['07:00 goes now', '2026-12-11T01:30:00.000Z', 0],
+    ['22:59 goes now', '2026-12-11T17:29:00.000Z', 0],
+  ])('should be right when %s', (_label, now, expected) => {
+    expect(
+      getCandidateSendDelayMs({
+        timeZone: 'Asia/Kolkata',
+        now: new Date(now),
+      }),
+    ).toBe(expected);
   });
 });

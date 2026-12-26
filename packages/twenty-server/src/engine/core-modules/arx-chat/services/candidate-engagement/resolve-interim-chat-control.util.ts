@@ -8,6 +8,9 @@ import {
   isChatControlCompleted,
 } from 'twenty-shared';
 
+// For a project that does not say which chats it runs
+export const DEFAULT_CHAT_FLOW_ORDER: chatControlType[] = ['startChat'];
+
 // The video interview stopped being a stage: it is a tool inside startChat. A
 // project whose chatFlowOrder has not been folded yet still names it, and the
 // lane no longer has a prompt for it, so it resolves to startChat.

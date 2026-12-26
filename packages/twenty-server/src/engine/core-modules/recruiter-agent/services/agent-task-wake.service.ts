@@ -11,7 +11,10 @@ import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decora
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { AGENT_TASK_WAKE_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
-import { capSimulationDelay, isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import {
+  capSimulationDelay,
+  isChatSimulationEnabled,
+} from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { SCHEDULED_TASK_PREFIX } from 'src/engine/core-modules/recruiter-agent/constants/agent-originated-message.constants';
 import { type AgentTaskWakeJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
@@ -40,6 +43,7 @@ type TaskRecord = ObjectLiteral & {
 type TaskTargetRecord = ObjectLiteral & {
   targetProjectId?: string | null;
   targetCandidateId?: string | null;
+  targetClientContactId?: string | null;
 };
 
 // The queue driver only dedupes waiting jobs, and a delayed job is not
@@ -187,6 +191,10 @@ export class AgentTaskWakeService {
       targets.find((target) => !!target.targetCandidateId)?.targetCandidateId ??
       null;
 
+    const clientContactId =
+      targets.find((target) => !!target.targetClientContactId)
+        ?.targetClientContactId ?? null;
+
     const route = await this.whatsappAgentRouterService.routeToProject({
       workspaceId: data.workspaceId,
       userWorkspace,
@@ -197,7 +205,7 @@ export class AgentTaskWakeService {
     const body = task.bodyV2?.markdown?.trim();
     const text = [
       `${SCHEDULED_TASK_PREFIX} ${task.title ?? '(untitled)'}${body ? ` — ${body}` : ''}`,
-      `(taskId: ${task.id}${candidateId ? `, candidateId: ${candidateId}` : ''})`,
+      `(taskId: ${task.id}${candidateId ? `, candidateId: ${candidateId}` : ''}${clientContactId ? `, clientContactId: ${clientContactId}` : ''})`,
     ].join('\n');
 
     await this.whatsappAgentService.runAgentTurn({

@@ -48,9 +48,6 @@ export type OutreachConfig = {
   // Who the project is sourcing for, typed with the scoring ranges and
   // anchors. See sourcingMandate.ts.
   sourcingMandate?: SourcingMandate | null;
-  // Recruiting: which conversation status closes which chat stage. A project
-  // that does not set it uses the default table.
-  stageTransitions?: unknown[] | null;
   // The default prompt version this project was seeded from. A project that
   // stores no prompt overrides follows the defaults; the stamp makes a stale
   // copy visible instead of silently winning.
@@ -202,9 +199,6 @@ export const parseOutreachConfig = (value: unknown): OutreachConfig | null => {
         : resolveScreeningPlanMode(record.screeningPlanMode),
     fitmentRubric: parseFitmentRubric(record.fitmentRubric),
     sourcingMandate: parseSourcingMandate(record.sourcingMandate),
-    stageTransitions: Array.isArray(record.stageTransitions)
-      ? record.stageTransitions
-      : null,
     promptsVersion:
       typeof record.promptsVersion === 'number' &&
       Number.isFinite(record.promptsVersion)

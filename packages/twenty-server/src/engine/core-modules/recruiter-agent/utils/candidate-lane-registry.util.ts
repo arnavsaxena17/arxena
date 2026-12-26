@@ -1,6 +1,7 @@
 import {
   type CandidateConversationStatus,
   type CandidateInterviewSlot,
+  type CandidateStatusSource,
   type CandidateWakeUpKind,
   type ScreeningPlan,
   type ScreeningResult,
@@ -31,14 +32,21 @@ export type CandidateLaneBridge = {
     projectId?: string | null;
     candidateIds: string[];
     status: CandidateConversationStatus;
+    rejectionReason?: string | null;
+    // Who set it; the recruiter unless told otherwise
+    source?: CandidateStatusSource;
   }): Promise<{ updated: string[]; skipped: string[] }>;
+  recordFirstMessage(input: {
+    workspaceId: string;
+    candidateId: string;
+  }): Promise<void>;
   markAwaitingHuman(input: {
     workspaceId: string;
     candidateId: string;
     question: string;
   }): Promise<void>;
-  // A deferred instruction the lane owes the candidate. Used by the lane's own
-  // wait_then tool and by the master agent's schedule_candidate_action.
+  // A deferred instruction the lane owes the candidate, set with set_reminder
+  // by the candidate chat itself or by the main agent.
   scheduleWakeUp(input: {
     workspaceId: string;
     candidateId: string;
@@ -62,10 +70,7 @@ export type CandidateLaneBridge = {
     questionId: string;
     answer: string;
     score: number;
-  }): Promise<{
-    result: ScreeningResult | null;
-    status: CandidateConversationStatus | null;
-  }>;
+  }): Promise<ScreeningResult | null>;
   // Closes the loop on a turn the agent asked for: the lane reports back
   // whether the reply it was asked to write actually went out.
   markLaneTurnSent(input: {
@@ -79,7 +84,14 @@ export type CandidateLaneBridge = {
     turnId: string;
     error: string;
   }): Promise<void>;
-  // Where this candidate stands, in words they may hear. The recruiter is told
+  // The turn waits for the candidate's morning
+  markLaneTurnHeld(input: {
+    workspaceId: string;
+    candidateId: string;
+    turnId: string;
+    sendAfter: string;
+  }): Promise<void>;
+  // Where this candidate stands, limited to what they may hear. The recruiter is told
   // when an update is owed, and always when inboundText is given (a message on
   // a closed chat, which no agent will read).
   getJobStatus(input: {

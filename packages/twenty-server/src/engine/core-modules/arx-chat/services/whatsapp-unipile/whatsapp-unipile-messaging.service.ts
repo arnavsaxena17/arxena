@@ -8,6 +8,9 @@ import {
   Project,
   whatappUpdateMessageObjType
 } from 'twenty-shared';
+import { parsePhone, phonesFieldToE164, toWhatsappJid } from 'twenty-shared/utils';
+
+import { UNKNOWN_COUNTRY_REASON } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
@@ -23,12 +26,6 @@ import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modific
 export class WhatsappUnipileMessagingService {
   private baseUrl: string;
   private accessToken: string;
-
-  private resolveCandidatePrimaryPhone(candidate: CandidateNode): string | undefined {
-    const raw = candidate?.people?.phones?.primaryPhoneNumber;
-    const trimmed = raw?.trim();
-    return trimmed || undefined;
-  }
 
   constructor(
     private readonly workspaceQueryService: WorkspaceQueryService,
@@ -168,8 +165,11 @@ export class WhatsappUnipileMessagingService {
       if (!trimmed) {
         return { status: 'failed', message: 'Phone number required' };
       }
-      const normalizedPhoneNumber = trimmed.replace(/[^\d+]/g, '');
-      const attendeeId = `${normalizedPhoneNumber}@s.whatsapp.net`;
+      const phoneNumber = parsePhone(trimmed);
+      if (!phoneNumber) {
+        return { status: 'failed', message: UNKNOWN_COUNTRY_REASON };
+      }
+      const attendeeId = toWhatsappJid(phoneNumber);
       await this.sendMessage(
         whatsappAccountId,
         [attendeeId],
@@ -213,8 +213,11 @@ export class WhatsappUnipileMessagingService {
       if (!trimmed) {
         return { status: 'failed', message: 'Phone number required' };
       }
-      const normalizedPhoneNumber = trimmed.replace(/[^\d+]/g, '');
-      const attendeeId = `${normalizedPhoneNumber}@s.whatsapp.net`;
+      const phoneNumber = parsePhone(trimmed);
+      if (!phoneNumber) {
+        return { status: 'failed', message: UNKNOWN_COUNTRY_REASON };
+      }
+      const attendeeId = toWhatsappJid(phoneNumber);
       await this.sendMessage(
         whatsappAccountId,
         [attendeeId],
@@ -305,17 +308,19 @@ export class WhatsappUnipileMessagingService {
         return { status: 'failed', message: 'WhatsApp Unipile account not configured' };
       }
 
-      const phoneNumber = this.resolveCandidatePrimaryPhone(candidate);
+      const phones = candidate?.people?.phones;
+      const phoneNumber = phonesFieldToE164(phones);
 
       if (!phoneNumber) {
-        console.log('Phone number not found for candidate');
-        return { status: 'failed', message: 'Phone number not found for candidate' };
+        return {
+          status: 'failed',
+          message: phones?.primaryPhoneNumber
+            ? UNKNOWN_COUNTRY_REASON
+            : 'Phone number not found for candidate',
+        };
       }
 
-      // Normalize phone number (remove any non-digit characters except +)
-      const normalizedPhoneNumber = phoneNumber.replace(/[^\d+]/g, '');
-      // Append @s.whatsapp.net suffix required by Unipile API
-      const attendeeId = `${normalizedPhoneNumber}@s.whatsapp.net`;
+      const attendeeId = toWhatsappJid(phoneNumber);
 
       const messageText = normalizeWhatsAppOutboundMessage(
         whatappUpdateMessageObj.messages[0].content ?? '',
@@ -409,17 +414,19 @@ export class WhatsappUnipileMessagingService {
         return { status: 'failed', message: 'WhatsApp Unipile account not configured' };
       }
 
-      const phoneNumber = this.resolveCandidatePrimaryPhone(candidate);
+      const phones = candidate?.people?.phones;
+      const phoneNumber = phonesFieldToE164(phones);
 
       if (!phoneNumber) {
-        console.log('Phone number not found for candidate');
-        return { status: 'failed', message: 'Phone number not found for candidate' };
+        return {
+          status: 'failed',
+          message: phones?.primaryPhoneNumber
+            ? UNKNOWN_COUNTRY_REASON
+            : 'Phone number not found for candidate',
+        };
       }
 
-      // Normalize phone number
-      const normalizedPhoneNumber = phoneNumber.replace(/[^\d+]/g, '');
-      // Append @s.whatsapp.net suffix required by Unipile API
-      const attendeeId = `${normalizedPhoneNumber}@s.whatsapp.net`;
+      const attendeeId = toWhatsappJid(phoneNumber);
 
       const messageText = attachmentMessage.message ||
         `Sharing JD with you`;

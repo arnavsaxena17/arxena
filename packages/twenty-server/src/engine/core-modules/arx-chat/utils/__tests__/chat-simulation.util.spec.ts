@@ -2,6 +2,8 @@ import {
   capSimulationDelay,
   describeChatSimulation,
   isChatSimulationEnabled,
+  isSimulatedMediaId,
+  isWhatsappSendSimulated,
   SIMULATION_MAX_DELAY_MS,
 } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import {
@@ -138,5 +140,61 @@ describe('chat simulation flag', () => {
     runInChatSimulation(() => {
       expect(capSimulationDelay(60_000)).toBe(SIMULATION_MAX_DELAY_MS);
     });
+  });
+});
+
+describe('chat simulation allowlist', () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    process.env = {
+      ...originalEnv,
+      NODE_ENV: 'test',
+      CHAT_SIMULATION: 'true',
+      CHAT_SIMULATION_ALLOWLIST: '917021977981, +91 98202 97156',
+    };
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+  });
+
+  it.each(['917021977981', '+917021977981', '7021977981', '919820297156'])(
+    'should send for real to allowlisted %s',
+    (phone) => {
+      expect(isWhatsappSendSimulated(phone)).toBe(false);
+    },
+  );
+
+  it.each(['919999999999', '17021977981', '1977981', '', null, undefined])(
+    'should simulate a send to %s',
+    (phone) => {
+      expect(isWhatsappSendSimulated(phone)).toBe(true);
+    },
+  );
+
+  it('should simulate every send when the allowlist is unset', () => {
+    delete process.env.CHAT_SIMULATION_ALLOWLIST;
+
+    expect(isWhatsappSendSimulated('917021977981')).toBe(true);
+  });
+
+  it('should stay simulated in a lab conversation with an allowlisted phone', () => {
+    runInChatSimulation(
+      () => expect(isWhatsappSendSimulated('917021977981')).toBe(true),
+      { phone: '917021977981' },
+    );
+  });
+
+  it('should send for real from a job that only inherited the env flag', () => {
+    runInChatSimulation(
+      () => expect(isWhatsappSendSimulated('917021977981')).toBe(false),
+      { phone: null },
+    );
+  });
+
+  it('should only fake media that the lab invented', () => {
+    expect(isSimulatedMediaId('lab_doc_1')).toBe(true);
+    expect(isSimulatedMediaId('1135690179465351')).toBe(false);
   });
 });

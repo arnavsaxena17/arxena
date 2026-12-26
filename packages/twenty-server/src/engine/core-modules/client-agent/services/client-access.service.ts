@@ -3,6 +3,10 @@ import { InjectDataSource } from '@nestjs/typeorm';
 
 import { DataSource } from 'typeorm';
 
+import {
+  CLIENT_CONTACT_SWITCH_DEFAULTS,
+  type ClientContactSwitchName,
+} from 'src/engine/core-modules/client-agent/constants/client-contact-switch-defaults.constant';
 import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
@@ -21,7 +25,16 @@ const NO_ACCESS: ClientAccess = {
   hiddenCompanyNames: [],
 };
 
-// The permission switches on a client contact, read on every tool call so a
+// A recruiter can hand-edit the JSON, so anything other than a real true (such
+// as the text "false") counts as off
+const isSwitchOn = (
+  otherFields: Record<string, unknown> | null,
+  switchName: ClientContactSwitchName,
+): boolean =>
+  (otherFields?.[switchName] ?? CLIENT_CONTACT_SWITCH_DEFAULTS[switchName]) ===
+  true;
+
+// The permission switches in a client contact's otherFields, read on every tool call so a
 // change by the recruiter applies to the next message.
 @Injectable()
 export class ClientAccessService {
@@ -43,12 +56,9 @@ export class ClientAccessService {
 
     const schema = getWorkspaceSchemaName(workspaceId);
     const contacts: Array<{
-      canViewShortlists: boolean | null;
-      canGiveFeedback: boolean | null;
-      canShareRequirements: boolean | null;
-      canSeeEndClient: boolean | null;
+      otherFields: Record<string, unknown> | null;
     }> = await this.dataSource.query(
-      `SELECT "canViewShortlists", "canGiveFeedback", "canShareRequirements", "canSeeEndClient"
+      `SELECT "otherFields"
        FROM "${schema}"."_clientContact"
        WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
       [clientContactId],
@@ -61,11 +71,13 @@ export class ClientAccessService {
 
     // The switch only applies to agency work: an employer's own contact is the
     // end client
-    const hiddenCompanies: Array<{ name: string | null }> =
-      contact.canSeeEndClient === true
-        ? []
-        : await this.dataSource.query(
-            `SELECT DISTINCT company.name
+    const hiddenCompanies: Array<{ name: string | null }> = isSwitchOn(
+      contact.otherFields,
+      'canSeeEndClient',
+    )
+      ? []
+      : await this.dataSource.query(
+          `SELECT DISTINCT company.name
              FROM "${schema}"."_project" p
              JOIN "${schema}".company company ON company.id = p."endClientCompanyId"
              JOIN "${schema}"."_clientContact" contact ON contact.id = $1
@@ -73,14 +85,16 @@ export class ClientAccessService {
                AND ${clientProjectScopeSql(schema, '$1')}
                AND (p."clientType"::text = 'AGENCY' OR contact."clientRole"::text = 'AGENCY_PARTNER')
                AND company.id IS DISTINCT FROM contact."companyId"`,
-            [clientContactId],
-          );
+          [clientContactId],
+        );
 
     return {
-      // Unset means the field default, which is on
-      canViewShortlists: contact.canViewShortlists !== false,
-      canGiveFeedback: contact.canGiveFeedback !== false,
-      canShareRequirements: contact.canShareRequirements !== false,
+      canViewShortlists: isSwitchOn(contact.otherFields, 'canViewShortlists'),
+      canGiveFeedback: isSwitchOn(contact.otherFields, 'canGiveFeedback'),
+      canShareRequirements: isSwitchOn(
+        contact.otherFields,
+        'canShareRequirements',
+      ),
       hiddenCompanyNames: hiddenCompanies
         .map((company) => company.name?.trim() ?? '')
         .filter((name) => name.length > 0),

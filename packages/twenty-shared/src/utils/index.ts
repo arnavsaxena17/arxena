@@ -513,6 +513,18 @@ export { normalizeLocale } from './validation/normalizeLocale';
 export { getCountryCodesForCallingCode } from './validation/phones-value/getCountryCodesForCallingCode';
 export { isValidCountryCode } from './validation/phones-value/isValidCountryCode';
 export { normalizePhonesFieldInput } from './validation/phones-value/normalize-phones-field-input';
+export {
+  parsePhone,
+  DEFAULT_PHONE_COUNTRY,
+  parsePhoneInput,
+  toPhonesField,
+  phonesFieldToE164,
+  toWhatsappDigits,
+  toWhatsappJid,
+  isSamePhone,
+  getStoredNumberVariants,
+  isStoredPhoneOfSender,
+} from './validation/phones-value/phone-number';
 export { resolveInput } from './variable-resolver';
 export {
   isVerifiedGooglebot,

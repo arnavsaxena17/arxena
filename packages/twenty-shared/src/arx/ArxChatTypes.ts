@@ -7,14 +7,6 @@ import type { CandidateSource } from './candidateSource';
 type OpenAI = unknown;
 type Anthropic = unknown;
 
-export interface ChatTableProps {
-  individuals: PersonNode[];
-  selectedIndividual: string;
-  unreadMessages: UnreadMessageListManyCandidates;
-  onIndividualSelect: (id: string) => void;
-  onSelectionChange?: (selectedIds: string[]) => void;
-}
-
 export interface CandidateEnrichmentEdge {
   node: CandidateEnrichmentNode;
 }
@@ -30,12 +22,6 @@ export interface CandidateEnrichments {
 
 export interface Projects {
   edges: ProjectEdge[];
-}
-
-export interface ProjectDropdownProps {
-  projects: Project[];
-  selectedJob: string;
-  onProjectChange: (projectId: string) => void;
 }
 export interface PageInfo {
   hasNextPage: boolean;
@@ -780,7 +766,12 @@ export interface PersonCreateInput {
   displayPicture?: { primaryLinkLabel: string; primaryLinkUrl: string };
   avatarUrl?: string;
   emails?: { primaryEmail: string };
-  phones?: { primaryPhoneNumber: string };
+  phones?: {
+    primaryPhoneNumber: string;
+    primaryPhoneCallingCode?: string | null;
+    primaryPhoneCountryCode?: string | null;
+    additionalPhones?: unknown;
+  };
   uniqueStringKey?: string | null;
   jobTitle?: string | null;
   jobCompanyName?: string | null;
@@ -884,12 +875,6 @@ export interface AnswerMessageObj {
   position?: string;
   candidateId: string;
 }
-
-export interface SendAttachment {
-  filePath: string;
-  phoneNumberTo: string;
-  attachmentMessage: string;
-}
 export interface FacebookWhatsappAttachmentChatRequestBody {
   phoneNumberFrom: string;
   phoneNumberTo: string;
@@ -946,7 +931,12 @@ export interface Candidates {
 // }
 
 export interface PersonNode {
-  phones: { primaryPhoneNumber: string };
+  phones: {
+    primaryPhoneNumber: string;
+    primaryPhoneCallingCode?: string | null;
+    primaryPhoneCountryCode?: string | null;
+    additionalPhones?: unknown;
+  };
   emails: { primaryEmail: string };
 
   linkedinLink?: { primaryLinkUrl: string; primaryLinkLabel: string };
@@ -980,10 +970,6 @@ export interface People {
   edges: PersonEdge[];
 }
 
-export interface RootObject {
-  people: People;
-}
-
 export interface ChatRequestBody {
   phoneNumberFrom: string;
   phoneNumberTo: string;
@@ -994,14 +980,6 @@ export interface companyInfoType {
   name: string;
   companyId: string;
   descriptionOneliner: string;
-}
-
-export interface jobProfileType {
-  name: any;
-  jobLocation: string;
-  id: string;
-  recruiterId: string;
-  company: companyInfoType;
 }
 
 interface Entry {
@@ -1170,24 +1148,6 @@ export interface Attachment {
   answerId: string | null;
 }
 
-export interface candidateProfileType {
-  first_name: any;
-  id: string;
-  projectId: string;
-  status: string;
-  job: jobProfileType;
-  phoneNumber: string;
-  email: string;
-  responsibleWorkspaceMemberId: string;
-  input: string; // Add the 'input' property
-}
-
-export interface OpenAIArxSingleStepClient {
-  personNode: PersonNode;
-  openAIclient: OpenAI;
-  anthropic: Anthropic;
-}
-
 export interface OpenAIArxMultiStepClient {
   personNode: PersonNode;
   openAIclient: OpenAI;
@@ -1206,80 +1166,11 @@ export interface AttachmentMessageObject {
   };
 }
 
-export interface UnreadMessageListManyCandidates {
-  listOfUnreadMessages: UnreadMessagesPerOneCandidate[];
-}
-
-export interface UnreadMessagesPerOneCandidate {
-  candidateId: string;
-  ManyUnreadMessages: OneUnreadMessage[];
-}
-
-export interface OneUnreadMessage {
-  message: string;
-  id: string;
-  whatsappDeliveryStatus: string;
-}
-
 export interface SelectOption {
   color: string;
   label: string;
   position: number;
   value: string;
-}
-
-export interface CurrentUserResponse {
-  data: {
-    currentUser: {
-      id: string;
-      firstName: string;
-      lastName: string;
-      email: string;
-      canImpersonate: boolean;
-      supportUserHash: string;
-      onboardingStep: string;
-      workspaceMember: {
-        id: string;
-        name: {
-          firstName: string;
-          lastName: string;
-        };
-        colorScheme: string;
-        avatarUrl: string;
-        locale: string;
-      };
-      defaultWorkspace: {
-        id: string;
-        displayName: string;
-        logo: string;
-        domainName: string;
-        inviteHash: string;
-        allowImpersonation: boolean;
-        subscriptionStatus: string;
-        activationStatus: string;
-        featureFlags: Array<{
-          id: string;
-          key: string;
-          value: boolean;
-          workspaceId: string;
-        }>;
-        currentCacheVersion: number;
-        currentBillingSubscription: {
-          id: string;
-          status: string;
-          interval: string;
-        };
-      };
-      workspaces: Array<{
-        workspace: {
-          id: string;
-          logo: string;
-          displayName: string;
-          domainName: string;
-        };
-      }>;
-    };
-  };
 }
 
 export interface BaseField {
@@ -1290,28 +1181,6 @@ export interface BaseField {
   objectMetadataId: string;
   type: FieldType;
   defaultValue?: any;
-}
-
-export interface TextField extends BaseField {
-  type: 'TEXT';
-}
-
-export interface NumberField extends BaseField {
-  type: 'NUMBER';
-}
-
-export interface BooleanField extends BaseField {
-  type: 'BOOLEAN';
-  defaultValue?: boolean;
-}
-
-export interface DateTimeField extends BaseField {
-  type: 'DATE_TIME';
-}
-
-export interface SelectField extends BaseField {
-  type: 'SELECT';
-  options: SelectOption[];
 }
 
 export interface LinkField extends BaseField {
@@ -1334,17 +1203,6 @@ export interface ObjectMetadata {
     edges?: Array<{
       node?: FieldMetadata;
     }>;
-  };
-}
-
-export interface ObjectCreationInput {
-  object?: {
-    description?: string;
-    icon?: string;
-    labelPlural?: string;
-    labelSingular?: string;
-    nameSingular?: string;
-    namePlural?: string;
   };
 }
 
@@ -1386,34 +1244,6 @@ export interface CreateOneObjectInput {
     labelSingular: string;
     nameSingular: string;
     namePlural: string;
-  };
-}
-
-export interface FieldCreationInput {
-  field?: {
-    description?: string;
-    icon?: string;
-    label?: string;
-    name?: string;
-    objectMetadataId?: string;
-    type?: string;
-    options?: Array<{
-      color?: string;
-      label?: string;
-      position?: number;
-      value?: string;
-    }>;
-    defaultValue?: any;
-  };
-}
-
-export interface QueryResponse<T> {
-  data?: {
-    objects?: {
-      edges?: Array<{
-        node?: T;
-      }>;
-    };
   };
 }
 
@@ -1477,23 +1307,6 @@ export interface VideoInterviewModel {
   language: string;
 }
 
-export interface VideoInterviewTemplate {
-  name: string;
-  videoInterviewModelId: string;
-  projectId: string;
-  introduction?: string;
-  instructions?: string;
-}
-
-// Add country and language mapping types
-export interface CountryNames {
-  [key: string]: string[];
-}
-
-export interface CountryLanguages {
-  [key: string]: string[];
-}
-
 export interface AiFilterField {
   name: string;
   type: string;
@@ -1516,14 +1329,6 @@ export interface AiFilter {
 // Define the possible roles in the chat
 
 export type WhatsappMessageType = 'messages' | 'media';
-export interface ChatControlNode {
-  chatControlType: string;
-  nextNodes: string[];
-  conditions?: {
-    nextNode: string;
-    evaluator: (candidate: CandidateNode) => boolean;
-  }[];
-}
 // Kept for existing imports; the list lives in candidateConversationStatus.ts
 export const allStatusesArray: [string, ...string[]] =
   CANDIDATE_CONVERSATION_STATUS_VALUES;
@@ -1739,9 +1544,6 @@ export interface ProjectEdge {
   node: Project;
 }
 
-/** Default delay (minutes) after last message before processing engagement. Used when job has no engagementProcessingDelayMinutes set. */
-export const DEFAULT_ENGAGEMENT_PROCESSING_DELAY_MINUTES = 2;
-
 export interface Project {
   chatFlowOrder?: chatControlType[]; // Array defining the order for this job
   chatQuestions?: string[];
@@ -1925,13 +1727,6 @@ interface videoInterviewQuestion {
   };
 }
 
-export interface ProjectNode {
-  node: {
-    id: string;
-    name: string;
-  };
-}
-
 export interface VideoInterviewResponseViewerProps {
   candidateId?: string;
   videoInterviewId?: string;
@@ -2007,11 +1802,6 @@ export interface UnipileLinkedinAccount {
   sources?: any[];
   groups?: any[];
   profile_data?: LinkedinProfileData;
-}
-
-export interface LinkedinAuthMethod {
-  type: 'credentials' | 'cookie' | 'hosted';
-  data: LinkedinCredentials | LinkedinCookieAuth | {};
 }
 
 export interface UnipileWhatsappAccount {

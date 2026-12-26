@@ -30,14 +30,12 @@ export type CandidateChatStartControlField =
 // A follow-up the candidate lane owes this candidate. Each entry has its own
 // delayed job; the job re-checks this list when it fires.
 export const CANDIDATE_WAKE_UP_KINDS = [
-  'nudge_no_reply',
-  'chase_screening_question',
   'interview_reminder_night_before',
   'interview_reminder_1h',
-  'awaiting_human_holding',
-  // A deferred instruction: the lane owes the candidate an action at `at`,
-  // with the instruction in `note`. This is what makes "wait a day, then send
-  // the video link" possible from either lane.
+  // A reminder set with set_reminder, with the instruction in `note`. The two
+  // kinds keep the candidate chat's own (chat_follow_up) and the main agent's
+  // (scheduled_action) apart, so neither replaces the other.
+  'chat_follow_up',
   'scheduled_action',
 ] as const;
 
@@ -47,7 +45,7 @@ export type CandidateWakeUp = {
   kind: CandidateWakeUpKind;
   // ISO time the wake-up fires
   at: string;
-  // ISO time it was scheduled; a candidate reply after this cancels a nudge
+  // ISO time it was scheduled
   scheduledAt: string;
   // The chat stage it belongs to; a stage change cancels it
   stage?: string | null;
@@ -71,6 +69,8 @@ export type CandidateLaneTurn = {
   updatedAt: string;
   // Set when state is failed
   error?: string | null;
+  // ISO time a queued turn goes out, when it waits for the candidate's morning
+  sendAfter?: string | null;
 };
 
 // A question only the recruiter or client can answer. The candidate got a
@@ -107,9 +107,10 @@ export type CandidateBookedSlot = CandidateInterviewSlot & {
   interviewWith?: CandidateInterviewWith;
 };
 
-// Who last wrote candConversationStatus. A recruiter correction outranks the
-// transcript classifier until the candidate speaks again.
-export type CandidateStatusSource = 'classifier' | 'system' | 'recruiter';
+// Who last wrote candConversationStatus: the candidate chat from what the
+// candidate said, the system from a hard fact (a booking), or the recruiter,
+// directly or through the main agent.
+export type CandidateStatusSource = 'candidate_chat' | 'system' | 'recruiter';
 
 // One screening answer as the candidate lane recorded it. The answer text also
 // goes into otherFields under the question id, so the existing UI and the
@@ -146,12 +147,13 @@ export type CandidateFlags = {
   // The last few lane turns the agent asked for, newest last. Bounded so the
   // flag cannot grow without limit.
   laneTurns?: CandidateLaneTurn[];
-  // Who last wrote candConversationStatus. A recruiter correction outranks the
-  // transcript classifier until the candidate speaks again.
+  // Who last wrote candConversationStatus
   statusSource?: CandidateStatusSource | null;
-  // ISO time the status was last written, so a classifier pass can tell
-  // whether the candidate has spoken since a recruiter correction
+  // ISO time the status was last written
   statusSetAt?: string | null;
+  // ISO time a chat job last switched a stage on. A stage switched on without
+  // this moving was switched on by hand and still needs its job.
+  stageStartedAt?: string | null;
 };
 
 export type CandidateWithFlags = {
@@ -255,7 +257,7 @@ export const parseCandidateFlags = (value: unknown): CandidateFlags | null => {
   }
 
   if (
-    record.statusSource === 'classifier' ||
+    record.statusSource === 'candidate_chat' ||
     record.statusSource === 'system' ||
     record.statusSource === 'recruiter'
   ) {
@@ -264,6 +266,10 @@ export const parseCandidateFlags = (value: unknown): CandidateFlags | null => {
 
   if (typeof record.statusSetAt === 'string') {
     flags.statusSetAt = record.statusSetAt;
+  }
+
+  if (typeof record.stageStartedAt === 'string') {
+    flags.stageStartedAt = record.stageStartedAt;
   }
 
   return flags;
@@ -509,6 +515,13 @@ export const detectChatControlStarts = (
   const afterFlags = resolveCandidateFlags({
     candidateFlags: parseCandidateFlags(after),
   });
+
+  if (
+    typeof afterFlags.stageStartedAt === 'string' &&
+    afterFlags.stageStartedAt !== beforeFlags.stageStartedAt
+  ) {
+    return [];
+  }
 
   return CANDIDATE_CHAT_START_CONTROL_FIELDS.filter((fieldName) => {
     const wasOff = beforeFlags[fieldName] !== true;

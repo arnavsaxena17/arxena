@@ -3,19 +3,15 @@ import axios from 'axios';
 import {
   allStatuses,
   AnswerMessageObj,
-  buildCandidateFlagsPatchUpdate,
   CandidateNode,
-  CandidatesEdge,
   CANDIDATE_CHAT_START_CONTROL_FIELDS as CANDIDATE_CHAT_START_CONTROL_FIELD_NAMES,
   chatMessageType,
   deleteOneChatMessage,
   getResolvedOtherFields,
   graphqlQueryToRemoveMessages,
-  graphqlToFetchAllCandidateData,
   graphQltoUpdateOneCandidate,
   Project,
   mergeOtherFields,
-  PageInfo,
   questionTextToKey,
   whatappUpdateMessageObjType,
   workspaceMemberDisplayName,
@@ -23,6 +19,7 @@ import {
 } from 'twenty-shared';
 import { v4 as uuidv4 } from 'uuid';
 
+import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { IncomingWhatsappMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/incoming-messages';
 import {
   MessagingChannel,
@@ -35,9 +32,11 @@ import { MessageQueueService } from 'src/engine/core-modules/message-queue/servi
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { capSimulationDelay, isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import {
+  capSimulationDelay,
+  isChatSimulationEnabled,
+} from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
-import { materializeCandidateTouchWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
 import { WorkspaceMemberArxService } from '../../services/workspace-member-arx.service';
 import { CandidateEngagementDataUpdateService } from './candidate-engagement-data-update.service';
 import { EngagedCandidateJobData } from './engaged-candidate-processor.job';
@@ -69,86 +68,6 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
       staticGraphQLService,
       undefined,
     );
-  }
-
-  // Add this new method to the ScheduledJobService
-
-  async updateMeetingStatusAfterCompletion(
-    candidate: CandidateNode,
-    apiToken: string,
-  ): Promise<void> {
-    try {
-      console.log(
-        'Going to update the meeitng after completion of the interview',
-      );
-      // Get candidate ID
-      const candidateId = candidate?.id;
-      // Get updated version of candidate profile data
-      const graphqlQueryObjToFetchCandidateData = JSON.stringify({
-        query: graphqlToFetchAllCandidateData,
-        variables: { filter: { id: { eq: candidateId } } },
-      });
-
-      const updatedCandidateResponse =
-        await this.staticGraphQLService.executeGraphQL(
-          graphqlToFetchAllCandidateData,
-          { filter: { id: { eq: candidateId } } },
-          apiToken,
-        );
-
-      console.log('updatedCandidateResponse::', updatedCandidateResponse);
-      const candidates = updatedCandidateResponse?.data?.data?.candidates as
-        | {
-            edges: CandidatesEdge[];
-            pageInfo: PageInfo;
-          }
-        | undefined;
-
-      const updatedCandidateProfileDataNodeObj = candidates?.edges.filter(
-        (edge) => edge.node.project.id === candidate.project.id,
-      )[0]?.node;
-
-      console.log(
-        'updatedCandidateProfileDataNodeObj::',
-        updatedCandidateProfileDataNodeObj,
-      );
-
-      // Update the candidate's status to "Interview Completed"
-      const updateCandidateVariables = {
-        idToUpdate: candidateId,
-        input: buildCandidateFlagsPatchUpdate(candidate, {
-          startMeetingSchedulingChatCompleted: true,
-        }),
-      };
-
-      await this.staticGraphQLService.executeGraphQL(
-        graphQltoUpdateOneCandidate,
-        updateCandidateVariables,
-        apiToken,
-      );
-      console.log(
-        `Successfully updated candidate status to "Interview Completed" for candidate ${candidateId}`,
-      );
-
-      await materializeCandidateTouchWithGraphQL({
-        staticGraphQLService: this.staticGraphQLService,
-        candidateId,
-        touch: 'meeting_held',
-        apiToken,
-        companyId:
-          (
-            candidate as {
-              project?: { companyId?: string; company?: { id?: string } };
-            }
-          )?.project?.companyId ??
-          (candidate as { project?: { company?: { id?: string } } })?.project
-            ?.company?.id,
-        messagingChannel: (candidate as { messagingChannel?: string })
-          ?.messagingChannel,
-      });
-    } catch (error) {
-      console.error('Error updating meeting status after completion:', error);
-    }
   }
 
   async checkScheduledClientMeetingsCount(
@@ -374,7 +293,10 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
     const chatReply = interimChat;
 
     // Set the appropriate message identifier based on messaging channel
-    let messageFrom = candidate?.people?.phones?.primaryPhoneNumber ?? '';
+    const candidatePhone =
+      getWhatsappRecipient(candidate?.people?.phones) ||
+      (candidate?.people?.phones?.primaryPhoneNumber ?? '');
+    let messageFrom = candidatePhone;
     let messageTo = workspaceMember.phoneNumber || '';
     let messageType = 'string';
 
@@ -409,7 +331,7 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
     const replyObject = {
       chatReply: chatReply,
       whatsappDeliveryStatus: 'receivedFromCandidate',
-      phoneNumberFrom: candidate?.people?.phones?.primaryPhoneNumber ?? '',
+      phoneNumberFrom: candidatePhone,
       externalMessageId: 'NA',
     };
     const responseAfterMessageUpdate = await new IncomingWhatsappMessages(
@@ -537,54 +459,6 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
     }
   }
 
-  async setCandidateEngagementStatusToFalse(
-    candidateId: string,
-    apiToken: string,
-  ) {
-    console.log(
-      'Setting candidate engagement status to false::',
-      candidateId,
-      ' at time :: ',
-      new Date().toISOString(),
-    );
-    const candidate = await this.staticGraphQLService.executeGraphQL(
-      graphqlToFetchAllCandidateData,
-      { filter: { id: { eq: candidateId } } },
-      apiToken,
-    );
-    const candidateNode = (
-      candidate?.data?.data?.candidates as
-        | { edges: CandidatesEdge[] }
-        | undefined
-    )?.edges[0]?.node;
-
-    const updateCandidateObjectVariables = {
-      idToUpdate: candidateId,
-      input: buildCandidateFlagsPatchUpdate(candidateNode, {
-        engagementStatus: false,
-      }),
-    };
-
-    try {
-      const response = await this.staticGraphQLService.executeGraphQL(
-        graphQltoUpdateOneCandidate,
-        updateCandidateObjectVariables,
-        apiToken,
-      );
-
-      console.log(
-        'Candidate engagement status updated successfully to false ::',
-        response.data.data.updateCandidate,
-        ' at time :: ',
-        new Date().toISOString(),
-      );
-
-      return response.data;
-    } catch (error) {
-      console.log(error);
-    }
-  }
-
   async updateCandidateAnswer(
     candidate: CandidateNode,
     AnswerMessageObj: AnswerMessageObj,
@@ -696,6 +570,7 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
 
       const candidatePhoneDigits = this.normalizePhoneDigitsForSync(
         context.candidatePhone ||
+          getWhatsappRecipient(candidate.people?.phones) ||
           (candidate.people?.phones?.primaryPhoneNumber ?? ''),
       );
       const recruiterPhoneDigits = this.normalizePhoneDigitsForSync(

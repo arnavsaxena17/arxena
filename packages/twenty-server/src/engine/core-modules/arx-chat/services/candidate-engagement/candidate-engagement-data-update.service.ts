@@ -1,13 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { StageWiseClassification } from 'src/engine/core-modules/arx-chat/services/llm-agents/stage-classification';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
-import { Semaphore } from 'src/engine/core-modules/arx-chat/utils/semaphore';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { materializeCandidateTouchWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
-import {
-  buildStageTransitionPatch,
-  resolveStageTransitions,
-} from 'src/engine/core-modules/recruiter-agent/utils/stage-transitions.util';
+import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { InsufficientCreditsEmail, renderEmail } from 'twenty-emails';
 import {
@@ -22,12 +17,6 @@ import {
   workspaceMemberDisplayName,
   workspaceMemberEmail,
 } from 'twenty-shared';
-import {
-  getCandidateConversationStatusDefinition,
-  parseCandidateFlags,
-  parseOutreachConfig,
-  resolveNextCandidateConversationStatus,
-} from 'twenty-shared/arx';
 import { v4 as uuidv4 } from 'uuid';
 import { FilterCandidates } from './filter-candidates';
 
@@ -35,45 +24,6 @@ import { FilterCandidates } from './filter-candidates';
 // EngagedCandidateQueueService. It lives in its own service because both need
 // the same chain: UpdateChat calls it while sending, the queue service calls it
 // while processing. Injecting one into the other would make them a cycle.
-// A candidate message after the status was set means the conversation moved on,
-// so a recruiter correction no longer holds. Our own interim prompts are stored
-// as candidate messages too; they start with [Arxena] and are not replies.
-const hasCandidateMessageSince = (
-  messages:
-    | Array<{
-        createdAt?: string;
-        whatsappDeliveryStatus?: string;
-        message?: string;
-      }>
-    | null
-    | undefined,
-  since: string | null | undefined,
-): boolean => {
-  if (!since || !Array.isArray(messages)) {
-    return false;
-  }
-
-  const sinceTime = new Date(since).getTime();
-
-  if (Number.isNaN(sinceTime)) {
-    return false;
-  }
-
-  return messages.some((message) => {
-    if (message?.whatsappDeliveryStatus !== 'receivedFromCandidate') {
-      return false;
-    }
-
-    if (message.message?.startsWith('[Arxena]')) {
-      return false;
-    }
-
-    const createdAt = new Date(message.createdAt ?? '').getTime();
-
-    return !Number.isNaN(createdAt) && createdAt > sinceTime;
-  });
-};
-
 // OpenAI reports an exhausted balance either on the error or in its body
 const isInsufficientQuotaError = (error: unknown): boolean => {
   const openAiError = error as
@@ -216,220 +166,44 @@ export class CandidateEngagementDataUpdateService {
     }
   }
 
-  async processCandidatesChatsGetStatuses(
+  // An exhausted balance stops every candidate chat, so the recruiter hears of
+  // it by email
+  async notifyIfCreditsDepleted(
+    error: unknown,
     apiToken: string,
-    projectIds: string[],
-    candidateIds: string[] | null = null,
-    updateType: string = 'processCandidatesChatsGetStatuses',
-  ) {
-    console.log('This is the update type::', updateType);
-    console.log('Processing candidates chats to get statuses with chat true');
-    console.log('Received a lngth of candidate Ids::', candidateIds?.length);
-    console.log('candidate Ids::', candidateIds);
-    // CandidateEngagementArx injects this service, so a static import is a cycle
-    const { CandidateEngagementArx } = await import('./candidate-engagement');
-    let allCandidates = await new CandidateEngagementArx(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    ).fetchAllCandidatesWithAllChatControls(
-      'allStartedAndStoppedChats',
-      apiToken,
-    );
+    recruiterId: string | null | undefined,
+  ): Promise<void> {
+    if (recruiterId && isInsufficientQuotaError(error)) {
+      await this.sendInsufficientCreditsEmail(apiToken, recruiterId);
+    }
+  }
 
-    console.log(
-      'Received a lngth of allCandidates in process Candidates Chats GetStatuses::',
-      allCandidates?.length,
-    );
-    if (candidateIds && Array.isArray(candidateIds)) {
-      // Screening-complete candidates are reclassified too: their chat goes on
-      // into video interviews and scheduling. Only closed conversations stop.
-      allCandidates = allCandidates.filter(
-        (candidate) =>
-          candidateIds.includes(candidate.id) &&
-          getCandidateConversationStatusDefinition(
-            candidate.candConversationStatus,
-          )?.isTerminal !== true,
-      );
-    } else {
-      console.log('Candidate Ids are not present in the request');
+  // Only the first message changes the status in code; everything after it is
+  // the candidate chat's call
+  private async recordFirstMessage(
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<void> {
+    const status = candidate?.candConversationStatus;
+
+    // undefined: this candidate was loaded without its status
+    if (status !== null && status !== 'ONLY_ADDED_NO_CONVERSATION') {
+      return;
     }
 
-    console.log(
-      'Fetched',
-      allCandidates?.length,
-      ' candidates with chatControl allStartedAndStoppedChats in getStatus',
-    );
-    console.log('Fetched filtered candidates of', allCandidates);
-    const semaphore = new Semaphore(10); // Allow 10 concurrent requests
-    const processWithSemaphore = async (candidate: any) => {
-      await semaphore.acquire();
-      try {
-        const candidateId = candidate?.id;
+    try {
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
 
-        console.log(
-          'This is the candidate ID::',
-          candidateId,
-          'and candidate name for processing and getting udpated status::',
-          candidate?.name,
-        );
-        const projectId = candidateIds
-          ? projectIds[candidateIds.indexOf(candidateId)]
-          : '';
-
-        const recruiterId = candidate?.project?.recruiterId;
-
-        if (projectId == '') {
-          console.log(
-            'Project ID is not present for the candidate::',
-            candidateId,
-          );
-        }
-        const chatMessages = await new FilterCandidates(
-          this.workspaceQueryService,
-          this.staticGraphQLService,
-        ).fetchAllChatMessages(candidateId, apiToken);
-        // Get the chat status and formatted chat in parallel
-        try {
-          const [classification] = await Promise.all([
-            new StageWiseClassification(
-              this.workspaceQueryService,
-              this.staticGraphQLService,
-            ).getChatStageFromChatHistory(
-              chatMessages,
-              candidateId,
-              projectId,
-              apiToken,
-            ),
-          ]);
-
-          // console.log(
-          //   'This is the candidate status::',
-          //   candidate,
-          //   'for the candidate::',
-          //   candidateId,
-          //   'and the status is::',
-          //   classification,
-          // );
-
-          return {
-            candidateId,
-            candidateStatus: classification?.status ?? null,
-            rejectionReason: classification?.rejectionReason ?? null,
-            googleSheetId: candidate?.project?.googleSheetId,
-            chatMessages,
-          };
-        } catch (error) {
-          console.log('Error in processing candidate:', error);
-          if (isInsufficientQuotaError(error)) {
-            console.log('OpenAI credits depleted, sending notification email');
-            await this.sendInsufficientCreditsEmail(apiToken, recruiterId);
-          }
-          throw error;
-        }
-      } catch (error) {
-        console.log('Error in processing candidate:', error);
-        return null;
-      } finally {
-        semaphore.release();
+      if (workspaceId) {
+        await getCandidateLane()?.recordFirstMessage({
+          workspaceId,
+          candidateId: candidate.id,
+        });
       }
-    };
-    const results = await Promise.all(
-      allCandidates.map((candidate) => processWithSemaphore(candidate)),
-    );
-    const validResults = results.filter((result) => result !== null);
-    // Batch update the candidate statuses
-    const updatePromises = validResults.map(async (result) => {
-      if (!result || !result.candidateStatus) return;
-      const candidateRecord = allCandidates.find(
-        (candidateItem) => candidateItem.id === result.candidateId,
-      );
-      const currentFlags = parseCandidateFlags(candidateRecord?.candidateFlags);
-      // A recruiter correction holds until the candidate speaks again, so the
-      // classifier cannot undo it on its next pass
-      const hasNewCandidateMessage = hasCandidateMessageSince(
-        result.chatMessages,
-        currentFlags?.statusSetAt,
-      );
-      // Hard facts (an open recruiter question, a booking) win over what the
-      // classifier infers from the transcript
-      const nextStatus = resolveNextCandidateConversationStatus({
-        current: candidateRecord?.candConversationStatus,
-        proposed: result.candidateStatus,
-        hasOpenRecruiterQuestion: !!currentFlags?.awaitingHuman,
-        hasBookedInterview: !!currentFlags?.bookedSlot,
-        currentStatusSource: currentFlags?.statusSource ?? null,
-        hasNewCandidateMessage,
-      });
-
-      result.candidateStatus = nextStatus;
-
-      if (nextStatus === candidateRecord?.candConversationStatus) {
-        return;
-      }
-
-      const updateCandidateObjectVariables = {
-        idToUpdate: result.candidateId,
-        input: {
-          candConversationStatus: nextStatus,
-          // Cleared when a closed conversation opens again
-          rejectionReason:
-            getCandidateConversationStatusDefinition(nextStatus)?.isTerminal
-              ? result.rejectionReason
-              : null,
-          // The classifier's own write is marked, so a later pass can tell it
-          // apart from a recruiter correction
-          ...buildCandidateFlagsPatchUpdate(candidateRecord, {
-            statusSource: 'classifier',
-            statusSetAt: new Date().toISOString(),
-          }),
-        },
-      };
-
-      // Which status closes which stage is a table, not a branch: a candidate
-      // who asks for a call can move to scheduling without full screening
-      const flagsPatch = buildStageTransitionPatch(
-        nextStatus,
-        resolveStageTransitions(
-          parseOutreachConfig(candidateRecord?.project?.outreachConfig)
-            ?.stageTransitions,
-        ),
-      );
-
-      if (flagsPatch) {
-        const updateCandidateVariables = {
-          idToUpdate: result.candidateId,
-          input: buildCandidateFlagsPatchUpdate(candidateRecord, flagsPatch),
-        };
-
-        try {
-          await this.staticGraphQLService.executeGraphQL(
-            graphQltoUpdateOneCandidate,
-            updateCandidateVariables,
-            apiToken,
-          );
-        } catch (e) {
-          console.log('Error in candidate status update::', e);
-        }
-      }
-      try {
-        const response = await this.staticGraphQLService.executeGraphQL(
-          graphQltoUpdateOneCandidate,
-          updateCandidateObjectVariables,
-          apiToken,
-        );
-
-        console.log(
-          'Candidate chat status updated successfully "with the status of ::',
-          result.candidateStatus,
-        );
-      } catch (error) {
-        console.log('Error in updating candidate chat count:', error);
-      }
-    });
-
-    await Promise.all(updatePromises);
-
-    return validResults;
+    } catch (error) {
+      console.log('Could not record the first message:', error);
+    }
   }
 
   async createAndUpdateChatMessage(
@@ -495,6 +269,10 @@ export class CandidateEngagementDataUpdateService {
         );
 
         return undefined;
+      }
+
+      if (whatappUpdateMessageObj?.messageType === 'botMessage') {
+        await this.recordFirstMessage(candidate, apiToken);
       }
 
       const recruiterId = candidate?.project?.recruiterId;
@@ -621,84 +399,10 @@ export class CandidateEngagementDataUpdateService {
 
     if (!updateCandidateStatusObj) return;
 
-    await this.updateCandidateEngagementStatusAndChatCounts(
-      candidate,
-      whatappUpdateMessageObj,
-      apiToken,
-    );
+    await this.updateCandidatesWithChatCount([candidate?.id], apiToken);
     return {
       status: 'success',
       message: 'Candidate engagement status updated successfully',
     };
-  }
-
-  async updateCandidateEngagementStatusAndChatCounts(
-    candidate: CandidateNode,
-    whatappUpdateMessageObj: whatappUpdateMessageObjType,
-    apiToken: string,
-  ) {
-    // console.log('whatappUpdateMessageObj::', whatappUpdateMessageObj);
-    // console.log('Updating candidate engagement status and chat counts');
-    // console.log('Candidate profile object::', candidate);
-    // console.log('Whatapp update message object::', whatappUpdateMessageObj);
-
-    await this.updateCandidatesWithChatCount([candidate?.id], apiToken);
-
-    const results = await this.processCandidatesChatsGetStatuses(
-      apiToken,
-      [candidate?.project?.id],
-      [candidate?.id],
-      'updateCandidateEngagementStatusAndChatCounts',
-    );
-    // console.log('Results from updating candidate engagement status and chat counts::', results);
-    return results;
-  }
-
-  async setCandidateEngagementStatusToFalse(
-    candidateId: string,
-    apiToken: string,
-  ) {
-    console.log(
-      'Setting candidate engagement status to false::',
-      candidateId,
-      ' at time :: ',
-      new Date().toISOString(),
-    );
-    const candidate = await this.staticGraphQLService.executeGraphQL(
-      graphqlToFetchAllCandidateData,
-      { filter: { id: { eq: candidateId } } },
-      apiToken,
-    );
-    const candidateNode = (
-      candidate?.data?.data?.candidates as
-        | { edges: CandidatesEdge[] }
-        | undefined
-    )?.edges[0]?.node;
-
-    const updateCandidateObjectVariables = {
-      idToUpdate: candidateId,
-      input: buildCandidateFlagsPatchUpdate(candidateNode, {
-        engagementStatus: false,
-      }),
-    };
-
-    try {
-      const response = await this.staticGraphQLService.executeGraphQL(
-        graphQltoUpdateOneCandidate,
-        updateCandidateObjectVariables,
-        apiToken,
-      );
-
-      console.log(
-        'Candidate engagement status updated successfully to false ::',
-        response.data.data.updateCandidate,
-        ' at time :: ',
-        new Date().toISOString(),
-      );
-
-      return response.data;
-    } catch (error) {
-      console.log(error);
-    }
   }
 }

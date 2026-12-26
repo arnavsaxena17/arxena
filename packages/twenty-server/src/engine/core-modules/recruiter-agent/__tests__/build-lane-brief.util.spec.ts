@@ -85,4 +85,18 @@ describe('buildLaneBrief', () => {
 
     expect(brief).toContain('moved the interview to Monday');
   });
+
+  it('should say who set the status', () => {
+    const briefFor = (statusSource: string) =>
+      buildLaneBrief({
+        candidate: {
+          candConversationStatus: 'SCREENING_COMPLETE',
+          candidateFlags: { statusSource },
+        },
+        stage: 'startChat',
+      });
+
+    expect(briefFor('recruiter')).toContain('set by the recruiter');
+    expect(briefFor('candidate_chat')).toContain('set by you');
+  });
 });

@@ -1,112 +1,129 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
 
-import { type ObjectRecordUpdateEvent } from 'twenty-shared/database-events';
-import { getCandidateConversationStatusDefinition } from 'twenty-shared/arx';
+import {
+  type ObjectRecordCreateEvent,
+  type ObjectRecordUpdateEvent,
+} from 'twenty-shared/database-events';
+import { DataSource } from 'typeorm';
 
 import { OnDatabaseBatchEvent } from 'src/engine/api/graphql/graphql-query-runner/decorators/on-database-batch-event.decorator';
 import { DatabaseEventAction } from 'src/engine/api/graphql/graphql-query-runner/enums/database-event-action';
-import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
-import { CandidateNewsService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news.service';
-import { type CandidateNewsSnapshot } from 'src/engine/core-modules/recruiter-agent/utils/classify-candidate-news.util';
+import { LaneNewsService } from 'src/engine/core-modules/recruiter-agent/services/lane-news.service';
+import {
+  type CandidateSnapshot,
+  describeCandidateChange,
+} from 'src/engine/core-modules/recruiter-agent/utils/describe-candidate-change.util';
+import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 import { WorkspaceEventBatch } from 'src/engine/workspace-event-emitter/types/workspace-event-batch.type';
 
-// otherFields is watched because a fitment re-score writes there; the
-// classifier diffs only the fitment keys, so an answer write that does not move
-// the score stays silent. candidateFlags is watched because a lane turn's
-// outcome lives there: a turn that never reached the candidate has to reach the
-// recruiter, and nothing else reports it.
+// otherFields holds the fitment score, candidateFlags the open question and
+// what became of the messages the agent asked for
 const WATCHED_FIELDS = new Set([
   'candConversationStatus',
   'otherFields',
   'candidateFlags',
 ]);
 
-// D4: the project thread hears back from candidate chats through this one
-// listener
+type AttachmentRecord = {
+  id?: string;
+  name?: string | null;
+  targetCandidateId?: string | null;
+};
+
+// D4: tells the main agent what changed on a candidate, however it changed.
+// It reports facts and acts on none of them.
 @Injectable()
 export class CandidateNewsListener {
   private readonly logger = new Logger(CandidateNewsListener.name);
 
   constructor(
-    private readonly candidateNewsService: CandidateNewsService,
-    private readonly candidateFitmentService: CandidateFitmentService,
+    private readonly laneNewsService: LaneNewsService,
+    @InjectDataSource()
+    private readonly dataSource: DataSource,
   ) {}
 
   @OnDatabaseBatchEvent('candidate', DatabaseEventAction.UPDATED)
   async handleCandidateUpdated(
-    payload: WorkspaceEventBatch<
-      ObjectRecordUpdateEvent<CandidateNewsSnapshot>
-    >,
+    payload: WorkspaceEventBatch<ObjectRecordUpdateEvent<CandidateSnapshot>>,
   ): Promise<void> {
-    for (const event of payload.events) {
-      const updatedFields = event.properties?.updatedFields ?? [];
-
-      if (!updatedFields.some((field) => WATCHED_FIELDS.has(field))) {
+    for (const { properties, recordId } of payload.events) {
+      if (
+        !(properties?.updatedFields ?? []).some((field) =>
+          WATCHED_FIELDS.has(field),
+        ) ||
+        !properties?.after?.projectId
+      ) {
         continue;
       }
 
-      const before = event.properties?.before;
-      const after = event.properties?.after
-        ? { ...event.properties.after, id: event.recordId }
-        : undefined;
-
-      // A terminal conversation status is a fact, not a judgement: fail the
-      // fitment before the news line reads it, so the line says what moved
-      await this.failFitmentForTerminalStatus({
-        workspaceId: payload.workspaceId,
-        before,
-        after,
+      const event = describeCandidateChange(properties.before, {
+        ...properties.after,
+        id: recordId,
       });
 
-      try {
-        await this.candidateNewsService.handleCandidateChange({
-          workspaceId: payload.workspaceId,
-          before,
-          after,
-        });
-      } catch (error) {
-        this.logger.error(
-          `Candidate news failed for ${event.recordId}: ${error instanceof Error ? error.message : String(error)}`,
+      if (event) {
+        await this.publish(
+          payload.workspaceId,
+          properties.after.projectId,
+          event,
         );
       }
     }
   }
 
-  private async failFitmentForTerminalStatus({
-    workspaceId,
-    before,
-    after,
-  }: {
-    workspaceId: string;
-    before: CandidateNewsSnapshot | undefined;
-    after: CandidateNewsSnapshot | undefined;
-  }): Promise<void> {
-    const status = after?.candConversationStatus ?? null;
+  // Every way a CV can arrive ends as an attachment: the chat, the extension,
+  // a manual upload
+  @OnDatabaseBatchEvent('attachment', DatabaseEventAction.CREATED)
+  async handleAttachmentCreated(
+    payload: WorkspaceEventBatch<ObjectRecordCreateEvent<AttachmentRecord>>,
+  ): Promise<void> {
+    for (const { properties, recordId } of payload.events) {
+      const { targetCandidateId, name } = properties?.after ?? {};
 
-    if (
-      !after?.id ||
-      !after.projectId ||
-      !status ||
-      status === (before?.candConversationStatus ?? null)
-    ) {
-      return;
+      if (!targetCandidateId) {
+        continue;
+      }
+
+      try {
+        const rows: Array<{ name: string | null; projectId: string | null }> =
+          await this.dataSource.query(
+            `SELECT name, "projectId"
+             FROM "${getWorkspaceSchemaName(payload.workspaceId)}"."_candidate"
+             WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
+            [targetCandidateId],
+          );
+        const candidate = rows[0];
+
+        if (candidate?.projectId) {
+          await this.publish(payload.workspaceId, candidate.projectId, {
+            id: `attachment:${recordId}`,
+            text: `${candidate.name?.trim() || 'A candidate'} (candidateId: ${targetCandidateId}): the file "${name ?? 'unnamed'}" was added to their record.`,
+          });
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Could not report a file on candidate ${targetCandidateId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
+  }
 
-    if (getCandidateConversationStatusDefinition(status)?.isTerminal !== true) {
-      return;
-    }
-
+  private async publish(
+    workspaceId: string,
+    projectId: string,
+    event: Parameters<LaneNewsService['publish']>[0]['events'][number],
+  ): Promise<void> {
     try {
-      await this.candidateFitmentService.failForTerminalStatus({
+      await this.laneNewsService.publish({
         workspaceId,
-        projectId: after.projectId,
-        candidateId: after.id,
-        status,
-        rejectionReason: after.rejectionReason,
+        projectId,
+        lane: 'candidate',
+        events: [event],
       });
     } catch (error) {
-      this.logger.warn(
-        `Could not fail fitment for terminal status on ${after.id}: ${error instanceof Error ? error.message : String(error)}`,
+      this.logger.error(
+        `Candidate news failed on project ${projectId}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }

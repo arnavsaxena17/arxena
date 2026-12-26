@@ -7,12 +7,15 @@ import {
   type SpreadsheetImportFields,
 } from '@/spreadsheet-import/types';
 import { isNonEmptyString } from '@sniptt/guards';
-import { parsePhoneNumberWithError, type CountryCode } from 'libphonenumber-js';
+import { type CountryCode } from 'libphonenumber-js';
 import {
   assertUnreachable,
   isDefined,
   isEmptyObject,
+  isValidCountryCode,
   normalizeUrlOrigin,
+  parsePhoneInput,
+  toPhonesField,
 } from 'twenty-shared/utils';
 import { z } from 'zod';
 import { FieldMetadataType, RelationType } from '~/generated-metadata/graphql';
@@ -272,28 +275,24 @@ export const buildRecordFromImportedStructuredRow = ({
             isDefined(primaryPhoneCountryCode) &&
             isNonEmptyString(primaryPhoneCountryCode);
 
-          try {
-            const {
-              number: parsedNumber,
-              countryCallingCode: parsedCountryCallingCode,
-            } = parsePhoneNumberWithError(
-              primaryPhoneNumber as string,
-              hasUserProvidedPrimaryPhoneCountryCode
-                ? (primaryPhoneCountryCode as CountryCode)
-                : undefined,
-            );
+          const defaultCountry = hasUserProvidedPrimaryPhoneCountryCode
+            ? (primaryPhoneCountryCode as string)
+            : stripSimpleQuotesFromString(
+                field?.defaultValue?.primaryPhoneCountryCode,
+              );
+          const e164 = parsePhoneInput(
+            String(primaryPhoneNumber),
+            isValidCountryCode(defaultCountry ?? '')
+              ? (defaultCountry as CountryCode)
+              : undefined,
+          );
 
+          // An unreadable number goes as typed, for the server to refuse
+          // rather than saving it under a guessed country
+          if (e164 !== null) {
             recordToBuild[field.name] = {
-              primaryPhoneNumber: parsedNumber,
-              primaryPhoneCallingCode: `+${parsedCountryCallingCode}`,
-            };
-          } catch {
-            recordToBuild[field.name] = {
-              primaryPhoneNumber,
-              primaryPhoneCallingCode:
-                stripSimpleQuotesFromString(
-                  field?.defaultValue?.primaryPhoneCallingCode,
-                ) || '+1',
+              ...compositeData,
+              ...toPhonesField(e164),
             };
           }
         }

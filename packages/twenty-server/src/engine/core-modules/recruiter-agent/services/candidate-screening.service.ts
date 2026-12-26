@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
 import {
-  type CandidateConversationStatus,
   type CandidateScreeningAnswer,
   mergeCandidateFlags,
   parseCandidateFlags,
@@ -119,7 +118,8 @@ export class CandidateScreeningService {
 
   // Records one answer: the text goes into otherFields under the question id
   // (so the existing question/answer pairing keeps working) and the score goes
-  // into candidateFlags. The status moves only when the plan is complete.
+  // into candidateFlags. What the score means for the conversation is the
+  // agent's call, so the status never moves here.
   async recordAnswer({
     workspaceId,
     candidateId,
@@ -132,20 +132,17 @@ export class CandidateScreeningService {
     questionId: string;
     answer: string;
     score: number;
-  }): Promise<{
-    result: ScreeningResult | null;
-    status: CandidateConversationStatus | null;
-  }> {
+  }): Promise<ScreeningResult | null> {
     const candidate = await this.findCandidate(workspaceId, candidateId);
 
     if (!candidate) {
-      return { result: null, status: null };
+      return null;
     }
 
     const plan = await this.getPlanForCandidate({ workspaceId, candidateId });
 
     if (!plan) {
-      return { result: null, status: null };
+      return null;
     }
 
     const question = plan.questions.find((item) => item.id === questionId);
@@ -155,7 +152,7 @@ export class CandidateScreeningService {
         `Candidate ${candidateId}: no screening question ${questionId} in the plan`,
       );
 
-      return { result: null, status: null };
+      return null;
     }
 
     const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
@@ -167,17 +164,12 @@ export class CandidateScreeningService {
       { questionId, score, answer, recordedAt },
     ];
     const result = scoreScreeningAnswers({ plan, answers });
-    const status = this.resolveStatus(result);
 
     await this.updateFlags(
       workspaceId,
       candidate,
       { screeningAnswers: answers },
-      status ?? undefined,
       { [questionId]: answer },
-      status === 'CONVERSATION_CLOSED'
-        ? `Disqualified by a screening answer. Asked: "${question.text}" The candidate answered: "${answer}" (scored ${score}; screening total ${result.total} of ${result.maxScore}).`
-        : null,
     );
 
     // Every answer re-scores fitment. The screening plan already scored it, so
@@ -197,24 +189,7 @@ export class CandidateScreeningService {
         });
     }
 
-    return { result, status };
-  }
-
-  // A disqualifier closes the conversation; a complete plan that passes moves
-  // it to "screening complete". A complete plan that falls short is left for
-  // the recruiter to judge, so a weak answer never silently rejects someone.
-  private resolveStatus(
-    result: ScreeningResult,
-  ): CandidateConversationStatus | null {
-    if (result.outcome === 'fail' && result.disqualifiedBy.length > 0) {
-      return 'CONVERSATION_CLOSED';
-    }
-
-    if (result.outcome === 'pass') {
-      return 'SCREENING_COMPLETE';
-    }
-
-    return null;
+    return result;
   }
 
   // The CV summary the per_candidate plan personalises from. The candidate
@@ -228,9 +203,7 @@ export class CandidateScreeningService {
       const parts = [
         record.currentJobTitle,
         record.currentCompany,
-        record.yearsOfExperience
-          ? `${record.yearsOfExperience} years`
-          : null,
+        record.yearsOfExperience ? `${record.yearsOfExperience} years` : null,
         record.currentRoleDescription,
         record.functionsReportingTo,
         record.educationalQualifications,
@@ -272,9 +245,7 @@ export class CandidateScreeningService {
     workspaceId: string,
     candidate: CandidateRecord,
     patch: Parameters<typeof mergeCandidateFlags>[1],
-    conversationStatus?: CandidateConversationStatus,
     otherFieldsPatch?: Record<string, string>,
-    rejectionReason: string | null = null,
   ): Promise<void> {
     await this.globalWorkspaceOrmManager.executeInWorkspaceContext(async () => {
       const repository =
@@ -297,19 +268,9 @@ export class CandidateScreeningService {
 
       await repository.update(candidate.id, {
         candidateFlags: merged,
-        ...(conversationStatus
-          ? {
-              candConversationStatus: conversationStatus,
-              rejectionReason,
-            }
-          : {}),
         ...(otherFields ? { otherFields } : {}),
       } as Parameters<typeof repository.update>[1]);
       candidate.candidateFlags = merged;
-
-      if (conversationStatus) {
-        candidate.candConversationStatus = conversationStatus;
-      }
     }, buildSystemAuthContext(workspaceId));
   }
 }

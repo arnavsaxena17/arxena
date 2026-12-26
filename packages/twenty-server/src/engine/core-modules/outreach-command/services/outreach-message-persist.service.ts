@@ -9,10 +9,10 @@ import {
 import {
   isDefined,
   escapeForIlike,
-  normalizePhoneDigits,
-  phonesMatch,
+  getStoredNumberVariants,
+  isStoredPhoneOfSender,
 } from 'twenty-shared/utils';
-import { ILike, type ObjectLiteral } from 'typeorm';
+import { ILike, In, type ObjectLiteral } from 'typeorm';
 
 import { buildCreatedByFromSystem } from 'src/engine/core-modules/actor/utils/build-created-by-from-system.util';
 import { OutreachCommandMaterializeService } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
@@ -64,7 +64,7 @@ type PersonRecord = ObjectLiteral & {
   id: string;
   linkedinProfileId?: string | null;
   linkedinLink?: { primaryLinkUrl?: string } | null;
-  phones?: { primaryPhoneNumber?: string } | null;
+  phones?: Parameters<typeof isStoredPhoneOfSender>[0];
   emails?: { primaryEmail?: string } | null;
 };
 
@@ -659,26 +659,20 @@ export class OutreachMessagePersistService {
         }
 
         if (isNonEmptyString(phone)) {
-          // Stored phones usually omit the calling code (9820976134) while
-          // providers send it (919820976134), so narrow on the last 10 digits
-          // in SQL and confirm the full match in memory.
-          const phoneDigits = normalizePhoneDigits(phone);
-          const phoneNeedle =
-            phoneDigits.length > 10 ? phoneDigits.slice(-10) : phoneDigits;
+          // Stored phones keep the calling code in its own column while
+          // providers send one number, so narrow on the number in SQL and
+          // confirm the country in memory.
+          const numberVariants = getStoredNumberVariants(phone);
 
-          if (isNonEmptyString(phoneNeedle)) {
-            const phoneFilter = ILike(`%${escapeForIlike(phoneNeedle)}%`);
+          if (numberVariants.length > 0) {
             const personRepository = await getPersonRepository();
             const people = await personRepository.find({
-              where: { phonesPrimaryPhoneNumber: phoneFilter },
-              take: 10,
+              where: { phonesPrimaryPhoneNumber: In(numberVariants) },
               order: { updatedAt: 'DESC' },
             });
-            const personMatch = people.find((row) => {
-              const stored = row.phones?.primaryPhoneNumber;
-
-              return isNonEmptyString(stored) && phonesMatch(stored, phone);
-            });
+            const personMatch = people.find((row) =>
+              isStoredPhoneOfSender(row.phones, phone),
+            );
 
             if (isDefined(personMatch)) {
               const byPersonPhone = await findCandidateIdByPeopleId(

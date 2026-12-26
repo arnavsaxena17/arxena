@@ -177,6 +177,8 @@ import { RetireCandidatePipelineStatusCommand } from 'src/database/commands/upgr
 import { SyncStandardSkillsSourceSearchToolsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797700000000-sync-standard-skills-source-search-tools.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
 import { SyncSearchPeopleForCompanyIcpDescriptionCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000185-sync-search-people-for-company-icp-description.command';
+import { FoldClientContactSwitchesIntoOtherFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1798200000000-fold-client-contact-switches-into-other-fields.command';
+import { AddCompanyServiceAgreementFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1798100000000-add-company-service-agreement-fields.command';
 import { AddCompanyGoogleMapsLinkCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000186-add-company-google-maps-link.command';
 import { ResyncOutreachSequencerPersonaGuidanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000187-resync-outreach-sequencer-persona-guidance.command';
 import { AddOutreachDraftTemplatesCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000183-add-outreach-draft-templates.command';
@@ -435,6 +437,8 @@ import { UserRoleModule } from 'src/engine/metadata-modules/user-role/user-role.
     SyncSearchPeopleForCompanyIcpDescriptionCommand,
     AddCompanyGoogleMapsLinkCommand,
     ResyncOutreachSequencerPersonaGuidanceCommand,
+    AddCompanyServiceAgreementFieldsCommand,
+    FoldClientContactSwitchesIntoOtherFieldsCommand,
   ],
 })
 export class V2_25_UpgradeVersionCommandModule {}

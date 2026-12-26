@@ -2,13 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
+import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { STANDARD_ROLE } from 'src/engine/workspace-manager/twenty-standard-application/constants/standard-role.constant';
 
 // Phone numbers are stored with and without country codes, so match on the
 // last 10 digits the same way the candidate lookup does.
-const PHONE_MATCH_DIGITS = 10;
 
 type ClientContactRow = {
   id: string;
@@ -44,11 +44,9 @@ export class ClientLaneInboundService {
   }): Promise<boolean> {
     const digits = (phoneNumber ?? '').replace(/\D/g, '');
 
-    if (digits.length < PHONE_MATCH_DIGITS) {
+    if (digits === '') {
       return false;
     }
-
-    const needle = digits.slice(-PHONE_MATCH_DIGITS);
 
     const workspaceIds = workspaceId
       ? [workspaceId]
@@ -66,22 +64,33 @@ export class ClientLaneInboundService {
     const results =
       await this.workspaceQueryService.executeQueryAcrossWorkspaces(
         async (workspaceId, dataSourceSchema) => {
+          const personIds = await findPersonIdsByPhone({
+            runQuery: (sql, parameters) =>
+              this.workspaceQueryService.executeWorkspaceRawQuery(
+                sql,
+                parameters,
+                workspaceId,
+              ),
+            schema: dataSourceSchema,
+            phone: digits,
+          });
+
+          if (personIds.length === 0) {
+            return null;
+          }
+
           const rows =
             (await this.workspaceQueryService.executeWorkspaceRawQuery(
               `SELECT cc."id", cc."workspaceMemberId"
              FROM ${dataSourceSchema}."_clientContact" cc
-             JOIN ${dataSourceSchema}.person person ON person."id" = cc."personId"
              WHERE cc."deletedAt" IS NULL
                AND ($2::uuid IS NULL OR cc."projectId" = $2 OR EXISTS (
                  SELECT 1 FROM ${dataSourceSchema}."_project" p
                  WHERE p."id" = $2 AND p."primaryClientContactId" = cc."id"
                ))
-               AND (
-                 person."phonesPrimaryPhoneNumber" ILIKE $1
-                 OR person."phonesAdditionalPhones"::text ILIKE $1
-               )
+               AND cc."personId" = ANY($1::uuid[])
              LIMIT 50`,
-              [`%${needle}%`, projectId ?? null],
+              [personIds, projectId ?? null],
               workspaceId,
             )) as ClientContactRow[];
 
@@ -100,7 +109,7 @@ export class ClientLaneInboundService {
 
     if (matched) {
       this.logger.log(
-        `Inbound phone ${needle} belongs to a client contact; keeping it on the client lane`,
+        `Inbound phone ${digits} belongs to a client contact; keeping it on the client lane`,
       );
     }
 

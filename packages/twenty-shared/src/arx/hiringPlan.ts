@@ -175,9 +175,6 @@ export type HiringFunnelCandidate = {
   hasJoined?: boolean | null;
 };
 
-const SHORTLIST_MIN_RANK =
-  getCandidateConversationStatusDefinition('SCREENING_COMPLETE')?.rank ?? 60;
-
 // How many candidates have reached each stage: the conversation status up to
 // the shortlist, then what was shared with the client and what they decided.
 // A later stage counts in every earlier one.
@@ -206,8 +203,8 @@ export const countHiringFunnelActuals = (
     const isShortlisted =
       isPresented ||
       (!!definition &&
-        !definition.isTerminal &&
-        definition.rank >= SHORTLIST_MIN_RANK);
+        (definition.value === 'SCREENING_COMPLETE' ||
+          definition.group === 'interview'));
     const isInterested =
       isShortlisted ||
       (!!definition &&

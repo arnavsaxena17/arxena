@@ -3,6 +3,9 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
 import { DataSource, Repository } from 'typeorm';
 
+import { getStoredNumberVariants } from 'twenty-shared/utils';
+
+import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { STANDARD_ROLE } from 'src/engine/workspace-manager/twenty-standard-application/constants/standard-role.constant';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
@@ -58,12 +61,6 @@ export class WhatsappLaneIdentityService {
       return null;
     }
 
-    const needle = phoneE164.replace(/\D/g, '').slice(-10);
-
-    if (needle.length < 10) {
-      return null;
-    }
-
     const workspaceIds = await this.getWorkspaceIds();
 
     for (const workspaceId of workspaceIds) {
@@ -78,9 +75,9 @@ export class WhatsappLaneIdentityService {
           `SELECT "userId" FROM "${schema}"."workspaceMember"
            WHERE "deletedAt" IS NULL
              AND "phoneNumber" IS NOT NULL
-             AND regexp_replace("phoneNumber", '\\D', '', 'g') LIKE $1
+             AND regexp_replace("phoneNumber", '\\D', '', 'g') = ANY($1::text[])
            LIMIT 1`,
-          [`%${needle}%`],
+          [getStoredNumberVariants(phoneE164)],
         )
         .catch(() => []);
 
@@ -137,16 +134,20 @@ export class WhatsappLaneIdentityService {
       return null;
     }
 
-    const needle = phoneE164.replace(/\D/g, '').slice(-10);
-
-    if (needle.length < 10) {
-      return null;
-    }
-
     const workspaceIds = await this.getWorkspaceIds();
 
     for (const workspaceId of workspaceIds) {
       const schema = getWorkspaceSchemaName(workspaceId);
+      const personIds = await findPersonIdsByPhone({
+        runQuery: (sql, parameters) => this.dataSource.query(sql, parameters),
+        schema: `"${schema}"`,
+        phone: phoneE164,
+      }).catch(() => []);
+
+      if (personIds.length === 0) {
+        continue;
+      }
+
       const contacts: Array<{
         userId: string | null;
         workspaceMemberId: string | null;
@@ -154,14 +155,10 @@ export class WhatsappLaneIdentityService {
         .query(
           `SELECT cc."userId", cc."workspaceMemberId"
            FROM "${schema}"."_clientContact" cc
-           JOIN "${schema}".person person ON person."id" = cc."personId"
            WHERE cc."deletedAt" IS NULL
-             AND (
-               person."phonesPrimaryPhoneNumber" ILIKE $1
-               OR person."phonesAdditionalPhones"::text ILIKE $1
-             )
+             AND cc."personId" = ANY($1::uuid[])
            ORDER BY cc."createdAt" ASC LIMIT 1`,
-          [`%${needle}%`],
+          [personIds],
         )
         .catch(() => []);
 

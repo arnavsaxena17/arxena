@@ -41,7 +41,9 @@ export class WhatsappTemplateSenderService {
       const workspaceId =
         await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
       const { apiToken: whatsappApiToken, assetId } =
-        await this.workspaceQueryService.getMetaWhatsappCredentials(workspaceId);
+        await this.workspaceQueryService.getMetaWhatsappCredentials(
+          workspaceId,
+        );
 
       if (!whatsappApiToken || !assetId) {
         return [];
@@ -100,6 +102,27 @@ export class WhatsappTemplateSenderService {
       };
     }
 
+    return this.sendWithParameters(
+      {
+        recipient: input.recipient,
+        templateName: entry.name,
+        parameters: resolveTemplateParams(entry, input.context),
+        languageCode: input.languageCode,
+      },
+      apiToken,
+    );
+  }
+
+  // Sends an approved template with its body parameters already in order
+  async sendWithParameters(
+    input: {
+      recipient: string;
+      templateName: string;
+      parameters: string[];
+      languageCode?: string;
+    },
+    apiToken: string,
+  ): Promise<SendWhatsappTemplateResult> {
     const workspaceId =
       await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
     const { apiToken: whatsappApiToken, phoneNumberId } =
@@ -113,10 +136,6 @@ export class WhatsappTemplateSenderService {
       };
     }
 
-    const parameters = resolveTemplateParams(entry, input.context).map(
-      (text) => ({ type: 'text', text }),
-    );
-
     try {
       const response = await postWhatsappMessage({
         credentials: { phoneNumberId, apiToken: whatsappApiToken },
@@ -125,9 +144,17 @@ export class WhatsappTemplateSenderService {
           to: input.recipient.replace(/\D/g, ''),
           type: 'template',
           template: {
-            name: entry.name,
+            name: input.templateName,
             language: { code: input.languageCode ?? 'en' },
-            components: [{ type: 'body', parameters }],
+            components: [
+              {
+                type: 'body',
+                parameters: input.parameters.map((text) => ({
+                  type: 'text',
+                  text,
+                })),
+              },
+            ],
           },
         },
       });
@@ -150,7 +177,7 @@ export class WhatsappTemplateSenderService {
         (error instanceof Error ? error.message : String(error));
 
       this.logger.error(
-        `WhatsApp template ${entry.name} to ${input.recipient} failed: ${detail}`,
+        `WhatsApp template ${input.templateName} to ${input.recipient} failed: ${detail}`,
       );
 
       return { status: 'failed', error: detail };

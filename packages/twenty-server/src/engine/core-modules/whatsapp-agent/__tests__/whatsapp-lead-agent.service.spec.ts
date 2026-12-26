@@ -2,7 +2,11 @@ import { type ToolSet } from 'ai';
 
 import { WhatsappLeadAgentService } from '../whatsapp-lead-agent.service';
 
-const file = { buffer: Buffer.from('jd'), filename: 'jd.pdf' };
+const file = {
+  buffer: Buffer.from('jd'),
+  filename: 'jd.pdf',
+  mimeType: 'application/pdf',
+};
 
 const buildService = (
   callTools: (tools: ToolSet) => Promise<unknown> = async () => undefined,
@@ -10,8 +14,18 @@ const buildService = (
 ) => {
   const handoffService = {
     submitClient: jest.fn().mockResolvedValue({ isFileSaved: true }),
+    findLatestClientRequest: jest.fn().mockResolvedValue({
+      projectId: 'project-1',
+      clientContactId: 'contact-1',
+    }),
     addToClientRequest: jest.fn().mockResolvedValue({ isFileSaved: true }),
     submitCandidate: jest.fn().mockResolvedValue({ isFileSaved: true }),
+    passToRecruiter: jest.fn().mockResolvedValue(true),
+  };
+  const serviceAgreementService = {
+    getStatusForClient: jest.fn().mockResolvedValue('Service agreement: sent.'),
+    send: jest.fn().mockResolvedValue({ filename: 'agreement.pdf' }),
+    recordSignedCopy: jest.fn().mockResolvedValue('Saved.'),
   };
   const generateText = jest.fn(async ({ options }) => {
     await callTools(options.tools);
@@ -28,13 +42,25 @@ const buildService = (
     } as never,
     { generateText } as never,
     handoffService as never,
+    serviceAgreementService as never,
+    { find: jest.fn() } as never,
     { findOneByOrFail: async () => ({ fastModel: 'fast' }) } as never,
   );
 
   return {
     handoffService,
+    serviceAgreementService,
     generateText,
     onSubmitted,
+    write: () =>
+      service.writeMessage({
+        workspaceId: 'workspace-1',
+        clientContactId: 'contact-1',
+        projectId: 'project-1',
+        messages: [{ role: 'user', content: 'hi' }],
+        instruction: 'Ask for the signed copy',
+        isInsideTemplate: false,
+      }),
     run: () =>
       service.runTurn({
         lead: { phoneE164: '+919876543210', stage: 'choose_lane' } as never,
@@ -125,9 +151,97 @@ describe('WhatsappLeadAgentService', () => {
     expect(onSubmitted).not.toHaveBeenCalled();
   });
 
+  it('should pass a reminder to the recruiter', async () => {
+    let result: unknown;
+    const { run, handoffService } = buildService(async (tools) => {
+      result = await call(tools, 'pass_to_recruiter', {
+        note: 'Can you remind them once again?',
+      });
+    });
+
+    await run();
+
+    expect(handoffService.passToRecruiter).toHaveBeenCalledWith({
+      workspaceId: 'workspace-1',
+      phoneE164: '+919876543210',
+      profileName: 'Asha Rao',
+      note: 'Can you remind them once again?',
+    });
+    expect(result).toMatchObject({ success: true });
+  });
+
+  it('should not report a message as passed on when no role was found', async () => {
+    let result: unknown;
+    const { run, handoffService } = buildService(async (tools) => {
+      result = await call(tools, 'pass_to_recruiter', { note: 'Any news?' });
+    });
+
+    handoffService.passToRecruiter.mockResolvedValue(false);
+    await run();
+
+    expect(result).toEqual({
+      success: false,
+      message: expect.stringContaining('do not submit it again'),
+    });
+  });
+
+  it('should save the waiting file as the signed agreement', async () => {
+    const { run, serviceAgreementService, onSubmitted } = buildService(
+      (tools) => call(tools, 'record_signed_agreement', {}),
+    );
+
+    await run();
+
+    expect(serviceAgreementService.recordSignedCopy).toHaveBeenCalledWith({
+      scope: {
+        workspaceId: 'workspace-1',
+        projectId: 'project-1',
+        clientContactId: 'contact-1',
+      },
+      file,
+    });
+    expect(onSubmitted).toHaveBeenCalledWith(
+      expect.objectContaining({ lane: 'client', isFileSaved: true }),
+    );
+  });
+
+  it('should not send an agreement the client has not confirmed', async () => {
+    let result: unknown;
+    const { run, serviceAgreementService } = buildService(async (tools) => {
+      result = await call(tools, 'send_service_agreement', {
+        legalName: 'Acme Steel Private Limited',
+        detailsConfirmedByClient: false,
+      });
+    });
+
+    await run();
+
+    expect(result).toMatchObject({ success: false });
+    expect(serviceAgreementService.send).not.toHaveBeenCalled();
+  });
+
   it('should fail the turn when the agent returns no reply', async () => {
     const { run } = buildService(undefined, ' ');
 
     await expect(run()).rejects.toThrow('no reply');
+  });
+
+  it('should write what the recruiter asked, without tools', async () => {
+    let tools: ToolSet | undefined;
+    const { write, generateText } = buildService(async (given) => {
+      tools = given;
+    }, 'Could you send the signed copy?');
+
+    await expect(write()).resolves.toBe('Could you send the signed copy?');
+    expect(tools).toBeUndefined();
+    expect(generateText.mock.calls[0][0].options.system).toContain(
+      'Ask for the signed copy',
+    );
+  });
+
+  it('should write nothing when the message is no longer needed', async () => {
+    const { write } = buildService(undefined, '#DONTRESPOND#');
+
+    await expect(write()).resolves.toBeNull();
   });
 });

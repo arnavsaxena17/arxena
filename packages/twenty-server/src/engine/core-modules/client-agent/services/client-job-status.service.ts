@@ -39,7 +39,8 @@ export type ClientJobStatus = {
   };
   notes: JobStatusItem[];
   withRecruiter: JobStatusItem[];
-  yourNextSteps: string[];
+  // Open items labelled for the client that nobody on our side owns
+  waitingOnYou: JobStatusItem[];
 };
 
 export type ClientJobStatusResult =
@@ -175,9 +176,11 @@ export class ClientJobStatusService {
       this.findClientNotes(workspaceId, project.id, clientContactId),
       this.findClientTasks(workspaceId, project.id, clientContactId),
     ]);
-    const pending = byDecision.PENDING ?? 0;
     const status = resolveProjectStatus(project);
-    const isOpen = status !== 'CLOSED' && status !== 'FILLED';
+    const toItem = ({
+      isAssigned: _isAssigned,
+      ...task
+    }: JobStatusItem & { isAssigned: boolean }): JobStatusItem => task;
 
     return {
       job: {
@@ -193,18 +196,10 @@ export class ClientJobStatusService {
       },
       notes,
       // A task somebody on our side owns is progress, not the client's to do
-      withRecruiter: tasks
-        .filter((task) => task.isAssigned)
-        .map(({ isAssigned: _isAssigned, ...task }) => task),
-      yourNextSteps: [
-        ...(isOpen && pending > 0
-          ? [`Give a decision on ${pending} shared candidate(s)`]
-          : []),
-        ...tasks
-          .filter((task) => !task.isAssigned && task.status !== 'DONE')
-          .map((task) => task.title ?? '')
-          .filter((title) => title.length > 0),
-      ],
+      withRecruiter: tasks.filter((task) => task.isAssigned).map(toItem),
+      waitingOnYou: tasks
+        .filter((task) => !task.isAssigned && task.status !== 'DONE')
+        .map(toItem),
     };
   }
 

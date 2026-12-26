@@ -20,12 +20,13 @@ const CONVERSATION_STATUS_GROUP_ORDER: Record<
 
 const CONVERSATION_STATUS_PRIORITY: Record<string, number> =
   Object.fromEntries(
+    // Later in the list is further along; the sort is stable
     [...CANDIDATE_CONVERSATION_STATUS_DEFINITIONS]
+      .reverse()
       .sort(
         (left, right) =>
           CONVERSATION_STATUS_GROUP_ORDER[left.group] -
-            CONVERSATION_STATUS_GROUP_ORDER[right.group] ||
-          right.rank - left.rank,
+          CONVERSATION_STATUS_GROUP_ORDER[right.group],
       )
       .map((definition, index) => [definition.value, index + 1]),
   );

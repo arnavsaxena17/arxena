@@ -22,6 +22,8 @@ import { WorkspaceExportModule } from 'src/database/commands/workspace-export/wo
 import { WorkspaceImportLegacyModule } from 'src/database/commands/workspace-import-legacy/workspace-import-legacy.module';
 import { TypeORMModule } from 'src/database/typeorm/typeorm.module';
 import { ApiKeyModule } from 'src/engine/core-modules/api-key/api-key.module';
+import { KeyValuePairModule } from 'src/engine/core-modules/key-value-pair/key-value-pair.module';
+import { ConfigureServiceAgreementCommand } from 'src/engine/core-modules/service-agreement/commands/configure-service-agreement.command';
 import { GenerateApiKeyCommand } from 'src/engine/core-modules/api-key/commands/generate-api-key.command';
 import { MarketplaceModule } from 'src/engine/core-modules/application/application-marketplace/marketplace.module';
 import { StaleRegistrationCleanupModule } from 'src/engine/core-modules/application/application-oauth/stale-registration-cleanup/stale-registration-cleanup.module';
@@ -99,6 +101,7 @@ import { WorkflowCoreConsistencyModule } from 'src/modules/workflow/workflow-cor
     EventLogCleanupModule,
     EnterpriseModule,
     TwentyConfigModule,
+    KeyValuePairModule,
     MarketplaceModule,
     ApplicationUpgradeModule,
     StaleRegistrationCleanupModule,
@@ -122,6 +125,7 @@ import { WorkflowCoreConsistencyModule } from 'src/modules/workflow/workflow-cor
     EnterpriseKeyValidationCronCommand,
     RotateSigningKeysCronCommand,
     GenerateApiKeyCommand,
+    ConfigureServiceAgreementCommand,
     UpgradeStatusCommand,
     RebuildApplicationDefaultDepsCommand,
     SyncArxenaStandardCommand,

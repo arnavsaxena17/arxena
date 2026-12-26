@@ -4,6 +4,7 @@ import {
   getOutreachCommandFieldsData,
   OUTREACH_MESSAGING_CHANNEL_OPTIONS,
 } from 'src/engine/workspace-manager/arxena-standard-metadata/data/outreach-command-fields.data';
+import { getServiceAgreementFieldsData } from 'src/engine/workspace-manager/arxena-standard-metadata/data/service-agreement-fields.data';
 import { getClientLaneFieldsData } from 'src/engine/workspace-manager/arxena-standard-metadata/data/client-lane-fields.data';
 import { getWebsiteDomainFieldsData } from 'src/engine/workspace-manager/arxena-standard-metadata/data/website-domain-fields.data';
 import { getWebsiteVisitorFieldsData } from 'src/engine/workspace-manager/arxena-standard-metadata/data/website-visitor-fields.data';
@@ -1783,6 +1784,7 @@ const getAllFieldsData = (
     },
     ...getOutreachCommandFieldsData(objectsNameIdMap),
     ...getClientLaneFieldsData(objectsNameIdMap),
+    ...getServiceAgreementFieldsData(objectsNameIdMap),
     ...getWebsiteDomainFieldsData(objectsNameIdMap),
     ...getWebsiteVisitorFieldsData(objectsNameIdMap),
   ];

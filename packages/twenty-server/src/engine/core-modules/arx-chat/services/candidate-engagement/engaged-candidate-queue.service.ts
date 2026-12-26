@@ -18,6 +18,7 @@ import {
   chatMessageType,
   whatappUpdateMessageObjType
 } from 'twenty-shared';
+import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { v4 as uuidv4 } from 'uuid';
 import { WorkspaceMemberArxService } from '../workspace-member-arx.service';
 import { capSimulationDelay, isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
@@ -231,9 +232,10 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
       let phoneNumberFrom: string = '';
 
       if (candidateProfileDataNodeObj.people?.phones?.primaryPhoneNumber) {
-        phoneNumberFrom = candidateProfileDataNodeObj.people.phones.primaryPhoneNumber.length == 10
-          ? '91' + candidateProfileDataNodeObj.people.phones.primaryPhoneNumber
-          : candidateProfileDataNodeObj.people.phones.primaryPhoneNumber;
+        // A record of who wrote, not a recipient, so the stored number will do
+        phoneNumberFrom =
+          getWhatsappRecipient(candidateProfileDataNodeObj.people.phones) ||
+          candidateProfileDataNodeObj.people.phones.primaryPhoneNumber;
       } else {
         console.warn(`No phone number found for candidate ${candidateProfileDataNodeObj.id}, using empty string`);
       }
@@ -457,7 +459,10 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
       // Extract candidate information for Google Contacts
       const firstName = candidateProfileData.name?.split(' ')[0] || 'Unknown';
       const lastName = candidateProfileData.name?.split(' ').slice(1).join(' ') || '';
-      const phoneNumber = candidateProfileData.people?.phones?.primaryPhoneNumber || '';
+      const phoneNumber =
+        getWhatsappRecipient(candidateProfileData.people?.phones) ||
+        candidateProfileData.people?.phones?.primaryPhoneNumber ||
+        '';
       const email = candidateProfileData.people?.emails?.primaryEmail || '';
       const company = candidateJob.company?.name || 'Unknown Company';
       const jobTitle =

@@ -1,7 +1,10 @@
 import axios from 'axios';
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getCandidateCustomField } from 'twenty-shared/utils';
+import {
+  getCandidateCustomField,
+  phonesFieldToE164,
+} from 'twenty-shared/utils';
 
 import { currentProjectIdState } from '@/arx-ai-filtering/states/arxEnrichModalOpenState';
 import { tokenPairState } from '@/auth/states/tokenPairState';
@@ -246,7 +249,9 @@ export const useCandidateDrawerRecord = (
           experience: getFieldValue(candidateData, 'inferred_years_experience'),
           salary: getFieldValue(candidateData, 'inferred_salary'),
           industry: getFieldValue(candidateData, 'industry'),
-          phone: asString(candidateData.people?.phones?.primaryPhoneNumber),
+          phone:
+            phonesFieldToE164(candidateData.people?.phones) ??
+            asString(candidateData.people?.phones?.primaryPhoneNumber),
           email:
             asString(candidateData.people?.emails?.primaryEmail) ||
             asString(candidateData.email?.primaryEmail),

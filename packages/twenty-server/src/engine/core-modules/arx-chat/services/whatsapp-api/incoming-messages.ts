@@ -8,6 +8,8 @@ import {
   Project,
   WhatsAppBusinessAccount,
 } from 'twenty-shared';
+import { getStoredNumberVariants } from 'twenty-shared/utils';
+import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
 import { EntityManager } from 'typeorm';
 import { UnipileMessageWebhook } from '../../types/unipile-webhook.types';
 
@@ -45,6 +47,16 @@ interface ApiTokenResult {
   token: string;
   workspaceId: string;
 }
+
+// Chat rows hold a phone in several formats, so compare digits only. $1 is
+// getStoredNumberVariants(sender)
+const CHAT_MESSAGE_PHONE_SQL = ['phoneFrom', 'phoneTo']
+  .map(
+    (column) =>
+      `regexp_replace(split_part("_chatMessage"."${column}", '@', 1), '\\D', '', 'g') = ANY($1::text[])`,
+  )
+  .join(' OR ')
+  .replace(/^(.*)$/, '($1)');
 
 export class IncomingWhatsappMessages {
   constructor(
@@ -933,7 +945,7 @@ export class IncomingWhatsappMessages {
 
           // Work on a per-workspace copy: this callback runs once per workspace,
           // and reassigning the outer variable leaked the self-message rewrite
-          // (and the 10-digit truncation below) into the next workspace's lookup.
+          // into the next workspace's lookup.
           let senderIdentifierForWorkspace = incomingSenderIdentifierId;
 
           if (
@@ -967,7 +979,7 @@ export class IncomingWhatsappMessages {
              LIMIT 1`;
           } else {
             recentMessageQuery = `SELECT * FROM ${dataSourceSchema}."_chatMessage"
-            WHERE ("_chatMessage"."phoneFrom" ILIKE '%${senderIdentifierForWorkspace}%' OR "_chatMessage"."phoneTo" ILIKE '%${senderIdentifierForWorkspace}%')
+            WHERE ${CHAT_MESSAGE_PHONE_SQL}
               AND ${EXCLUDE_AGENT_CHAT_MESSAGES_SQL}
             ORDER BY "updatedAt" DESC
             LIMIT 1`;
@@ -981,7 +993,9 @@ export class IncomingWhatsappMessages {
           const recentMessage =
             (await this.workspaceQueryService.executeWorkspaceRawQuery(
               recentMessageQuery,
-              [],
+              senderIdentifierForWorkspace.includes('linkedin')
+                ? []
+                : [getStoredNumberVariants(senderIdentifierForWorkspace)],
               workspaceId,
             )) as Array<Record<string, unknown>>;
 
@@ -1020,28 +1034,22 @@ export class IncomingWhatsappMessages {
             return null;
           }
 
-          if (
-            senderIdentifierForWorkspace.length > 10 &&
-            !senderIdentifierForWorkspace.includes('linkedin')
-          ) {
-            senderIdentifierForWorkspace =
-              senderIdentifierForWorkspace.slice(-10);
-          }
-
-          let personQuery = '';
-
-          if (!senderIdentifierForWorkspace.includes('linkedin')) {
-            personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."phonesPrimaryPhoneNumber" ILIKE '%${senderIdentifierForWorkspace}%'`;
-          } else {
-            personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."linkedinLinkPrimaryLinkUrl" ILIKE '%${senderIdentifierForWorkspace}%'`;
-          }
-
-          const person =
-            (await this.workspaceQueryService.executeWorkspaceRawQuery(
-              personQuery,
-              [],
+          const runQuery = (sql: string, parameters: unknown[]) =>
+            this.workspaceQueryService.executeWorkspaceRawQuery(
+              sql,
+              parameters,
               workspaceId,
-            )) as Array<Record<string, unknown>>;
+            );
+          const person = senderIdentifierForWorkspace.includes('linkedin')
+            ? ((await runQuery(
+                `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."linkedinLinkPrimaryLinkUrl" ILIKE '%${senderIdentifierForWorkspace}%'`,
+                [],
+              )) as unknown[])
+            : await findPersonIdsByPhone({
+                runQuery,
+                schema: dataSourceSchema,
+                phone: senderIdentifierForWorkspace,
+              });
 
           if (person.length > 0) {
             const apiKeys = await this.workspaceQueryService.getApiKeys(
@@ -1188,22 +1196,8 @@ export class IncomingWhatsappMessages {
       .replace(/[^\d+]/g, '')
       .replace(/\+/g, '');
 
-    // Match stored 10-digit phones (e.g. 9136465636) when Unipile sends
-    // country-code form (e.g. 919136465636). Same as the Facebook path.
-    const phoneNumberForLookup =
-      normalizedPhoneNumber.length > 10
-        ? normalizedPhoneNumber.slice(-10)
-        : normalizedPhoneNumber;
-
-    if (phoneNumberForLookup !== normalizedPhoneNumber) {
-      console.log(
-        'WhatsApp Unipile phone number is more than 10 digits, using last 10 for lookup:',
-        { full: normalizedPhoneNumber, lookup: phoneNumberForLookup },
-      );
-    }
-
     const recentMessageQuery = `SELECT * FROM ${dataSourceSchema}."_chatMessage"
-      WHERE ("_chatMessage"."phoneFrom" ILIKE '%${phoneNumberForLookup}%' OR "_chatMessage"."phoneTo" ILIKE '%${phoneNumberForLookup}%')
+      WHERE ${CHAT_MESSAGE_PHONE_SQL}
               AND ${EXCLUDE_AGENT_CHAT_MESSAGES_SQL}
       ORDER BY "updatedAt" DESC
       LIMIT 1`;
@@ -1211,7 +1205,7 @@ export class IncomingWhatsappMessages {
     const recentMessage =
       (await this.workspaceQueryService.executeWorkspaceRawQuery(
         recentMessageQuery,
-        [],
+        [getStoredNumberVariants(normalizedPhoneNumber)],
         workspaceId,
       )) as Array<Record<string, unknown>>;
 
@@ -1244,9 +1238,7 @@ export class IncomingWhatsappMessages {
         const messageMatches = msg.message === message;
         const senderMatches =
           phoneDigitsMatch(msg.phoneFrom as string, normalizedPhoneNumber) ||
-          phoneDigitsMatch(msg.phoneTo as string, normalizedPhoneNumber) ||
-          phoneDigitsMatch(msg.phoneFrom as string, phoneNumberForLookup) ||
-          phoneDigitsMatch(msg.phoneTo as string, phoneNumberForLookup);
+          phoneDigitsMatch(msg.phoneTo as string, normalizedPhoneNumber);
         const recipientMatches =
           phoneDigitsMatch(
             msg.phoneFrom as string,
@@ -1265,21 +1257,21 @@ export class IncomingWhatsappMessages {
       return null;
     }
 
-    const personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."phonesPrimaryPhoneNumber" ILIKE '%${phoneNumberForLookup}%'`;
+    const personIds = await findPersonIdsByPhone({
+      runQuery: (sql, parameters) =>
+        this.workspaceQueryService.executeWorkspaceRawQuery(
+          sql,
+          parameters,
+          workspaceId,
+        ),
+      schema: dataSourceSchema,
+      phone: normalizedPhoneNumber,
+    });
 
-    const person = (await this.workspaceQueryService.executeWorkspaceRawQuery(
-      personQuery,
-      [],
-      workspaceId,
-    )) as Array<Record<string, unknown>>;
-
-    if (person.length === 0) {
+    if (personIds.length === 0) {
       console.log(
         'No person found for WhatsApp Unipile phone number:',
         normalizedPhoneNumber,
-        '(looked up as',
-        phoneNumberForLookup,
-        ')',
       );
 
       return null;

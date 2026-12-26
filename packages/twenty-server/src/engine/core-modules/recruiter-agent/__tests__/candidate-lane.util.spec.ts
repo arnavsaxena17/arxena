@@ -64,28 +64,22 @@ describe('buildWakeUpPrompt', () => {
 
   it('should keep the reminder keywords the project prompts already handle', () => {
     expect(
-      buildWakeUpPrompt(
-        { ...wakeUp, kind: 'interview_reminder_night_before' },
-        null,
-      ),
+      buildWakeUpPrompt({ ...wakeUp, kind: 'interview_reminder_night_before' }),
     ).toBe('firstInterviewReminder');
     expect(
-      buildWakeUpPrompt({ ...wakeUp, kind: 'interview_reminder_1h' }, null),
+      buildWakeUpPrompt({ ...wakeUp, kind: 'interview_reminder_1h' }),
     ).toBe('secondInterviewReminder');
   });
 
-  it('should tell the candidate the question is still being checked', () => {
-    const prompt = buildWakeUpPrompt(
-      { ...wakeUp, kind: 'awaiting_human_holding' },
-      {
-        state: 'awaiting_human',
-        question: 'Is relocation paid?',
-        askedAt: '2026-12-10T10:00:00.000Z',
-      },
-    );
+  it('should hand the chat its own follow-up note back', () => {
+    const prompt = buildWakeUpPrompt({
+      ...wakeUp,
+      kind: 'chat_follow_up',
+      note: 'ask about notice period again',
+    });
 
     expect(prompt.startsWith('[Arxena]')).toBe(true);
-    expect(prompt).toContain('Is relocation paid?');
+    expect(prompt).toContain('ask about notice period again');
   });
 });
 
@@ -97,7 +91,7 @@ describe('delayed job IDs', () => {
     expect(
       buildCandidateWakeJobId(
         'c1',
-        'nudge_no_reply',
+        'chat_follow_up',
         '2026-12-14T14:30:00.000Z',
       ),
     ).not.toContain(':');

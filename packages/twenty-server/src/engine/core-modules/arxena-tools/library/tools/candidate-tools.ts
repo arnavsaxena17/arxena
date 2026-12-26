@@ -7,6 +7,12 @@ import {
   graphQltoUpdateOneCandidate,
   mutationToUpdateOnePerson,
 } from 'twenty-shared/graphql';
+import {
+  getStoredNumberVariants,
+  parsePhoneInput,
+  phonesFieldToE164,
+  toPhonesField,
+} from 'twenty-shared/utils';
 
 import { SEARCH_FIND_CANDIDATE_INTERNAL_TOOL_NAME } from 'src/engine/core-modules/arxena-tools/constants/arxena-tool-names.const';
 
@@ -78,7 +84,9 @@ export const candidateTools: McpTool[] = [
           engagementStatus: isCandidateFlagTrue(c, 'engagementStatus'),
           remarks: c.remarks,
           peopleId: c.peopleId,
-          phone: c.people?.phones?.primaryPhoneNumber,
+          phone:
+            phonesFieldToE164(c.people?.phones) ??
+            c.people?.phones?.primaryPhoneNumber,
           email: c.people?.emails?.primaryEmail,
           jobTitle: c.people?.jobTitle,
           city: c.people?.city,
@@ -124,8 +132,16 @@ export const candidateTools: McpTool[] = [
         orConditions.push({ emails: { primaryEmail: { eq: email } } });
       }
       if (phone) {
+        const e164 = parsePhoneInput(phone);
+
         orConditions.push({
-          phones: { primaryPhoneNumber: { like: `%${phone}%` } },
+          // Stored numbers carry no country code; part of a number still
+          // matches as typed
+          phones: {
+            primaryPhoneNumber: e164
+              ? { in: getStoredNumberVariants(e164) }
+              : { like: `%${phone.replace(/\D/g, '') || phone}%` },
+          },
         });
       }
 
@@ -148,7 +164,7 @@ export const candidateTools: McpTool[] = [
           personId: p.id,
           firstName: p.name?.firstName,
           lastName: p.name?.lastName,
-          phone: p.phones?.primaryPhoneNumber,
+          phone: phonesFieldToE164(p.phones) ?? p.phones?.primaryPhoneNumber,
           email: p.emails?.primaryEmail,
           city: p.city,
           jobTitle: p.jobTitle,
@@ -200,7 +216,9 @@ export const candidateTools: McpTool[] = [
         peopleId: c.peopleId,
         projectId: c.projectId,
         jobName: c.project?.name,
-        phone: c.people?.phones?.primaryPhoneNumber,
+        phone:
+          phonesFieldToE164(c.people?.phones) ??
+          c.people?.phones?.primaryPhoneNumber,
         email: c.people?.emails?.primaryEmail,
         city: c.people?.city,
         jobTitle: c.people?.jobTitle,
@@ -271,17 +289,19 @@ export const candidateTools: McpTool[] = [
     handler: async (args, config) => {
       const candidateId = args.candidateId as string;
       const rawPhoneNumber = args.phoneNumber as string;
-      const callingCode = (args.countryCode as string | undefined) ?? '+91';
+      const callingCode = args.countryCode as string | undefined;
+      const phoneNumber = callingCode
+        ? phonesFieldToE164({
+            primaryPhoneNumber: rawPhoneNumber,
+            primaryPhoneCallingCode: callingCode,
+          })
+        : parsePhoneInput(rawPhoneNumber);
 
-      // The person's phones field infers the country and calling code from an
-      // E.164 number. Passing a calling code as primaryPhoneCountryCode (which
-      // wants ISO "IN") stores a number the dialler cannot use, so normalise
-      // here and send one E.164 string.
-      const digits = rawPhoneNumber.replace(/\D/g, '');
-      const callingDigits = callingCode.replace(/\D/g, '');
-      const phoneNumber = rawPhoneNumber.trim().startsWith('+')
-        ? `+${digits}`
-        : `+${callingDigits}${digits.replace(new RegExp(`^${callingDigits}`), '')}`;
+      if (phoneNumber === null) {
+        throw new Error(
+          `${rawPhoneNumber} is not a valid phone number. Pass it with its country code, e.g. +919876543210`,
+        );
+      }
 
       // Step 1: Get the candidate's peopleId
       const data = await executeGraphQL(
@@ -312,8 +332,9 @@ export const candidateTools: McpTool[] = [
           idToUpdate: peopleId,
           input: {
             phones: {
-              primaryPhoneNumber: phoneNumber,
-              additionalPhones: null,
+              ...toPhonesField(phoneNumber),
+              additionalPhones:
+                candidates[0].people?.phones?.additionalPhones ?? null,
             },
           },
         },

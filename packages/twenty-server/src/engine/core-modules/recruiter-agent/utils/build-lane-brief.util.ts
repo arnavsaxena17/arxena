@@ -141,7 +141,7 @@ export const buildLaneBrief = (input: LaneBriefInput): string => {
   sections.push(
     section('Conversation so far', [
       input.candidate?.candConversationStatus
-        ? `- Status: ${input.candidate.candConversationStatus}`
+        ? `- Status: ${input.candidate.candConversationStatus}${flags.statusSource ? ` (set by ${flags.statusSource === 'candidate_chat' ? 'you' : `the ${flags.statusSource}`})` : ''}`
         : '',
       ...(input.transcript ?? []).map((line) => `- ${line}`),
     ]),

@@ -87,56 +87,8 @@ export const getClientLaneFieldsData = (
   {
     objectName: 'clientContact',
     field: {
-      description: 'Whether this contact can share or update requirements',
-      icon: 'IconCheck',
-      label: 'Can Share Requirements',
-      name: 'canShareRequirements',
-      objectMetadataId: objectsNameIdMap.clientContact,
-      type: 'BOOLEAN',
-      defaultValue: true,
-    },
-  },
-  {
-    objectName: 'clientContact',
-    field: {
-      description: 'Whether this contact can view shared shortlists',
-      icon: 'IconCheck',
-      label: 'Can View Shortlists',
-      name: 'canViewShortlists',
-      objectMetadataId: objectsNameIdMap.clientContact,
-      type: 'BOOLEAN',
-      defaultValue: true,
-    },
-  },
-  {
-    objectName: 'clientContact',
-    field: {
-      description: 'Whether this contact can give candidate feedback',
-      icon: 'IconCheck',
-      label: 'Can Give Feedback',
-      name: 'canGiveFeedback',
-      objectMetadataId: objectsNameIdMap.clientContact,
-      type: 'BOOLEAN',
-      defaultValue: true,
-    },
-  },
-  {
-    objectName: 'clientContact',
-    field: {
       description:
-        'Agency contacts only: whether the end client may be named to this contact',
-      icon: 'IconEye',
-      label: 'Can See End Client',
-      name: 'canSeeEndClient',
-      objectMetadataId: objectsNameIdMap.clientContact,
-      type: 'BOOLEAN',
-      defaultValue: false,
-    },
-  },
-  {
-    objectName: 'clientContact',
-    field: {
-      description: 'Extra client-lane data',
+        'Extra client-lane data, including the permission switches canShareRequirements, canViewShortlists, canGiveFeedback and canSeeEndClient',
       icon: 'IconJson',
       label: 'Other fields',
       name: 'otherFields',

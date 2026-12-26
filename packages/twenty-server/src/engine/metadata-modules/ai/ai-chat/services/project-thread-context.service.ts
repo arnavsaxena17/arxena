@@ -1,13 +1,18 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
-import { getCandidateConversationStatusDefinition } from 'twenty-shared/arx';
+import {
+  CANDIDATE_CONVERSATION_STATUS_VALUES,
+  getCandidateConversationStatusDefinition,
+} from 'twenty-shared/arx';
 import { DataSource, type EntityManager } from 'typeorm';
 
 import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
 import { redactCompanyNames } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
+import { ServiceAgreementStatusService } from 'src/engine/core-modules/service-agreement/services/service-agreement-status.service';
 import { DESK_PROJECT_NAME } from 'src/engine/metadata-modules/ai/ai-chat/constants/desk-project-name.constant';
+import { ProjectFactsService } from 'src/engine/metadata-modules/ai/ai-chat/services/project-facts.service';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 const MAX_OPEN_TASKS = 20;
@@ -45,6 +50,8 @@ export class ProjectThreadContextService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly clientAccessService: ClientAccessService,
+    private readonly serviceAgreementStatusService: ServiceAgreementStatusService,
+    private readonly projectFactsService: ProjectFactsService,
   ) {}
 
   async getThreadProjectId(threadId: string): Promise<string | null> {
@@ -133,9 +140,21 @@ export class ProjectThreadContextService {
           .map((row) => `${row.count} ${row.decision ?? 'PENDING'}`)
           .join('; ');
 
-        lines.push(`Shared candidates: ${total}. By client decision: ${parts}.`);
+        lines.push(
+          `Shared candidates: ${total}. By client decision: ${parts}.`,
+        );
       } else {
         lines.push('No candidates have been shared with this client yet.');
+      }
+
+      const agreement =
+        await this.serviceAgreementStatusService.describeForClient(
+          workspaceId,
+          clientContactId,
+        );
+
+      if (agreement) {
+        lines.push(agreement);
       }
 
       lines.push(
@@ -267,6 +286,24 @@ export class ProjectThreadContextService {
           : 'Candidate guidance: none yet. The candidate chat does not see the instructions above; draft guidance and save it with set_candidate_guidance once the recruiter approves.',
       );
 
+      const agreement =
+        await this.serviceAgreementStatusService.describeForProject(
+          workspaceId,
+          projectId,
+        );
+
+      if (agreement) {
+        lines.push(agreement);
+      }
+
+      lines.push(
+        ...(await this.projectFactsService.describe({
+          workspaceId,
+          schema,
+          projectId,
+        })),
+      );
+
       const pipeline = await this.summarisePipeline(schema, projectId);
 
       if (pipeline) {
@@ -326,11 +363,13 @@ export class ProjectThreadContextService {
 
         return {
           count: Number(row.count),
-          rank: definition?.rank ?? -1,
+          order: CANDIDATE_CONVERSATION_STATUS_VALUES.findIndex(
+            (value) => value === row.status,
+          ),
           text: `${row.count} ${definition ? `${definition.label} (${definition.value})` : 'no status'}`,
         };
       })
-      .sort((left, right) => right.rank - left.rank)
+      .sort((left, right) => right.order - left.order)
       .map((entry) => entry.text);
 
     const fitment = await this.summariseFitment(schema, projectId);

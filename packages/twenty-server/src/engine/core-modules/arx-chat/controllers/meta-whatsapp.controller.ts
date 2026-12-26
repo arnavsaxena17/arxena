@@ -1,4 +1,11 @@
-import { Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 
 import {
     CandidateNode,
@@ -21,6 +28,8 @@ import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
 import { WhatsappTemplateMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-messages';
+import { UNKNOWN_COUNTRY_REASON } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
+import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
@@ -50,6 +59,16 @@ export class MetaWhatsappController {
         process.env.SERVER_BASE_URL,
       );
 
+      const recipient = getWhatsappRecipient(personObj?.phones);
+
+      if (!recipient) {
+        throw new BadRequestException(
+          personObj?.phones?.primaryPhoneNumber
+            ? UNKNOWN_COUNTRY_REASON
+            : 'Candidate has no phone number',
+        );
+      }
+
       const candidateNode: CandidateNode | undefined =
         personObj?.candidates?.edges[0]?.node;
 
@@ -69,10 +88,7 @@ export class MetaWhatsappController {
         await workspaceMemberArxService.getWorkspaceCompanyProfile(apiToken);
 
       const sendTemplateMessageObj = {
-        recipient:
-          personObj?.phones?.primaryPhoneNumber?.length == 10
-            ? '91' + personObj?.phones?.primaryPhoneNumber
-            : personObj?.phones?.primaryPhoneNumber,
+        recipient,
         template_name: requestBody.templateName,
         candidateFirstName: personObj?.name?.firstName,
         recruiterName: workspaceMemberDisplayName(workspaceMember),

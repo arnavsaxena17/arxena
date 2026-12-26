@@ -1,3 +1,5 @@
+import { phonesFieldToE164 } from 'twenty-shared/utils';
+
 /**
  * Transforms a candidate node (from get-candidates-by-project-id) to linkedin_premium
  * format for upload-profiles-to-crm. Used when merging candidates from multiple jobs.
@@ -7,7 +9,11 @@ export type CandidateNodeFromApi = {
   name?: string;
   peopleId?: string;
   people?: {
-    phones?: { primaryPhoneNumber?: string };
+    phones?: {
+      primaryPhoneNumber?: string;
+      primaryPhoneCallingCode?: string;
+      primaryPhoneCountryCode?: string;
+    };
     emails?: { primaryEmail?: string };
     linkedinLink?: { primaryLinkUrl?: string; primaryLinkLabel?: string };
     jobTitle?: string;
@@ -33,7 +39,8 @@ export const candidateToLinkedInPremiumFormat = (
     person?.uniqueStringKey ||
     (linkedinUrl && typeof linkedinUrl === 'string' ? linkedinUrl : `candidate-${candidate.id}`);
   const email = person?.emails?.primaryEmail;
-  const phone = person?.phones?.primaryPhoneNumber;
+  const phone =
+    phonesFieldToE164(person?.phones) ?? person?.phones?.primaryPhoneNumber;
 
   return {
     full_name: candidate.name ?? 'Unknown',

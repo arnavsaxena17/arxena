@@ -364,12 +364,9 @@ export const getUploadProfileDedupMapKey = (
   }
 
   const phoneRaw = extractPhoneRawForUploadDedup(profile);
-  const phoneData = dataProcessingUtils.parsePhoneNumbers(phoneRaw);
-  if (
-    phoneData.primaryPhoneNumber &&
-    phoneData.primaryPhoneNumber.trim() !== ''
-  ) {
-    return `phone:${dataProcessingUtils.cleanPhoneNumber(phoneData.primaryPhoneNumber)}`;
+  const [phone] = dataProcessingUtils.cleanPhoneNumbers(phoneRaw);
+  if (phone) {
+    return `phone:${phone}`;
   }
 
   const emailRaw = extractEmailRawForUploadDedup(profile);
@@ -481,19 +478,11 @@ export const findExistingCandidateForUpload = (
   }
 
   const phoneRaw = extractPhoneRawForUploadDedup(profile);
-  const phoneData = dataProcessingUtils.parsePhoneNumbers(phoneRaw);
-  if (
-    phoneData.primaryPhoneNumber &&
-    phoneData.primaryPhoneNumber.trim() !== ''
-  ) {
-    const cleaned = dataProcessingUtils.cleanPhoneNumber(
-      phoneData.primaryPhoneNumber,
-    );
-    if (cleaned) {
-      const byPh = lookup.byPhone.get(cleaned);
-      if (byPh) {
-        return byPh;
-      }
+  const [phone] = dataProcessingUtils.cleanPhoneNumbers(phoneRaw);
+  if (phone) {
+    const byPh = lookup.byPhone.get(phone);
+    if (byPh) {
+      return byPh;
     }
   }
 

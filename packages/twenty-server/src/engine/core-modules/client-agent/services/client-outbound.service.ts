@@ -11,10 +11,16 @@ import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import { ClientLaneGuardService } from 'src/engine/core-modules/client-agent/services/client-lane-guard.service';
+import { ClientPromptService } from 'src/engine/core-modules/client-agent/services/client-prompt.service';
 import {
-  ClientPromptService,
-  type ClientChatStage,
-} from 'src/engine/core-modules/client-agent/services/client-prompt.service';
+  buildChaserMessage,
+  CHASER_WRITING_RULES,
+} from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/chaser-message.util';
+import {
+  FILE_WINDOW_CLOSED_REASON,
+  isReplyWindowOpen,
+  TEMPLATE_NOT_SENT_REASON,
+} from 'src/engine/core-modules/whatsapp-agent/utils/reply-window.util';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { AgentMessageLogService } from 'src/engine/core-modules/whatsapp-agent/agent-message-log.service';
@@ -26,13 +32,21 @@ import {
   isNonEmpty,
   type WhatsappReplyFile,
 } from 'src/engine/core-modules/whatsapp-agent/utils/whatsapp-agent-reply.util';
+import { type WhatsappLeadEntity } from 'src/engine/core-modules/whatsapp-agent/entities/whatsapp-lead.entity';
+import { WhatsappLeadIntakeService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-lead-intake.service';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AgentChatStreamingService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-streaming.service';
 import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
+import { redactCompanyNames } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
+import { toPhoneDigits } from 'src/engine/core-modules/client-agent/utils/to-phone-digits.util';
+import { toSentFilename } from 'src/engine/core-modules/client-agent/utils/to-sent-filename.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 const REPLY_TIMEOUT_MS = 240_000;
 const POLL_INTERVAL_MS = 2_000;
+
+const UNREACHABLE_REASON =
+  'The client chat cannot write to this contact: they have no phone number on record, or have neither a login nor a WhatsApp conversation with us';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -42,9 +56,15 @@ export type ClientOutboundTarget = {
   clientContactId: string;
 };
 
+// threadId is null for a client without a login, whose chat is the intake one
 export type ClientOutboundResult =
-  | { sent: true; threadId: string; text: string }
+  | { sent: true; threadId: string | null; text: string }
   | { sent: false; reason: string };
+
+type ResolvedTarget = { phoneDigits: string; firstName: string | null } & (
+  | { kind: 'login'; userWorkspaceId: string; isWindowOpen: boolean }
+  | { kind: 'lead'; lead: WhatsappLeadEntity }
+);
 
 // The outbound half of the client lane: the recruiter's main agent drives a
 // client conversation through the same prompt and tool allowlist the inbound
@@ -74,24 +94,157 @@ export class ClientOutboundService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly clientAccessService: ClientAccessService,
+    private readonly whatsappLeadIntakeService: WhatsappLeadIntakeService,
   ) {}
 
-  // Starts a client conversation stage (startClientChat / shareShortlist /
-  // requestFeedback) on the client's project thread. The prompt is rendered
-  // from CLIENT_CHAT_PROMPT + the stage, and the reply is delivered to the
-  // client's WhatsApp.
-  async startClientChat({
+  // Has the client chat write to the client: a question, a chaser, a
+  // shortlist. Candidates named here become visible to the client, and stay
+  // so only if the message went out.
+  async messageClient({
     workspaceId,
     projectId,
     clientContactId,
-    stage,
+    instruction,
+    candidateIds = [],
+  }: {
+    workspaceId: string;
+    projectId: string | null;
+    clientContactId: string;
+    instruction: string;
+    candidateIds?: string[];
+  }): Promise<ClientOutboundResult & { shared: number }> {
+    if (candidateIds.length === 0) {
+      return {
+        ...(await this.sendThroughClientChat({
+          workspaceId,
+          projectId,
+          clientContactId,
+          instruction,
+        })),
+        shared: 0,
+      };
+    }
+
+    const access = await this.clientAccessService.getAccess({
+      workspaceId,
+      clientContactId,
+    });
+
+    if (!access.canViewShortlists) {
+      return {
+        sent: false,
+        reason:
+          "This client contact may not view shortlists. Set canViewShortlists to true in the contact's Other fields first, keeping its other keys.",
+        shared: 0,
+      };
+    }
+
+    const candidates = await this.markShared(
+      workspaceId,
+      projectId,
+      candidateIds,
+    );
+
+    if (candidates.length === 0) {
+      return {
+        sent: false,
+        reason: 'None of these candidates are on this project',
+        shared: 0,
+      };
+    }
+
+    const newlySharedIds = candidates
+      .filter((candidate) => candidate.isNewlyShared)
+      .map((candidate) => candidate.id);
+    let result: ClientOutboundResult;
+
+    try {
+      result = await this.sendThroughClientChat({
+        workspaceId,
+        projectId,
+        clientContactId,
+        instruction: `${instruction}\nThis message is about: ${candidates.map(({ id, name }) => `${name ?? 'unnamed'} (candidateId: ${id})`).join('; ')}`,
+      });
+    } catch (error) {
+      await this.unmarkShared(workspaceId, newlySharedIds);
+
+      throw error;
+    }
+
+    if (!result.sent) {
+      await this.unmarkShared(workspaceId, newlySharedIds);
+
+      return { ...result, shared: 0 };
+    }
+
+    this.clientLaneGuardService.audit({
+      workspaceId,
+      action: 'SHORTLIST_SHARED',
+      clientContactId,
+      projectId: projectId ?? undefined,
+      candidateCount: candidates.length,
+    });
+
+    return { ...result, shared: candidates.length };
+  }
+
+  // The client chat reads candidates through the same tools the client's own
+  // messages use, which only show shared ones, so they are marked first
+  private async markShared(
+    workspaceId: string,
+    projectId: string | null,
+    candidateIds: string[],
+  ): Promise<
+    Array<{ id: string; name: string | null; isNewlyShared: boolean }>
+  > {
+    const schema = getWorkspaceSchemaName(workspaceId);
+
+    return this.dataSource.query(
+      // Wrapped in a SELECT: a bare UPDATE returns [rows, count], never empty
+      `WITH before AS (
+         SELECT id, "sharedAt" FROM "${schema}"."_candidate"
+         WHERE id = ANY($1::uuid[]) AND "projectId" = $2 AND "deletedAt" IS NULL
+         FOR UPDATE
+       ), updated AS (
+         UPDATE "${schema}"."_candidate" candidate
+         SET "sharedAt" = COALESCE(candidate."sharedAt", NOW()),
+             "clientDecision" = COALESCE(candidate."clientDecision", 'PENDING'),
+             "updatedAt" = NOW()
+         FROM before WHERE candidate.id = before.id
+         RETURNING candidate.id, candidate.name, before."sharedAt" IS NULL AS "isNewlyShared"
+       ) SELECT * FROM updated`,
+      [candidateIds, projectId],
+    );
+  }
+
+  private async unmarkShared(
+    workspaceId: string,
+    candidateIds: string[],
+  ): Promise<void> {
+    if (candidateIds.length === 0) {
+      return;
+    }
+
+    await this.dataSource.query(
+      `UPDATE "${getWorkspaceSchemaName(workspaceId)}"."_candidate"
+       SET "sharedAt" = NULL,
+           "clientDecision" = CASE WHEN "clientDecision"::text = 'PENDING' THEN NULL ELSE "clientDecision" END,
+           "updatedAt" = NOW()
+       WHERE id = ANY($1::uuid[])`,
+      [candidateIds],
+    );
+  }
+
+  private async sendThroughClientChat({
+    workspaceId,
+    projectId,
+    clientContactId,
     instruction,
   }: {
     workspaceId: string;
     projectId: string | null;
     clientContactId: string;
-    stage: ClientChatStage;
-    instruction?: string | null;
+    instruction: string;
   }): Promise<ClientOutboundResult> {
     const target = await this.resolveTarget({
       workspaceId,
@@ -100,7 +253,10 @@ export class ClientOutboundService {
     });
 
     if (!target) {
-      return { sent: false, reason: 'Client contact has no reachable WhatsApp' };
+      return {
+        sent: false,
+        reason: UNREACHABLE_REASON,
+      };
     }
 
     if (
@@ -122,12 +278,24 @@ export class ClientOutboundService {
       return { sent: false, reason: 'Client outbound rate limit reached' };
     }
 
+    if (target.kind === 'lead') {
+      return this.sendThroughIntakeChat({
+        lead: target.lead,
+        firstName: target.firstName,
+        workspaceId,
+        projectId,
+        clientContactId,
+        instruction,
+      });
+    }
+
     const prompt = await this.clientPromptService.buildClientChatPrompt({
       workspaceId,
       projectId,
       clientContactId,
-      stage,
-      instruction,
+      instruction: target.isWindowOpen
+        ? instruction
+        : `${instruction}\n\n${CHASER_WRITING_RULES}`,
     });
 
     const route = await this.clientAgentRouterService.routeToProject({
@@ -176,7 +344,22 @@ export class ClientOutboundService {
       };
     }
 
-    await this.deliverToClient({
+    if (reply.files.length === 0 && reply.text.includes('#DONTRESPOND#')) {
+      return { sent: false, reason: 'The client chat chose not to write' };
+    }
+
+    if (!target.isWindowOpen) {
+      return this.sendInsideTemplate({
+        target,
+        workspaceId,
+        projectId,
+        clientContactId,
+        threadId: route.threadId,
+        message: reply.text,
+      });
+    }
+
+    const isDelivered = await this.deliverToClient({
       to: target.phoneDigits,
       workspaceId,
       projectId,
@@ -186,37 +369,140 @@ export class ClientOutboundService {
       files: reply.files,
     });
 
+    if (!isDelivered) {
+      return {
+        sent: false,
+        reason:
+          'WhatsApp did not accept the message; the client may need to write to us first',
+      };
+    }
+
     this.clientLaneGuardService.audit({
       workspaceId,
       action: 'STAGE_STARTED',
       clientContactId,
       projectId: projectId ?? undefined,
-      stage,
     });
 
     return { sent: true, threadId: route.threadId, text: reply.text };
   }
 
-  // Sends a recruiter-authored message to the client through the client lane,
-  // so the client prompt and guardrails still apply.
-  async sendClientMessage({
+  // Past 24 hours only an approved template reaches the client, so the reply
+  // goes out inside the chaser one
+  private async sendInsideTemplate({
+    target,
     workspaceId,
     projectId,
     clientContactId,
+    threadId,
     message,
   }: {
+    target: Pick<ResolvedTarget, 'phoneDigits' | 'firstName'>;
     workspaceId: string;
     projectId: string | null;
     clientContactId: string;
+    threadId: string;
     message: string;
   }): Promise<ClientOutboundResult> {
-    return this.startClientChat({
+    const chaser = buildChaserMessage({
+      audience: 'client',
+      firstName: target.firstName,
+      role: await this.findRole(workspaceId, projectId),
+      message: formatForWhatsapp(message),
+    });
+    const sent = await this.whatsappCloudSenderService.sendTemplate({
+      to: target.phoneDigits,
+      ...chaser,
+    });
+
+    if (!sent) {
+      return { sent: false, reason: TEMPLATE_NOT_SENT_REASON };
+    }
+
+    await this.agentMessageLogService.log({
+      workspaceId,
+      direction: 'out',
+      recruiterId: null,
+      projectId,
+      phoneFrom: this.agentDisplayPhone,
+      phoneTo: `+${target.phoneDigits}`,
+      text: chaser.text,
+      externalMessageId: sent.messageId,
+      messageObj: { threadId, replyToMessageId: null, routedBy: 'agent' },
+      lane: 'client',
+      clientContactId,
+    });
+    this.clientLaneGuardService.audit({
+      workspaceId,
+      action: 'STAGE_STARTED',
+      clientContactId,
+      projectId: projectId ?? undefined,
+    });
+
+    return { sent: true, threadId, text: chaser.text };
+  }
+
+  private async findRole(
+    workspaceId: string,
+    projectId: string | null,
+  ): Promise<string | null> {
+    if (!projectId) {
+      return null;
+    }
+
+    const rows: Array<{ role: string | null }> = await this.dataSource.query(
+      `SELECT COALESCE(NULLIF("searchName", ''), name) AS role
+       FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
+       WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
+      [projectId],
+    );
+
+    return rows[0]?.role ?? null;
+  }
+
+  // A client who came in over WhatsApp has no login, and so no agent thread.
+  // Intake holds their conversation and answers their replies.
+  private async sendThroughIntakeChat({
+    lead,
+    firstName,
+    workspaceId,
+    projectId,
+    clientContactId,
+    instruction,
+  }: {
+    lead: WhatsappLeadEntity;
+    firstName: string | null;
+    workspaceId: string;
+    projectId: string | null;
+    clientContactId: string;
+    instruction: string;
+  }): Promise<ClientOutboundResult> {
+    const { hiddenCompanyNames } = await this.clientAccessService.getAccess({
+      workspaceId,
+      clientContactId,
+    });
+    const result = await this.whatsappLeadIntakeService.writeToLead({
+      lead,
       workspaceId,
       projectId,
       clientContactId,
-      stage: 'startClientChat',
-      instruction: message,
+      instruction: redactCompanyNames(instruction.trim(), hiddenCompanyNames),
+      firstName,
+      role: await this.findRole(workspaceId, projectId),
     });
+
+    if (!result.sent) {
+      return result;
+    }
+
+    this.clientLaneGuardService.audit({
+      workspaceId,
+      action: 'STAGE_STARTED',
+      clientContactId,
+      projectId: projectId ?? undefined,
+    });
+
+    return { ...result, threadId: null };
   }
 
   // Sends a file to the client on WhatsApp through the client lane. The file
@@ -227,12 +513,14 @@ export class ClientOutboundService {
     projectId,
     clientContactId,
     fileId,
+    fileName,
     caption,
   }: {
     workspaceId: string;
     projectId: string | null;
     clientContactId: string;
     fileId: string;
+    fileName?: string | null;
     caption?: string | null;
   }): Promise<ClientOutboundResult> {
     const target = await this.resolveTarget({
@@ -242,7 +530,10 @@ export class ClientOutboundService {
     });
 
     if (!target) {
-      return { sent: false, reason: 'Client contact has no reachable WhatsApp' };
+      return {
+        sent: false,
+        reason: UNREACHABLE_REASON,
+      };
     }
 
     if (
@@ -265,14 +556,36 @@ export class ClientOutboundService {
     }
 
     const kind = file.mimeType.startsWith('image/') ? 'image' : 'document';
-    const sent = await this.whatsappCloudSenderService.sendMedia({
-      to: target.phoneDigits,
-      kind,
-      buffer: file.buffer,
-      filename: `file-${fileId}`,
-      mimeType: file.mimeType,
-      caption: caption ?? undefined,
-    });
+    const filename = toSentFilename(fileName, file.mimeType);
+    const send = () =>
+      this.whatsappCloudSenderService.sendMedia({
+        to: target.phoneDigits,
+        kind,
+        buffer: file.buffer,
+        filename,
+        mimeType: file.mimeType,
+        caption: caption ?? undefined,
+      });
+
+    if (target.kind === 'lead') {
+      const result = await this.whatsappLeadIntakeService.sendFileToLead({
+        lead: target.lead,
+        description: [`[${kind}: ${filename}]`, caption]
+          .filter(isNonEmpty)
+          .join('\n'),
+        send,
+      });
+
+      return result.sent
+        ? { sent: true, threadId: null, text: caption ?? '' }
+        : result;
+    }
+
+    if (!target.isWindowOpen) {
+      return { sent: false, reason: FILE_WINDOW_CLOSED_REASON };
+    }
+
+    const sent = await send();
 
     if (!sent) {
       return { sent: false, reason: 'WhatsApp rejected the file' };
@@ -293,86 +606,6 @@ export class ClientOutboundService {
     });
 
     return { sent: true, threadId: '', text: caption ?? '' };
-  }
-
-  // Shares a shortlist with the client: marks the approved candidates as
-  // shared on the candidate row, then drives the shareShortlist stage so the
-  // client gets the client-safe summary and is asked for feedback.
-  async shareShortlistToClient({
-    workspaceId,
-    projectId,
-    clientContactId,
-    candidateIds,
-    message,
-  }: {
-    workspaceId: string;
-    projectId: string;
-    clientContactId: string;
-    candidateIds: string[];
-    message?: string | null;
-  }): Promise<ClientOutboundResult & { shared: number }> {
-    const schema = getWorkspaceSchemaName(workspaceId);
-    const shared: string[] = [];
-    const access = await this.clientAccessService.getAccess({
-      workspaceId,
-      clientContactId,
-    });
-
-    // Before anything is marked as shared
-    if (!access.canViewShortlists) {
-      return {
-        sent: false,
-        reason:
-          'This client contact may not view shortlists. Turn on "can view shortlists" on the contact first.',
-        shared: 0,
-      };
-    }
-
-
-    for (const candidateId of candidateIds) {
-      const updated: Array<{ id: string }> = await this.dataSource.query(
-        // Wrapped in a SELECT: a bare UPDATE returns [rows, count], never empty
-        `WITH updated AS (
-           UPDATE "${schema}"."_candidate"
-           SET "sharedAt" = COALESCE("sharedAt", NOW()),
-               "clientDecision" = COALESCE("clientDecision", 'PENDING'),
-               "updatedAt" = NOW()
-           WHERE id = $1 AND "projectId" = $2 AND "deletedAt" IS NULL
-           RETURNING id
-         ) SELECT id FROM updated`,
-        [candidateId, projectId],
-      );
-
-      if (updated.length > 0) {
-        shared.push(candidateId);
-      }
-    }
-
-    if (shared.length === 0) {
-      return {
-        sent: false,
-        reason: 'No approved candidates were found on this project',
-        shared: 0,
-      };
-    }
-
-    const result = await this.startClientChat({
-      workspaceId,
-      projectId,
-      clientContactId,
-      stage: 'shareShortlist',
-      instruction: message ?? null,
-    });
-
-    this.clientLaneGuardService.audit({
-      workspaceId,
-      action: 'SHORTLIST_SHARED',
-      clientContactId,
-      projectId,
-      candidateCount: shared.length,
-    });
-
-    return { ...result, shared: shared.length };
   }
 
   // Client-safe state of one project: shared candidates by decision, the
@@ -459,10 +692,7 @@ export class ClientOutboundService {
 
     return {
       projectId: project.id,
-      label:
-        project.searchName?.trim() ||
-        project.name?.trim() ||
-        project.id,
+      label: project.searchName?.trim() || project.name?.trim() || project.id,
       clientRequirements: project.clientRequirements,
       clientBrief: project.clientBrief,
       sharedByDecision,
@@ -484,14 +714,18 @@ export class ClientOutboundService {
     workspaceId: string;
     projectId: string | null;
     clientContactId: string;
-  }): Promise<{ userWorkspaceId: string; phoneDigits: string } | null> {
+  }): Promise<ResolvedTarget | null> {
     const schema = getWorkspaceSchemaName(workspaceId);
 
     const rows: Array<{
       userId: string | null;
       phone: string | null;
+      callingCode: string | null;
+      firstName: string | null;
     }> = await this.dataSource.query(
-      `SELECT cc."userId", person."phonesPrimaryPhoneNumber" AS phone
+      `SELECT cc."userId", person."phonesPrimaryPhoneNumber" AS phone,
+              person."phonesPrimaryPhoneCallingCode" AS "callingCode",
+              person."nameFirstName" AS "firstName"
        FROM "${schema}"."_clientContact" cc
        LEFT JOIN "${schema}".person person ON person.id = cc."personId"
        WHERE cc.id = $1 AND cc."deletedAt" IS NULL LIMIT 1`,
@@ -499,23 +733,39 @@ export class ClientOutboundService {
     );
 
     const row = rows[0];
+    const phoneDigits = row ? toPhoneDigits(row.phone, row.callingCode) : null;
 
-    if (!row?.userId || !isNonEmpty(row.phone)) {
+    if (!phoneDigits) {
       return null;
     }
 
-    const userWorkspace = await this.userWorkspaceRepository.findOne({
-      where: { userId: row.userId, workspaceId },
+    const userWorkspace = isNonEmpty(row.userId)
+      ? await this.userWorkspaceRepository.findOne({
+          where: { userId: row.userId, workspaceId },
+        })
+      : null;
+
+    if (userWorkspace) {
+      return {
+        kind: 'login',
+        userWorkspaceId: userWorkspace.id,
+        phoneDigits,
+        firstName: row.firstName,
+        // The lab does not record when a simulated client last wrote
+        isWindowOpen:
+          isChatSimulationEnabled() ||
+          isReplyWindowOpen(userWorkspace.whatsappLastInboundAt),
+      };
+    }
+
+    const lead = await this.whatsappLeadIntakeService.findIntakeLead({
+      workspaceId,
+      phoneE164: `+${phoneDigits}`,
     });
 
-    if (!userWorkspace) {
-      return null;
-    }
-
-    return {
-      userWorkspaceId: userWorkspace.id,
-      phoneDigits: row.phone.replace(/\D/g, ''),
-    };
+    return lead
+      ? { kind: 'lead', lead, phoneDigits, firstName: row.firstName }
+      : null;
   }
 
   private async waitForReply({
@@ -602,14 +852,17 @@ export class ClientOutboundService {
     clientContactId: string;
     text: string;
     files: WhatsappReplyFile[];
-  }): Promise<void> {
+  }): Promise<boolean> {
     const formatted = formatForWhatsapp(text);
+    let isDelivered = false;
 
     if (isNonEmpty(formatted)) {
       const chunks = await this.whatsappCloudSenderService.sendText(
         to,
         formatted,
       );
+
+      isDelivered = chunks.length > 0;
 
       for (const chunk of chunks) {
         await this.agentMessageLogService.log({
@@ -652,6 +905,8 @@ export class ClientOutboundService {
           continue;
         }
 
+        isDelivered = true;
+
         await this.agentMessageLogService.log({
           workspaceId,
           direction: 'out',
@@ -671,5 +926,7 @@ export class ClientOutboundService {
         );
       }
     }
+
+    return isDelivered;
   }
 }

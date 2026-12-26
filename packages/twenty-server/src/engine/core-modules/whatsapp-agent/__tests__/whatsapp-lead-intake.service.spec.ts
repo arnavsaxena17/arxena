@@ -28,9 +28,9 @@ describe('WhatsappLeadIntakeService', () => {
     save: jest.Mock;
     create: jest.Mock;
   };
-  let sender: { sendText: jest.Mock };
+  let sender: { sendText: jest.Mock; sendTemplate: jest.Mock };
   let mediaService: { downloadMedia: jest.Mock };
-  let agentService: { runTurn: jest.Mock };
+  let agentService: { runTurn: jest.Mock; writeMessage: jest.Mock };
   const originalIntakeWorkspaceId = process.env.WHATSAPP_INTAKE_WORKSPACE_ID;
 
   beforeEach(async () => {
@@ -50,6 +50,7 @@ describe('WhatsappLeadIntakeService', () => {
       sendText: jest
         .fn()
         .mockResolvedValue([{ text: 'sent', messageId: 'm1' }]),
+      sendTemplate: jest.fn().mockResolvedValue({ messageId: 'm2' }),
     };
     mediaService = {
       downloadMedia: jest.fn().mockResolvedValue({
@@ -57,7 +58,10 @@ describe('WhatsappLeadIntakeService', () => {
         mimeType: 'application/pdf',
       }),
     };
-    agentService = { runTurn: jest.fn().mockResolvedValue('Agent reply') };
+    agentService = {
+      runTurn: jest.fn().mockResolvedValue('Agent reply'),
+      writeMessage: jest.fn().mockResolvedValue('Please send the signed copy'),
+    };
     process.env.WHATSAPP_INTAKE_WORKSPACE_ID = INTAKE_WORKSPACE_ID;
 
     const moduleRef = await Test.createTestingModule({
@@ -259,7 +263,11 @@ describe('WhatsappLeadIntakeService', () => {
     );
     expect(agentService.runTurn).toHaveBeenCalledWith(
       expect.objectContaining({
-        file: { buffer: Buffer.from('Plant head, Pune'), filename: 'jd.txt' },
+        file: {
+          buffer: Buffer.from('Plant head, Pune'),
+          filename: 'jd.txt',
+          mimeType: 'text/plain',
+        },
         messages: [
           {
             role: 'user',
@@ -330,5 +338,82 @@ describe('WhatsappLeadIntakeService', () => {
       userWorkspaceId: 'user-workspace-1',
     });
     await expect(service.isIntakeLead(phoneE164)).resolves.toBe(false);
+  });
+
+  describe('writeToLead', () => {
+    const write = (lastInboundHoursAgo: number) => {
+      leadMessageRepository.findOne.mockResolvedValue({
+        createdAt: new Date(Date.now() - lastInboundHoursAgo * 3_600_000),
+      });
+
+      return service.writeToLead({
+        lead: buildLead({ stage: 'submitted' }) as never,
+        workspaceId: INTAKE_WORKSPACE_ID,
+        clientContactId: 'contact-1',
+        projectId: 'project-1',
+        instruction: 'Ask for the signed copy',
+        firstName: 'Asha',
+        role: 'Plant Head',
+      });
+    };
+
+    it('should send the message and keep it in the transcript', async () => {
+      await expect(write(1)).resolves.toEqual({
+        sent: true,
+        text: 'Please send the signed copy',
+      });
+      expect(sender.sendText).toHaveBeenCalledWith(
+        '919876543210',
+        'Please send the signed copy',
+      );
+      expect(leadMessageRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ leadId: 'lead-1', direction: 'out' }),
+      );
+    });
+
+    it('should use the approved template after 24 hours', async () => {
+      await expect(write(25)).resolves.toMatchObject({
+        sent: true,
+        text: expect.stringContaining('Plant Head'),
+      });
+      expect(agentService.writeMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ isInsideTemplate: true }),
+      );
+      expect(sender.sendText).not.toHaveBeenCalled();
+      expect(sender.sendTemplate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: '919876543210',
+          parameters: ['Asha', 'Plant Head', 'Please send the signed copy'],
+        }),
+      );
+      expect(leadMessageRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ direction: 'out', externalMessageId: 'm2' }),
+      );
+    });
+
+    it('should not log a template that was not accepted', async () => {
+      sender.sendTemplate.mockResolvedValue(null);
+
+      await expect(write(25)).resolves.toMatchObject({ sent: false });
+      expect(leadMessageRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('should report a message the agent or WhatsApp held back', async () => {
+      agentService.writeMessage.mockResolvedValueOnce(null);
+      await expect(write(1)).resolves.toMatchObject({ sent: false });
+      expect(sender.sendText).not.toHaveBeenCalled();
+
+      sender.sendText.mockResolvedValue([]);
+      await expect(write(1)).resolves.toMatchObject({ sent: false });
+      expect(leadMessageRepository.save).not.toHaveBeenCalled();
+    });
+  });
+
+  it('should not treat a number with its own login as an intake lead', async () => {
+    buildLead({ workspaceId: INTAKE_WORKSPACE_ID, userWorkspaceId: 'uw-1' });
+
+    await expect(
+      service.findIntakeLead({ workspaceId: INTAKE_WORKSPACE_ID, phoneE164 }),
+    ).resolves.toBeNull();
   });
 });

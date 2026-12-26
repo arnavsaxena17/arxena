@@ -255,6 +255,17 @@ export class SendFilesTool implements Tool {
       };
     }
 
+    const attendeeId = buildWhatsappAttendeeIdFromPhone(phone);
+
+    if (!attendeeId) {
+      return {
+        success: false,
+        message: 'Failed to send files',
+        error:
+          'Phone number needs its country code, for example +91 98765 43210',
+      };
+    }
+
     const isMockUnipileEnabled = await this.featureFlagService.isFeatureEnabled(
       FeatureFlagKey.IS_OUTREACH_MOCK_UNIPILE_ENABLED,
       workspaceId,
@@ -279,7 +290,6 @@ export class SendFilesTool implements Tool {
         fileService: this.fileService,
       });
       const messagingService = createWhatsappUnipileMessagingServiceForTools();
-      const attendeeId = buildWhatsappAttendeeIdFromPhone(phone);
 
       // Unipile WhatsApp accepts multipart attachment buffers (same shape as LinkedIn)
       const result = await messagingService.sendMessage(

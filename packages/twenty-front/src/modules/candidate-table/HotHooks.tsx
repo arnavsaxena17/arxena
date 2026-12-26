@@ -647,6 +647,11 @@ const updateTableState = (
           ...(updatedRow.phoneNumber || {}),
           primaryPhoneNumber: newValue,
         };
+        // The table shows the person's phone
+        updatedRow.people = {
+          ...updatedRow.people,
+          phones: { ...updatedRow.people?.phones, primaryPhoneNumber: newValue },
+        };
         updatedRawData[index] = updatedRow;
         return {
           ...prev,
@@ -749,6 +754,10 @@ const revertTableState = (
         phoneNumber: {
           ...(currentRow.phoneNumber || {}),
           primaryPhoneNumber: oldValue,
+        },
+        people: {
+          ...currentRow.people,
+          phones: { ...currentRow.people?.phones, primaryPhoneNumber: oldValue },
         },
       };
     } else if (prop === 'email') {

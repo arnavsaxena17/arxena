@@ -4,6 +4,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { type ExtendedUIMessage } from 'twenty-shared/ai';
 import { DataSource, Repository } from 'typeorm';
 
+import { CLIENT_CONTACT_SWITCH_DEFAULTS } from 'src/engine/core-modules/client-agent/constants/client-contact-switch-defaults.constant';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { UserRoleService } from 'src/engine/metadata-modules/user-role/user-role.service';
@@ -284,15 +285,16 @@ export class WhatsappPhoneBindingService {
       await this.dataSource.query(
         `INSERT INTO "${schema}"."_clientContact"
            ("personId", "companyId", "projectId", "userId", "workspaceMemberId",
-            "canShareRequirements", "canViewShortlists", "canGiveFeedback", "canSeeEndClient",
+            "otherFields",
             "createdBySource", "updatedBySource", "createdByName", "updatedByName")
-         VALUES ($1, $2, $3, $4, $5, true, true, true, false, 'MANUAL', 'MANUAL', 'System', 'System')`,
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'MANUAL', 'MANUAL', 'System', 'System')`,
         [
           personId,
           payload.companyId,
           payload.projectId,
           userId,
           workspaceMemberId,
+          JSON.stringify(CLIENT_CONTACT_SWITCH_DEFAULTS),
         ],
       );
     }, authContext);

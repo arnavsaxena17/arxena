@@ -25,12 +25,13 @@ import {
   graphqlToFindManyProjectsWithCandidateValues,
 } from 'twenty-shared/graphql';
 import {
+  DEFAULT_PHONE_COUNTRY,
   extractWorkspaceMemberFromApolloData,
   extractWorkspaceMemberFromRelationField,
   isDefined,
-  workspaceMemberFilterById,
   type WorkspaceMemberArxGraphqlNode,
   type WorkspaceMembersApolloData,
+  workspaceMemberFilterById,
 } from 'twenty-shared/utils';
 
 import { v4 } from 'uuid';
@@ -711,7 +712,7 @@ export const ProjectDetailsForm: React.FC<FormComponentProps> = ({
                     international={true}
                     withCountryCallingCode={true}
                     countrySelectComponent={PhoneCountryPickerDropdownButton}
-                    defaultCountry="IN"
+                    defaultCountry={DEFAULT_PHONE_COUNTRY}
                   />
                 </StyledPhoneInputContainer>
               </StyledFieldGroup>

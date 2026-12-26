@@ -122,7 +122,7 @@ describe('candidateFlags', () => {
 
 describe('candidateFlags recruiter-agent state', () => {
   const wakeUp = {
-    kind: 'nudge_no_reply' as const,
+    kind: 'chat_follow_up' as const,
     at: '2026-12-12T10:00:00.000Z',
     scheduledAt: '2026-12-11T10:00:00.000Z',
     stage: 'startChat',

@@ -69,7 +69,7 @@ export const createWaitForDurationTool = (
     ) {
       return {
         success: false as const,
-        message: `A wait on this channel can be at most ${maxDurationInMinutes} minutes. For anything longer, schedule a Task with create_one_task.`,
+        message: `A wait on this channel can be at most ${maxDurationInMinutes} minutes. For anything longer, use set_reminder.`,
         error: `durationInMinutes exceeds the ${maxDurationInMinutes}-minute limit for this channel.`,
       };
     }

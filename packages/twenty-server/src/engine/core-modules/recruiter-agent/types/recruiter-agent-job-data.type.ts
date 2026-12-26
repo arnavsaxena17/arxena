@@ -11,6 +11,12 @@ export type AgentTaskWakeJobData = {
   phone?: string | null;
 };
 
+export type ProjectReviewJobData = {
+  workspaceId: string;
+  userWorkspaceId: string;
+  projectId: string;
+};
+
 export type CandidateWakeJobData = {
   workspaceId: string;
   candidateId: string;
@@ -27,6 +33,7 @@ export type CandidateNewsTurnJobData = {
   workspaceId: string;
   userWorkspaceId: string;
   threadId: string;
+  timesPostponed?: number;
   simulation?: boolean;
   phone?: string | null;
 };

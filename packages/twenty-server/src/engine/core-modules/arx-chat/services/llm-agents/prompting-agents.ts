@@ -330,7 +330,7 @@ export class PromptingAgents {
 
     const SYSTEM_PROMPT_WITH_FORMATTING = `${SYSTEM_PROMPT.trim()}
 
-        For all WhatsApp messages, put each logical sentence or paragraph on its own line. Use a blank line between the greeting, introduction, role pitch, and call-to-action. Never send one long single-line wall of text.`;
+        In your first message only, use a blank line between the greeting, introduction, role pitch and call-to-action. Every message after that is a short chat reply of one to three lines, with no greeting and no sections.`;
 
     console.log(
       `Generated ${stage.promptName} prompt:`,
@@ -374,18 +374,18 @@ export class PromptingAgents {
     const formattedQuestions =
       '\t' +
       filteredQuestionArray
-        .map((question, index) => `${index + 1}. ${question}`)
+        // Already numbered upstream; a numbered list gets pasted to the candidate
+        .map((question) => `- ${question.replace(/^\d+\.\s*/, '')}`)
         .join('\n\t');
 
-    // A screening plan asks one question per message; the flat list keeps the
-    // old single-message behaviour
+    // Both paths go one question at a time: a block of questions reads as a form
     const screeningPlan = await this.getScreeningPlanForCandidate(
       candidate,
       apiToken,
     );
     const mannerOfAskingQuestions = screeningPlan
       ? 'Ask these questions one at a time, in order, one per message. Wait for the answer before the next.'
-      : 'Ask these questions in a single message and ask the candidate to answer each of them.';
+      : 'Ask about these one at a time, in your own words. Wait for the answer before the next. Skip anything the candidate has already told you.';
 
     const flags = parseCandidateFlags(candidate?.candidateFlags) ?? {};
     const round = flags.interviewRound ?? null;
@@ -425,7 +425,7 @@ export class PromptingAgents {
         ? `${booked.start} → ${booked.end} (${booked.timeZone})`
         : '',
       videoInterviewNextDayInstruction: isVideoInterviewAvailable
-        ? `If the candidate has indicated interest in the role and answered the screening questions, schedule the video interview link to be sent the next day: call wait_then with durationInMinutes 1440 and a directive to send the candidate their video interview link (for example "Send the candidate their video interview link and ask them to record it this week"). Do not send the link in this turn. When you are woken with that directive the next day, call share_interview_link (it creates the link if the candidate has none) and tell the candidate the link is also in their email.`
+        ? `If the candidate has indicated interest in the role and answered the screening questions, schedule the video interview link to be sent the next day: call set_reminder with inMinutes 1440 and a note to send the candidate their video interview link (for example "Send the candidate their video interview link and ask them to record it this week"). Do not send the link in this turn. When you are woken with that note the next day, call share_interview_link (it creates the link if the candidate has none) and tell the candidate the link is also in their email.`
         : '',
     };
   }

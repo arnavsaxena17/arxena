@@ -7,21 +7,32 @@ const CLIENT_CONTACT_ID = '33333333-3333-4333-8333-333333333333';
 const buildService = ({
   optedOut = false,
   rateAllowed = true,
-  target = { userWorkspaceId: 'uw-1', phoneDigits: '919999999999' } as
-    | { userWorkspaceId: string; phoneDigits: string }
-    | null,
-  reply = { text: 'Hello from the client lane', files: [] } as
-    | { text: string; files: unknown[] }
-    | null,
+  target = { userWorkspaceId: 'uw-1', phoneDigits: '919999999999' } as {
+    userWorkspaceId: string;
+    phoneDigits: string;
+  } | null,
+  reply = { text: 'Hello from the client lane', files: [] } as {
+    text: string;
+    files: unknown[];
+  } | null,
   candidateRows = [] as Array<Record<string, unknown>>,
   canViewShortlists = true,
+  lastInboundAt = new Date() as Date | null,
+  contact = { userId: 'user-1', phone: '+919999999999', callingCode: null } as {
+    userId: string | null;
+    phone: string;
+    callingCode: string | null;
+  },
+  lead = null as { id: string; phoneE164: string } | null,
 } = {}) => {
   const dataSource = {
     query: jest.fn(async (query: string) => {
       if (query.includes('"_clientContact" cc') && query.includes('"userId"')) {
-        return target
-          ? [{ userId: 'user-1', phone: '+919999999999' }]
-          : [];
+        return target ? [contact] : [];
+      }
+
+      if (query.includes('AS role')) {
+        return [{ role: 'Plant Head' }];
       }
 
       if (query.includes('"_candidate"') && query.includes('UPDATE')) {
@@ -33,7 +44,9 @@ const buildService = ({
       }
 
       if (query.includes('FROM core."agentMessagePart"')) {
-        return [{ type: 'text', textContent: reply?.text ?? '', toolOutput: null }];
+        return [
+          { type: 'text', textContent: reply?.text ?? '', toolOutput: null },
+        ];
       }
 
       if (query.includes('FROM core."agentMessage"')) {
@@ -64,6 +77,7 @@ const buildService = ({
   const whatsappCloudSenderService = {
     sendText: jest.fn().mockResolvedValue([{ text: 'sent', messageId: 'm-1' }]),
     sendMedia: jest.fn().mockResolvedValue({ messageId: 'm-2' }),
+    sendTemplate: jest.fn().mockResolvedValue({ messageId: 'm-3' }),
     getAgentPhoneNumberId: jest.fn().mockReturnValue('agent-number-id'),
   };
   const agentMessageLogService = {
@@ -80,13 +94,31 @@ const buildService = ({
     }),
   };
   const userWorkspaceRepository = {
-    findOne: jest.fn().mockResolvedValue({ id: 'uw-1' }),
+    findOne: jest
+      .fn()
+      .mockResolvedValue({ id: 'uw-1', whatsappLastInboundAt: lastInboundAt }),
   };
   const workspaceRepository = {
     findOne: jest.fn().mockResolvedValue({ id: WORKSPACE_ID }),
   };
 
+  const whatsappLeadIntakeService = {
+    findIntakeLead: jest.fn().mockResolvedValue(lead),
+    writeToLead: jest.fn().mockResolvedValue({
+      sent: true,
+      text: 'Could you share the signed copy?',
+    }),
+    sendFileToLead: jest.fn(async ({ send }) => {
+      await send();
+
+      return { sent: true, text: 'file' };
+    }),
+  };
+
   return {
+    whatsappLeadIntakeService,
+    agentMessageLogService,
+    fileService,
     service: new ClientOutboundService(
       clientAgentRouterService as never,
       clientPromptService as never,
@@ -100,6 +132,7 @@ const buildService = ({
       workspaceRepository as never,
       dataSource as never,
       clientAccessService as never,
+      whatsappLeadIntakeService as never,
     ),
     dataSource,
     clientAgentRouterService,
@@ -116,15 +149,16 @@ describe('ClientOutboundService', () => {
       optedOut: true,
     });
 
-    const result = await service.startClientChat({
+    const result = await service.messageClient({
       workspaceId: WORKSPACE_ID,
       projectId: PROJECT_ID,
       clientContactId: CLIENT_CONTACT_ID,
-      stage: 'startClientChat',
+      instruction: 'Ask for the JD',
     });
 
     expect(result).toEqual({
       sent: false,
+      shared: 0,
       reason: 'Client has opted out of WhatsApp',
     });
     expect(agentChatStreamingService.streamAgentChat).not.toHaveBeenCalled();
@@ -135,15 +169,16 @@ describe('ClientOutboundService', () => {
       rateAllowed: false,
     });
 
-    const result = await service.startClientChat({
+    const result = await service.messageClient({
       workspaceId: WORKSPACE_ID,
       projectId: PROJECT_ID,
       clientContactId: CLIENT_CONTACT_ID,
-      stage: 'startClientChat',
+      instruction: 'Ask for the JD',
     });
 
     expect(result).toEqual({
       sent: false,
+      shared: 0,
       reason: 'Client outbound rate limit reached',
     });
     expect(agentChatStreamingService.streamAgentChat).not.toHaveBeenCalled();
@@ -152,16 +187,17 @@ describe('ClientOutboundService', () => {
   it('refuses when the client contact has no reachable WhatsApp', async () => {
     const { service } = buildService({ target: null });
 
-    const result = await service.startClientChat({
+    const result = await service.messageClient({
       workspaceId: WORKSPACE_ID,
       projectId: PROJECT_ID,
       clientContactId: CLIENT_CONTACT_ID,
-      stage: 'startClientChat',
+      instruction: 'Ask for the JD',
     });
 
     expect(result).toEqual({
       sent: false,
-      reason: 'Client contact has no reachable WhatsApp',
+      shared: 0,
+      reason: expect.stringContaining('cannot write to this contact'),
     });
   });
 
@@ -169,11 +205,11 @@ describe('ClientOutboundService', () => {
     const { service, agentChatStreamingService, whatsappCloudSenderService } =
       buildService();
 
-    const result = await service.startClientChat({
+    const result = await service.messageClient({
       workspaceId: WORKSPACE_ID,
       projectId: PROJECT_ID,
       clientContactId: CLIENT_CONTACT_ID,
-      stage: 'startClientChat',
+      instruction: 'Ask for the JD',
     });
 
     expect(result).toMatchObject({ sent: true, threadId: 'thread-1' });
@@ -197,14 +233,15 @@ describe('ClientOutboundService', () => {
 
   it('shares nothing when the contact may not view shortlists', async () => {
     const { service, dataSource, agentChatStreamingService } = buildService({
-      candidateRows: [{ id: 'candidate-1' }],
+      candidateRows: [{ id: 'candidate-1', name: 'Asha', isNewlyShared: true }],
       canViewShortlists: false,
     });
 
-    const result = await service.shareShortlistToClient({
+    const result = await service.messageClient({
       workspaceId: WORKSPACE_ID,
       projectId: PROJECT_ID,
       clientContactId: CLIENT_CONTACT_ID,
+      instruction: 'Share Asha',
       candidateIds: ['candidate-1'],
     });
 
@@ -215,26 +252,53 @@ describe('ClientOutboundService', () => {
 
   it('marks candidates as shared and shares the shortlist', async () => {
     const { service, dataSource, clientLaneGuardService } = buildService({
-      candidateRows: [{ id: 'candidate-1' }],
+      candidateRows: [{ id: 'candidate-1', name: 'Asha', isNewlyShared: true }],
     });
 
-    const result = await service.shareShortlistToClient({
+    const result = await service.messageClient({
       workspaceId: WORKSPACE_ID,
       projectId: PROJECT_ID,
       clientContactId: CLIENT_CONTACT_ID,
+      instruction: 'Share Asha',
       candidateIds: ['candidate-1'],
     });
 
     expect(result).toMatchObject({ sent: true, shared: 1 });
     expect(dataSource.query).toHaveBeenCalledWith(
       expect.stringContaining('UPDATE'),
-      expect.arrayContaining(['candidate-1', PROJECT_ID]),
+      [['candidate-1'], PROJECT_ID],
     );
     expect(clientLaneGuardService.audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'SHORTLIST_SHARED',
         candidateCount: 1,
       }),
+    );
+  });
+
+  it('takes the share back when WhatsApp did not accept the message', async () => {
+    const { service, dataSource, whatsappCloudSenderService } = buildService({
+      candidateRows: [
+        { id: 'candidate-1', name: 'Asha', isNewlyShared: true },
+        { id: 'candidate-2', name: 'Ravi', isNewlyShared: false },
+      ],
+    });
+
+    whatsappCloudSenderService.sendText.mockResolvedValue([]);
+
+    const result = await service.messageClient({
+      workspaceId: WORKSPACE_ID,
+      projectId: PROJECT_ID,
+      clientContactId: CLIENT_CONTACT_ID,
+      instruction: 'Share Asha and Ravi',
+      candidateIds: ['candidate-1', 'candidate-2'],
+    });
+
+    expect(result).toMatchObject({ sent: false, shared: 0 });
+    // Ravi was shared earlier, so he stays visible
+    expect(dataSource.query).toHaveBeenCalledWith(
+      expect.stringContaining('"sharedAt" = NULL'),
+      [['candidate-1']],
     );
   });
 
@@ -248,5 +312,174 @@ describe('ClientOutboundService', () => {
     });
 
     expect(state).toBeNull();
+  });
+});
+
+describe('ClientOutboundService for a client without a login', () => {
+  const lead = { id: 'lead-1', phoneE164: '+917000000001' };
+  const contact = { userId: '', phone: '7000000001', callingCode: '+91' };
+  const message = {
+    workspaceId: WORKSPACE_ID,
+    projectId: PROJECT_ID,
+    clientContactId: CLIENT_CONTACT_ID,
+    instruction: 'Ask for the signed agreement',
+  };
+
+  it('should write through the intake chat that gets their replies', async () => {
+    const {
+      service,
+      whatsappLeadIntakeService,
+      agentChatStreamingService,
+      whatsappCloudSenderService,
+    } = buildService({ contact, lead });
+
+    await expect(service.messageClient(message)).resolves.toEqual({
+      sent: true,
+      threadId: null,
+      text: 'Could you share the signed copy?',
+      shared: 0,
+    });
+    expect(whatsappLeadIntakeService.findIntakeLead).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      phoneE164: '+917000000001',
+    });
+    expect(agentChatStreamingService.streamAgentChat).not.toHaveBeenCalled();
+    expect(whatsappCloudSenderService.sendText).not.toHaveBeenCalled();
+  });
+
+  it.each([{ optedOut: true }, { rateAllowed: false }])(
+    'should respect the client guards: %o',
+    async (guard) => {
+      const { service, whatsappLeadIntakeService } = buildService({
+        contact,
+        lead,
+        ...guard,
+      });
+
+      await expect(service.messageClient(message)).resolves.toMatchObject({
+        sent: false,
+      });
+      expect(whatsappLeadIntakeService.writeToLead).not.toHaveBeenCalled();
+    },
+  );
+
+  it('should refuse a contact who never wrote to us', async () => {
+    const { service } = buildService({ contact, lead: null });
+
+    await expect(service.messageClient(message)).resolves.toMatchObject({
+      sent: false,
+      reason: expect.stringContaining('cannot write to this contact'),
+    });
+  });
+
+  it('should send a file with the country code, in the intake chat only', async () => {
+    const {
+      service,
+      fileService,
+      whatsappCloudSenderService,
+      agentMessageLogService,
+    } = buildService({ contact, lead });
+
+    fileService.getFileContentById.mockResolvedValue({
+      buffer: Buffer.from('cv'),
+      mimeType: 'application/pdf',
+    });
+
+    await expect(
+      service.sendClientFile({ ...message, fileId: 'file-1' }),
+    ).resolves.toMatchObject({ sent: true });
+    expect(whatsappCloudSenderService.sendMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '917000000001' }),
+    );
+    expect(agentMessageLogService.log).not.toHaveBeenCalled();
+  });
+
+  it('should add the country code for a client with a login too', async () => {
+    const { service, whatsappCloudSenderService } = buildService({
+      contact: { ...contact, userId: 'user-1' },
+    });
+
+    await service.messageClient(message);
+    expect(whatsappCloudSenderService.sendText).toHaveBeenCalledWith(
+      '917000000001',
+      expect.any(String),
+    );
+  });
+});
+
+describe('ClientOutboundService after 24 hours of silence', () => {
+  const lastInboundAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  const message = {
+    workspaceId: WORKSPACE_ID,
+    projectId: PROJECT_ID,
+    clientContactId: CLIENT_CONTACT_ID,
+    instruction: 'Chase feedback on the CVs',
+  };
+
+  it('should send the reply inside the approved template and log what was read', async () => {
+    const {
+      service,
+      whatsappCloudSenderService,
+      agentMessageLogService,
+      clientPromptService,
+    } = buildService({
+      lastInboundAt,
+      reply: { text: 'What did you think of the two CVs?', files: [] },
+    });
+
+    await expect(service.messageClient(message)).resolves.toMatchObject({
+      sent: true,
+      text: expect.stringContaining('What did you think of the two CVs?'),
+    });
+    expect(whatsappCloudSenderService.sendText).not.toHaveBeenCalled();
+    expect(whatsappCloudSenderService.sendTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        templateName: 'client_hiring_request_update',
+        parameters: [
+          'there',
+          'Plant Head',
+          'What did you think of the two CVs?',
+        ],
+      }),
+    );
+    expect(clientPromptService.buildClientChatPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instruction: expect.stringContaining('fixed template'),
+      }),
+    );
+    expect(agentMessageLogService.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: expect.stringContaining('open hiring request'),
+      }),
+    );
+  });
+
+  it('should say so when the template was not accepted', async () => {
+    const { service, whatsappCloudSenderService } = buildService({
+      lastInboundAt: null,
+    });
+
+    whatsappCloudSenderService.sendTemplate.mockResolvedValue(null);
+
+    await expect(service.messageClient(message)).resolves.toMatchObject({
+      sent: false,
+      reason: expect.stringContaining('24 hours'),
+    });
+  });
+
+  it('should not send a file that would never arrive', async () => {
+    const { service, fileService, whatsappCloudSenderService } = buildService({
+      lastInboundAt,
+    });
+
+    fileService.getFileContentById.mockResolvedValue({
+      buffer: Buffer.from('cv'),
+      mimeType: 'application/pdf',
+    });
+
+    await expect(
+      service.sendClientFile({ ...message, fileId: 'file-1' }),
+    ).resolves.toMatchObject({ sent: false });
+    expect(whatsappCloudSenderService.sendMedia).not.toHaveBeenCalled();
   });
 });

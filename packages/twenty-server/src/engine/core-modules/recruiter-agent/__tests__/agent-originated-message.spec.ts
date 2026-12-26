@@ -1,6 +1,10 @@
 import { isAgentOriginatedMessage } from 'src/engine/core-modules/recruiter-agent/constants/agent-originated-message.constants';
 
 describe('isAgentOriginatedMessage', () => {
+  it('should recognise a project review', () => {
+    expect(isAgentOriginatedMessage('Project review: look at this')).toBe(true);
+  });
+
   it('should recognise candidate news', () => {
     expect(
       isAgentOriginatedMessage('Candidate update: Asha Rao is now "x".'),

@@ -1,5 +1,4 @@
 import {
-  type CandidateAwaitingHuman,
   type CandidateInterviewSlot,
   type CandidateWakeUp,
   buildScreeningPlanPrompt,
@@ -7,6 +6,9 @@ import {
   parseCandidateFlags,
   type ScreeningPlan,
 } from 'twenty-shared/arx';
+
+// Also read by the candidate chat worker, which sends this one at any hour
+export const INTERVIEW_REMINDER_1H_PROMPT = 'secondInterviewReminder';
 
 // A stage may only start on a chat that is still open. A stopped chat or a
 // closed conversation is refused rather than queued, so a stage start can
@@ -100,21 +102,14 @@ export const validateInterviewSlots = (
 
 // The interim prompt a wake-up hands the candidate chat model. The built-in
 // reminder keywords keep the behaviour the project prompts already describe.
-export const buildWakeUpPrompt = (
-  wakeUp: CandidateWakeUp,
-  awaitingHuman: CandidateAwaitingHuman | null,
-): string => {
+export const buildWakeUpPrompt = (wakeUp: CandidateWakeUp): string => {
   switch (wakeUp.kind) {
     case 'interview_reminder_night_before':
       return 'firstInterviewReminder';
     case 'interview_reminder_1h':
-      return 'secondInterviewReminder';
-    case 'nudge_no_reply':
-      return `[Arxena] ${wakeUp.at.slice(0, 10)}: The candidate has not replied to your last message. Send one short, friendly nudge. Do not repeat the whole message.`;
-    case 'chase_screening_question':
-      return `[Arxena] ${wakeUp.at.slice(0, 10)}: The candidate has not answered the screening question${wakeUp.note ? ` "${wakeUp.note}"` : ''}. Ask it again briefly.`;
-    case 'awaiting_human_holding':
-      return `[Arxena] ${wakeUp.at.slice(0, 10)}: You told the candidate you would check${awaitingHuman ? ` "${awaitingHuman.question}"` : ''} with the recruiter. There is no answer yet. Tell them it is still being checked and you will come back. Do not guess an answer.`;
+      return INTERVIEW_REMINDER_1H_PROMPT;
+    case 'chat_follow_up':
+      return `[Arxena] ${wakeUp.at.slice(0, 10)}: This is the follow-up you scheduled${wakeUp.note ? `: ${wakeUp.note}` : '.'} Read what has been said since. If the candidate already replied or it no longer makes sense, reply with "#DONTRESPOND#".`;
     case 'scheduled_action':
       return `[Arxena] ${wakeUp.at.slice(0, 10)}: ${wakeUp.note ?? 'Carry out the follow-up you scheduled for this candidate.'}`;
   }

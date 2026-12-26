@@ -19,7 +19,7 @@ import {
 } from 'twenty-shared';
 
 import { ChatControls } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/chat-controls';
-import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { isSimulatedMediaId } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import {
@@ -104,6 +104,11 @@ export class FacebookWhatsappChatApi {
     console.log('sendFileObj::y::', attachmentMessage);
     const filePath = attachmentMessage?.fileData?.filePath;
     const phoneNumberTo = attachmentMessage?.phoneNumberTo;
+
+    if (!phoneNumberTo) {
+      throw new Error('Candidate has no phone number to send a file to');
+    }
+
     const attachmentText = 'Sharing the JD';
     const response = await this.uploadFileToWhatsApp(
       attachmentMessage,
@@ -117,7 +122,7 @@ export class FacebookWhatsappChatApi {
     const sendTextMessageObj = {
       phoneNumberFrom: '918411937769',
       attachmentText: attachmentText,
-      phoneNumberTo: phoneNumberTo ?? '918411937769',
+      phoneNumberTo,
       mediaFileName: fileName ?? 'AttachmentFile',
       mediaID: mediaID,
     };
@@ -552,7 +557,7 @@ export class FacebookWhatsappChatApi {
 
     // The lab has no Meta media to fetch: write a minimal valid PDF so the
     // upload + attachment creation below still runs.
-    if (isChatSimulationEnabled()) {
+    if (isSimulatedMediaId(sendTemplateMessageObj.documentId)) {
       fs.writeFileSync(
         filePath,
         '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',

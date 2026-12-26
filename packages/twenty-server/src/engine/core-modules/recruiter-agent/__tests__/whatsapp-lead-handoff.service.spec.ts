@@ -36,15 +36,15 @@ const buildService = (latestProject: Record<string, unknown> | null = null) => {
       return builder;
     },
   };
-  const clientNewsService = {
-    publishEvents: jest.fn().mockResolvedValue(undefined),
+  const laneNewsService = {
+    publish: jest.fn().mockResolvedValue(undefined),
   };
 
   createAttachmentFromBuffer.mockResolvedValue({ id: 'attachment-1' });
 
   return {
     projects,
-    clientNewsService,
+    laneNewsService,
     service: new WhatsappLeadHandoffService(
       {
         getRepository: async (_workspaceId: string, objectName: string) =>
@@ -55,7 +55,7 @@ const buildService = (latestProject: Record<string, unknown> | null = null) => {
       { resolveOne: async () => ({ personId: 'person-1' }) } as never,
       {} as never,
       { getToken: async () => 'token' } as never,
-      clientNewsService as never,
+      laneNewsService as never,
       { query: async () => [{ id: 'recruiter-1' }] } as never,
     ),
   };
@@ -78,7 +78,7 @@ const latestProject = {
 
 describe('WhatsappLeadHandoffService client requests', () => {
   it('should tell the main agent about the new project with the JD text', async () => {
-    const { service, projects, clientNewsService } = buildService();
+    const { service, projects, laneNewsService } = buildService();
 
     await service.submitClient({
       ...lead,
@@ -89,14 +89,15 @@ describe('WhatsappLeadHandoffService client requests', () => {
     expect(projects.save).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Acme: CFO, Pune' }),
     );
-    expect(clientNewsService.publishEvents).toHaveBeenCalledWith(
+    expect(laneNewsService.publish).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: 'new-project',
+        lane: 'client',
         events: [
           expect.objectContaining({
-            kind: 'jd_uploaded',
-            attention: 'turn',
-            documentText: 'Plant head, Pune, 15 years',
+            text: expect.stringMatching(
+              /Asha Rao[^]*CFO, Pune at Acme[^]*nobody has checked[^]*Plant head, Pune, 15 years/,
+            ),
           }),
         ],
       }),
@@ -104,9 +105,9 @@ describe('WhatsappLeadHandoffService client requests', () => {
   });
 
   it('should still submit the client when the recruiter cannot be told', async () => {
-    const { service, clientNewsService } = buildService();
+    const { service, laneNewsService } = buildService();
 
-    clientNewsService.publishEvents.mockRejectedValue(new Error('redis down'));
+    laneNewsService.publish.mockRejectedValue(new Error('redis down'));
 
     await expect(
       service.submitClient({
@@ -147,10 +148,48 @@ describe('WhatsappLeadHandoffService client requests', () => {
     );
   });
 
+  it('should pass every reminder to the main agent, even the same one twice', async () => {
+    const { service, projects, laneNewsService } = buildService(latestProject);
+    const reminder = { ...lead, note: 'Can you remind them once again?' };
+
+    laneNewsService.publish.mockResolvedValue(true);
+
+    await expect(service.passToRecruiter(reminder)).resolves.toBe(true);
+    await service.passToRecruiter(reminder);
+
+    const [first, second] = laneNewsService.publish.mock.calls.map(
+      ([news]) => news,
+    );
+
+    expect(first).toMatchObject({ projectId: 'project-1', lane: 'client' });
+    expect(first.events[0].text).toContain('Can you remind them once again?');
+    expect(first.events[0].id).not.toBe(second.events[0].id);
+    expect(projects.save).not.toHaveBeenCalled();
+  });
+
+  it('should fail to pass a message on when the recruiter cannot be told', async () => {
+    const { service, laneNewsService } = buildService(latestProject);
+
+    laneNewsService.publish.mockResolvedValue(false);
+
+    await expect(
+      service.passToRecruiter({ ...lead, note: 'Any news?' }),
+    ).rejects.toThrow('could not be reached');
+  });
+
+  it('should pass nothing on when the client has no project', async () => {
+    const { service, laneNewsService } = buildService(null);
+
+    await expect(
+      service.passToRecruiter({ ...lead, note: 'Any news?' }),
+    ).resolves.toBe(false);
+    expect(laneNewsService.publish).not.toHaveBeenCalled();
+  });
+
   it('should return null when the client has no project left', async () => {
-    const { service, clientNewsService } = buildService(null);
+    const { service, laneNewsService } = buildService(null);
 
     await expect(service.addToClientRequest(lead)).resolves.toBeNull();
-    expect(clientNewsService.publishEvents).not.toHaveBeenCalled();
+    expect(laneNewsService.publish).not.toHaveBeenCalled();
   });
 });

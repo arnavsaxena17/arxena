@@ -30,7 +30,7 @@ import {
   isChatSimulationContextActive,
   runInChatSimulation,
 } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
-import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { LAB_MEDIA_ID_PREFIX } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { WhatsappLeadIntakeService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-lead-intake.service';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
@@ -495,7 +495,7 @@ export class WhatsappWebhook {
           timestamp: `${Math.floor(Date.now() / 1000)}`,
           type: 'document',
           document: {
-            id: `lab_doc_${randomUUID()}`,
+            id: `${LAB_MEDIA_ID_PREFIX}${randomUUID()}`,
             filename: documentFilename,
             mime_type: documentMimeType,
             ...(documentCaption ? { caption: documentCaption } : {}),

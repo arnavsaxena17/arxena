@@ -37,6 +37,8 @@ describe('skill library', () => {
       'metadata-building',
       'org-structure-insights',
       'outreach',
+      'recruiting-lifecycle',
+      'service-agreement',
       'setup',
       'sourcing',
       'spreadsheet-import',
@@ -176,6 +178,8 @@ describe('skill front matter and playbooks', () => {
       'candidate-documents',
       'documents',
       'hiring-funnel',
+      'recruiting-lifecycle',
+      'service-agreement',
       'validate-profiles',
     ]);
     expect(listRoutedSkillNames()).toContain('validate-profiles');

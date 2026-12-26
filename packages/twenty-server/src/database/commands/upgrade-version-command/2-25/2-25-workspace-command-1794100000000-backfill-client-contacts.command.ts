@@ -6,6 +6,7 @@ import { ProvisionedWorkspaceCommandRunner } from 'src/database/commands/command
 import { WorkspaceIteratorService } from 'src/database/commands/command-runners/workspace-iterator.service';
 import { type RunOnWorkspaceArgs } from 'src/database/commands/command-runners/workspace.command-runner';
 import { RegisteredWorkspaceCommand } from 'src/engine/core-modules/upgrade/decorators/registered-workspace-command.decorator';
+import { CLIENT_CONTACT_SWITCH_DEFAULTS } from 'src/engine/core-modules/client-agent/constants/client-contact-switch-defaults.constant';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 // clientContact was dropped once and is back as a role record on Person. This
@@ -92,10 +93,15 @@ export class BackfillClientContactsCommand extends ProvisionedWorkspaceCommandRu
         await this.coreDataSource.query(
           `INSERT INTO "${schema}"."_clientContact"
              ("personId", "userId", "workspaceMemberId",
-              "canShareRequirements", "canViewShortlists", "canGiveFeedback", "canSeeEndClient",
+              "otherFields",
               "createdBySource", "updatedBySource")
-           VALUES ($1, $2, $3, true, true, true, false, 'MANUAL', 'MANUAL')`,
-          [personId, member.userId, member.id],
+           VALUES ($1, $2, $3, $4::jsonb, 'MANUAL', 'MANUAL')`,
+          [
+            personId,
+            member.userId,
+            member.id,
+            JSON.stringify(CLIENT_CONTACT_SWITCH_DEFAULTS),
+          ],
         );
       }
     }

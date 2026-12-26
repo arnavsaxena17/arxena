@@ -5,6 +5,7 @@ import { type E164Number } from 'libphonenumber-js';
 import PhoneInput from 'react-phone-number-input';
 import 'react-phone-number-input/style.css';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
+import { DEFAULT_PHONE_COUNTRY } from 'twenty-shared/utils';
 
 const StyledContainer = styled.div`
   display: flex;
@@ -86,7 +87,7 @@ export const OnboardingPhoneNumberInput = ({
         placeholder={placeholder}
         international
         withCountryCallingCode
-        defaultCountry="US"
+        defaultCountry={DEFAULT_PHONE_COUNTRY}
       />
     </StyledInputWrapper>
     <InputErrorHelper>{error}</InputErrorHelper>

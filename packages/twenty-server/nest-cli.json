@@ -85,6 +85,10 @@
         "outDir": "dist"
       },
       {
+        "include": "engine/core-modules/service-agreement/templates/**/*.html",
+        "outDir": "dist"
+      },
+      {
         "include": "engine/core-modules/computer/static/**",
         "outDir": "dist/assets"
       }

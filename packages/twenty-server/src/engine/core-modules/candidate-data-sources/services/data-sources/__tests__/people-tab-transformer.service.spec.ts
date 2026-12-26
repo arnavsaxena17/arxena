@@ -53,7 +53,7 @@ describe('PeopleTabTransformerService', () => {
     expect(draft.fullName).toBe('Pradosh Kumar Sahoo');
     expect(draft.jobTitle).toBe('Plant Head');
     expect(draft.jobCompanyName).toBe('Modern Insulators');
-    expect(draft.phoneNumber).toBe('919876543210');
+    expect(draft.phoneNumber).toBe('+919876543210');
     expect(draft.profileUrl).toContain('resdex.naukri.com');
     expect(draft.inferredYearsExperience).toBe(22);
     expect(draft.keySkills).toBe('Plant Operations, Insulators');

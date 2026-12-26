@@ -37,4 +37,10 @@ describe('getMissingRecipientReason', () => {
   it('should not block an unknown transport', () => {
     expect(getMissingRecipientReason('comment', '')).toBeNull();
   });
+
+  it('should ask for a country code when a number is stored without one', () => {
+    expect(
+      getMissingRecipientReason('whatsapp-official', '', '9820976134'),
+    ).toContain('country code');
+  });
 });

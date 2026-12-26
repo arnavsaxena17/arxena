@@ -44,7 +44,10 @@ import { AgentChatService } from './services/agent-chat.service';
 import { AgentTitleGenerationService } from './services/agent-title-generation.service';
 import { ChatExecutionService } from './services/chat-execution.service';
 import { MessagePruningService } from './services/message-pruning.service';
+import { KeyValuePairModule } from 'src/engine/core-modules/key-value-pair/key-value-pair.module';
+import { ServiceAgreementStatusService } from 'src/engine/core-modules/service-agreement/services/service-agreement-status.service';
 import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
+import { ProjectFactsService } from './services/project-facts.service';
 import { ProjectThreadContextService } from './services/project-thread-context.service';
 import { SystemPromptBuilderService } from './services/system-prompt-builder.service';
 
@@ -59,6 +62,7 @@ import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent
       WorkspaceEntity,
     ]),
     AiAgentExecutionModule,
+    KeyValuePairModule,
     BillingModule,
     ThrottlerModule,
     FileModule,
@@ -91,9 +95,12 @@ import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent
     AgentTitleGenerationService,
     ChatExecutionService,
     MessagePruningService,
+    ProjectFactsService,
     ProjectThreadContextService,
     // Here and not in ClientAgentModule, which imports this module
     ClientAccessService,
+    // Here for the same reason: the project brief shows the agreement status
+    ServiceAgreementStatusService,
     ResumeWaitingAgentRunJob,
     StreamAgentChatJob,
     SubagentRunStoreService,
@@ -107,6 +114,7 @@ import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent
   ],
   exports: [
     ClientAccessService,
+    ServiceAgreementStatusService,
     AgentChatService,
     AgentChatStreamingService,
     SystemPromptBuilderService,

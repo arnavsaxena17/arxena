@@ -1068,12 +1068,15 @@ export class AgentChatService {
     threadId,
     toolCallId,
     workspaceId,
+    message,
   }: {
     threadId: string;
     toolCallId: string;
     workspaceId: string;
+    // What the agent reads as the outcome, when "skipped" would mislead it
+    message?: string;
   }): Promise<void> {
-    await this.closePendingToolCall({ toolCallId, workspaceId });
+    await this.closePendingToolCall({ toolCallId, workspaceId, message });
 
     await this.threadRepository.update(
       workspaceId,
@@ -1085,9 +1088,11 @@ export class AgentChatService {
   private async closePendingToolCall({
     toolCallId,
     workspaceId,
+    message,
   }: {
     toolCallId: string;
     workspaceId: string;
+    message?: string;
   }): Promise<void> {
     const pendingPart = await this.messagePartRepository.findOne(workspaceId, {
       where: { toolCallId },
@@ -1120,7 +1125,12 @@ export class AgentChatService {
       .update(
         workspaceId,
         { id: pendingPart.id },
-        { toolOutput: pausingToolCall.toSkippedToolResult() },
+        {
+          toolOutput: {
+            ...pausingToolCall.toSkippedToolResult(),
+            ...(message ? { message } : {}),
+          },
+        },
       )
       .catch(() => {});
   }

@@ -34,6 +34,12 @@ seed_client() {
     phone="+9198000$(printf '%05d' $(( 16#${id:0:6} % 90000 + 10000 )))"
   fi
   phone="+${phone//[^0-9]/}"
+  local phone_values=""
+  if [ -z "$existing_phone" ]; then
+    phone_values="$(lab_phone_values_sql "$phone")"
+  else
+    phone_values="NULL, NULL, NULL"
+  fi
 
   if [ -z "$existing_phone" ] && [ -n "$(lab_who "$phone")" ]; then
     echo "$phone already belongs to someone else; pass another: seed.sh client $id <phone>" >&2
@@ -49,7 +55,8 @@ SELECT cc."personId" AS person_id, COALESCE(cc."userId"::text, '') AS user_id,
 FROM "$LAB_SCHEMA"."_clientContact" cc
 JOIN "$LAB_SCHEMA".person p ON p.id = cc."personId"
 WHERE cc.id = :'id' AND cc."deletedAt" IS NULL \gset
-UPDATE "$LAB_SCHEMA".person SET "phonesPrimaryPhoneNumber" = :'phone'
+UPDATE "$LAB_SCHEMA".person
+SET ("phonesPrimaryPhoneNumber", "phonesPrimaryPhoneCallingCode", "phonesPrimaryPhoneCountryCode") = ROW($phone_values)
 WHERE id = :'person_id' AND COALESCE("phonesPrimaryPhoneNumber", '') = '';
 INSERT INTO core."user" (email, "firstName", "lastName", "isEmailVerified")
 VALUES (:'email', :'first', :'last', true)
@@ -115,15 +122,14 @@ echo "recruiter: $RECRUITER_ID ($RECRUITER_PHONE)"
 
 # 2. Client contact: a CLIENT_TYPE workspace member + core user + userWorkspace
 #    phone binding + clientContact row + person. Reused when the phone exists.
-CLIENT_PHONE_DIGITS="${CLIENT_PHONE//[^0-9]/}"
-CLIENT_LAST10="${CLIENT_PHONE_DIGITS: -10}"
+CLIENT_PHONE_VALUES="$(lab_phone_values_sql "$CLIENT_PHONE")"
 
 CLIENT_CONTACT_ID=$(lab_psql -tA -c "
   SELECT cc.id
   FROM \"$LAB_SCHEMA\".\"_clientContact\" cc
   JOIN \"$LAB_SCHEMA\".person p ON p.id = cc.\"personId\"
   WHERE cc.\"deletedAt\" IS NULL
-    AND p.\"phonesPrimaryPhoneNumber\" ILIKE '%$CLIENT_LAST10%'
+    AND $(lab_full_phone_sql p) = '$CLIENT_PHONE'
   LIMIT 1;")
 
 if [ -z "$CLIENT_CONTACT_ID" ]; then
@@ -152,8 +158,8 @@ if [ -z "$CLIENT_CONTACT_ID" ]; then
 
   CLIENT_PERSON_ID=$(lab_psql -tA -c "
     INSERT INTO \"$LAB_SCHEMA\".person
-      (\"nameFirstName\", \"nameLastName\", \"phonesPrimaryPhoneNumber\", \"emailsPrimaryEmail\", \"jobTitle\")
-    VALUES ('$CLIENT_FIRST', '$CLIENT_LAST', '$CLIENT_PHONE', '$CLIENT_EMAIL', 'Head of Talent')
+      (\"nameFirstName\", \"nameLastName\", \"phonesPrimaryPhoneNumber\", \"phonesPrimaryPhoneCallingCode\", \"phonesPrimaryPhoneCountryCode\", \"emailsPrimaryEmail\", \"jobTitle\")
+    VALUES ('$CLIENT_FIRST', '$CLIENT_LAST', $CLIENT_PHONE_VALUES, '$CLIENT_EMAIL', 'Head of Talent')
     RETURNING id;")
 
   CLIENT_CONTACT_ID=$(lab_psql -tA -c "
@@ -202,16 +208,16 @@ BEGIN
   FOR i IN 1..$CANDIDATE_COUNT LOOP
     first := split_part(names[i], ' ', 1);
     last := split_part(names[i], ' ', 2);
-    phone := '+9199000002' || lpad(i::text, 2, '0');
+    phone := '99000002' || lpad(i::text, 2, '0');
     email := lower(first) || '.' || lower(last) || '@example.com';
 
     SELECT id INTO p_id FROM \"$LAB_SCHEMA\".person
-      WHERE \"phonesPrimaryPhoneNumber\" = phone AND \"deletedAt\" IS NULL LIMIT 1;
+      WHERE \"phonesPrimaryPhoneNumber\" IN (phone, '+91' || phone) AND \"deletedAt\" IS NULL LIMIT 1;
 
     IF p_id IS NULL THEN
       INSERT INTO \"$LAB_SCHEMA\".person
-        (\"nameFirstName\", \"nameLastName\", \"phonesPrimaryPhoneNumber\", \"emailsPrimaryEmail\", \"jobTitle\", \"jobCompanyName\")
-      VALUES (first, last, phone, email, 'Senior Backend Engineer', 'Demo Tech ' || i)
+        (\"nameFirstName\", \"nameLastName\", \"phonesPrimaryPhoneNumber\", \"phonesPrimaryPhoneCallingCode\", \"phonesPrimaryPhoneCountryCode\", \"emailsPrimaryEmail\", \"jobTitle\", \"jobCompanyName\")
+      VALUES (first, last, phone, '+91', 'IN', email, 'Senior Backend Engineer', 'Demo Tech ' || i)
       RETURNING id INTO p_id;
     END IF;
 

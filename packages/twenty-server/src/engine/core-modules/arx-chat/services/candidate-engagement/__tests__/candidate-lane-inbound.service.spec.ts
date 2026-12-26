@@ -3,9 +3,18 @@ import {
   isEngagedCandidateRow,
 } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-lane-inbound.service';
 
+const personRow = {
+  id: 'person-1',
+  number: '8850185934',
+  callingCode: '+91',
+  countryCode: 'IN',
+  additionalPhones: null,
+};
+
 const buildService = ({
   workspaceIds = ['workspace-1'],
   rowsByWorkspace = {} as Record<string, unknown[]>,
+  personRows = [personRow],
   boundRecruiter = false,
   isClient = false,
   isClosedCandidate = false,
@@ -41,8 +50,10 @@ const buildService = ({
       },
     ),
     executeWorkspaceRawQuery: jest.fn(
-      async (_query: string, _params: unknown[], workspaceId: string) =>
-        rowsByWorkspace[workspaceId] ?? [],
+      async (query: string, _params: unknown[], workspaceId: string) =>
+        query.includes('.person person')
+          ? personRows
+          : (rowsByWorkspace[workspaceId] ?? []),
     ),
   };
 
@@ -140,7 +151,20 @@ describe('isEngagedCandidateRow', () => {
 });
 
 describe('CandidateLaneInboundService', () => {
-  it('matches an engaged candidate on the last 10 digits of the phone', async () => {
+  it('ignores the same national number in another country', async () => {
+    const { service } = buildService({
+      rowsByWorkspace: { 'workspace-1': [engagedCandidateRow] },
+    });
+
+    await expect(
+      service.isEngagedCandidatePhone({
+        phoneNumber: '18850185934',
+        phoneNumberId: '407894769081859',
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it('matches an engaged candidate on the full phone number', async () => {
     const { service } = buildService({
       rowsByWorkspace: { 'workspace-1': [engagedCandidateRow] },
     });
@@ -345,7 +369,7 @@ describe('CandidateLaneInboundService', () => {
 
     await expect(
       service.resolveLaneForInbound({
-        phoneNumber: '919800000101',
+        phoneNumber: '918850185934',
         phoneNumberId: '407894769081859',
         text: 'Can you check the status of the job ops head?',
       }),
@@ -364,7 +388,7 @@ describe('CandidateLaneInboundService', () => {
 
     await expect(
       service.resolveLaneForInbound({
-        phoneNumber: '919800000101',
+        phoneNumber: '918850185934',
         phoneNumberId: '407894769081859',
         text: 'show me candidates for the desk role',
       }),

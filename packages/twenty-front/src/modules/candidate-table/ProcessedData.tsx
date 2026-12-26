@@ -3,6 +3,7 @@ import { flattenCandidateFlags } from 'twenty-shared/arx';
 import {
   getResolvedOtherFields,
   otherFieldsToFlatRow,
+  phonesFieldToE164,
 } from 'twenty-shared/utils';
 
 import { type OutreachCandidateRunSummary } from '@/outreach-home/types/outreach-journey.types';
@@ -72,7 +73,10 @@ export const ProcessedData = ({
       id: flattenedCandidate?.id || '',
       personId: flattenedCandidate?.peopleId || person?.id || '',
       name: personFullName || flattenedCandidate?.name || '',
-      phone: person?.phones?.primaryPhoneNumber || '',
+      phone:
+        phonesFieldToE164(person?.phones) ??
+        person?.phones?.primaryPhoneNumber ??
+        '',
       email: person?.emails?.primaryEmail || '',
       remarks: flattenedCandidate?.remarks || '',
       candConversationStatus:

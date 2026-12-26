@@ -1244,6 +1244,8 @@ export const graphQueryToFindManyvideoInterviews = `query FindManyVideoInterview
             }
             phones {
               primaryPhoneNumber
+              primaryPhoneCallingCode
+              primaryPhoneCountryCode
             }
             linkedinLink {
               primaryLinkUrl
@@ -1708,6 +1710,9 @@ export const graphqlQueryToFindManyPeople = `query FindManyPeople($filter: Perso
                       }
                       phones {
                         primaryPhoneNumber
+                        primaryPhoneCallingCode
+                        primaryPhoneCountryCode
+                        additionalPhones
                       }
                       linkedinLink {
                         primaryLinkUrl
@@ -1773,6 +1778,9 @@ export const graphqlQueryToFindManyPeople = `query FindManyPeople($filter: Perso
         }
         phones {
           primaryPhoneNumber
+          primaryPhoneCallingCode
+          primaryPhoneCountryCode
+          additionalPhones
         }
         linkedinLink {
           primaryLinkUrl
@@ -2179,6 +2187,8 @@ export const queryByvideoInterview = `query FindOneVideoInterview($objectRecordI
         }
         phones {
           primaryPhoneNumber
+          primaryPhoneCallingCode
+          primaryPhoneCountryCode
         }
         linkedinLink {
           primaryLinkUrl
@@ -2564,6 +2574,9 @@ export const graphqlToFetchAllCandidateData = `
             }
             phones {
               primaryPhoneNumber
+              primaryPhoneCallingCode
+              primaryPhoneCountryCode
+              additionalPhones
             }
             linkedinLink {
               primaryLinkUrl
@@ -2709,6 +2722,8 @@ export const graphqlToFetchAllCandidateDataWithFieldValues = `
             }
             phones {
               primaryPhoneNumber
+              primaryPhoneCallingCode
+              primaryPhoneCountryCode
             }
             linkedinLink {
               primaryLinkUrl
@@ -2819,6 +2834,8 @@ export const graphqlToFetchAllCandidateDataForTable = `
             }
             phones {
               primaryPhoneNumber
+              primaryPhoneCallingCode
+              primaryPhoneCountryCode
             }
             linkedinLink {
               primaryLinkUrl
@@ -2966,6 +2983,8 @@ candidate(filter: {id: {eq: $objectRecordId}}) {
     }
     phones {
       primaryPhoneNumber
+      primaryPhoneCallingCode
+      primaryPhoneCountryCode
     }
     linkedinLink {
       primaryLinkUrl
@@ -3166,10 +3185,6 @@ export const graphqlQueryToFindClientContacts = `query FindManyClientContacts($f
         clientRole
         userId
         workspaceMemberId
-        canShareRequirements
-        canViewShortlists
-        canGiveFeedback
-        canSeeEndClient
         otherFields
         companyId
         projectId
@@ -3181,6 +3196,8 @@ export const graphqlQueryToFindClientContacts = `query FindManyClientContacts($f
           }
           phones {
             primaryPhoneNumber
+            primaryPhoneCallingCode
+            primaryPhoneCountryCode
           }
           emails {
             primaryEmail

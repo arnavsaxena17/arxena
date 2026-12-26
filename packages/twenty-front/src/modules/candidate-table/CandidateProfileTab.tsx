@@ -1,5 +1,8 @@
 import { styled } from '@linaria/react';
-import { getCandidateCustomField } from 'twenty-shared/utils';
+import {
+  getCandidateCustomField,
+  phonesFieldToE164,
+} from 'twenty-shared/utils';
 import { IconBuildingSkyscraper, IconCalendar, IconCurrencyRupee, IconMail, IconMap, IconPhone, IconUser } from 'twenty-ui/icon';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 
@@ -163,6 +166,7 @@ export const CandidateProfileTab = ({ candidateData, isLoading }: CandidateProfi
 
         {(() => {
           const phoneValue =
+            phonesFieldToE164(candidateData.people?.phones) ||
             candidateData.people?.phones?.primaryPhoneNumber ||
             (typeof candidateData.phone === 'string' ? candidateData.phone : '');
           return phoneValue && (

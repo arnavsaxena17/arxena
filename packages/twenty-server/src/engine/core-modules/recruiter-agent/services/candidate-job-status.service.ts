@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
+import {
+  getCandidateConversationStatusDefinition,
+  parseCandidateFlags,
+} from 'twenty-shared/arx';
 import { DataSource } from 'typeorm';
 
-import {
-  buildCandidateStanding,
-  type CandidateStanding,
-} from 'src/engine/core-modules/recruiter-agent/utils/build-candidate-standing.util';
 import {
   jobLabel,
   resolveProjectStatus,
@@ -15,12 +15,20 @@ import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/ge
 
 const MAX_TASKS = 10;
 
-export type CandidateJobStatus = Omit<
-  CandidateStanding,
-  'nextStep' | 'needsRecruiterUpdate'
-> & {
+// Facts only; how to say them is in the candidate chat's prompt
+export type CandidateJobStatus = {
   role: string;
-  nextSteps: string[];
+  // The application is over in some way. Nothing else is given then, so the
+  // chat cannot let slip a rejection or its reason.
+  isUpdateComingFromRecruiter: boolean;
+  isProfileSharedWithClient?: boolean;
+  interview?: { start: string; end: string; timeZone: string } | null;
+  isOfferLetterSent?: boolean;
+  isOfferAccepted?: boolean;
+  joiningDate?: string | null;
+  hasJoined?: boolean;
+  // Open tasks the recruiter labelled for candidates
+  openItems?: string[];
 };
 
 type CandidateRow = {
@@ -35,6 +43,14 @@ type CandidateRow = {
   offer: unknown;
   joining: unknown;
 };
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+const asText = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 
 // What a candidate may know: their own application and nothing about anyone
 // else. The candidate id comes from the chat, never from the model.
@@ -51,10 +67,7 @@ export class CandidateJobStatusService {
   }: {
     workspaceId: string;
     candidateId: string;
-  }): Promise<{
-    status: CandidateJobStatus;
-    needsRecruiterUpdate: boolean;
-  } | null> {
+  }): Promise<CandidateJobStatus | null> {
     const schema = getWorkspaceSchemaName(workspaceId);
     // The role is read from name only: searchName is the recruiter's own
     // label and often names the client
@@ -76,30 +89,53 @@ export class CandidateJobStatusService {
       return null;
     }
 
-    const { nextStep, needsRecruiterUpdate, ...standing } =
-      buildCandidateStanding({
-        ...row,
-        projectStatus: resolveProjectStatus(row),
-      });
-    const taskTitles = needsRecruiterUpdate
-      ? []
-      : await this.findCandidateTaskTitles({
-          schema,
-          candidateId,
-          projectId: row.projectId,
-        });
+    const flags = parseCandidateFlags(row.candidateFlags) ?? {};
+    const offer = asRecord(row.offer);
+    const joining = asRecord(row.joining);
+    const projectStatus = resolveProjectStatus(row);
+    const role = jobLabel({
+      id: 'this role',
+      name: row.roleName,
+      searchName: null,
+    });
+    const hasJoined = joining.joined === true || joining.status === 'joined';
+    const isRejected = row.clientDecision === 'REJECTED';
+    const isOfferAccepted =
+      !isRejected &&
+      !!(asText(offer.acceptedAt) || asText(offer.signedReceivedAt));
+    const isClosed =
+      isRejected ||
+      flags.stopChat === true ||
+      projectStatus === 'CLOSED' ||
+      projectStatus === 'FILLED' ||
+      getCandidateConversationStatusDefinition(row.candConversationStatus)
+        ?.isTerminal === true;
+
+    // A filled job is usually filled by the person who accepted
+    if (isClosed && !hasJoined && !isOfferAccepted) {
+      return { role, isUpdateComingFromRecruiter: true };
+    }
+
+    const slot = flags.bookedSlot;
 
     return {
-      status: {
-        role: jobLabel({
-          id: 'this role',
-          name: row.roleName,
-          searchName: null,
-        }),
-        ...standing,
-        nextSteps: [nextStep, ...taskTitles],
-      },
-      needsRecruiterUpdate,
+      role,
+      isUpdateComingFromRecruiter: false,
+      isProfileSharedWithClient: row.isShared,
+      interview: slot
+        ? { start: slot.start, end: slot.end, timeZone: slot.timeZone }
+        : null,
+      // The offer column also holds budget and draft terms, so an offer only
+      // counts once a letter exists
+      isOfferLetterSent: !!offer.offerLetter,
+      isOfferAccepted,
+      joiningDate: asText(joining.joiningDate) ?? asText(offer.joiningDate),
+      hasJoined,
+      openItems: await this.findCandidateTaskTitles({
+        schema,
+        candidateId,
+        projectId: row.projectId,
+      }),
     };
   }
 

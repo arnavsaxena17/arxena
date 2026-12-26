@@ -181,8 +181,80 @@ describe('WhatsappAgentRouterService', () => {
     expect(decisions.evaluate).not.toHaveBeenCalled();
   });
 
-  it('routes an exact single project name match deterministically', async () => {
-    const { service, decisions } = buildService({
+  it.each([
+    [
+      'another project it is sure about',
+      'CFO Search: start the chats',
+      'project-b',
+      0.8,
+      'decision',
+      'project-b',
+    ],
+    [
+      'the asking project',
+      'start with Naukri',
+      'project-a',
+      0.9,
+      'pending_question',
+      'project-a',
+    ],
+    [
+      'another project it only guesses at',
+      'the finance one',
+      'project-b',
+      0.8,
+      'pending_question',
+      'project-a',
+    ],
+  ])(
+    'with a question open, a message the model reads as about %s goes there',
+    async (_label, text, choice, probability, routedBy, projectId) => {
+      const { service } = buildService({
+        decisionsService: {
+          evaluate: jest.fn().mockResolvedValue({
+            answers: {
+              project: {
+                type: 'choice',
+                choice,
+                probabilities: { [choice]: probability },
+              },
+            },
+          }),
+        },
+        dataSource: {
+          query: jest.fn(async (sql: string, args: string[] = []) => {
+            if (sql.includes('"pendingToolCallId"')) {
+              return [
+                {
+                  id: 'waiting-thread',
+                  projectId: 'project-a',
+                  question: 'Which source first?',
+                },
+              ];
+            }
+
+            return sql.includes('WHERE id = $1')
+              ? projectRows.filter((row) => row.id === args[0])
+              : projectRows;
+          }),
+        },
+      });
+
+      const route = await service.route({
+        workspaceId,
+        userWorkspace,
+        recruiterId: 'recruiter-id',
+        text,
+        replyToMessageId: null,
+      });
+
+      expect(route.routedBy).toBe(routedBy);
+      expect(route.project?.id).toBe(projectId);
+    },
+  );
+
+  it('routes an exact single project name match when the decision model has no answer', async () => {
+    const { service } = buildService({
       dataSource: {
         query: jest.fn(async (sql: string, args: string[] = []) => {
           if (sql.includes('WHERE id = $1')) {
@@ -206,7 +278,6 @@ describe('WhatsappAgentRouterService', () => {
 
     expect(route.routedBy).toBe('name_match');
     expect(route.project?.id).toBe('project-a');
-    expect(decisions.evaluate).not.toHaveBeenCalled();
   });
 
   it('uses the decision model when it is confident', async () => {
@@ -251,6 +322,38 @@ describe('WhatsappAgentRouterService', () => {
     expect(route.routedBy).toBe('decision');
     expect(route.project?.id).toBe('project-b');
     expect(decisions.evaluate).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a new requirement to the desk even when it names a project', async () => {
+    const { service } = buildService({
+      decisionsService: {
+        evaluate: jest.fn().mockResolvedValue({
+          model: 'typesafe/jev-1.14',
+          answers: {
+            project: {
+              type: 'choice',
+              choice: 'desk',
+              probabilities: { desk: 0.95, 'project-a': 0.03 },
+            },
+          },
+        }),
+      },
+      dataSource: {
+        query: jest.fn(async (sql: string) =>
+          sql.includes('FROM "workspace_') ? projectRows : [],
+        ),
+      },
+    });
+
+    const route = await service.route({
+      workspaceId,
+      userWorkspace,
+      recruiterId: 'recruiter-id',
+      text: 'new role, like sales head pune but for Chennai',
+      replyToMessageId: null,
+    });
+
+    expect(route).toMatchObject({ routedBy: 'decision', project: null });
   });
 
   it('falls back to focus when the decision model is not confident', async () => {

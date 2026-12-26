@@ -1,8 +1,17 @@
 import { ClientLaneInboundService } from 'src/engine/core-modules/arx-chat/services/client-engagement/client-lane-inbound.service';
 
+const personRow = {
+  id: 'person-1',
+  number: '8850185934',
+  callingCode: '+91',
+  countryCode: 'IN',
+  additionalPhones: null,
+};
+
 const buildService = ({
   workspaceIds = ['workspace-1'],
   rowsByWorkspace = {} as Record<string, unknown[]>,
+  personRows = [personRow],
   isWorkspaceOwner = false,
 } = {}) => {
   const workspaceQueryService = {
@@ -33,8 +42,10 @@ const buildService = ({
       },
     ),
     executeWorkspaceRawQuery: jest.fn(
-      async (_query: string, _params: unknown[], workspaceId: string) =>
-        rowsByWorkspace[workspaceId] ?? [],
+      async (query: string, _params: unknown[], workspaceId: string) =>
+        query.includes('.person person')
+          ? personRows
+          : (rowsByWorkspace[workspaceId] ?? []),
     ),
   };
 
@@ -53,7 +64,22 @@ const buildService = ({
 };
 
 describe('ClientLaneInboundService', () => {
-  it('matches a client contact by the last 10 digits of the phone', async () => {
+  it('ignores the same national number in another country', async () => {
+    const { service } = buildService({
+      rowsByWorkspace: {
+        'workspace-1': [{ id: 'client-contact-1', workspaceMemberId: null }],
+      },
+    });
+
+    await expect(
+      service.isClientPhone({
+        phoneNumber: '18850185934',
+        phoneNumberId: '407894769081859',
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it('matches a client contact on the full phone number', async () => {
     const { service } = buildService({
       rowsByWorkspace: {
         'workspace-1': [{ id: 'client-contact-1', workspaceMemberId: null }],

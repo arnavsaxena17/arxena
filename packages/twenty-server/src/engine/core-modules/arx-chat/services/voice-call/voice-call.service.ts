@@ -10,6 +10,8 @@ import {
   Project,
   mutationToUpdateOnePhoneCall,
 } from 'twenty-shared';
+import { UNKNOWN_COUNTRY_REASON } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
+import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { CandidateEngagementArx } from '../candidate-engagement/candidate-engagement';
 import { FilterCandidates } from '../candidate-engagement/filter-candidates';
 import { ElevenLabsClient } from './elevenlabs.client';
@@ -29,16 +31,8 @@ export type HandleIncomingCallResult = {
 
 const INBOUND_RECRUITER_PROMPT = `You are a recruiting assistant. The caller has reached the recruiter's line. Greet them politely, ask for their name and which role or company they're calling about. If they are a candidate, help them with next steps. Keep responses short and natural for voice.`;
 
-function normalizePhoneNumber(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.length === 10 && !phone.startsWith('+')) {
-    return '91' + digits;
-  }
-  if (digits.length > 10 && digits.startsWith('91')) {
-    return digits;
-  }
-  return phone.replace(/\D/g, '');
-}
+// Telephony always sends the country code, so nothing is added
+const toCallerDigits = (phone: string): string => phone.replace(/\D/g, '');
 
 @Injectable()
 export class VoiceCallService {
@@ -102,13 +96,14 @@ export class VoiceCallService {
     }) as Project;
     const personId =
       candidateNode.peopleId ?? (candidateNode as any).people?.id;
-    const rawPhone = candidateNode.people?.phones?.primaryPhoneNumber ?? '';
-    const phoneNumber = normalizePhoneNumber(rawPhone);
+    const phoneNumber = getWhatsappRecipient(candidateNode.people?.phones);
     if (!phoneNumber) {
       return {
         phoneCallId: '',
         status: 'error',
-        error: 'No phone number for candidate',
+        error: candidateNode.people?.phones?.primaryPhoneNumber
+          ? UNKNOWN_COUNTRY_REASON
+          : 'No phone number for candidate',
       };
     }
 
@@ -203,8 +198,7 @@ export class VoiceCallService {
     }) as Project;
     const personId =
       candidateNode.peopleId ?? (candidateNode as any).people?.id;
-    const rawPhone = candidateNode.people?.phones?.primaryPhoneNumber ?? '';
-    const phoneNumber = normalizePhoneNumber(rawPhone);
+    const phoneNumber = getWhatsappRecipient(candidateNode.people?.phones);
 
     // The video interview is a tool inside startChat now, so a follow-up call
     // about it runs the startChat prompt
@@ -289,13 +283,13 @@ export class VoiceCallService {
     fromNumber: string,
     apiToken: string,
   ): Promise<HandleIncomingCallResult> {
-    const cleaned = normalizePhoneNumber(fromNumber);
+    const cleaned = toCallerDigits(fromNumber);
     const filterCandidates = new FilterCandidates(
       this.workspaceQueryService,
       this.staticGraphQLService,
     );
     const person = await filterCandidates.getPersonDetailsByPhoneNumber(
-      cleaned,
+      '+' + cleaned,
       apiToken,
     );
     const personId = person?.id;
@@ -410,7 +404,7 @@ export class VoiceCallService {
   ): Promise<void> {
     if (!apiToken) return;
     const fromNumber = payload.from ?? '';
-    const cleaned = normalizePhoneNumber(fromNumber);
+    const cleaned = toCallerDigits(fromNumber);
     if (!cleaned) return;
 
     const filterCandidates = new FilterCandidates(
@@ -418,7 +412,7 @@ export class VoiceCallService {
       this.staticGraphQLService,
     );
     const person = await filterCandidates.getPersonDetailsByPhoneNumber(
-      cleaned,
+      '+' + cleaned,
       apiToken,
     );
     const personId = person?.id;

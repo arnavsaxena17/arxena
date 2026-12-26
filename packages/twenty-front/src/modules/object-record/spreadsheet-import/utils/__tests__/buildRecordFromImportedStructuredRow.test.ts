@@ -436,7 +436,7 @@ describe('buildRecordFromImportedStructuredRow', () => {
 
   it('should successfully build a record from imported structured row with primary phone number (without calling code)', () => {
     const importedStructuredRow: ImportedStructuredRow = {
-      'Primary Phone Number (phoneField)': '5550123',
+      'Primary Phone Number (phoneField)': '9820976134',
     };
 
     const result = buildRecordFromImportedStructuredRow({
@@ -447,8 +447,9 @@ describe('buildRecordFromImportedStructuredRow', () => {
 
     expect(result).toEqual({
       phoneField: {
-        primaryPhoneNumber: '5550123',
-        primaryPhoneCallingCode: '+1',
+        primaryPhoneNumber: '9820976134',
+        primaryPhoneCallingCode: '+91',
+        primaryPhoneCountryCode: 'IN',
       },
       createdBy: {
         source: 'IMPORT',

@@ -15,7 +15,7 @@ import {
 
 import { CandidateEngagementArx } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement';
 import { ChatControls } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/chat-controls';
-import { HumanLikeLLM } from 'src/engine/core-modules/arx-chat/services/llm-agents/human-or-bot-classification';
+import { CandidateEngagementDataUpdateService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement-data-update.service';
 import { ToolCallingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/tool-calling-agents';
 import { MessagingControls } from 'src/engine/core-modules/arx-chat/services/messaging-controls';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
@@ -71,7 +71,7 @@ export class OpenAIArxMultiStepClient {
         this.workspaceMemberUnipileService,
         this.calendarEmailService,
       ).getTools(candidateJob, chatControl);
-      const responseMessage = await this.getHumanLikeResponseMessageFromLLM(
+      const responseMessage = await this.getResponseMessageFromLLM(
         mostRecentMessageArr,
         tools,
         apiToken,
@@ -86,9 +86,7 @@ export class OpenAIArxMultiStepClient {
       if (responseMessage) {
         mostRecentMessageArr.push(responseMessage);
       } else {
-        console.log(
-          'Response message from get Human LikeResponse Message From LLM is null, so returning as it is',
-        );
+        console.log('The candidate chat model returned no reply');
 
         return {
           sent: false,
@@ -155,14 +153,12 @@ export class OpenAIArxMultiStepClient {
     }
   }
 
-  async getHumanLikeResponseMessageFromLLM(
+  async getResponseMessageFromLLM(
     mostRecentMessageArr: ChatHistoryItem[],
     tools: any,
     apiToken: string,
   ): Promise<ChatCompletionMessage | null> {
     try {
-      console.log('Going to get human like response from llm');
-      const MAX_ATTEMPTS = 3;
       const workspaceId =
         await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
       const chatClient =
@@ -172,54 +168,31 @@ export class OpenAIArxMultiStepClient {
 
       if (!chatClient) {
         console.log(
-          'getHumanLikeResponseMessageFromLLM: no chat-completions provider is configured for this workspace; skipping LLM call',
+          'getResponseMessageFromLLM: no chat-completions provider is configured for this workspace; skipping LLM call',
         );
 
         return null;
       }
 
-      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-        const response = await chatClient.client.chat.completions.create({
-          model: chatClient.model,
-          messages: this.buildChatCompletionMessages(mostRecentMessageArr),
-          tools: tools,
-          tool_choice: 'auto',
-          ...chatClient.reasoningParams,
-        });
-        const responseMessage = response.choices[0].message;
+      const response = await chatClient.client.chat.completions.create({
+        model: chatClient.model,
+        messages: this.buildChatCompletionMessages(mostRecentMessageArr),
+        tools: tools,
+        tool_choice: 'auto',
+        ...chatClient.reasoningParams,
+      });
 
-        console.log(`Response from attempt ${attempt}:`, response.choices[0]);
-        if (!responseMessage.content) {
-          console.log('Response Message is mostly null');
-
-          return responseMessage;
-        }
-        const responseMessageType = await new HumanLikeLLM(
-          this.workspaceQueryService,
-        ).checkIfResponseMessageSoundsHumanLike(responseMessage, apiToken);
-
-        console.log(
-          `Check if this sounds like a human message ${attempt} time:`,
-          responseMessageType,
-        );
-        if (responseMessageType === 'seemsHumanMessage') {
-          return responseMessage;
-        }
-        if (attempt === MAX_ATTEMPTS) {
-          console.log(
-            'Maximum attempts reached. Returning last response regardless of human-likeness',
-          );
-
-          return responseMessage;
-        }
-        console.log(
-          `Attempt ${attempt} produced bot-like response, trying again...`,
-        );
-      }
-
-      return null; // This line should never be reached due to the for loop structure
+      return response.choices[0].message;
     } catch (error) {
-      console.log('Error in getHumanLikeResponse:', error);
+      console.log('Error getting the candidate chat reply:', error);
+      await new CandidateEngagementDataUpdateService(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+      ).notifyIfCreditsDepleted(
+        error,
+        apiToken,
+        this.candidate?.project?.recruiterId,
+      );
 
       return null;
     }
@@ -248,7 +221,9 @@ export class OpenAIArxMultiStepClient {
       }
     }
 
-    return toolCalls.some((toolCall) => toolCall.function?.name === 'send_document')
+    return toolCalls.some(
+      (toolCall) => toolCall.function?.name === 'send_document',
+    )
       ? 'Sharing the document'
       : '';
   }

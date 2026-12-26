@@ -556,6 +556,13 @@ export const SEND_WHATSAPP_FILE_INPUT_DESCRIPTOR: readonly McpInputFieldDescript
       required: true,
     },
     {
+      key: 'filename',
+      type: 'string',
+      description:
+        'File name the recruiter sees, with its extension. Use the name the file was created or attached with, e.g. "Service Agreement - Acme Ltd.pdf". For a screenshot, say what it shows. Never use the fileId.',
+      required: true,
+    },
+    {
       key: 'caption',
       type: 'string',
       description: 'Optional message to send with the file',

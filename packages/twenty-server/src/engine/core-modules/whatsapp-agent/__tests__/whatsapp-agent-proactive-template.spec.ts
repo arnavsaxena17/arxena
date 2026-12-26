@@ -142,4 +142,26 @@ describe('WhatsappAgentService proactive template fallback', () => {
 
     expect(result.sent).toBe(false);
   });
+
+  it('should send nothing when the agent woke up and had nothing to say', async () => {
+    const sendTemplate = jest.fn();
+    const { service, whatsappCloudSenderService } = buildService({
+      lastInboundAt: new Date(),
+      sendTemplate,
+    });
+
+    const result = await (
+      service as never as {
+        notifyRecruiter: (args: {
+          workspaceId: string;
+          userWorkspaceId: string;
+          text: string;
+        }) => Promise<{ sent: boolean }>;
+      }
+    ).notifyRecruiter({ workspaceId, userWorkspaceId, text: 'NOTHING_TO_SEND' });
+
+    expect(result.sent).toBe(false);
+    expect(sendTemplate).not.toHaveBeenCalled();
+    expect(whatsappCloudSenderService.sendText).not.toHaveBeenCalled();
+  });
 });

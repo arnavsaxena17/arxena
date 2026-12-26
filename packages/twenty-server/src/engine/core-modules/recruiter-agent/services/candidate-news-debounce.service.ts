@@ -10,7 +10,10 @@ import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queu
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { CANDIDATE_NEWS_TURN_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
 import { type CandidateNewsTurnJobData } from 'src/engine/core-modules/recruiter-agent/types/recruiter-agent-job-data.type';
-import { capSimulationDelay, isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import {
+  capSimulationDelay,
+  isChatSimulationEnabled,
+} from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 
 // How long a burst of news is collected before the agent is woken. Long enough
@@ -114,14 +117,26 @@ export class CandidateNewsDebounceService {
 
     await this.scheduleDrain({ workspaceId, userWorkspaceId, threadId });
   }
+
+  // The thread is mid-turn: the lines stay buffered for the next window
+  async postpone(data: CandidateNewsTurnJobData): Promise<void> {
+    await this.cache.del(scheduledKey(data.threadId)).catch(() => undefined);
+    await this.scheduleDrain({
+      ...data,
+      timesPostponed: (data.timesPostponed ?? 0) + 1,
+    });
+  }
+
   private async scheduleDrain({
     workspaceId,
     userWorkspaceId,
     threadId,
+    timesPostponed,
   }: {
     workspaceId: string;
     userWorkspaceId: string;
     threadId: string;
+    timesPostponed?: number;
   }): Promise<void> {
     const delay = capSimulationDelay(CANDIDATE_NEWS_DEBOUNCE_MS);
     // The claim still covers the real window: a second event inside it must
@@ -145,6 +160,7 @@ export class CandidateNewsDebounceService {
           threadId,
           simulation: isChatSimulationEnabled(),
           phone: getChatSimulationPhone(),
+          ...(timesPostponed !== undefined && { timesPostponed }),
         },
         { delay },
       );

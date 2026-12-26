@@ -1,5 +1,4 @@
 import { redactCompanyNamesDeep } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
-import { buildCandidateStanding } from 'src/engine/core-modules/recruiter-agent/utils/build-candidate-standing.util';
 import {
   matchJobsByName,
   parseAudience,
@@ -46,64 +45,6 @@ describe('parseAudience', () => {
     expect(
       [null, undefined, '', 'client', 'CLIENT'].map(parseAudience),
     ).toEqual(['RECRUITER', 'RECRUITER', 'RECRUITER', 'RECRUITER', 'CLIENT']);
-  });
-});
-
-describe('buildCandidateStanding', () => {
-  const candidate = {
-    candConversationStatus: null,
-    candidateFlags: {},
-    clientDecision: null,
-    isShared: false,
-    offer: null,
-    joining: null,
-    projectStatus: 'OPEN' as const,
-  };
-
-  it.each([
-    [
-      'the client rejected them',
-      { clientDecision: 'REJECTED', isShared: true },
-    ],
-    ['the chat is closed', { candConversationStatus: 'CONVERSATION_CLOSED' }],
-    ['the chat was stopped', { candidateFlags: { stopChat: true } }],
-    ['the job was filled', { projectStatus: 'FILLED' as const }],
-    [
-      'an offer was drafted and the client then rejected them',
-      { offer: { offerLetter: {} }, clientDecision: 'REJECTED' },
-    ],
-  ])(
-    'only says the recruiter will update them when %s',
-    (_label, overrides) => {
-      const standing = buildCandidateStanding({ ...candidate, ...overrides });
-
-      expect(standing).toMatchObject({
-        stage: 'awaiting_update',
-        needsRecruiterUpdate: true,
-      });
-      expect(JSON.stringify(standing)).not.toMatch(/reject|closed|filled/i);
-    },
-  );
-
-  it('says a profile was shared without the client decision', () => {
-    const standing = buildCandidateStanding({
-      ...candidate,
-      isShared: true,
-      clientDecision: 'SHORTLISTED',
-    });
-
-    expect(standing.stage).toBe('shared_with_client');
-    expect(JSON.stringify(standing)).not.toMatch(/shortlist/i);
-  });
-
-  it('keeps an accepted candidate on joining after the job is filled', () => {
-    expect(
-      buildCandidateStanding({
-        ...candidate,
-        projectStatus: 'FILLED',
-        offer: { acceptedAt: '2026-12-17', joiningDate: '2027-01-20' },
-      }),
-    ).toMatchObject({ stage: 'joining', joiningDate: '2027-01-20' });
   });
 });
 

@@ -38,14 +38,14 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 | Templates | `whatsapp-template.registry.ts` (data-driven: context keys → ordered body params), `whatsapp-template-selector.service.ts` (LLM selector), `whatsapp-template-sender.service.ts`, `whatsapp-template-messages.ts` (legacy switch), `whatsapp-reengagement.service.ts` (24h window), `whatsapp-recruiter-notifier.service.ts` |
 | Inbound | `services/whatsapp-api/incoming-messages.ts` (candidate messages + status webhooks) |
 | Candidate engagement | `services/candidate-engagement/update-chat.ts` (`createInterimChatQueue`), `engaged-candidate-processor.job.ts`, `chat-controls.ts`, `candidate-engagement.ts`, `candidate-data-processor.service.ts`, `filter-candidates.ts` |
-| Lane LLM | `services/llm-agents/prompting-agents.ts` (stage prompts), `tool-calling-agents.ts` (lane tools), `lane-tool-definitions.ts`, `arx-multi-step-client.ts`, `stage-classification.ts`, `human-or-bot-classification.ts` |
+| Lane LLM | `services/llm-agents/prompting-agents.ts` (stage prompts), `tool-calling-agents.ts` (lane tools), `lane-tool-definitions.ts`, `arx-multi-step-client.ts`. No status classifier and no reply checker: the chat sets its own status with `set_conversation_status` |
 | Lane playbooks | `services/llm-agents/lane-playbooks/{lane-video-interview,lane-screening-chase,lane-reschedule}.md` |
 | Misc | `services/candidate-chat-simulator.service.ts`, `services/workspace-member-arx.service.ts` (`getByProject` falls back to `createdBy.workspaceMemberId`), `services/whatsapp-monitoring-unified.service.ts`, `utils/meta-whatsapp-account.util.ts`, `utils/attachment-processes.ts` (`AttachmentProcessingService`) |
 
 ### `core-modules/whatsapp-agent/` — recruiter-facing WhatsApp lane (Ask AI over WhatsApp)
 
 - `whatsapp-agent.service.ts` (~1521 lines): `handleInbound`, `handleRecruiterMessage`, `runAgentTurn`, `deliverReply`, `waitForReply`, `sendAndLog`. `REPLY_TIMEOUT_MS = 240_000` (4 min), `JOB_WAIT_TIMEOUT_MS = 540_000` (9 min).
-- `whatsapp-agent-router.service.ts`: routing cascade `swipe_reply` → `pending_question` → `name_match` → `decision` (`DecisionsService`) → `focus` (30 min) → `desk`. `FOCUS_WINDOW_MS = 30 * 60 * 1000`.
+- `whatsapp-agent-router.service.ts`: routing cascade `swipe_reply` → `pending_question` (unless the decision model reads the message as being for another project) → `decision` says desk (a new requirement, `DecisionsService`) → `name_match` → `decision` → `focus` (30 min) → `desk`. `FOCUS_WINDOW_MS = 30 * 60 * 1000`.
 - `whatsapp-cloud-sender.service.ts`: `sendText` (chunks at 4000 chars) and `sendMedia` (uploads to `/media` first, then sends `document`/`image`/`audio` with the returned id).
 - `whatsapp-agent-media.service.ts`: `downloadMedia` (Meta media id → bytes, max 100 MB), `storeAsAgentChatFile` (`FileAiChatService.uploadFile` → `AiChatFileAttachment`), `transcribeAudio` (voice notes → transcript).
 - `agent-message-log.service.ts`: `chatMessage` rows (`agent_in`/`agent_out`), wamid dedupe.
@@ -58,12 +58,12 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 - `recruiter-agent.module.ts`: `@Global()`; imports `OutreachCommandModule`, `CandidateSourcingModule`, `JudgeModule`, `MeteredLlmModule`, `WhatsappAgentModule`, `AiChatModule`.
 - `services/recruiter-agent-tool.service.ts`: the recruiter tools (see `RECRUITER_AGENT_TOOL_NAMES`).
 - `services/candidate-lane.service.ts` (~1841 lines): `startStage`, `stopChats`, `scheduleWakeUp`, `scheduleInterviewReminders`, `handleWake`, `markAwaitingHuman`, `answerQuestion`, `bookInterviewSlot`, `setConversationStatus`, `getLaneState`, `getLaneTurnStatus`, `scheduleAction`, `resumeChat`, `sendInstruction`, `cancelStage`. `CANDIDATE_CHAT_STAGES = ['startChat', 'startMeetingSchedulingChat']`; `startVideoInterviewChat` is a retired alias → `startChat`.
-- `services/candidate-fitment.service.ts` (`rescoreCandidate`, `failForTerminalStatus`), `project-fitment-rubric.service.ts`, `candidate-screening.service.ts` (`recordAnswer`), `screening-plan.service.ts`, `hiring-plan.service.ts`.
+- `services/candidate-fitment.service.ts` (`rescoreCandidate`), `project-fitment-rubric.service.ts`, `candidate-screening.service.ts` (`recordAnswer`), `screening-plan.service.ts`, `hiring-plan.service.ts`.
 - `services/candidate-news.service.ts` (`handleCandidateChange`, `dropSeenEvents`, `findProjectRecruiter`), `candidate-news-debounce.service.ts` (Redis list + 90s delayed job per thread).
 - `services/candidate-wake-recovery.service.ts`, `agent-task-wake-recovery.service.ts`, `agent-task-wake.service.ts`, `recruiter-api-token.service.ts`.
 - `listeners/candidate-news.listener.ts` (`@OnDatabaseBatchEvent('candidate', UPDATED)`, watches `status`, `candConversationStatus`, `otherFields`), `listeners/candidate-cv-fitment.listener.ts` (`@OnDatabaseBatchEvent('attachment', CREATED)`), `listeners/agent-task.listener.ts`.
 - `jobs/candidate-news-turn.job.ts`, `candidate-wake.job.ts`, `agent-task-wake.job.ts`, `deliver-resumed-whatsapp-turn.job.ts`.
-- `utils/classify-candidate-news.util.ts` (`classifyCandidateNews` → `CandidateLaneEvent[]`), `candidate-lane-registry.util.ts` (dependency-free registry; lane tools are built with `new`), `build-lane-brief.util.ts` (`## Current context`), `stage-transitions.util.ts`, `candidate-lane.util.ts` (`buildWakeUpPrompt`), `build-delayed-job-id.util.ts`.
+- `utils/describe-candidate-change.util.ts` (`describeCandidateChange` → one plain `LaneEvent`), `services/lane-news.service.ts` (`LaneNewsService.publish`, both lanes), `candidate-lane-registry.util.ts` (dependency-free registry; lane tools are built with `new`), `build-lane-brief.util.ts` (`## Current context`), `candidate-lane.util.ts` (`buildWakeUpPrompt`), `build-delayed-job-id.util.ts`.
 
 ### `core-modules/sourcing/` — sourcing engine
 
@@ -79,7 +79,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 ### `core-modules/tool/` + `core-modules/tool-provider/` — tool registry
 
-- `tool-provider/constants/recruiter-agent-tool-names.const.ts`: `RECRUITER_AGENT_TOOL_NAMES` = `get_job_status`, `set_candidate_guidance`, `focus_project`, `start_candidate_stage`, `stop_candidate_chats`, `set_candidate_conversation_status`, `set_candidate_messaging_channel`, `plan_hiring_funnel`, `get_hiring_plan_progress`, `answer_candidate_question`, `generate_screening_plan`, `rescore_candidates_from_screening`, `get_candidate_lane_state`, `get_lane_turn_status`, `send_candidate_instruction`, `resume_candidate_chat`, `cancel_candidate_stage`, `schedule_candidate_action`.
+- `tool-provider/constants/recruiter-agent-tool-names.const.ts`: `RECRUITER_AGENT_TOOL_NAMES` = `get_job_status`, `set_candidate_guidance`, `focus_project`, `start_candidate_stage`, `stop_candidate_chats`, `set_candidate_conversation_status`, `set_candidate_messaging_channel`, `plan_hiring_funnel`, `get_hiring_plan_progress`, `answer_candidate_question`, `generate_screening_plan`, `rescore_candidates_from_screening`, `get_candidate_lane_state`, `get_lane_turn_status`, `send_candidate_instruction`, `resume_candidate_chat`, `cancel_candidate_stage`, `set_reminder`.
 - `get_job_status` exists in all three lanes, each over its own service (`RecruiterJobStatusService`, `ClientJobStatusService`, `CandidateJobStatusService`) so hidden data is never queried. The recruiter and client providers are each available only in their own lane. Notes and tasks carry `audience` (`RECRUITER` default, `CLIENT`, `CANDIDATE`); the candidate chat sees `project.candidateGuidance`, never `specificCriteria`.
 - `tool-provider/providers/{action,recruiter-agent,database}-tool.provider.ts`.
 - `tool/tools/outreach-ai-column-tool/outreach-ai-column-tools.ts`: `read_project_people`, `read_project_companies`, `preview_ai_column`, `run_ai_column`, `get_ai_column_run_status`, `cancel_ai_column_run`, `remove_ai_column`.
@@ -125,7 +125,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 ### `core-modules/workspace-modifications/`
 
 - `workspace-modifications.service.ts`: `getWorkspaceChatCompletionClient`, `getMetaWhatsappCredentials`, `getWorkspaceKeys`, `updateWorkspaceKeys`.
-- `object-apis/data/prompts.ts`: `CANDIDATE_CHAT_PROMPT`, `START_CHAT_STAGE`, `MEETING_SCHEDULING_STAGE`, `CANDIDATE_CHAT_GUARDRAILS`, `PROJECT_PROMPTS_VERSION = 2`, `DEFAULT_PROJECT_PROMPTS`, `resolveCandidateChatPrompt`, `resolveProjectPrompt`.
+- `object-apis/data/prompts.ts`: `CANDIDATE_CHAT_PROMPT`, `START_CHAT_STAGE`, `MEETING_SCHEDULING_STAGE`, `CANDIDATE_CHAT_GUARDRAILS`, `PROJECT_PROMPTS_VERSION = 7`, `DEFAULT_PROJECT_PROMPTS`, `resolveCandidateChatPrompt`, `resolveProjectPrompt`.
 
 ### `core-modules/record-crud/`
 
@@ -134,7 +134,6 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 ### `packages/twenty-shared/src/arx/`
 
 - `candidateConversationStatus.ts`: statuses with `isTerminal`, `attention: 'none' | 'note' | 'turn'`.
-- `candidateLaneEvent.ts`: `CandidateLaneEvent`, `CandidateLaneEventKind` (15 kinds), `renderCandidateLaneEvent`, `buildCandidateLaneEventId`.
 - `candidateFlags.ts`: `stopChat`, `wakeUps`, `awaitingHuman`, `interviewRound`, `bookedSlot`, `screeningAnswers`, `screeningPlan`, `laneTurns`, `statusSource`.
 - `screeningPlan.ts`: `ScreeningPlan`, `parseScreeningPlan`, `scoreScreeningAnswers`, `buildScreeningPlanPrompt`, `buildScreeningPlanGenerationPrompt`, `screeningPlanToChatQuestions`.
 - `fitmentRubric.ts`: `FITMENT_STAGES = ['snapshot','profile','cv','conversation','client_feedback']`, `FitmentVerdict`, `normalizeFitmentScore`, `toFitmentPercent`, `parseFitmentRubric`.
@@ -153,15 +152,15 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 ### Candidate lane control — main agent → lane
 
-`recruiter-agent-tool.service.ts` → `CandidateLaneService.startStage` → `UpdateChat.createInterimChatQueue` → BullMQ `candidateEngagementQueue` → `EngagedCandidateProcessor` → candidate chat model → lane tools (`record_screening_answer`, `escalate_to_recruiter`, `book_interview_slot`, `set_conversation_status`, `wait_then`, `share_interview_link`, `schedule_meeting`, `share_jd`, `update_candidate_profile`, `update_answer`) → `CandidateLaneService` via `candidate-lane-registry.util.ts` → `candidateFlags` / `candConversationStatus` → `CandidateNewsListener` → `classifyCandidateNews` → `CandidateNewsService` → debounce (90s) → `CandidateNewsTurnJob` → `WhatsappAgentService.runAgentTurn`.
+`recruiter-agent-tool.service.ts` → `CandidateLaneService.startStage` → `UpdateChat.createInterimChatQueue` → BullMQ `candidateEngagementQueue` → `EngagedCandidateProcessor` → candidate chat model → lane tools (`record_screening_answer`, `escalate_to_recruiter`, `book_interview_slot`, `set_conversation_status`, `set_reminder`, `share_interview_link`, `schedule_meeting`, `share_jd`, `update_candidate_profile`, `update_answer`) → `CandidateLaneService` via `candidate-lane-registry.util.ts` → `candidateFlags` / `candConversationStatus` → `CandidateNewsListener` → `describeCandidateChange` → `LaneNewsService` → debounce (90s) → `CandidateNewsTurnJob` → `WhatsappAgentService.runAgentTurn`.
 
 ### Fitment
 
 - `snapshot`: `SourcingJudgeService` → `JudgeService.judgeStage` → `stampRow` writes `otherFields.fitmentOutcome/fitmentScore/fitmentReason/fitmentStage/fitmentScoredAt`.
 - `profile`: `fetch_linkedin_profiles` / `run_ai_column` with `fitment.stage: 'profile'`.
-- `cv`: `CandidateCvFitmentListener` on attachment created → `CandidateFitmentService.rescoreCandidate({ stage: 'cv' })`.
+- `cv`: the main agent hears of the CV and calls `rescore_candidates_from_screening` with stage `cv`.
 - `conversation`: `CandidateScreeningService.recordAnswer` → `rescoreCandidate({ stage: 'conversation' })` → deterministic `scoreScreeningAnswers`.
-- terminal: `CandidateNewsListener` → `failForTerminalStatus`.
+- A closing status leaves the score alone; the reason is on `rejectionReason`.
 - `rescore_candidate_fitment` tool.
 
 ### Sourcing
@@ -307,7 +306,7 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 
 - `CHAT_SYSTEM_PROMPTS` in `chat-system-prompts.const.ts` loads `contents/*.md`.
 - `whatsapp.md` appended when `browsingContext.type === 'whatsapp'`.
-- Candidate chat prompts in `workspace-modifications/object-apis/data/prompts.ts`: `CANDIDATE_CHAT_PROMPT` + `START_CHAT_STAGE` / `MEETING_SCHEDULING_STAGE`; `PROJECT_PROMPTS_VERSION = 2`; project overrides stored in `project.prompts` (empty `{}` = follow defaults).
+- Candidate chat prompts in `workspace-modifications/object-apis/data/prompts.ts`: `CANDIDATE_CHAT_PROMPT` + `START_CHAT_STAGE` / `MEETING_SCHEDULING_STAGE`; `PROJECT_PROMPTS_VERSION = 7`; project overrides stored in `project.prompts` (empty `{}` = follow defaults).
 - `buildLaneBrief` appends `## Current context` to every stage prompt.
 
 ## Verified gotchas
@@ -331,21 +330,27 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `start_candidate_stage` marks `INTERVIEW_SLOTS_SHARED` before the message is sent — status alone is not proof of delivery; use `get_lane_turn_status`.
 - `startStage` refuses stopped/closed chats and returns `{ started, skipped, rejected }`.
 - `bookInterviewSlot` uses an advisory lock + `FOR UPDATE`; a new round clears the previous `bookedSlot`.
-- `wait_then` caps at 30 days, one wait per turn, calls `scheduleWakeUp({ kind: 'scheduled_action' })`, replies `#DONTRESPOND#`.
-- `schedule_candidate_action` is the main-agent tool; `resume_candidate_chat` clears `stopChat` + `wakeUps`.
+- `set_reminder` is the one follow-up tool in all three chats (`resolveReminderTime` checks the time). Main agent: `ReminderService` creates the Task and its project link in one step, and `AgentTaskWakeService` wakes the project thread. `who: "candidate_chat"` instead goes through `CandidateLaneService.scheduleAction` (`scheduled_action`). Bound directly, no `learn_tools` step.
+- `message_client` / `share_document` to a client without a login (a WhatsApp lead) go through `WhatsappLeadIntakeService.writeToLead` / `sendFileToLead`: same lock and transcript as their replies.
+- After 24 hours of silence, client messages and rejected candidate messages go out inside the two utility templates in `chaser-template.const.ts` (`buildChaserMessage`); {{3}} is free text, so a new kind of chaser needs no new template. Candidates get it only once they have replied. Files are refused. Submit to another Meta account with `npx tsx scripts/submit-chaser-templates.ts` (`--status` to check).
+- Client chat `set_reminder`: also a Task, owned by the project's recruiter, so the main agent wakes and decides whether to write. One per contact and role.
+- Candidate chat `set_reminder`: wakes itself through `candidateFlags.wakeUps` (`chat_follow_up`), one per turn, a new one replaces it.
+- `resume_candidate_chat` clears `stopChat` + `wakeUps`.
+- Night limit: `EngagedCandidateProcessor.holdUntilMorning` requeues any candidate message we start between 23:00 and 07:00 (candidate zone, else `DEFAULT_CANDIDATE_TIME_ZONE`, else IST) to 07:00–07:30. Exempt: replies to an inbound message, the 1h interview reminder, `CHAT_SIMULATION`. `get_lane_turn_status` then says `queued` with `sendAfter`.
+- The minute-by-minute stage engine (`chat-flow-config.ts`, `cron-processes/`) is gone; only `resolve-interim-chat-control.util.ts` picks the prompt.
 - `CandidateWakeRecoveryService` re-queues `candidateFlags.wakeUps` on boot.
 
 ### Candidate lane and news
 
-- `CandidateNewsListener` watches `status`, `candConversationStatus`, `otherFields`; `attention: 'turn'` wakes, `'note'` posts a note, `'none'` is silent.
+- `CandidateNewsListener` reports candidate changes and new attachments as facts; `isQuiet` posts a note, anything else wakes the agent.
 - `CandidateNewsDebounceService` buffers per thread in Redis, 90s delayed job, one `CandidateNewsTurnJob` drains.
 - `runAgentTurn` checks `streamAgentChat`'s return; on `{ queued: true }` it returns without waiting; `flushNextQueuedMessage` delivers WhatsApp for agent-originated messages.
 - `MODEL_HISTORY_MESSAGE_LIMIT = 200`; `compactHistoryForModel` drops reasoning/skill sections.
 - `REPLY_TIMEOUT_MS = 240_000` (4 min), `JOB_WAIT_TIMEOUT_MS = 540_000` (9 min); timeout hands off to `DeliverWhatsappTurnJob`.
 - `FOCUS_WINDOW_MS = 30 * 60 * 1000`.
 - `/reset` archives the thread, creates a fresh one, cancels the stream, closes a pending question; handled before any model call.
-- `statusSource: 'classifier' | 'system' | 'recruiter'` — a recruiter-set status is sticky until the candidate replies after `statusSetAt`.
-- `CandidateLaneEvent` has 15 kinds; `renderCandidateLaneEvent`; `buildCandidateLaneEventId`; dedupe 24h.
+- `statusSource: 'candidate_chat' | 'system' | 'recruiter'` — shown to the candidate chat, whose prompt keeps a recruiter-set status until the candidate says something new. No code enforces it.
+- `LaneEvent` is `{ id, text, isQuiet }`: plain text for the main agent, deduped for 24h.
 - `screeningPlan` — `scoreScreeningAnswers` is deterministic 0–2 per answer; `ScreeningOutcome = 'pass' | 'fail' | 'incomplete'`.
 - `fitmentRubric` — `FITMENT_STAGES = ['snapshot','profile','cv','conversation','client_feedback']`; `normalizeFitmentScore` 0..1→0..100; `toFitmentPercent`.
 - `CandidateEngagementDataUpdateService` is constructed with `new` (not DI); use `candidate-lane-registry.util.ts` for lane→service calls.
@@ -381,7 +386,7 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `resolveOpenAiCompatibleProviderConfig` — workspace credential wins over env key; returns null for non-OpenAI-compatible SDKs.
 - `to-chat-completion-response-format.util.ts` — json_schema → json_object fallback.
 - `DEFAULT_RECOMMENDED_MODELS` — removing a model breaks workspaces pinned to it when `useRecommendedModels = true`; `validateModelAvailability` throws. Fallback added in the model registry.
-- `PROJECT_PROMPTS_VERSION = 2` — projects store `{}` + version; `upgrade:2-25:reset-project-prompts-to-defaults` resets.
+- `PROJECT_PROMPTS_VERSION = 7` — projects store `{}` + version; `upgrade:2-25:reset-project-prompts-to-defaults` resets.
 - `create_one_project` did not set `recruiterId` — fixed via `apply-project-recruiter-default.util.ts`; `WorkspaceMemberArxService.getByProject` falls back to `createdBy.workspaceMemberId`.
 - `getOrCreateDeskProjectId` — the desk thread resolves to the Desk project; `chat-execution.service.ts` sets `toolContext.projectId` from `getThreadProjectId(threadId)` for WhatsApp.
 - `upgrade-sequence-runner` resume cursor bug fixed: `findEarliestUnappliedInstanceStep` rewinds to the earliest unapplied instance step.
@@ -413,3 +418,11 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - Prod: `ssh app.arxena.com`, `/home/ubuntu/twenty`, pm2 `twenty-server`, `twenty-worker`, `twenty-website`; logs `~/.pm2/logs/`.
 - `docs/` was deleted in commit `d673e1e6e1` — do not recreate unless asked.
 - `tmp/agent-runs/` is scratch; `browser-screenshots/` is for screenshots.
+
+## Service agreement
+
+- `core-modules/service-agreement/`: template → PDF (puppeteer), send on WhatsApp, check the signed copy, status on the **company** (`serviceAgreementStatus`). Providers live in `RecruiterAgentModule`; only `ServiceAgreementStatusService` is in `AiChatModule`, because the chat briefs need it.
+- Off until `workspace:configure-service-agreement` sets a template for the workspace. `--client-sending off` means only the recruiter can send it.
+- Both client-facing agents (client lane and WhatsApp intake) share `build-client-agreement-tools.util.ts`. The rules on when to use them are in `whatsapp-client.md`, `whatsapp-intake.md` and `whatsapp.md`. The recruiter's agent also has the `service-agreement` skill; the client-facing agents load no skills.
+- It goes out on WhatsApp and by email (`AgreementEmailService`, through `SendEmailTool`). The mailbox is the project recruiter's own, or one shared with the workspace, and must have a working sign-in. The agent writes the email. Copies returned by email are not read; the recruiter records them.
+- A signed copy never starts sourcing: the recruiter still has to say yes.

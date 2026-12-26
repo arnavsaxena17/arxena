@@ -102,7 +102,7 @@ describe('ClientJobStatusService', () => {
         },
         notes: [],
         withRecruiter: [],
-        yourNextSteps: ['Give a decision on 2 shared candidate(s)'],
+        waitingOnYou: [],
       },
     });
   });

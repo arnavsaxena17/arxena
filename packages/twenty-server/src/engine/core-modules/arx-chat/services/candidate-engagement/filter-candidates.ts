@@ -3,6 +3,7 @@ import {
   CandidatesEdge,
   ChatControlsObjType,
   ChatHistoryItem,
+  ChatMessagesEdge,
   chatMessageType,
   emptyCandidateProfileObj,
   FindOneProject,
@@ -12,15 +13,21 @@ import {
   graphQlToFetchChatMessages,
   graphqlToFindManyProjects,
   isCandidateFlagTrue,
-  Project,
   MessageNode,
   PageInfo,
   PersonEdge,
   PersonNode,
+  Project,
   questionTextToKey,
   whatappUpdateMessageObjType,
-  ChatMessagesEdge,
 } from 'twenty-shared';
+import {
+  getStoredNumberVariants,
+  isStoredPhoneOfSender,
+  parsePhone,
+  phonesFieldToE164,
+} from 'twenty-shared/utils';
+import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { v4 as uuidv4 } from 'uuid';
 
 import {
@@ -38,6 +45,48 @@ import { normalizeLinkedInUrl } from 'src/engine/core-modules/candidate-sourcing
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { WorkspaceMemberArxService } from '../workspace-member-arx.service';
+
+const isLinkedinMessage = (
+  identifier: string,
+  userMessage: chatMessageType,
+): boolean =>
+  userMessage.messageType === 'linkedin' || identifier.includes('linkedin');
+
+// Narrows a query to possible matches. Each result is then confirmed with
+// isStoredPhoneOfSender, which also checks the country
+const buildPhoneFilters = (phone: string) => {
+  const variants = getStoredNumberVariants(phone);
+
+  return [
+    { primaryPhoneNumber: { in: variants } },
+    { additionalPhones: { like: `%${variants[0]}%` } },
+  ];
+};
+
+const selectCandidatesByPhone = (
+  candidateEdges: CandidatesEdge[],
+  phone: string,
+): CandidatesEdge[] => {
+  const matches = candidateEdges.filter((edge) =>
+    isStoredPhoneOfSender(edge?.node?.people?.phones, phone),
+  );
+
+  if (matches.length > 0 || parsePhone(phone) !== null) {
+    return matches;
+  }
+
+  // Callers inside the app may pass the national number alone. It is only
+  // usable while it points to one phone, not to two countries
+  const digits = phone.replace(/\D/g, '');
+  const nationalMatches = candidateEdges.filter(
+    (edge) => edge?.node?.people?.phones?.primaryPhoneNumber === digits,
+  );
+  const phones = new Set(
+    nationalMatches.map((edge) => phonesFieldToE164(edge.node.people?.phones)),
+  );
+
+  return phones.size === 1 ? nationalMatches : [];
+};
 
 export class FilterCandidates {
   private static readonly CACHE_TTL = 5 * 60 * 1000; // 5 minutes cache TTL
@@ -81,10 +130,7 @@ export class FilterCandidates {
     ) {
       phoneNumberTo = candidate?.people?.linkedinLink?.primaryLinkUrl ?? '';
     } else if (candidate?.people?.phones?.primaryPhoneNumber) {
-      phoneNumberTo =
-        candidate.people.phones.primaryPhoneNumber.length == 10
-          ? '91' + candidate.people.phones.primaryPhoneNumber
-          : candidate.people.phones.primaryPhoneNumber;
+      phoneNumberTo = getWhatsappRecipient(candidate.people.phones);
     } else {
       console.warn('No phone number found for candidate, using empty string');
     }
@@ -635,41 +681,31 @@ export class FilterCandidates {
     return personObj;
   }
 
+  // Takes a full number, or the national number a caller read off a person
   async getPersonDetailsByPhoneNumber(phoneNumber: string, apiToken: string) {
-    console.log('Trying to get person details by phone number:', phoneNumber);
-
-    if (!phoneNumber || phoneNumber === '') {
+    if (!phoneNumber) {
       console.log('Phone number is empty and no candidate found');
       return;
     }
-    if (phoneNumber.length > 10 && !phoneNumber.includes('linkedin')) {
-      console.log(
-        'Phone number is more than 10 digits will slice:',
-        phoneNumber,
-      );
-      phoneNumber = phoneNumber.slice(-10);
-    }
-    console.log('Phone number to search is :', phoneNumber);
 
-    const graphVariables = phoneNumber.includes('linkedin')
-      ? {
-          filter: {
-            linkedinUrl: {
-              primaryLinkUrl: { ilike: '%' + phoneNumber + '%' },
+    const isLinkedin = phoneNumber.includes('linkedin');
+    const graphVariables = {
+      filter: isLinkedin
+        ? {
+            people: {
+              linkedinLink: {
+                primaryLinkUrl: { ilike: '%' + phoneNumber + '%' },
+              },
             },
+          }
+        : {
+            or: buildPhoneFilters(phoneNumber).map((phones) => ({
+              people: { phones },
+            })),
           },
-          orderBy: [{ updatedAt: 'DescNullsFirst' }],
-          limit: 50,
-        }
-      : {
-          filter: {
-            phoneNumber: {
-              primaryPhoneNumber: { ilike: '%' + phoneNumber + '%' },
-            },
-          },
-          orderBy: [{ updatedAt: 'DescNullsFirst' }],
-          limit: 50,
-        };
+      orderBy: [{ updatedAt: 'DescNullsFirst' }],
+      limit: 50,
+    };
 
     try {
       console.log('Going to get person details by phone number via candidates');
@@ -685,7 +721,9 @@ export class FilterCandidates {
             pageInfo: PageInfo;
           }
         | undefined;
-      const candidateEdges = candidates?.edges || [];
+      const candidateEdges = isLinkedin
+        ? candidates?.edges || []
+        : selectCandidatesByPhone(candidates?.edges || [], phoneNumber);
 
       if (candidateEdges.length === 0) {
         console.log('Person not found in get person details by phone number');
@@ -750,22 +788,6 @@ export class FilterCandidates {
       messageIdentifierToSearch = userMessage.phoneNumberFrom.replace('+', '');
     }
 
-    if (
-      messageIdentifierToSearch.length > 10 &&
-      !messageIdentifierToSearch.includes('linkedin')
-    ) {
-      console.log(
-        'Message identifier is more than 10 digits will slice:',
-        messageIdentifierToSearch,
-      );
-      if (messageIdentifierToSearch.includes('@s.whatsapp.net')) {
-        messageIdentifierToSearch =
-          messageIdentifierToSearch.split('@s.whatsapp.net')[0];
-      } else {
-        messageIdentifierToSearch = messageIdentifierToSearch.slice(-10);
-      }
-    }
-
     console.log('messageIdentifierToSearch::', messageIdentifierToSearch);
 
     return messageIdentifierToSearch;
@@ -823,9 +845,9 @@ export class FilterCandidates {
 
     return {
       filter: {
-        phones: {
-          primaryPhoneNumber: { ilike: '%' + messageIdentifierToSearch + '%' },
-        },
+        or: buildPhoneFilters(messageIdentifierToSearch).map((phones) => ({
+          phones,
+        })),
       },
       orderBy: { position: 'AscNullsFirst' },
     };
@@ -875,9 +897,9 @@ export class FilterCandidates {
 
     return {
       filter: {
-        phoneNumber: {
-          primaryPhoneNumber: { ilike: '%' + messageIdentifierToSearch + '%' },
-        },
+        or: buildPhoneFilters(messageIdentifierToSearch).map((phones) => ({
+          people: { phones },
+        })),
       },
       orderBy: { position: 'AscNullsFirst' },
       limit: 50,
@@ -920,8 +942,6 @@ export class FilterCandidates {
     const activeJob: Project = activeJobCandidate?.project as Project;
     const activeCompany = activeJob?.company;
     const person = (personNode || activeJobCandidate?.people) as PersonNode;
-    const rawPhone = person?.phones?.primaryPhoneNumber ?? '';
-    const normalizedPhone = rawPhone.length === 10 ? '91' + rawPhone : rawPhone;
 
     return {
       name:
@@ -960,10 +980,7 @@ export class FilterCandidates {
       updatedAt: activeJobCandidate.updatedAt,
       people: {
         ...person,
-        phones: {
-          primaryPhoneNumber:
-            normalizedPhone || person?.phones?.primaryPhoneNumber || '',
-        },
+        phones: person?.phones ?? { primaryPhoneNumber: '' },
         emails: {
           primaryEmail: person?.emails?.primaryEmail ?? '',
         },
@@ -1001,11 +1018,14 @@ export class FilterCandidates {
 
     const candidateEdges = candidates?.edges || [];
 
-    console.log(
-      `Direct candidate search returned ${candidateEdges.length} candidate(s)`,
-    );
-
-    return candidateEdges;
+    return isLinkedinMessage(messageIdentifierToSearch, userMessage)
+      ? candidateEdges
+      : candidateEdges.filter((edge) =>
+          isStoredPhoneOfSender(
+            edge?.node?.people?.phones,
+            messageIdentifierToSearch,
+          ),
+        );
   }
 
   async getCandidateInformation(
@@ -1013,12 +1033,15 @@ export class FilterCandidates {
     apiToken: string,
   ) {
     console.log('This is the messageFrom', userMessage?.phoneNumberFrom);
-    console.log('API Token received for candidate information::');
 
     const messageIdentifierToSearch =
       this.resolveMessageIdentifierToSearch(userMessage);
 
-    if (!messageIdentifierToSearch) {
+    if (
+      !messageIdentifierToSearch ||
+      (!isLinkedinMessage(messageIdentifierToSearch, userMessage) &&
+        getStoredNumberVariants(messageIdentifierToSearch).length === 0)
+    ) {
       return emptyCandidateProfileObj;
     }
 
@@ -1028,7 +1051,6 @@ export class FilterCandidates {
     );
 
     try {
-      console.log('going to get candidate information');
       const response = await this.staticGraphQLService.executeGraphQL(
         graphqlQueryToFindManyPeople,
         graphVariables,
@@ -1040,12 +1062,13 @@ export class FilterCandidates {
             pageInfo: PageInfo;
           }
         | undefined;
-      const peopleEdges = people?.edges || [];
-
-      console.log('Number of people fetched::', peopleEdges.length);
+      const peopleEdges = (people?.edges || []).filter(
+        (edge) =>
+          isLinkedinMessage(messageIdentifierToSearch, userMessage) ||
+          isStoredPhoneOfSender(edge?.node?.phones, messageIdentifierToSearch),
+      );
 
       if (peopleEdges.length > 0) {
-        console.log('Found people with LinkedIn URLs:');
         peopleEdges.forEach((person, index) => {
           const linkedinUrl = person?.node?.linkedinLink?.primaryLinkUrl;
           console.log(

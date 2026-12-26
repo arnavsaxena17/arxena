@@ -22,7 +22,7 @@ import { phonesFieldValueSchema } from '@/object-record/record-field/ui/validati
 import { PhoneCountryPickerDropdownButton } from '@/ui/input/components/internal/phone/components/PhoneCountryPickerDropdownButton';
 import { useContext } from 'react';
 import { MULTI_ITEM_FIELD_DEFAULT_MAX_VALUES } from 'twenty-shared/constants';
-import { isDefined } from 'twenty-shared/utils';
+import { DEFAULT_PHONE_COUNTRY, isDefined } from 'twenty-shared/utils';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 import { FieldMetadataType } from '~/generated-metadata/graphql';
 import { stripSimpleQuotesFromString } from '~/utils/string/stripSimpleQuotesFromString';
@@ -86,9 +86,10 @@ export const PhonesFieldInput = () => {
 
   const phones = createPhonesFromFieldValue(draftValue);
 
-  const defaultCountry = stripSimpleQuotesFromString(
-    fieldDefinition?.defaultValue?.primaryPhoneCountryCode,
-  );
+  const defaultCountry =
+    stripSimpleQuotesFromString(
+      fieldDefinition?.defaultValue?.primaryPhoneCountryCode,
+    ) || DEFAULT_PHONE_COUNTRY;
 
   const maxNumberOfValues =
     fieldDefinition.metadata.settings?.maxNumberOfValues ??

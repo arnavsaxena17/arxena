@@ -20,7 +20,18 @@ import {
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
 import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
 import { RecruiterJobStatusService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-job-status.service';
+import { ReminderService } from 'src/engine/core-modules/recruiter-agent/services/reminder.service';
 import { ScreeningPlanService } from 'src/engine/core-modules/recruiter-agent/services/screening-plan.service';
+import { CompanyDetailsLookupService } from 'src/engine/core-modules/service-agreement/services/company-details-lookup.service';
+import { ServiceAgreementService } from 'src/engine/core-modules/service-agreement/services/service-agreement.service';
+import {
+  agreementDeliveryShape,
+  agreementDetailsShape,
+  describeAgreementDelivery,
+  findCompanyDetails,
+  findCompanyDetailsSchema,
+  runAgreementTool,
+} from 'src/engine/core-modules/service-agreement/utils/build-client-agreement-tools.util';
 import { type RecruiterAgentToolName } from 'src/engine/core-modules/tool-provider/constants/recruiter-agent-tool-names.const';
 import { type RecruiterAgentToolService } from 'src/engine/core-modules/tool-provider/interfaces/recruiter-agent-tool-service.interface';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
@@ -28,34 +39,30 @@ import {
   getJobStatusSchema,
   toJobStatusOutput,
 } from 'src/engine/core-modules/recruiter-agent/utils/job-status-tool.util';
+import { resolveReminderTime } from 'src/engine/core-modules/recruiter-agent/utils/reminder-time.util';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 import { WhatsappAgentService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.service';
 
-const startClientChatSchema = z.object({
-  projectId: z.string().uuid().describe('The project id'),
-  clientContactId: z.string().uuid().describe('The client contact id'),
-  stage: z
-    .enum(['startClientChat', 'shareShortlist', 'requestFeedback'])
-    .describe(
-      'startClientChat: capture a new requirement. shareShortlist: present approved candidates. requestFeedback: chase a decision.',
-    ),
+const messageClientSchema = z.object({
+  projectId: z
+    .string()
+    .uuid()
+    .optional()
+    .describe('The role it is about; leave out only for a new role'),
+  clientContactId: z.string().uuid(),
   instruction: z
     .string()
+    .min(1)
+    .describe(
+      'What to tell or ask the client and why, in your own words. The client chat writes the message.',
+    ),
+  candidateIds: z
+    .array(z.string().uuid())
+    .max(50)
     .optional()
-    .describe('Anything the recruiter wants passed on to the client'),
-});
-
-const sendClientMessageSchema = z.object({
-  projectId: z.string().uuid().optional(),
-  clientContactId: z.string().uuid(),
-  message: z.string().min(1).describe("The recruiter's message to the client"),
-});
-
-const shareShortlistToClientSchema = z.object({
-  projectId: z.string().uuid(),
-  clientContactId: z.string().uuid(),
-  candidateIds: z.array(z.string().uuid()).min(1).max(50),
-  message: z.string().optional(),
+    .describe(
+      'Candidates to share with the client in this message. Only ones the recruiter approved: the client can see them from then on.',
+    ),
 });
 
 const getClientProjectStateSchema = z.object({
@@ -125,7 +132,9 @@ const readAttachmentTextSchema = z.object({
   fileId: z
     .string()
     .min(1)
-    .describe('The AgentChat fileId from the "[Attached file: ... fileId=...]" line'),
+    .describe(
+      'The AgentChat fileId from the "[Attached file: ... fileId=...]" line',
+    ),
   fileName: z
     .string()
     .optional()
@@ -136,7 +145,9 @@ const closePositionSchema = z.object({
   projectId: z.string().uuid().describe('The project to close'),
   outcome: z
     .enum(['FILLED', 'CLOSED'])
-    .describe('FILLED when a candidate joined; CLOSED when the job ended without a hire'),
+    .describe(
+      'FILLED when a candidate joined; CLOSED when the job ended without a hire',
+    ),
 });
 
 const setCandidateGuidanceSchema = z.object({
@@ -311,19 +322,45 @@ const getLaneTurnStatusSchema = z.object({
   turnId: z.string().min(1),
 });
 
-const scheduleCandidateActionSchema = z.object({
-  candidateId: z.string().uuid(),
-  at: z
-    .string()
-    .describe(
-      'ISO 8601 time the action should run, with offset. Must be in the future.',
-    ),
-  directive: z
+const setReminderSchema = z.object({
+  note: z
     .string()
     .min(1)
+    .optional()
     .describe(
-      'What the candidate chat should do then, in one or two sentences, as an instruction to it (e.g. "Send the video interview link and ask them to record it this week").',
+      'What to do then and why, with the facts you will need. Required for a new reminder.',
     ),
+  inMinutes: z
+    .number()
+    .positive()
+    .optional()
+    .describe('Minutes from now. Give this or at.'),
+  at: z
+    .string()
+    .optional()
+    .describe('ISO 8601 time with offset, e.g. 2027-01-05T10:00:00+05:30'),
+  who: z
+    .enum(['me', 'candidate_chat'])
+    .default('me')
+    .describe(
+      'me: you are woken in the project chat. candidate_chat: the candidate chat carries out the note itself; needs candidateId. It keeps one of these per candidate, and a new one replaces it.',
+    ),
+  projectId: z
+    .string()
+    .uuid()
+    .optional()
+    .describe('Leave out for the project of this chat'),
+  candidateId: z.string().uuid().optional(),
+  clientContactId: z.string().uuid().optional(),
+  reminderId: z
+    .string()
+    .uuid()
+    .optional()
+    .describe('An existing reminder (its taskId), to move, reword or close it'),
+  isDone: z
+    .boolean()
+    .optional()
+    .describe('True closes the reminder given in reminderId'),
 });
 
 const sendCandidateInstructionSchema = z.object({
@@ -351,6 +388,27 @@ const cancelCandidateStageSchema = z.object({
   reason: z.string().min(1).describe('Why the stage is being cancelled'),
 });
 
+const generateAgreementSchema = z.object(agreementDetailsShape);
+
+const sendAgreementSchema = z.object({
+  ...agreementDetailsShape,
+  ...agreementDeliveryShape,
+  clientContactId: z.string().uuid(),
+  projectId: z.string().uuid().optional(),
+  approved: z
+    .boolean()
+    .describe(
+      'True only after the recruiter approved sending the agreement to this client',
+    ),
+});
+
+const setAgreementStatusSchema = z.object({
+  clientContactId: z.string().uuid(),
+  status: z
+    .enum(['SIGNED', 'WAIVED', 'NOT_SENT'])
+    .describe('Only what the recruiter said, never your own conclusion'),
+});
+
 const failure = (message: string, error?: unknown): ToolOutput => ({
   success: false,
   message,
@@ -369,13 +427,107 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     private readonly clientOutboundService: ClientOutboundService,
     private readonly documentSharingService: DocumentSharingService,
     private readonly recruiterJobStatusService: RecruiterJobStatusService,
+    private readonly serviceAgreementService: ServiceAgreementService,
+    private readonly companyDetailsLookupService: CompanyDetailsLookupService,
+    private readonly reminderService: ReminderService,
   ) {}
+
+  private async setReminder(
+    context: ToolProviderContext,
+    input: z.infer<typeof setReminderSchema>,
+  ): Promise<ToolOutput> {
+    const { workspaceId } = context;
+    const { note, reminderId, candidateId, isDone } = input;
+    const hasTime = input.at !== undefined || input.inMinutes !== undefined;
+
+    if (reminderId && isDone) {
+      await this.reminderService.updateReminder({
+        workspaceId,
+        reminderId,
+        note,
+        isDone,
+      });
+
+      return { success: true, message: 'Reminder closed.' };
+    }
+
+    if (isDone) {
+      return failure('Closing a reminder needs its reminderId');
+    }
+
+    if (reminderId && !hasTime) {
+      return failure('Give the new time in inMinutes or at');
+    }
+
+    const time = resolveReminderTime(input);
+
+    if ('error' in time) {
+      return failure(time.error);
+    }
+
+    const at = time.at.toISOString();
+
+    if (reminderId) {
+      await this.reminderService.updateReminder({
+        workspaceId,
+        reminderId,
+        at: time.at,
+        note,
+      });
+
+      return {
+        success: true,
+        message: `Reminder moved to ${at}.`,
+        result: { reminderId, at },
+      };
+    }
+
+    if (!note) {
+      return failure('A new reminder needs a note');
+    }
+
+    if (input.who === 'candidate_chat') {
+      if (!candidateId) {
+        return failure('candidate_chat needs a candidateId');
+      }
+
+      await this.candidateLaneService.scheduleAction({
+        workspaceId,
+        candidateId,
+        at,
+        directive: note,
+      });
+
+      return {
+        success: true,
+        message: `Set for ${at}. The candidate chat will do it then.`,
+        result: { at },
+      };
+    }
+
+    const created = await this.reminderService.setReminder({
+      workspaceId,
+      at: time.at,
+      note,
+      setBy: 'main_agent',
+      recruiterMemberId: context.actorContext?.workspaceMemberId,
+      projectId: input.projectId ?? context.projectId,
+      candidateId,
+      clientContactId: input.clientContactId,
+    });
+
+    return {
+      success: true,
+      message: `Reminder set for ${at}.`,
+      result: { ...created, at },
+    };
+  }
 
   generateRecruiterAgentTools(context: ToolProviderContext): ToolSet {
     const tools = {
       get_job_status: {
         description:
-          "Everything about where one job stands, in one call: funnel, plan versus actual, sourcing and spend, shared candidates, open questions, interviews, notes, tasks, and next steps for the recruiter, client and candidates. Use it for any \"what's the status\" question instead of reading each part. Pass the job as the recruiter named it, or nothing for the current project.",
+          'Everything about where one job stands, in one call: funnel, plan versus actual, sourcing and spend, shared candidates, open questions, interviews, notes and open tasks. Use it for any "what\'s the status" question instead of reading each part. Pass the job as the recruiter named it, or nothing for the current project.',
         inputSchema: getJobStatusSchema,
         execute: async (input: z.infer<typeof getJobStatusSchema>) => {
           try {
@@ -394,7 +546,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       set_candidate_guidance: {
         description:
-          "Save what the candidate chat may tell candidates about a role. The candidate chat never sees specificCriteria or talentConsiderations, so draft guidance from them, show it to the recruiter with ask_question, and call this with approved=true only after they agree.",
+          'Save what the candidate chat may tell candidates about a role. The candidate chat never sees specificCriteria or talentConsiderations, so draft guidance from them, show it to the recruiter with ask_question, and call this with approved=true only after they agree.',
         inputSchema: setCandidateGuidanceSchema,
         execute: async (input: z.infer<typeof setCandidateGuidanceSchema>) => {
           if (!input.approved) {
@@ -519,7 +671,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
         },
       },
       set_candidate_conversation_status: {
-        description: `Correct where a candidate conversation stands (candConversationStatus) when the recruiter tells you something the chat does not show, e.g. a call happened offline or the candidate said no on the phone. The candidate chat sets these itself from the transcript; do not overwrite them on a guess. CANDIDATE_OPTED_OUT and WRONG_CONTACT also stop the chat.\n\nStatuses:\n${buildCandidateConversationStatusGlossary()}`,
+        description: `Correct where a candidate conversation stands (candConversationStatus) when the recruiter tells you something the chat does not show, e.g. a call happened offline or the candidate said no on the phone. The candidate chat sets these itself as it talks; do not overwrite them on a guess. CANDIDATE_OPTED_OUT and WRONG_CONTACT also stop the chat.\n\nStatuses:\n${buildCandidateConversationStatusGlossary()}`,
         inputSchema: setCandidateConversationStatusSchema,
         execute: async (
           input: z.infer<typeof setCandidateConversationStatusSchema>,
@@ -777,7 +929,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       get_candidate_lane_state: {
         description:
-          "Read where one candidate's chat stands, in one call: the conversation status and who set it (classifier, system or recruiter), whether the chat is stopped, the current stage, any open question for the recruiter, the booked interview slot, the pending follow-ups, the lane turns you asked for, and how far the screening has got. Use it before acting on a candidate, and instead of reading the transcript to guess.",
+          "Read where one candidate's chat stands, in one call: the conversation status and who set it (the candidate chat, the system or the recruiter), whether the chat is stopped, the current stage, any open question for the recruiter, the booked interview slot, the pending follow-ups, the lane turns you asked for, and how far the screening has got. Use it before acting on a candidate, and instead of reading the transcript to guess.",
         inputSchema: getCandidateLaneStateSchema,
         execute: async (input: z.infer<typeof getCandidateLaneStateSchema>) => {
           try {
@@ -802,7 +954,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       get_lane_turn_status: {
         description:
-          'Check what became of a lane turn you asked for: queued, sent, or failed with the reason. `start_candidate_stage`, `answer_candidate_question`, `send_candidate_instruction` and `resume_candidate_chat` return a turnId; use this when you need to know whether the candidate actually got the message before telling the recruiter it went out.',
+          'Check what became of a lane turn you asked for: queued, sent, or failed with the reason. Messages we start wait from 23:00 to 07:00 where the candidate is; replies to a candidate who writes do not. `start_candidate_stage`, `answer_candidate_question`, `send_candidate_instruction` and `resume_candidate_chat` return a turnId; use this when you need to know whether the candidate actually got the message before telling the recruiter it went out.',
         inputSchema: getLaneTurnStatusSchema,
         execute: async (input: z.infer<typeof getLaneTurnStatusSchema>) => {
           try {
@@ -818,7 +970,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             return {
               success: true,
-              message: `Turn ${turn.turnId} is ${turn.state}${turn.error ? `: ${turn.error}` : ''}.`,
+              message: `Turn ${turn.turnId} is ${turn.state}${turn.error ? `: ${turn.error}` : ''}${turn.state === 'queued' && turn.sendAfter ? `: it is night for the candidate, so it goes out at about ${turn.sendAfter}. Do not send it again` : ''}.`,
               result: turn,
             };
           } catch (error) {
@@ -899,70 +1051,34 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
           }
         },
       },
-      schedule_candidate_action: {
+      set_reminder: {
         description:
-          'Have the candidate chat do something later, at a time you choose: "wait a day, then send the video interview link", "chase the notice period tomorrow morning". The action is durable and survives restarts. Use it instead of wait_for_duration for anything longer than a few minutes.',
-        inputSchema: scheduleCandidateActionSchema,
-        execute: async (
-          input: z.infer<typeof scheduleCandidateActionSchema>,
-        ) => {
+          'Set yourself a reminder, or have the candidate chat do something later. One call: it is linked to the project and survives restarts. When it is due you are woken with a "Scheduled task:" line. Pass reminderId to move or close one instead of adding a second for the same thing.',
+        inputSchema: setReminderSchema,
+        execute: async (input: z.infer<typeof setReminderSchema>) => {
           try {
-            const { at } = await this.candidateLaneService.scheduleAction({
-              workspaceId: context.workspaceId,
-              candidateId: input.candidateId,
-              at: input.at,
-              directive: input.directive,
-            });
-
-            return {
-              success: true,
-              message: `Scheduled for ${at}. The candidate chat will run the instruction then; you will get a line on the project thread when it fires.`,
-              result: { at },
-            };
+            return await this.setReminder(context, input);
           } catch (error) {
-            return failure('schedule_candidate_action failed', error);
+            return failure('The reminder was not set', error);
           }
         },
       },
-      start_client_chat: {
+      message_client: {
         description:
-          'Start a client conversation stage on WhatsApp: capture a new requirement, share an approved shortlist, or chase a decision. The client lane writes the message; never message the client yourself.',
-        inputSchema: startClientChatSchema,
-        execute: async (input: z.infer<typeof startClientChatSchema>) => {
+          'Have the client chat write to a client on WhatsApp: ask for a JD or interview times, chase feedback, a signed agreement or a reply to an email, pass on an answer, share approved candidates. It also reaches a client who has been silent for over 24 hours, as a short templated message about one thing. You never message a client directly. Waits for the message and says whether it went out; a candidate counts as shared only if it did.',
+        inputSchema: messageClientSchema,
+        execute: async (input: z.infer<typeof messageClientSchema>) => {
           try {
-            const result = await this.clientOutboundService.startClientChat({
-              workspaceId: context.workspaceId,
-              projectId: input.projectId,
-              clientContactId: input.clientContactId,
-              stage: input.stage,
-              instruction: input.instruction ?? null,
-            });
-
-            if (!result.sent) {
-              return failure(result.reason);
+            if (input.candidateIds?.length && !input.projectId) {
+              return failure('projectId is required to share candidates');
             }
 
-            return {
-              success: true,
-              message: `Client chat started (${input.stage}).`,
-              result: { threadId: result.threadId },
-            };
-          } catch (error) {
-            return failure('start_client_chat failed', error);
-          }
-        },
-      },
-      send_client_message: {
-        description:
-          'Send a message to a client on WhatsApp through the client lane. Use it for anything the recruiter wants passed on that is not a stage.',
-        inputSchema: sendClientMessageSchema,
-        execute: async (input: z.infer<typeof sendClientMessageSchema>) => {
-          try {
-            const result = await this.clientOutboundService.sendClientMessage({
+            const result = await this.clientOutboundService.messageClient({
               workspaceId: context.workspaceId,
               projectId: input.projectId ?? null,
               clientContactId: input.clientContactId,
-              message: input.message,
+              instruction: input.instruction,
+              candidateIds: input.candidateIds,
             });
 
             if (!result.sent) {
@@ -971,42 +1087,11 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             return {
               success: true,
-              message: 'Message sent to the client.',
-              result: { threadId: result.threadId },
-            };
-          } catch (error) {
-            return failure('send_client_message failed', error);
-          }
-        },
-      },
-      share_shortlist_to_client: {
-        description:
-          'Share approved candidates with a client: marks them as shared on the candidate row, then sends the client-safe summary on WhatsApp and asks for feedback.',
-        inputSchema: shareShortlistToClientSchema,
-        execute: async (
-          input: z.infer<typeof shareShortlistToClientSchema>,
-        ) => {
-          try {
-            const result =
-              await this.clientOutboundService.shareShortlistToClient({
-                workspaceId: context.workspaceId,
-                projectId: input.projectId,
-                clientContactId: input.clientContactId,
-                candidateIds: input.candidateIds,
-                message: input.message ?? null,
-              });
-
-            if (!result.sent) {
-              return failure(result.reason);
-            }
-
-            return {
-              success: true,
-              message: `Shared ${result.shared} candidate(s) with the client.`,
+              message: `Sent to the client${result.shared > 0 ? `, with ${result.shared} candidate(s) shared` : ''}: "${result.text}"`,
               result: { shared: result.shared, threadId: result.threadId },
             };
           } catch (error) {
-            return failure('share_shortlist_to_client failed', error);
+            return failure('message_client failed', error);
           }
         },
       },
@@ -1036,7 +1121,9 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             if (input.sendTo === 'candidate') {
               if (!input.candidateId) {
-                return failure('candidateId is required to send to a candidate');
+                return failure(
+                  'candidateId is required to send to a candidate',
+                );
               }
 
               const { turnId } =
@@ -1058,7 +1145,9 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             if (input.sendTo === 'client') {
               if (!input.clientContactId) {
-                return failure('clientContactId is required to send to a client');
+                return failure(
+                  'clientContactId is required to send to a client',
+                );
               }
 
               const result =
@@ -1068,6 +1157,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
                   clientContactId: input.clientContactId,
                   attachmentId: tagged.attachmentId,
                   fileId: tagged.fileId,
+                  fileName: tagged.name,
                   caption: input.caption,
                 });
 
@@ -1183,11 +1273,13 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
         inputSchema: readAttachmentTextSchema,
         execute: async (input: z.infer<typeof readAttachmentTextSchema>) => {
           try {
-            const result = await this.documentSharingService.readAttachmentText({
-              workspaceId: context.workspaceId,
-              fileId: input.fileId,
-              fileName: input.fileName,
-            });
+            const result = await this.documentSharingService.readAttachmentText(
+              {
+                workspaceId: context.workspaceId,
+                fileId: input.fileId,
+                fileName: input.fileName,
+              },
+            );
 
             if (!result) {
               return failure('File not found');
@@ -1237,9 +1329,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
         description:
           "Read a project's client-facing state: shared candidates by decision, the client's requirements, the last client message, and whether the client opted out. Never returns the recruiter pipeline or fitment internals.",
         inputSchema: getClientProjectStateSchema,
-        execute: async (
-          input: z.infer<typeof getClientProjectStateSchema>,
-        ) => {
+        execute: async (input: z.infer<typeof getClientProjectStateSchema>) => {
           try {
             const state =
               await this.clientOutboundService.getClientProjectState({
@@ -1261,6 +1351,91 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
             return failure('get_client_project_state failed', error);
           }
         },
+      },
+      find_company_details: {
+        description:
+          "Look up a company's registered address and GST number from its registered name, for the service agreement.",
+        inputSchema: findCompanyDetailsSchema,
+        execute: (input: z.infer<typeof findCompanyDetailsSchema>) =>
+          runAgreementTool(() =>
+            findCompanyDetails(this.companyDetailsLookupService, input),
+          ),
+      },
+      generate_service_agreement: {
+        description:
+          'Create the service agreement PDF for any company, from its name alone or with more details, without sending it to the client. Returns a fileId: show it to the recruiter with send_whatsapp_file.',
+        inputSchema: generateAgreementSchema,
+        execute: (input: z.infer<typeof generateAgreementSchema>) =>
+          runAgreementTool(async () => {
+            const result = await this.serviceAgreementService.generate(
+              context.workspaceId,
+              input,
+            );
+
+            return {
+              message:
+                result.missingTerms.length > 0
+                  ? `Created "${result.filename}" as a draft: these terms are still blank: ${result.missingTerms.join(', ')}.`
+                  : `Created "${result.filename}".`,
+              result,
+            };
+          }),
+      },
+      send_service_agreement: {
+        description:
+          'Create the service agreement and send it to the client as a PDF, on WhatsApp, by email from the recruiter mailbox, or both. Only after the recruiter approved sending it.',
+        inputSchema: sendAgreementSchema,
+        execute: ({
+          clientContactId,
+          projectId,
+          approved,
+          channels,
+          email,
+          ...details
+        }: z.infer<typeof sendAgreementSchema>) =>
+          runAgreementTool(async () => {
+            if (!approved) {
+              throw new Error('Ask the recruiter to approve sending it first.');
+            }
+
+            const sent = await this.serviceAgreementService.send({
+              scope: {
+                workspaceId: context.workspaceId,
+                clientContactId,
+                projectId: projectId ?? null,
+              },
+              details,
+              requestedBy: 'recruiter',
+              channels,
+              email,
+              shouldLogMessage: true,
+            });
+
+            return {
+              message: `${describeAgreementDelivery(sent)} Now ask for the signed copy with message_client, then schedule the follow-up for it as the service-agreement skill says.`,
+            };
+          }),
+      },
+      set_agreement_status: {
+        description:
+          "Record the recruiter's own word on a client's agreement: signed (by email or on paper, or a returned copy they checked), waived, or not sent.",
+        inputSchema: setAgreementStatusSchema,
+        execute: ({
+          clientContactId,
+          status,
+        }: z.infer<typeof setAgreementStatusSchema>) =>
+          runAgreementTool(async () => {
+            await this.serviceAgreementService.setStatus(
+              {
+                workspaceId: context.workspaceId,
+                clientContactId,
+                projectId: null,
+              },
+              status === 'NOT_SENT' ? null : status,
+            );
+
+            return { message: 'Agreement status saved.' };
+          }),
       },
     } satisfies Record<RecruiterAgentToolName, ToolSet[string]>;
 

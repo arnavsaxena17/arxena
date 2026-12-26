@@ -15,7 +15,10 @@
 //
 // Read at call time (not cached at boot) so flipping the env var and restarting
 // pm2 is enough.
-import { isChatSimulationContextActive } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+import {
+  getChatSimulationPhone,
+  isChatSimulationContextActive,
+} from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 
 const TRUTHY = new Set(['true', '1', 'on', 'yes']);
 
@@ -23,6 +26,41 @@ export const isChatSimulationEnabled = (): boolean =>
   process.env.NODE_ENV !== 'production' &&
   (isChatSimulationContextActive() ||
     TRUTHY.has((process.env.CHAT_SIMULATION ?? '').trim().toLowerCase()));
+
+// CHAT_SIMULATION_ALLOWLIST: comma-separated WhatsApp numbers, with country
+// code, that get real sends while CHAT_SIMULATION is on.
+const isAllowlistedPhone = (phoneNumber?: string | null): boolean => {
+  const digits = (phoneNumber ?? '').replace(/\D/g, '');
+
+  if (digits.length < 10) {
+    return false;
+  }
+
+  return (process.env.CHAT_SIMULATION_ALLOWLIST ?? '')
+    .split(',')
+    .map((entry) => entry.replace(/\D/g, ''))
+    .some(
+      (allowed) =>
+        allowed === digits ||
+        // CRM numbers are often stored without the country code
+        (digits.length === 10 && allowed.slice(-10) === digits),
+    );
+};
+
+// Whether a WhatsApp send to this number is captured instead of sent. A lab
+// conversation always carries the phone it speaks as, and stays simulated even
+// when that phone is allowlisted.
+export const isWhatsappSendSimulated = (
+  recipientPhone?: string | null,
+): boolean =>
+  isChatSimulationEnabled() &&
+  (getChatSimulationPhone() !== null || !isAllowlistedPhone(recipientPhone));
+
+// The lab invents ids for its documents; any other id is a real file on Meta
+export const LAB_MEDIA_ID_PREFIX = 'lab_doc_';
+
+export const isSimulatedMediaId = (mediaId: string): boolean =>
+  isChatSimulationEnabled() && mediaId.startsWith(LAB_MEDIA_ID_PREFIX);
 
 // Time compression: in the lab a day-long follow-up must not take a day. Every
 // delayed job goes through this, so a wake-up, a debounce or a wait_for_duration

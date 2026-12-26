@@ -92,6 +92,9 @@ describe('WhatsappLaneIdentityService', () => {
     userWorkspaceRepository.findOne.mockResolvedValueOnce(userWorkspace);
     dataSource.query
       .mockResolvedValueOnce([{ id: workspaceId }])
+      .mockResolvedValueOnce([
+        { id: 'person-1', number: '9841193769', callingCode: '+91' },
+      ])
       .mockResolvedValueOnce([{ userId: null, workspaceMemberId: 'member-1' }])
       .mockResolvedValueOnce([{ userId: 'user-1' }]);
 

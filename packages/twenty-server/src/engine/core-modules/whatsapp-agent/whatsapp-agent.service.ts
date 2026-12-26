@@ -11,6 +11,7 @@ import { FileService } from 'src/engine/core-modules/file/services/file.service'
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
+import { NOTHING_TO_SEND } from 'src/engine/core-modules/recruiter-agent/constants/agent-originated-message.constants';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
@@ -80,6 +81,7 @@ const DELIVERY_SLICE_MS = 4 * 60_000;
 // A killed worker's stream still looks alive for up to 30 seconds
 const DEAD_STREAM_CHECK_MS = 45_000;
 // A turn that left no message and has had no stream for this long has died
+const QUESTION_DELIVERY_GRACE_MS = 30_000;
 const DEAD_TURN_MS = 60_000;
 const CUSTOMER_SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const POLL_INTERVAL_MS = 2_000;
@@ -518,18 +520,21 @@ export class WhatsappAgentService {
         answer: JSON.stringify(answer),
       });
 
-      await this.agentChatStreamingService.answerToolCallAndResumeStream({
-        threadId,
-        toolCallId: pendingQuestion.toolCallId,
-        response: answer,
-        userWorkspaceId: userWorkspace.id,
-        workspace,
-        modelId,
-      });
+      const resumed =
+        await this.agentChatStreamingService.answerToolCallAndResumeStream({
+          threadId,
+          toolCallId: pendingQuestion.toolCallId,
+          response: answer,
+          userWorkspaceId: userWorkspace.id,
+          workspace,
+          modelId,
+        });
 
       const answeredReply = await this.waitForReply({
         threadId,
         since: startedAt,
+        turnStreamId: resumed.streamId,
+        turnId: resumed.turnId,
       });
 
       if (answeredReply.kind === 'reply') {
@@ -540,12 +545,21 @@ export class WhatsappAgentService {
         });
       }
 
-      if (answeredReply.kind === 'question') {
+      if (
+        answeredReply.kind === 'question' ||
+        answeredReply.kind === 'proposal'
+      ) {
         await this.deliverReply({
           ...deliveryTarget,
           text: answeredReply.text,
           files: answeredReply.files,
           isPlainText: true,
+        });
+
+        await this.runQueuedBehindQuestion({
+          threadId,
+          workspaceId: workspace.id,
+          userWorkspaceId: userWorkspace.id,
         });
       }
 
@@ -554,6 +568,7 @@ export class WhatsappAgentService {
           deliveryTarget,
           userWorkspaceId: userWorkspace.id,
           since: startedAt,
+          turnStreamId: answeredReply.turnStreamId,
         });
       }
 
@@ -583,18 +598,21 @@ export class WhatsappAgentService {
         decision: JSON.stringify(decision),
       });
 
-      await this.agentChatStreamingService.answerToolCallAndResumeStream({
-        threadId,
-        toolCallId: pendingProposal.toolCallId,
-        response: decision,
-        userWorkspaceId: userWorkspace.id,
-        workspace,
-        modelId,
-      });
+      const resumed =
+        await this.agentChatStreamingService.answerToolCallAndResumeStream({
+          threadId,
+          toolCallId: pendingProposal.toolCallId,
+          response: decision,
+          userWorkspaceId: userWorkspace.id,
+          workspace,
+          modelId,
+        });
 
       const proposalReply = await this.waitForReply({
         threadId,
         since: startedAt,
+        turnStreamId: resumed.streamId,
+        turnId: resumed.turnId,
       });
 
       if (proposalReply.kind === 'reply') {
@@ -607,12 +625,21 @@ export class WhatsappAgentService {
         return;
       }
 
-      if (proposalReply.kind === 'question') {
+      if (
+        proposalReply.kind === 'question' ||
+        proposalReply.kind === 'proposal'
+      ) {
         await this.deliverReply({
           ...deliveryTarget,
           text: proposalReply.text,
           files: proposalReply.files,
           isPlainText: true,
+        });
+
+        await this.runQueuedBehindQuestion({
+          threadId,
+          workspaceId: workspace.id,
+          userWorkspaceId: userWorkspace.id,
         });
 
         return;
@@ -623,6 +650,7 @@ export class WhatsappAgentService {
           deliveryTarget,
           userWorkspaceId: userWorkspace.id,
           since: startedAt,
+          turnStreamId: proposalReply.turnStreamId,
         });
       }
 
@@ -701,6 +729,12 @@ export class WhatsappAgentService {
         text: reply.text,
         files: reply.files,
         isPlainText: true,
+      });
+
+      await this.runQueuedBehindQuestion({
+        threadId,
+        workspaceId: workspace.id,
+        userWorkspaceId: userWorkspace.id,
       });
 
       return;
@@ -1066,6 +1100,14 @@ export class WhatsappAgentService {
       isPlainText: reply.kind === 'question' || reply.kind === 'proposal',
     });
 
+    if (reply.kind === 'question' || reply.kind === 'proposal') {
+      await this.runQueuedBehindQuestion({
+        threadId,
+        workspaceId,
+        userWorkspaceId,
+      });
+    }
+
     return { delivered: true };
   }
 
@@ -1187,6 +1229,14 @@ export class WhatsappAgentService {
       isPlainText: reply.kind !== 'reply',
     });
 
+    if (reply.kind === 'question' || reply.kind === 'proposal') {
+      await this.runQueuedBehindQuestion({
+        threadId,
+        workspaceId,
+        userWorkspaceId,
+      });
+    }
+
     return { delivered: true };
   }
 
@@ -1250,6 +1300,8 @@ export class WhatsappAgentService {
     if (!userWorkspace || !workspace) {
       return { delivered: false };
     }
+
+    await this.releaseOpenQuestion({ workspaceId, threadId });
 
     const startedAt = new Date();
 
@@ -1327,7 +1379,90 @@ export class WhatsappAgentService {
       files: reply.files,
     });
 
+    if (reply.kind === 'question' || reply.kind === 'proposal') {
+      await this.runQueuedBehindQuestion({
+        threadId,
+        workspaceId,
+        userWorkspaceId,
+      });
+    }
+
     return { delivered: true };
+  }
+
+  // A message that arrived while the turn was still running was sent before the
+  // recruiter saw the question, so it does not wait for the answer
+  private async runQueuedBehindQuestion({
+    threadId,
+    workspaceId,
+    userWorkspaceId,
+  }: {
+    threadId: string;
+    workspaceId: string;
+    userWorkspaceId: string;
+  }): Promise<void> {
+    if (
+      !(await this.agentChatService.hasQueuedMessages({
+        threadId,
+        workspaceId,
+      }))
+    ) {
+      return;
+    }
+
+    await this.releaseOpenQuestion({ workspaceId, threadId });
+    await this.agentChatStreamingService.flushNextQueuedMessage(
+      threadId,
+      userWorkspaceId,
+      workspaceId,
+      true,
+    );
+  }
+
+  async isThreadBusy(threadId: string): Promise<boolean> {
+    const rows: Array<{ activeStreamId: string | null }> =
+      await this.dataSource.query(
+        `SELECT "activeStreamId" FROM core."agentChatThread" WHERE id = $1`,
+        [threadId],
+      );
+
+    return isNonEmpty(rows[0]?.activeStreamId);
+  }
+
+  // An open question parks the thread, so news would wait until the recruiter
+  // happens to answer. The question is let go, not lost: the agent still sees
+  // it, and a later "1" or "yes" reaches it as a normal message.
+  private async releaseOpenQuestion({
+    workspaceId,
+    threadId,
+  }: {
+    workspaceId: string;
+    threadId: string;
+  }): Promise<void> {
+    const question = await this.getPendingQuestion(threadId);
+
+    if (!question) {
+      return;
+    }
+
+    const rows: Array<{ createdAt: Date }> = await this.dataSource.query(
+      `SELECT "createdAt" FROM core."agentMessagePart"
+       WHERE "toolCallId" = $1 ORDER BY "createdAt" DESC LIMIT 1`,
+      [question.toolCallId],
+    );
+    const askedAt = rows[0] ? new Date(rows[0].createdAt).getTime() : 0;
+
+    // The turn that asked reads the open question to send it; letting go
+    // sooner would drop it before the recruiter saw it
+    await sleep(Math.max(0, askedAt + QUESTION_DELIVERY_GRACE_MS - Date.now()));
+
+    await this.agentChatService.skipPendingToolCall({
+      threadId,
+      toolCallId: question.toolCallId,
+      workspaceId,
+      message:
+        'Not answered yet: an update came in first. The recruiter has already seen this question and may still answer it in a later message, even with just a number or "yes". Do not take the silence as a yes. Ask again only if the update changes the question.',
+    });
   }
 
   // A6: tells the recruiter which project the desk conversation moved to. The
@@ -1592,6 +1727,11 @@ export class WhatsappAgentService {
     isPlainText?: boolean;
     useProjectReply?: boolean;
   }): Promise<boolean> {
+    // The agent woke up on its own and decided there is nothing to say
+    if (text.trim() === NOTHING_TO_SEND && files.length === 0) {
+      return false;
+    }
+
     if (this.getReachablePhone(userWorkspace)) {
       if (useProjectReply) {
         await this.deliverReply({
@@ -1822,6 +1962,7 @@ export class WhatsappAgentService {
     stopWhenDead = false,
     recoverFor,
     turnStreamId: knownStreamId = null,
+    turnId = null,
   }: {
     threadId: string;
     since: Date;
@@ -1829,6 +1970,8 @@ export class WhatsappAgentService {
     stopWhenDead?: boolean;
     recoverFor?: { workspaceId: string; userWorkspaceId: string };
     turnStreamId?: string | null;
+    // Known turn: a queued message's reply must not be taken for this one's
+    turnId?: string | null;
   }): Promise<ReplyOutcome> {
     const deadline = Date.now() + timeoutMs;
     let turnStreamId = knownStreamId;
@@ -1880,8 +2023,9 @@ export class WhatsappAgentService {
       const assistantRows: Array<{ id: string }> = await this.dataSource.query(
         `SELECT id FROM core."agentMessage"
          WHERE "threadId" = $1 AND role = 'assistant' AND "createdAt" > $2
+           AND ($3::uuid IS NULL OR "turnId" = $3::uuid)
          ORDER BY "createdAt" DESC LIMIT 1`,
-        [threadId, since],
+        [threadId, since, turnId],
       );
 
       if (assistantRows.length === 0) {

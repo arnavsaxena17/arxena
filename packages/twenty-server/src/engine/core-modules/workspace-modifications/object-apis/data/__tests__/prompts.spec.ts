@@ -1,5 +1,6 @@
 import { PromptingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/prompting-agents';
 import {
+  CANDIDATE_CHAT_GUARDRAILS,
   CANDIDATE_CHAT_PROMPT,
   DEFAULT_PROJECT_PROMPTS,
   MEETING_SCHEDULING_STAGE,
@@ -44,10 +45,10 @@ describe('project prompts', () => {
     expect(DEFAULT_PROJECT_PROMPTS.VIDEO_INTERVIEW_PROMPT).toBeUndefined();
   });
 
-  it('should keep the classifier and the sales prompt separate', () => {
+  it('should keep the sales prompt separate and have no classifier prompt', () => {
     expect(
       DEFAULT_PROJECT_PROMPTS.PROMPT_FOR_CHAT_CLASSIFICATION,
-    ).toBeDefined();
+    ).toBeUndefined();
     expect(DEFAULT_PROJECT_PROMPTS.OUTREACH_SALES_CHAT_PROMPT).toBeDefined();
   });
 
@@ -80,6 +81,15 @@ describe('project prompts', () => {
     expect(
       resolveCandidateChatPrompt({ CANDIDATE_CHAT_PROMPT: 'custom' }),
     ).toBe('custom');
+  });
+
+  it('should not order the candidate chat to sound neutral or firm', () => {
+    expect(CANDIDATE_CHAT_GUARDRAILS).not.toContain('Be direct, firm');
+    expect(START_CHAT_STAGE.instructions).not.toContain('direct, firm');
+  });
+
+  it('should never let the candidate chat claim to be human', () => {
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain('never claim to be human');
   });
 
   it('should stamp a version so a stale copy is visible', () => {

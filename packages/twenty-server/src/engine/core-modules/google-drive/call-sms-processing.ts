@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
-import { CleanPhoneNumbers } from 'src/engine/core-modules/candidate-data-sources/utils/clean-phone-numbers';
+import { parsePhoneInput } from 'twenty-shared/utils';
 import { parseStringPromise } from 'xml2js';
 
 import { findManyPhoneCalls, graphqlMutationToCreatePhoneCall, graphqlMutationToCreateSMS, graphqlMutationToUpdateSMS, graphqlQueryToFindSMS, mutationToUpdateOnePhoneCall } from 'twenty-shared';
@@ -67,8 +67,7 @@ export class CallAndSMSProcessingService {
   ) {
 
 
-    const cleanPhoneNumbersObj = new CleanPhoneNumbers();
-    const cleanedPhoneNumber = cleanPhoneNumbersObj.cleanPhoneNumber(phoneNumber);
+    const cleanedPhoneNumber = parsePhoneInput(phoneNumber) ?? '';
     const person = await new FilterCandidates(
       this.workspaceQueryService,
       this.staticGraphQLService,

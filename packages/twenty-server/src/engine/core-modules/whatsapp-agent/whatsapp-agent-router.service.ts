@@ -13,7 +13,6 @@ import { DESK_PROJECT_NAME } from 'src/engine/metadata-modules/ai/ai-chat/consta
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { findProjectsMentionedInText } from 'src/engine/core-modules/whatsapp-agent/utils/find-projects-mentioned-in-text.util';
-import { isNewProjectRequest } from 'src/engine/core-modules/whatsapp-agent/utils/is-new-project-request.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 // How long the last project the recruiter talked about stays the default
@@ -35,6 +34,12 @@ const ACTIVE_PROJECTS_CACHE_TTL_MS = 60_000;
 
 const DESK_CHOICE = 'desk';
 
+const PROJECT_INSTRUCTIONS =
+  'Which project is the recruiter\'s message about? The focused project is the one being worked on. A message that carries on earlier work ("carry on", "as I said", "also", "the people you found") or changes its requirements is about the focused project, even when its words resemble another project\'s label. Pick another project only when the message clearly refers to it. Pick "desk" only when the message is general or starts a new requirement, even for the client of an existing project.';
+
+const OPEN_QUESTION_INSTRUCTIONS =
+  'The recruiter was just asked openQuestion, about the focused project. Which project is their next message for? A message that starts with the name of another project is addressed to that project, even when it goes on to say yes or no: the recruiter is answering something else there. So is one that asks about another project or gives an instruction for it. A message that answers, delays, questions or comments on openQuestion, or carries on that work, is for the focused project (or "desk" when there is none), even if it mentions another project along the way.';
+
 export type ProjectSummary = {
   id: string;
   label: string;
@@ -44,6 +49,12 @@ export type WhatsappRoute = {
   threadId: string;
   project: ProjectSummary | null;
   routedBy: AgentMessageRoute;
+};
+
+type PendingQuestionThread = {
+  threadId: string;
+  projectId: string | null;
+  question: string | null;
 };
 
 type ProjectRow = {
@@ -114,7 +125,8 @@ export class WhatsappAgentRouterService {
       }
     }
 
-    // 2. An open ask_question must be answered, wherever it is waiting
+    // 2. An open ask_question gets the message, unless the message is clearly
+    // about another project
     const deskThreadId = await this.resolveDeskThread(
       userWorkspace,
       workspaceId,
@@ -126,6 +138,21 @@ export class WhatsappAgentRouterService {
     });
 
     if (pending) {
+      const otherProjectId = await this.findProjectBesidesQuestion({
+        workspaceId,
+        text,
+        pending,
+      });
+
+      if (otherProjectId) {
+        return this.routeToProject({
+          workspaceId,
+          userWorkspace,
+          projectId: otherProjectId,
+          routedBy: 'decision',
+        });
+      }
+
       return {
         threadId: pending.threadId,
         project: pending.projectId
@@ -135,13 +162,25 @@ export class WhatsappAgentRouterService {
       };
     }
 
-    // 3. A new requirement goes to the desk, even when it names the client
-    // of an existing project
-    if (isNewProjectRequest(text)) {
-      return { threadId: deskThreadId, project: null, routedBy: 'desk' };
+    // 3. The decision model reads the message, the project in focus and the
+    // active projects. It only wins when it is confident; a new requirement
+    // goes to the desk even when it names an existing client.
+    const focusedProjectId = await this.findFocusedProjectId({
+      workspaceId,
+      recruiterId,
+    });
+    const decided = await this.decideProject({
+      workspaceId,
+      text,
+      focusedProjectId,
+    });
+
+    if (decided?.projectId === null) {
+      return { threadId: deskThreadId, project: null, routedBy: 'decision' };
     }
 
-    // 4. The text names exactly one active project
+    // 4. The text names exactly one active project, or several that share the
+    // name (a re-run of the same requirement) and one of them is in focus
     const mentioned = await this.findMentionedActiveProjects(workspaceId, text);
 
     if (mentioned.length === 1) {
@@ -153,41 +192,11 @@ export class WhatsappAgentRouterService {
       });
     }
 
-    // 5. Focus: the last project this recruiter and the agent talked about
-    const focusedProjectId = await this.findFocusedProjectId({
-      workspaceId,
-      recruiterId,
-    });
-
-    // Several active projects share the name the text uses (a re-run of the
-    // same requirement): the one the recruiter is working in is meant
-    if (
-      mentioned.length > 1 &&
+    const isFocusMentioned =
       isNonEmpty(focusedProjectId) &&
-      mentioned.some((project) => project.id === focusedProjectId)
-    ) {
-      return this.routeToProject({
-        workspaceId,
-        userWorkspace,
-        projectId: focusedProjectId,
-        routedBy: 'focus',
-      });
-    }
+      mentioned.some((project) => project.id === focusedProjectId);
 
-    // 6. The decision model picks a project from the message, the focus and
-    // the active projects. It only wins when it is confident; otherwise the
-    // deterministic focus/desk fallback below decides.
-    const decided = await this.decideProject({
-      workspaceId,
-      text,
-      focusedProjectId,
-    });
-
-    if (decided) {
-      if (decided.projectId === null) {
-        return { threadId: deskThreadId, project: null, routedBy: 'decision' };
-      }
-
+    if (decided && !isFocusMentioned) {
       return this.routeToProject({
         workspaceId,
         userWorkspace,
@@ -196,6 +205,7 @@ export class WhatsappAgentRouterService {
       });
     }
 
+    // 5. Focus: the last project this recruiter and the agent talked about
     if (isNonEmpty(focusedProjectId)) {
       return this.routeToProject({
         workspaceId,
@@ -206,6 +216,39 @@ export class WhatsappAgentRouterService {
     }
 
     return { threadId: deskThreadId, project: null, routedBy: 'desk' };
+  }
+
+  // The question stays open where it is. Null means the message answers it, or
+  // nobody is sure enough that it does not.
+  private async findProjectBesidesQuestion({
+    workspaceId,
+    text,
+    pending,
+  }: {
+    workspaceId: string;
+    text: string;
+    pending: PendingQuestionThread;
+  }): Promise<string | null> {
+    // "2" cannot name a project
+    if (!pending.question || /^\d+$/.test(text.trim())) {
+      return null;
+    }
+
+    const mentioned = await this.findMentionedActiveProjects(workspaceId, text);
+    const namesOnlyAnother =
+      mentioned.length === 1 && mentioned[0].id !== pending.projectId;
+    const decided = await this.decideProject({
+      workspaceId,
+      text,
+      focusedProjectId: pending.projectId,
+      openQuestion: pending.question,
+      // The name is already strong evidence, so the model's top pick is enough
+      minimumConfidence: namesOnlyAnother ? 0 : DECISION_LEAVE_FOCUS_THRESHOLD,
+    });
+
+    return decided?.projectId && decided.projectId !== pending.projectId
+      ? decided.projectId
+      : null;
   }
 
   private async findFocusedProjectId({
@@ -241,10 +284,14 @@ export class WhatsappAgentRouterService {
     workspaceId,
     text,
     focusedProjectId,
+    openQuestion,
+    minimumConfidence,
   }: {
     workspaceId: string;
     text: string;
     focusedProjectId: string | null;
+    openQuestion?: string;
+    minimumConfidence?: number;
   }): Promise<{ projectId: string | null } | null> {
     if (!this.decisionsService.isConfigured()) {
       return null;
@@ -279,6 +326,7 @@ export class WhatsappAgentRouterService {
             focusedProject: focusedProject
               ? { id: focusedProject.id, label: focusedProject.label }
               : null,
+            ...(openQuestion && { openQuestion }),
             projects: projects.map((project) => ({
               id: project.id,
               label: project.label,
@@ -287,8 +335,9 @@ export class WhatsappAgentRouterService {
           questions: {
             project: {
               type: 'choice',
-              instructions:
-                'Which project is the recruiter\'s message about? The focused project is the one being worked on. A message that carries on earlier work ("carry on", "as I said", "also", "the people you found") or changes its requirements is about the focused project, even when its words resemble another project\'s label. Pick another project only when the message clearly refers to it. Pick "desk" only when the message is general or starts a new requirement.',
+              instructions: openQuestion
+                ? OPEN_QUESTION_INSTRUCTIONS
+                : PROJECT_INSTRUCTIONS,
               criteria,
             },
           },
@@ -318,9 +367,10 @@ export class WhatsappAgentRouterService {
 
       if (
         confidence <
-        (leavesFocus
-          ? DECISION_LEAVE_FOCUS_THRESHOLD
-          : DECISION_ROUTE_CONFIDENCE_THRESHOLD)
+        (minimumConfidence ??
+          (leavesFocus
+            ? DECISION_LEAVE_FOCUS_THRESHOLD
+            : DECISION_ROUTE_CONFIDENCE_THRESHOLD))
       ) {
         return null;
       }
@@ -536,14 +586,24 @@ export class WhatsappAgentRouterService {
     workspaceId: string;
     userWorkspaceId: string;
     deskThreadId: string;
-  }): Promise<{ threadId: string; projectId: string | null } | null> {
+  }): Promise<PendingQuestionThread | null> {
     // Only threads WhatsApp can reach: the desk thread and project threads.
     // A wait_for_duration pause also sets pendingToolCallId, so the part type
     // is checked too. A proposed call parks the same way and is answered in
     // words, so it routes back here as well.
-    const rows: Array<{ id: string; projectId: string | null }> =
-      await this.dataSource.query(
-        `SELECT t.id, t."projectId" FROM core."agentChatThread" t
+    const rows: Array<{
+      id: string;
+      projectId: string | null;
+      question?: string | null;
+    }> = await this.dataSource.query(
+      `SELECT t.id, t."projectId", (
+           SELECT COALESCE(
+             p."toolOutput"->'result'->'question'->>'question',
+             p."toolOutput"->'result'->'proposal'->>'summary'
+           ) FROM core."agentMessagePart" p
+           WHERE p."toolCallId" = t."pendingToolCallId"
+           ORDER BY p."createdAt" DESC LIMIT 1
+         ) AS question FROM core."agentChatThread" t
          WHERE t."userWorkspaceId" = $1 AND t."workspaceId" = $2
            AND t."deletedAt" IS NULL AND t."pendingToolCallId" IS NOT NULL
            AND (t.id = $3 OR t."projectId" IS NOT NULL)
@@ -553,11 +613,15 @@ export class WhatsappAgentRouterService {
                AND (p.type LIKE '%ask_question%' OR p.type LIKE '%propose_tool_call%')
            )
          ORDER BY t."updatedAt" DESC LIMIT 1`,
-        [userWorkspaceId, workspaceId, deskThreadId],
-      );
+      [userWorkspaceId, workspaceId, deskThreadId],
+    );
 
     return rows[0]
-      ? { threadId: rows[0].id, projectId: rows[0].projectId }
+      ? {
+          threadId: rows[0].id,
+          projectId: rows[0].projectId,
+          question: rows[0].question ?? null,
+        }
       : null;
   }
 

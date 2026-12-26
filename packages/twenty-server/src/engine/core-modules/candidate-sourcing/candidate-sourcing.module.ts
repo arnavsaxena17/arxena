@@ -51,7 +51,6 @@ import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.ent
 import { DataSourceEntity } from 'src/engine/metadata-modules/data-source/data-source.entity';
 import { DataSourceModule } from 'src/engine/metadata-modules/data-source/data-source.module';
 import { WebSocketModule } from 'src/modules/websocket/websocket.module';
-import { CandidateEngagementProcessor } from '../cron-processes/services/candidate-engagement-processor.job';
 import { ResumeUploadController } from './controllers/resume-upload.controller';
 import { ResumeUploadQueueProcessor } from './jobs/process-resume-uploads.job';
 import { ProcessResumeUploadsService } from './jobs/process-resume-uploads.service';
@@ -122,7 +121,6 @@ import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-ll
     CandidateWorkspaceGraphQLService,
     CandidateQueueProcessor,
     AiFiltersQueueProcessor,
-    CandidateEngagementProcessor,
     ResumeUploadQueueProcessor,
     // Data transformation services
     ResumeReadParseUploadService,

@@ -164,7 +164,8 @@ export type ChatExecutionResult = {
   hasNoMoreAvailableCredits: () => boolean;
 };
 
-const JOB_STATUS_TOOL_NAME = 'get_job_status';
+// Bound directly on the main agent, so each takes one call with no discovery
+const DIRECT_RECRUITER_TOOL_NAMES = ['get_job_status', 'set_reminder'];
 
 @Injectable()
 export class ChatExecutionService {
@@ -337,7 +338,7 @@ export class ChatExecutionService {
     const preloadedToolNameList = isClientLane
       ? []
       : [
-          JOB_STATUS_TOOL_NAME,
+          ...DIRECT_RECRUITER_TOOL_NAMES,
           ...getPreloadToolNames(mainAgentExcludedToolNames),
         ];
 
@@ -520,11 +521,11 @@ export class ChatExecutionService {
         }
       : {
           // ...directTools,
-          // Bound directly so a status question takes one call, with no
-          // discovery step
-          ...(preloadedTools[JOB_STATUS_TOOL_NAME]
-            ? { [JOB_STATUS_TOOL_NAME]: preloadedTools[JOB_STATUS_TOOL_NAME] }
-            : {}),
+          ...Object.fromEntries(
+            DIRECT_RECRUITER_TOOL_NAMES.filter(
+              (toolName) => preloadedTools[toolName],
+            ).map((toolName) => [toolName, preloadedTools[toolName]]),
+          ),
           [ASK_QUESTION_TOOL_NAME]: createAskQuestionTool(),
           ...(pausingToolNames.includes(REQUEST_FORM_TOOL_NAME)
             ? { [REQUEST_FORM_TOOL_NAME]: createRequestFormTool() }

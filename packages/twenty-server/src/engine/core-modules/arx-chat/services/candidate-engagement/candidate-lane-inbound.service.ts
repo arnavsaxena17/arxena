@@ -7,6 +7,7 @@ import {
   parseCandidateFlags,
 } from 'twenty-shared/arx';
 
+import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
 import { ClosedCandidateInboundService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/closed-candidate-inbound.service';
 import { ClientLaneInboundService } from 'src/engine/core-modules/arx-chat/services/client-engagement/client-lane-inbound.service';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
@@ -16,7 +17,6 @@ import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/se
 
 // Phone numbers are stored with and without country codes, so match on the
 // last 10 digits the same way the candidate lookup does.
-const PHONE_MATCH_DIGITS = 10;
 // The webhook ack waits on this lookup, so keep the decision call short.
 const DECISION_TIMEOUT_MS = 3_000;
 const DECISION_CONFIDENCE_THRESHOLD = 0.6;
@@ -96,11 +96,9 @@ export class CandidateLaneInboundService {
   }): Promise<boolean> {
     const digits = (phoneNumber ?? '').replace(/\D/g, '');
 
-    if (digits.length < PHONE_MATCH_DIGITS) {
+    if (digits === '') {
       return false;
     }
-
-    const needle = digits.slice(-PHONE_MATCH_DIGITS);
 
     const workspaceIds = workspaceId
       ? [workspaceId]
@@ -118,22 +116,33 @@ export class CandidateLaneInboundService {
     const results =
       await this.workspaceQueryService.executeQueryAcrossWorkspaces(
         async (workspaceId, dataSourceSchema) => {
+          const personIds = await findPersonIdsByPhone({
+            runQuery: (sql, parameters) =>
+              this.workspaceQueryService.executeWorkspaceRawQuery(
+                sql,
+                parameters,
+                workspaceId,
+              ),
+            schema: dataSourceSchema,
+            phone: digits,
+          });
+
+          if (personIds.length === 0) {
+            return null;
+          }
+
           const rows =
             (await this.workspaceQueryService.executeWorkspaceRawQuery(
               `SELECT c."id", c."candidateFlags", c."candConversationStatus"
              FROM ${dataSourceSchema}."_candidate" c
              JOIN ${dataSourceSchema}."_project" p ON p."id" = c."projectId"
-             JOIN ${dataSourceSchema}.person person ON person."id" = c."peopleId"
              WHERE c."deletedAt" IS NULL
                AND p."deletedAt" IS NULL
                AND p."isActive" IS TRUE
                AND ($2::uuid IS NULL OR p."id" = $2)
-               AND (
-                 person."phonesPrimaryPhoneNumber" ILIKE $1
-                 OR person."phonesAdditionalPhones"::text ILIKE $1
-               )
+               AND c."peopleId" = ANY($1::uuid[])
              LIMIT 50`,
-              [`%${needle}%`, projectId ?? null],
+              [personIds, projectId ?? null],
               workspaceId,
             )) as CandidateRow[];
 
@@ -146,7 +155,7 @@ export class CandidateLaneInboundService {
 
     if (matched) {
       this.logger.log(
-        `Inbound phone ${needle} belongs to an engaged candidate; keeping it on the candidate lane`,
+        `Inbound phone ${digits} belongs to an engaged candidate; keeping it on the candidate lane`,
       );
     }
 

@@ -6,6 +6,7 @@ import {
 } from 'twenty-shared/arx';
 import { type ObjectLiteral } from 'typeorm';
 
+import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
 import { buildCreatedByFromSystem } from 'src/engine/core-modules/actor/utils/build-created-by-from-system.util';
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
@@ -16,7 +17,6 @@ import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modific
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 
-const PHONE_MATCH_DIGITS = 10;
 const OPTED_OUT_STATUS = 'CANDIDATE_OPTED_OUT';
 const WRONG_CONTACT_STATUS = 'WRONG_CONTACT';
 // Long enough that two auto-responders cannot keep answering each other
@@ -151,7 +151,7 @@ export class ClosedCandidateInboundService {
     }
 
     const reply = status
-      ? `Thanks for your message about the ${status.role} role. ${status.summary} ${status.nextSteps.join(' ')}`
+      ? `Thanks for your message about the ${status.role} role. The recruiter has it and will get back to you.`
       : FALLBACK_REPLY;
     const sent = await this.whatsappCloudSenderService.sendText(digits, reply);
 
@@ -175,7 +175,7 @@ export class ClosedCandidateInboundService {
   }: PhoneLookup): Promise<ClosedCandidate[]> {
     const digits = (phoneNumber ?? '').replace(/\D/g, '');
 
-    if (digits.length < PHONE_MATCH_DIGITS) {
+    if (digits === '') {
       return [];
     }
 
@@ -194,6 +194,21 @@ export class ClosedCandidateInboundService {
     const results =
       await this.workspaceQueryService.executeQueryAcrossWorkspaces(
         async (currentWorkspaceId, schema) => {
+          const personIds = await findPersonIdsByPhone({
+            runQuery: (sql, parameters) =>
+              this.workspaceQueryService.executeWorkspaceRawQuery(
+                sql,
+                parameters,
+                currentWorkspaceId,
+              ),
+            schema: schema,
+            phone: digits,
+          });
+
+          if (personIds.length === 0) {
+            return null;
+          }
+
           const rows =
             (await this.workspaceQueryService.executeWorkspaceRawQuery(
               `SELECT c.id, c."peopleId" AS "personId", c."projectId",
@@ -201,14 +216,10 @@ export class ClosedCandidateInboundService {
                       p."isActive" AS "isProjectActive"
                FROM ${schema}."_candidate" c
                JOIN ${schema}."_project" p ON p.id = c."projectId"
-               JOIN ${schema}.person person ON person.id = c."peopleId"
                WHERE c."deletedAt" IS NULL AND p."deletedAt" IS NULL
-                 AND (
-                   person."phonesPrimaryPhoneNumber" ILIKE $1
-                   OR person."phonesAdditionalPhones"::text ILIKE $1
-                 )
+                 AND c."peopleId" = ANY($1::uuid[])
                ORDER BY c."updatedAt" DESC LIMIT 50`,
-              [`%${digits.slice(-PHONE_MATCH_DIGITS)}%`],
+              [personIds],
               currentWorkspaceId,
             )) as ClosedCandidateRow[];
           const closed = rows.filter(isClosedCandidateRow);
