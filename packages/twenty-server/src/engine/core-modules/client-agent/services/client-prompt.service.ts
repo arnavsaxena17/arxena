@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 
 import { DataSource } from 'typeorm';
 
+import { samePersonClientContactIdsSql } from 'src/engine/core-modules/client-agent/utils/same-person-client-contact-ids.util';
 import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import { redactCompanyNames } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
 import {
@@ -135,7 +136,8 @@ export class ClientPromptService {
               wm."nameFirstName" AS "recruiterFirstName",
               company.name AS "companyName"
        FROM "${schema}"."_clientContact" cc
-       LEFT JOIN "${schema}".person person ON person.id = cc."personId"
+       LEFT JOIN "${schema}".person person
+         ON person.id = cc."personId" AND person."deletedAt" IS NULL
        LEFT JOIN "${schema}"."workspaceMember" wm ON wm.id::text = cc."workspaceMemberId"
        LEFT JOIN "${schema}".company company ON company.id = cc."companyId"
        WHERE cc.id = $1 AND cc."deletedAt" IS NULL LIMIT 1`,
@@ -192,7 +194,7 @@ export class ClientPromptService {
     }> = await this.dataSource.query(
       `SELECT "typeOfMessage" AS direction, message, "createdAt"
        FROM "${schema}"."_chatMessage"
-       WHERE "clientContactId" = $1 AND "deletedAt" IS NULL
+       WHERE "clientContactId" IN ${samePersonClientContactIdsSql(schema, '$1')} AND "deletedAt" IS NULL
          AND "typeOfMessage" IN ('client_in', 'client_out')
        ORDER BY "createdAt" DESC LIMIT $2`,
       [clientContactId, MAX_SUMMARY_MESSAGES],

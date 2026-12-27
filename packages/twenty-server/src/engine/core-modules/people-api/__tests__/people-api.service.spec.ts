@@ -174,11 +174,15 @@ describe('PeopleApiService.searchPeople naturalLanguage (legacy jobTitle path)',
   });
 
   it('classifies job title and searches people with resolved std filters', async () => {
-    const result = await service.searchPeople({
-      naturalLanguage: 'VP Engineering',
-      companyId: 'acme',
-      limit: 10,
-    });
+    const result = await service.searchPeople(
+      {
+        naturalLanguage: 'VP Engineering',
+        companyId: 'acme',
+        limit: 10,
+      },
+      undefined,
+      { workspaceId: 'workspace-1' },
+    );
 
     expect(titleTaxonomyRemoteService.classifyTitle).toHaveBeenCalledWith(
       'VP Engineering',
@@ -205,10 +209,14 @@ describe('PeopleApiService.searchPeople naturalLanguage (legacy jobTitle path)',
   });
 
   it('parses company from a natural-language job title utterance', async () => {
-    const result = await service.searchPeople({
-      naturalLanguage: 'CEO at StayVista',
-      limit: 10,
-    });
+    const result = await service.searchPeople(
+      {
+        naturalLanguage: 'CEO at StayVista',
+        limit: 10,
+      },
+      undefined,
+      { workspaceId: 'workspace-1' },
+    );
 
     expect(titleTaxonomyRemoteService.classifyTitle).toHaveBeenCalledWith(
       'CEO',
@@ -224,7 +232,9 @@ describe('PeopleApiService.searchPeople naturalLanguage (legacy jobTitle path)',
 
   it('requires company scope', async () => {
     await expect(
-      service.searchPeople({ naturalLanguage: 'VP Engineering' }),
+      service.searchPeople({ naturalLanguage: 'VP Engineering' }, undefined, {
+        workspaceId: 'workspace-1',
+      }),
     ).rejects.toMatchObject({
       status: HttpStatus.BAD_REQUEST,
       message: PEOPLE_SEARCH_COMPANY_REQUIRED_MESSAGE,
@@ -244,10 +254,14 @@ describe('PeopleApiService.searchPeople naturalLanguage (legacy jobTitle path)',
     });
 
     await expect(
-      service.searchPeople({
-        naturalLanguage: 'unknown',
-        companyId: 'acme',
-      }),
+      service.searchPeople(
+        {
+          naturalLanguage: 'unknown',
+          companyId: 'acme',
+        },
+        undefined,
+        { workspaceId: 'workspace-1' },
+      ),
     ).rejects.toMatchObject({
       status: HttpStatus.UNPROCESSABLE_ENTITY,
     });
@@ -279,10 +293,14 @@ describe('PeopleApiService.searchPeople naturalLanguage (legacy jobTitle path)',
       createBrightDataBusinessSearchService(),
     );
 
-    const result = await scopedService.searchPeople({
-      naturalLanguage: 'CEO at StayVista',
-      limit: 10,
-    });
+    const result = await scopedService.searchPeople(
+      {
+        naturalLanguage: 'CEO at StayVista',
+        limit: 10,
+      },
+      undefined,
+      { workspaceId: 'workspace-1' },
+    );
 
     expect(peopleEsService.searchPeople).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -374,10 +392,14 @@ describe('PeopleApiService.searchPeople naturalLanguage', () => {
   });
 
   it('should classify an utterance and search when company is in the phrase', async () => {
-    const result = await service.searchPeople({
-      naturalLanguage: 'CEO at StayVista',
-      limit: 10,
-    });
+    const result = await service.searchPeople(
+      {
+        naturalLanguage: 'CEO at StayVista',
+        limit: 10,
+      },
+      undefined,
+      { workspaceId: 'workspace-1' },
+    );
 
     expect(titleTaxonomyRemoteService.classifyTitle).toHaveBeenCalledWith(
       'CEO',
@@ -403,10 +425,14 @@ describe('PeopleApiService.searchPeople naturalLanguage', () => {
   });
 
   it('should pass location from the utterance into search and resolved', async () => {
-    const result = await service.searchPeople({
-      naturalLanguage: 'CEO at StayVista in India',
-      limit: 10,
-    });
+    const result = await service.searchPeople(
+      {
+        naturalLanguage: 'CEO at StayVista in India',
+        limit: 10,
+      },
+      undefined,
+      { workspaceId: 'workspace-1' },
+    );
 
     expect(titleTaxonomyRemoteService.classifyTitle).toHaveBeenCalledWith(
       'CEO',
@@ -462,13 +488,17 @@ describe('PeopleApiService.searchPeople naturalLanguage', () => {
   });
 
   it('should skip natural-language parse when jobTitle is already provided', async () => {
-    await service.searchPeople({
-      naturalLanguage: 'CEO at StayVista in India',
-      jobTitle: 'CEO',
-      companyName: 'StayVista',
-      locations: ['united Arab Emirates', 'Saudi Arabia'],
-      limit: 10,
-    });
+    await service.searchPeople(
+      {
+        naturalLanguage: 'CEO at StayVista in India',
+        jobTitle: 'CEO',
+        companyName: 'StayVista',
+        locations: ['united Arab Emirates', 'Saudi Arabia'],
+        limit: 10,
+      },
+      undefined,
+      { workspaceId: 'workspace-1' },
+    );
 
     expect(peopleNaturalLanguageParser.parse).not.toHaveBeenCalled();
     expect(titleTaxonomyRemoteService.classifyTitle).toHaveBeenCalledWith(
@@ -532,7 +562,9 @@ describe('PeopleApiService.searchPeople naturalLanguage', () => {
 
   it('should ask for company name when the utterance has no company', async () => {
     await expect(
-      service.searchPeople({ naturalLanguage: 'CHRO' }),
+      service.searchPeople({ naturalLanguage: 'CHRO' }, undefined, {
+        workspaceId: 'workspace-1',
+      }),
     ).rejects.toMatchObject({
       status: HttpStatus.BAD_REQUEST,
       message: PEOPLE_SEARCH_COMPANY_REQUIRED_MESSAGE,
@@ -540,10 +572,14 @@ describe('PeopleApiService.searchPeople naturalLanguage', () => {
   });
 
   it('should use an explicit company when the utterance has none', async () => {
-    await service.searchPeople({
-      naturalLanguage: 'CHRO',
-      companyName: 'Apple',
-    });
+    await service.searchPeople(
+      {
+        naturalLanguage: 'CHRO',
+        companyName: 'Apple',
+      },
+      undefined,
+      { workspaceId: 'workspace-1' },
+    );
 
     expect(titleTaxonomyRemoteService.classifyTitle).toHaveBeenCalledWith(
       'CHRO',

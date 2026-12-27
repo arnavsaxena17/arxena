@@ -23,10 +23,13 @@ describe('SourcingSpecParserService', () => {
     } as unknown as LinkedinQueryGenerationService);
 
     const spec = await service.parse('Plant heads in Pune', {
+      workspaceId: 'workspace-1',
       targetCount: 40,
     });
 
-    expect(runAgent1).toHaveBeenCalledWith('Plant heads in Pune', undefined);
+    expect(runAgent1).toHaveBeenCalledWith('Plant heads in Pune', {
+      workspaceId: 'workspace-1',
+    });
     expect(generateSearchQuerySet).not.toHaveBeenCalled();
     expect(spec.hard.map((constraint) => constraint.userWords)).toEqual([
       'Plant Head',

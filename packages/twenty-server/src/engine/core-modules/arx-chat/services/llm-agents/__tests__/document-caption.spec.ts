@@ -69,7 +69,7 @@ describe('OpenAIArxMultiStepClient.createCompletion', () => {
         getWorkspaceIdFromToken: async () => 'workspace',
         getWorkspaceChatCompletionClient: async () => ({
           model: 'model',
-          client: { chat: { completions: { create } } },
+          client: { complete: create },
         }),
       } as never,
       {} as never,

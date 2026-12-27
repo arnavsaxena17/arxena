@@ -246,7 +246,7 @@ export class CandidateDataProcessorService {
           }
 
           // Use OpenAI to extract structured data
-          const completion = await chatClient.client.chat.completions.create({
+          const completion = await chatClient.client.complete({
             model: chatClient.model,
             messages: [
               {

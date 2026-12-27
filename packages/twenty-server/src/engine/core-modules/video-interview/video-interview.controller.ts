@@ -26,7 +26,7 @@ import {
   graphQueryToFindManyvideoInterviews,
   graphqQlToFindManyVideoInterviewQuestionsQuery,
   updateOneVideoInterviewMutation,
-  workspaceMemberFilterById
+  workspaceMemberFilterById,
 } from 'twenty-shared';
 import { AttachmentProcessingService } from '../arx-chat/utils/attachment-processes';
 import { StaticGraphQLService } from '../graphql/static-graphql.service';
@@ -126,7 +126,11 @@ export class VideoInterviewController {
     ),
   )
   async submitResponse(
-    @Req() req: { headers: Record<string, string | undefined>; body: any; user?: { accessToken?: string } },
+    @Req() req: {
+      headers: Record<string, string | undefined>;
+      body: any;
+      user?: { accessToken?: string };
+    },
     @UploadedFiles()
     files: { video?: Express.Multer.File[]; audio?: Express.Multer.File[] },
   ) {
@@ -302,6 +306,7 @@ export class VideoInterviewController {
       console.log('Starting audio transcription');
       const transcript = await this.transcriptionService.transcribeAudio(
         audioFile!.path,
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken),
       );
       console.log('Transcription completed::', transcript);
       const token = req.user?.accessToken;
@@ -564,7 +569,11 @@ export class VideoInterviewController {
   // leaqve unauthenticated due to public candidate access to this endpoint
   @Post('get-questions')
   async getQuestions(
-    @Req() req: { headers: Record<string, string | undefined>; body: any; user?: { accessToken?: string } },
+    @Req() req: {
+      headers: Record<string, string | undefined>;
+      body: any;
+      user?: { accessToken?: string };
+    },
     @Body() interviewData: { videoInterviewTemplateId: string },
   ) {
     const apiToken = req.headers.authorization.split(' ')[1]; // Assuming Bearer token
@@ -594,7 +603,14 @@ export class VideoInterviewController {
   }
 
   @Post('update-feedback')
-  async updateFeedback(@Req() req: { headers: Record<string, string | undefined>; body: any; user?: { accessToken?: string } }, @Body() feedbackData) {
+  async updateFeedback(
+    @Req() req: {
+      headers: Record<string, string | undefined>;
+      body: any;
+      user?: { accessToken?: string };
+    },
+    @Body() feedbackData,
+  ) {
     const apiToken = req.headers.authorization.split(' ')[1]; // Assuming Bearer token
 
     console.log('This is the feedback obj', feedbackData);

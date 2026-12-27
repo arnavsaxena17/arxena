@@ -6,12 +6,12 @@ export const llmChatModelModuleFactory = (
   environmentService: EnvironmentService,
 ) => {
   const configuredDriver = environmentService.get('LLM_CHAT_MODEL_DRIVER');
-  const openAiApiKey =
-    environmentService.get('OPENAI_API_KEY');
+  const openRouterApiKey =
+    environmentService.get('OPENROUTER_API_KEY');
 
   const driver =
     configuredDriver ??
-    (openAiApiKey ? LLMChatModelDriver.OpenAI : undefined);
+    (openRouterApiKey ? LLMChatModelDriver.OpenAI : undefined);
 
   switch (driver) {
     case LLMChatModelDriver.OpenAI: {

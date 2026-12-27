@@ -39,6 +39,8 @@ const judgeReasoningEffort = (): 'low' | 'medium' | 'high' => {
 };
 
 export type JudgementSpec = {
+  // Pays for the model calls
+  workspaceId: string;
   name: string;
   subject: FilterSubject;
   // What evidence the rows hold, which decides whether unknown means fail
@@ -162,6 +164,7 @@ export class JudgeService {
     const threshold = resolveFitmentThreshold(spec.threshold);
 
     return {
+      workspaceId: spec.workspaceId,
       name: spec.name,
       subject: spec.subject,
       criteria: [

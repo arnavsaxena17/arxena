@@ -324,6 +324,60 @@ describe('WhatsappAgentRouterService', () => {
     expect(decisions.evaluate).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a brief on the focused project when it mentions another project name in passing', async () => {
+    const rows = [
+      {
+        id: 'ceo-project',
+        name: 'Modern Metalcast — CEO',
+        searchName: 'CEO — Modern Metalcast — Sanand',
+      },
+      {
+        id: 'operations-project',
+        name: 'Operations Head',
+        searchName: 'Operations Head - Insulator / Glass / Cement - India',
+      },
+    ];
+    const { service } = buildService({
+      decisionsService: {
+        evaluate: jest.fn().mockResolvedValue({
+          answers: {
+            project: {
+              type: 'choice',
+              choice: 'ceo-project',
+              probabilities: { 'ceo-project': 0.98, desk: 0.02 },
+            },
+          },
+        }),
+      },
+      agentMessageLogService: {
+        findLatestForRecruiter: jest.fn().mockResolvedValue({
+          projectId: 'ceo-project',
+          createdAt: new Date().toISOString(),
+        }),
+      },
+      dataSource: {
+        query: jest.fn(async (sql: string, args: string[] = []) => {
+          if (sql.includes('WHERE id = $1')) {
+            return rows.filter((row) => row.id === args[0]);
+          }
+
+          return sql.includes('FROM "workspace_') ? rows : [];
+        }),
+      },
+    });
+
+    const route = await service.route({
+      workspaceId,
+      userWorkspace,
+      recruiterId: 'recruiter-id',
+      text: 'Company : Modern Metalcast Role : CEO Reportees : Operations Head, Quality, HR',
+      replyToMessageId: null,
+    });
+
+    expect(route.routedBy).toBe('decision');
+    expect(route.project?.id).toBe('ceo-project');
+  });
+
   it('takes a new requirement to the desk even when it names a project', async () => {
     const { service } = buildService({
       decisionsService: {

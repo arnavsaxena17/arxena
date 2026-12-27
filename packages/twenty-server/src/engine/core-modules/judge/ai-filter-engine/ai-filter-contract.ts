@@ -35,6 +35,8 @@ export type FilterFieldSpec = {
 export type FilterSubject = 'person' | 'company' | 'record';
 
 export type FilterSpec = {
+  // Pays for the model calls
+  workspaceId: string;
   name: string;
   subject: FilterSubject;
   // What a good record looks like: the campaign's definition of "keep".

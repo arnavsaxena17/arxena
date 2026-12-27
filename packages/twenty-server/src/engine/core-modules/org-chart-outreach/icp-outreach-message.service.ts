@@ -17,43 +17,43 @@ import { SendEmailFunctionality } from 'src/engine/core-modules/arx-chat/utils/s
 import { ContactEnrichmentWaterfallService } from 'src/engine/core-modules/contact-enrichment/services/contact-enrichment-waterfall.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { OutreachCommandMaterializeService } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
-import { LLMChatModelService } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.service';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { IcpExtractionService } from 'src/engine/core-modules/org-chart-outreach/icp-extraction.service';
 import type {
-    GenerateIcpChannelParams,
-    GenerateIcpCommentParams,
-    GenerateIcpCommentResponse,
-    GenerateIcpEmailParams,
-    GenerateIcpEmailResponse,
-    GenerateIcpMessageParams,
-    GenerateIcpMessageResponse,
-    GenerateIcpWhatsappParams,
-    GenerateIcpWhatsappResponse,
-    IcpChannelMessageType,
-    IcpExecutionResult,
-    LinkedinPostSummary,
-    SendPostCommentParams,
-    SendPostCommentResponse,
+  GenerateIcpChannelParams,
+  GenerateIcpCommentParams,
+  GenerateIcpCommentResponse,
+  GenerateIcpEmailParams,
+  GenerateIcpEmailResponse,
+  GenerateIcpMessageParams,
+  GenerateIcpMessageResponse,
+  GenerateIcpWhatsappParams,
+  GenerateIcpWhatsappResponse,
+  IcpChannelMessageType,
+  IcpExecutionResult,
+  LinkedinPostSummary,
+  SendPostCommentParams,
+  SendPostCommentResponse,
 } from 'src/engine/core-modules/org-chart-outreach/org-chart-outreach.types';
 import { buildIcpOutreachMessagePrompt } from 'src/engine/core-modules/org-chart-outreach/prompts/icp-outreach-message.prompt';
 import { buildIcpPostCommentPrompt } from 'src/engine/core-modules/org-chart-outreach/prompts/icp-post-comment.prompt';
 import {
-    CONNECTION_REQUEST_MAX_LENGTH,
-    DIRECT_MESSAGE_MAX_LENGTH,
-    INMAIL_SUBJECT_MAX_LENGTH,
+  CONNECTION_REQUEST_MAX_LENGTH,
+  DIRECT_MESSAGE_MAX_LENGTH,
+  INMAIL_SUBJECT_MAX_LENGTH,
 } from 'src/engine/core-modules/org-chart-outreach/prompts/outreach-message-composition.prompt';
 import {
-    icpProfileSchema,
-    type IcpProfile,
+  icpProfileSchema,
+  type IcpProfile,
 } from 'src/engine/core-modules/org-chart-outreach/schemas/icp-extraction.schema';
 import {
-    normalizeLinkedinIdentifier,
-    resolveLinkedinProfileUrl,
+  normalizeLinkedinIdentifier,
+  resolveLinkedinProfileUrl,
 } from 'src/engine/core-modules/org-chart-outreach/utils/linkedin-identifier.util';
 import {
-    extractTargetProviderId,
-    filterPostsWithinDays,
-    summarizeLinkedinPosts,
+  extractTargetProviderId,
+  filterPostsWithinDays,
+  summarizeLinkedinPosts,
 } from 'src/engine/core-modules/org-chart-outreach/utils/linkedin-profile-context.util';
 import { normalizeLlmJsonContent } from 'src/engine/core-modules/org-chart-outreach/utils/outreach-company-resolver.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -116,7 +116,7 @@ export class IcpOutreachMessageService {
   private readonly logger = new Logger(IcpOutreachMessageService.name);
 
   constructor(
-    private readonly llmChatModelService: LLMChatModelService,
+    private readonly meteredLlmService: MeteredLlmService,
     private readonly linkedinUnipileRequestService: LinkedinUnipileRequestService,
     private readonly linkedinUnipileEstimateAccountService: LinkedinUnipileEstimateAccountService,
     private readonly icpExtractionService: IcpExtractionService,
@@ -190,7 +190,11 @@ export class IcpOutreachMessageService {
       customInstructions: params.customInstructions,
     });
 
-    const composed = await this.invokeMessageLlm(prompt, params.messageType);
+    const composed = await this.invokeMessageLlm(
+      prompt,
+      params.messageType,
+      params.workspaceId,
+    );
 
     this.logger.log(
       `ICP message generated type=${params.messageType} target=${targetIdentifier} recentPostUsed=${Boolean(target.recentPost)} length=${composed.message.length}`,
@@ -248,7 +252,7 @@ export class IcpOutreachMessageService {
 
     if (!params.icp && !personIdentifier) {
       throw new BadRequestException(
-        'Provide icp, or personIdentifier (identifier or LinkedIn URL) so the ICP can be extracted from the author\'s profile',
+        "Provide icp, or personIdentifier (identifier or LinkedIn URL) so the ICP can be extracted from the author's profile",
       );
     }
 
@@ -272,8 +276,10 @@ export class IcpOutreachMessageService {
       customInstructions: params.customInstructions,
     });
 
-    const model = this.llmChatModelService.getJSONChatModel();
-    const response = await model.invoke(prompt);
+    const response = await this.meteredLlmService.invokeJsonChatModel(
+      { workspaceId: params.workspaceId, feature: 'AI_BACKGROUND' },
+      prompt,
+    );
     const rawContent = normalizeLlmJsonContent(response);
 
     if (!rawContent) {
@@ -347,10 +353,11 @@ export class IcpOutreachMessageService {
         apiToken: params.apiToken,
       });
 
-      const enriched = await this.contactEnrichmentWaterfallService.fetchContacts(
-        linkedinUrl,
-        { wantEmail: true, wantPhone: false },
-      );
+      const enriched =
+        await this.contactEnrichmentWaterfallService.fetchContacts(
+          linkedinUrl,
+          { wantEmail: true, wantPhone: false },
+        );
       contact = { emails: enriched.emails, source: enriched.source };
 
       await this.gtmCommandMaterializeService.applyEventByLinkedinUrl({
@@ -411,10 +418,11 @@ export class IcpOutreachMessageService {
         apiToken: params.apiToken,
       });
 
-      const enriched = await this.contactEnrichmentWaterfallService.fetchContacts(
-        linkedinUrl,
-        { wantEmail: false, wantPhone: true },
-      );
+      const enriched =
+        await this.contactEnrichmentWaterfallService.fetchContacts(
+          linkedinUrl,
+          { wantEmail: false, wantPhone: true },
+        );
       contact = { phones: enriched.phones, source: enriched.source };
 
       await this.gtmCommandMaterializeService.applyEventByLinkedinUrl({
@@ -628,8 +636,14 @@ export class IcpOutreachMessageService {
         },
       );
 
-    const posts = summarizeLinkedinPosts(fetched.postsPayload, input.postsLimit);
-    const postsWithinWindow = filterPostsWithinDays(posts, input.recentPostDays);
+    const posts = summarizeLinkedinPosts(
+      fetched.postsPayload,
+      input.postsLimit,
+    );
+    const postsWithinWindow = filterPostsWithinDays(
+      posts,
+      input.recentPostDays,
+    );
     const recentPost = pickMostRecentPost(postsWithinWindow);
 
     return {
@@ -691,7 +705,11 @@ export class IcpOutreachMessageService {
       customInstructions: params.customInstructions,
     });
 
-    const composed = await this.invokeMessageLlm(prompt, messageType);
+    const composed = await this.invokeMessageLlm(
+      prompt,
+      messageType,
+      params.workspaceId,
+    );
 
     this.logger.log(
       `ICP ${messageType} generated target=${targetIdentifier} recentPostUsed=${Boolean(target.recentPost)} length=${composed.message.length}`,
@@ -846,10 +864,7 @@ export class IcpOutreachMessageService {
     try {
       const workspaceMember = await new WorkspaceMemberArxService(
         this.staticGraphQLService,
-      ).getById(
-        input.workspaceMemberId,
-        input.apiToken,
-      );
+      ).getById(input.workspaceMemberId, input.apiToken);
 
       if (!workspaceMemberEmail(workspaceMember)) {
         return {
@@ -860,8 +875,7 @@ export class IcpOutreachMessageService {
       }
 
       const sendEmailNameFrom =
-        workspaceMemberDisplayName(workspaceMember) ||
-        'Arxena';
+        workspaceMemberDisplayName(workspaceMember) || 'Arxena';
 
       const sendResponse = await new SendEmailFunctionality().sendEmailFunction(
         {
@@ -1087,10 +1101,14 @@ export class IcpOutreachMessageService {
   private async invokeMessageLlm(
     prompt: string,
     messageType: IcpChannelMessageType,
+    workspaceId: string,
   ): Promise<{ message: string; subject?: string }> {
-    const model = this.llmChatModelService.getJSONChatModel();
+    const context = { workspaceId, feature: 'AI_BACKGROUND' } as const;
 
-    let response = await model.invoke(prompt);
+    let response = await this.meteredLlmService.invokeJsonChatModel(
+      context,
+      prompt,
+    );
     let rawContent = normalizeLlmJsonContent(response);
     if (!rawContent) {
       throw new BadRequestException('LLM returned empty outreach message');
@@ -1105,7 +1123,8 @@ export class IcpOutreachMessageService {
       this.logger.warn(
         `ICP connection request exceeded ${CONNECTION_REQUEST_MAX_LENGTH} chars (${parsed.message.length}), re-prompting`,
       );
-      response = await model.invoke(
+      response = await this.meteredLlmService.invokeJsonChatModel(
+        context,
         `${prompt}\n\nYour previous message was ${parsed.message.length} characters. Rewrite to fit within ${CONNECTION_REQUEST_MAX_LENGTH} characters.`,
       );
       rawContent = normalizeLlmJsonContent(response);

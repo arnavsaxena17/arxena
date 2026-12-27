@@ -1,8 +1,4 @@
-import {
-    BadRequestException,
-    Injectable,
-    Logger,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 
 import { z } from 'zod';
 
@@ -12,35 +8,35 @@ import { LinkedinUnipileRequestService } from 'src/engine/core-modules/arx-chat/
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import type { LinkedinSenderFullProfileResult } from 'src/engine/core-modules/arx-chat/types/linkedin-sender-profile-cache.types';
 import { EnvironmentService } from 'src/engine/core-modules/environment/environment.service';
-import { LLMChatModelService } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.service';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import type {
-    GenerateOutreachMessageParams,
-    GenerateOutreachMessageResponse,
-    OutreachCompanySelectionLlmResult,
-    OutreachConnectionRequestLlmResult,
-    OutreachDirectMessageLlmResult,
-    OutreachInmailLlmResult,
-    SuggestedOutreachCompany,
+  GenerateOutreachMessageParams,
+  GenerateOutreachMessageResponse,
+  OutreachCompanySelectionLlmResult,
+  OutreachConnectionRequestLlmResult,
+  OutreachDirectMessageLlmResult,
+  OutreachInmailLlmResult,
+  SuggestedOutreachCompany,
 } from 'src/engine/core-modules/org-chart-outreach/org-chart-outreach.types';
 import { buildOutreachCompanySelectionPrompt } from 'src/engine/core-modules/org-chart-outreach/prompts/outreach-company-selection.prompt';
 import {
-    buildOutreachMessageCompositionPrompt,
-    CONNECTION_REQUEST_MAX_LENGTH,
-    DIRECT_MESSAGE_MAX_LENGTH,
-    INMAIL_SUBJECT_MAX_LENGTH,
+  buildOutreachMessageCompositionPrompt,
+  CONNECTION_REQUEST_MAX_LENGTH,
+  DIRECT_MESSAGE_MAX_LENGTH,
+  INMAIL_SUBJECT_MAX_LENGTH,
 } from 'src/engine/core-modules/org-chart-outreach/prompts/outreach-message-composition.prompt';
 import { normalizeLinkedinIdentifier } from 'src/engine/core-modules/org-chart-outreach/utils/linkedin-identifier.util';
 import {
-    buildOutreachProfileContext,
-    extractTargetProviderId,
+  buildOutreachProfileContext,
+  extractTargetProviderId,
 } from 'src/engine/core-modules/org-chart-outreach/utils/linkedin-profile-context.util';
 import {
-    buildLinkedinCompanyUrl,
-    buildOrgChartUrl,
-    normalizeLlmJsonContent,
-    pickBestCompanySearchMatch,
-    resolveCompanySlugFromAutocompleteItem,
-    sleepMs,
+  buildLinkedinCompanyUrl,
+  buildOrgChartUrl,
+  normalizeLlmJsonContent,
+  pickBestCompanySearchMatch,
+  resolveCompanySlugFromAutocompleteItem,
+  sleepMs,
 } from 'src/engine/core-modules/org-chart-outreach/utils/outreach-company-resolver.util';
 import { OrgChartSuperImposeAutocompleteService } from 'src/engine/core-modules/org-chart/services/org-chart-super-impose-autocomplete.service';
 import { hasWorkspaceMemberLinkedinFullProfile } from 'twenty-shared';
@@ -80,7 +76,7 @@ export class LinkedinOutreachOpenerService {
     private readonly linkedinUnipileEstimateAccountService: LinkedinUnipileEstimateAccountService,
     private readonly workspaceMemberUnipileService: WorkspaceMemberUnipileService,
     private readonly orgChartSuperImposeAutocompleteService: OrgChartSuperImposeAutocompleteService,
-    private readonly llmChatModelService: LLMChatModelService,
+    private readonly meteredLlmService: MeteredLlmService,
     private readonly environmentService: EnvironmentService,
   ) {}
 
@@ -127,7 +123,9 @@ export class LinkedinOutreachOpenerService {
           workspaceId: params.workspaceId,
           authToken: params.apiToken,
           context: 'LinkedIn outreach opener generation',
-          ...(isSharedPoolAccount ? { isSharedPoolAccount: true as const } : {}),
+          ...(isSharedPoolAccount
+            ? { isSharedPoolAccount: true as const }
+            : {}),
         };
 
         const senderResult = await this.resolveSenderProfile({
@@ -193,6 +191,7 @@ export class LinkedinOutreachOpenerService {
 
         const companySelection = await this.selectCompaniesWithLlm(
           profileContext,
+          params.workspaceId,
         );
 
         const suggestedCompanies = await this.resolveSuggestedCompanies({
@@ -202,6 +201,7 @@ export class LinkedinOutreachOpenerService {
         });
 
         const composedMessage = await this.composeMessageWithLlm({
+          workspaceId: params.workspaceId,
           profileContext,
           suggestedCompanies,
           messageType: params.messageType,
@@ -312,10 +312,13 @@ export class LinkedinOutreachOpenerService {
 
   private async selectCompaniesWithLlm(
     profileContext: ReturnType<typeof buildOutreachProfileContext>,
+    workspaceId: string,
   ): Promise<OutreachCompanySelectionLlmResult> {
-    const model = this.llmChatModelService.getJSONChatModel();
     const prompt = buildOutreachCompanySelectionPrompt(profileContext);
-    const response = await model.invoke(prompt);
+    const response = await this.meteredLlmService.invokeJsonChatModel(
+      { workspaceId, feature: 'AI_BACKGROUND' },
+      prompt,
+    );
     const rawContent = normalizeLlmJsonContent(response);
 
     if (!rawContent) {
@@ -383,6 +386,7 @@ export class LinkedinOutreachOpenerService {
   }
 
   private async composeMessageWithLlm(input: {
+    workspaceId: string;
     profileContext: ReturnType<typeof buildOutreachProfileContext>;
     suggestedCompanies: SuggestedOutreachCompany[];
     messageType: GenerateOutreachMessageParams['messageType'];
@@ -390,7 +394,6 @@ export class LinkedinOutreachOpenerService {
     tone: GenerateOutreachMessageParams['tone'];
     customInstructions?: string;
   }): Promise<{ message: string; subject?: string }> {
-    const model = this.llmChatModelService.getJSONChatModel();
     const prompt = buildOutreachMessageCompositionPrompt({
       context: input.profileContext,
       companies: input.suggestedCompanies,
@@ -400,7 +403,14 @@ export class LinkedinOutreachOpenerService {
       customInstructions: input.customInstructions,
     });
 
-    let response = await model.invoke(prompt);
+    const context = {
+      workspaceId: input.workspaceId,
+      feature: 'AI_BACKGROUND',
+    } as const;
+    let response = await this.meteredLlmService.invokeJsonChatModel(
+      context,
+      prompt,
+    );
     let rawContent = normalizeLlmJsonContent(response);
 
     if (!rawContent) {
@@ -416,7 +426,8 @@ export class LinkedinOutreachOpenerService {
         this.logger.warn(
           `Connection request exceeded ${CONNECTION_REQUEST_MAX_LENGTH} chars, re-prompting`,
         );
-        response = await model.invoke(
+        response = await this.meteredLlmService.invokeJsonChatModel(
+          context,
           `${prompt}\n\nYour previous message was ${parsed.message.length} characters. Rewrite to fit within ${CONNECTION_REQUEST_MAX_LENGTH} characters.`,
         );
         rawContent = normalizeLlmJsonContent(response);

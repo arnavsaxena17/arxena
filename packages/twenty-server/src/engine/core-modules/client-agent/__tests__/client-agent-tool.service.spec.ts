@@ -1,5 +1,11 @@
 import { ClientAgentToolServiceImpl } from 'src/engine/core-modules/client-agent/services/client-agent-tool.service';
+import { ensureClientContactOnProject } from 'src/engine/core-modules/client-agent/utils/ensure-client-contact-on-project.util';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
+
+jest.mock(
+  'src/engine/core-modules/client-agent/utils/ensure-client-contact-on-project.util',
+  () => ({ ensureClientContactOnProject: jest.fn() }),
+);
 
 const buildService = ({
   projectRows = [] as Array<Record<string, unknown>>,
@@ -55,6 +61,26 @@ const buildService = ({
   const reminderService = {
     setReminder: jest.fn().mockResolvedValue({ reminderId: 'task-1' }),
   };
+  const updateQueryBuilder = {
+    update: jest.fn().mockReturnThis(),
+    set: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    setParameter: jest.fn().mockReturnThis(),
+    returning: jest.fn().mockReturnThis(),
+    execute: jest.fn().mockResolvedValue({ affected: 1 }),
+  };
+  const repository = {
+    save: jest.fn().mockResolvedValue({ id: 'new-project' }),
+    findOne: jest.fn().mockResolvedValue(candidateRows[0] ?? null),
+    update: jest.fn().mockResolvedValue({ affected: 1 }),
+    createQueryBuilder: jest.fn().mockReturnValue(updateQueryBuilder),
+  };
+  const globalWorkspaceOrmManager = {
+    executeInWorkspaceContext: jest.fn((callback: () => Promise<unknown>) =>
+      callback(),
+    ),
+    getRepository: jest.fn().mockResolvedValue(repository),
+  };
   const staticGraphQLService = {};
   const recruiterApiTokenService = {
     getToken: jest.fn().mockResolvedValue(null),
@@ -73,6 +99,7 @@ const buildService = ({
       serviceAgreementService as never,
       { find: jest.fn() } as never,
       reminderService as never,
+      globalWorkspaceOrmManager as never,
       staticGraphQLService as never,
       recruiterApiTokenService as never,
     ),
@@ -81,6 +108,8 @@ const buildService = ({
     recruiterApiTokenService,
     fileService,
     dataSource,
+    repository,
+    updateQueryBuilder,
     laneNewsService,
     clientLaneGuardService,
   };
@@ -143,7 +172,7 @@ describe('ClientAgentToolServiceImpl scoping', () => {
     ).find(
       (call) =>
         String(call[0]).includes('"_project" p') &&
-        String(call[0]).includes('primaryClientContactId'),
+        String(call[0]).includes('scoped_contact."projectId" = p.id'),
     );
 
     expect(projectQuery?.[1]).toEqual(['project-1', 'client-1']);
@@ -242,7 +271,7 @@ describe('ClientAgentToolServiceImpl scoping', () => {
   });
 
   it('names the candidate in the feedback the main agent gets', async () => {
-    const { service, laneNewsService } = buildService({
+    const { service, laneNewsService, repository } = buildService({
       projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
       candidateRows: [{ id: 'candidate-1', name: 'Asha Rao' }],
     });
@@ -260,6 +289,50 @@ describe('ClientAgentToolServiceImpl scoping', () => {
 
     expect(laneNewsService.publish.mock.calls[0][0].events[0].text).toMatch(
       /feedback on Asha Rao[^]*REJECTED[^]*Too junior/,
+    );
+    expect(repository.update).toHaveBeenCalledWith('candidate-1', {
+      clientFeedback: 'Too junior',
+      clientDecision: 'REJECTED',
+    });
+  });
+
+  it('should refuse feedback on a candidate who was not shared', async () => {
+    const { service, laneNewsService, repository } = buildService({
+      projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
+    });
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    await expect(
+      tools.give_candidate_feedback.execute!(
+        {
+          projectId: 'project-1',
+          candidateId: 'candidate-1',
+          feedback: 'Too junior',
+        },
+        {} as never,
+      ),
+    ).resolves.toMatchObject({ success: false });
+    expect(repository.update).not.toHaveBeenCalled();
+    expect(laneNewsService.publish).not.toHaveBeenCalled();
+  });
+
+  it('should append a requirement without replacing the earlier ones', async () => {
+    const { service, updateQueryBuilder } = buildService({
+      projectRows: [{ id: 'project-1', name: 'Plant Head', searchName: null }],
+    });
+    const tools = service.generateClientAgentTools(context('client-1'));
+
+    await tools.share_requirement.execute!(
+      { projectId: 'project-1', requirements: "Client's plant" },
+      {} as never,
+    );
+
+    expect(
+      updateQueryBuilder.set.mock.calls[0][0].clientRequirements(),
+    ).toBe(`COALESCE("clientRequirements", '') || :appendedText`);
+    expect(updateQueryBuilder.setParameter).toHaveBeenCalledWith(
+      'appendedText',
+      expect.stringContaining("Client's plant"),
     );
   });
 
@@ -283,7 +356,7 @@ describe('ClientAgentToolServiceImpl scoping', () => {
   });
 
   it('names the creator of a project the client asks for', async () => {
-    const { service, dataSource } = buildService({});
+    const { service, repository } = buildService({});
     const tools = service.generateClientAgentTools(context('client-1'));
 
     await tools.share_requirement.execute!(
@@ -292,11 +365,21 @@ describe('ClientAgentToolServiceImpl scoping', () => {
     );
 
     // Both name columns are NOT NULL
-    expect(dataSource.query).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /"createdByName", "updatedByName"[^]*Client assistant/,
-      ),
-      expect.arrayContaining(['CFO']),
+    const actor = expect.objectContaining({ name: 'Client assistant' });
+
+    expect(repository.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'CFO',
+        createdBy: actor,
+        updatedBy: actor,
+      }),
+    );
+    expect(ensureClientContactOnProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientContactId: 'client-1',
+        projectId: 'new-project',
+        isMain: true,
+      }),
     );
   });
 

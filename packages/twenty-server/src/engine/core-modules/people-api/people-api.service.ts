@@ -427,8 +427,17 @@ export class PeopleApiService {
     apiToken?: string,
     options?: { workspaceId?: string },
   ): Promise<PeopleSearchResponse> {
-    const parsed =
-      await this.peopleNaturalLanguageParserService.parse(naturalLanguage);
+    if (!options?.workspaceId) {
+      throw new HttpException(
+        'A workspace is required for a natural-language search',
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    const parsed = await this.peopleNaturalLanguageParserService.parse(
+      naturalLanguage,
+      options.workspaceId,
+    );
     const jobTitle = parsed.jobTitle;
 
     const companyId = body.companyId?.trim() || undefined;
@@ -515,6 +524,7 @@ export class PeopleApiService {
       linkedinCompanyUrl: sourcedBody.linkedinCompanyUrl,
       country: sourcedBody.country,
       authToken: apiToken,
+      workspaceId: options?.workspaceId,
     });
     const searchLocations = collectPeopleSearchLocations(sourcedBody);
     const locationScope = await this.peopleLocationScopeResolver.resolve({

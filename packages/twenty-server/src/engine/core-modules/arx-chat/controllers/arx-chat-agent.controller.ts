@@ -1116,6 +1116,7 @@ export class ArxChatEndpoint {
       await this.whatsappTemplateSender.listApprovedTemplateNames(apiToken);
 
     const selection = await this.whatsappTemplateSelector.select({
+      workspaceId: request.workspace.id,
       purpose,
       failedMessage: request.body.failedMessage,
       candidateFirstName: request.body.candidateFirstName,

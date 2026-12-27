@@ -33,6 +33,10 @@ import {
   needsCostApproval,
 } from 'src/engine/core-modules/outreach-command/utils/ai-column-cost-limit.util';
 import { FilterDescriptionProcessorService } from 'src/engine/core-modules/candidate-sourcing/services/filter-description-processor.service';
+import {
+  isWebSearchModel,
+  WEB_SEARCH_MODEL_OPTION,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { OtherFieldKeyRegistryService } from 'src/engine/core-modules/other-field-key/services/other-field-key-registry.service';
 import { type OtherFieldKeyResolution } from 'src/engine/core-modules/other-field-key/types/other-field-key.types';
 import {
@@ -158,9 +162,6 @@ const countFitmentOutcomes = (
 
   return counts;
 };
-
-export const isWebSearchModel = (model: string): boolean =>
-  /search|web/i.test(model);
 
 export const toRecordForModel = (
   row: OutreachTabRow,
@@ -479,7 +480,7 @@ export class OutreachAiColumnService {
       // decisions for decisions the row can answer, web search for outside facts,
       // deepseek flash for everything else.
       selectedModel: design.needsWebSearch
-        ? 'gpt4ominisearchpreview'
+        ? WEB_SEARCH_MODEL_OPTION
         : decidedFromRow
           ? 'decisions'
           : 'deepseek',
@@ -984,7 +985,7 @@ export class OutreachAiColumnService {
     }
 
     if (!shouldGroupByCompany(tab, filter)) {
-      return this.runEngine(rows, tab, filter);
+      return this.runEngine(rows, tab, filter, workspaceId);
     }
 
     // One web lookup per employer, copied to everyone who works there.
@@ -1000,6 +1001,7 @@ export class OutreachAiColumnService {
       [...membersByKey.values()].map((members) => members[0]),
       tab,
       filter,
+      workspaceId,
     );
     const resultByKey = new Map(
       results.map((result) => [
@@ -1111,6 +1113,7 @@ export class OutreachAiColumnService {
     rows: OutreachTabRow[],
     tab: OutreachTableTab,
     filter: OutreachAiColumnFilter,
+    workspaceId: string,
   ): Promise<{
     results: OutreachAiColumnRowResult[];
     usage: OutreachAiColumnUsage;
@@ -1124,6 +1127,7 @@ export class OutreachAiColumnService {
         ? filter.fields[0].name
         : undefined;
     const spec: FilterSpec = {
+      workspaceId,
       name: filter.name,
       subject: filterSubjectFromTab(tab),
       criteria: filter.prompt,

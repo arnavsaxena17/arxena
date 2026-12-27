@@ -600,6 +600,7 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
 
     for (const stage of ['snapshot', 'profile'] as const) {
       const judged = await this.sourcingJudgeService.judge({
+        workspaceId,
         entity: 'people',
         subjects: batch.filter((row) => stageOf(row) === stage).map(toSubject),
         spec: criteria.spec,
@@ -757,6 +758,7 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
     const previews = stages.map((stage) => ({
       stage,
       preview: this.sourcingJudgeService.preview({
+        workspaceId,
         entity: 'people',
         subjects: rows.filter((row) => stageOf(row) === stage).map(toSubject),
         spec: criteria.spec,
@@ -768,6 +770,7 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
     const base =
       previews[0]?.preview ??
       this.sourcingJudgeService.preview({
+        workspaceId,
         entity: 'people',
         subjects: [],
         spec: criteria.spec,

@@ -2,12 +2,16 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
 import { DataSource } from 'typeorm';
+import { type QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 
+import { samePersonClientContactIdsSql } from 'src/engine/core-modules/client-agent/utils/same-person-client-contact-ids.util';
+import { withWorkspaceRepository } from 'src/engine/core-modules/arx-chat/utils/workspace-repository.util';
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
 import { CLIENT_LANE_EVENT } from 'src/engine/core-modules/event-logs/emit/events/workspace-event/client-lane/client-lane-event';
 import { EventLogEmitterService } from 'src/engine/core-modules/event-logs/emit/event-log-emitter.service';
+import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 // A client who says "stop" must not be messaged again until a recruiter
@@ -20,8 +24,13 @@ const OPT_OUT_KEY = 'clientLaneOptOut';
 const OUTBOUND_WINDOW_MS = 60 * 60 * 1000;
 const MAX_OUTBOUND_PER_HOUR = 20;
 
-const rateKey = (workspaceId: string, clientContactId: string) =>
-  `client-lane-outbound:${workspaceId}:${clientContactId}`;
+type ClientContactRecord = {
+  id: string;
+  otherFields: Record<string, unknown> | null;
+};
+
+const rateKey = (workspaceId: string, personId: string) =>
+  `client-lane-outbound:${workspaceId}:${personId}`;
 
 export type ClientLaneAuditAction =
   | 'INBOUND'
@@ -42,6 +51,7 @@ export class ClientLaneGuardService {
     @InjectCacheStorage(CacheStorageNamespace.EngineClientLane)
     private readonly cache: CacheStorageService,
     private readonly eventLogEmitterService: EventLogEmitterService,
+    private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
   ) {}
 
   async isOptedOut({
@@ -51,18 +61,15 @@ export class ClientLaneGuardService {
     workspaceId: string;
     clientContactId: string;
   }): Promise<boolean> {
-    const rows: Array<{ otherFields: unknown }> = await this.dataSource.query(
-      `SELECT "otherFields" FROM "${getWorkspaceSchemaName(workspaceId)}"."_clientContact"
-       WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
-      [clientContactId],
-    );
+    const schema = getWorkspaceSchemaName(workspaceId);
+    const rows: Array<{ otherFields: Record<string, unknown> | null }> =
+      await this.dataSource.query(
+        `SELECT "otherFields" FROM "${schema}"."_clientContact"
+         WHERE id IN ${samePersonClientContactIdsSql(schema, '$1')}`,
+        [clientContactId],
+      );
 
-    const otherFields = rows[0]?.otherFields as
-      | Record<string, unknown>
-      | null
-      | undefined;
-
-    return otherFields?.[OPT_OUT_KEY] === true;
+    return rows.some(({ otherFields }) => otherFields?.[OPT_OUT_KEY] === true);
   }
 
   async optOut({
@@ -74,18 +81,10 @@ export class ClientLaneGuardService {
     clientContactId: string;
     projectId?: string | null;
   }): Promise<void> {
-    await this.dataSource.query(
-      `UPDATE "${getWorkspaceSchemaName(workspaceId)}"."_clientContact"
-       SET "otherFields" = jsonb_set(
-             COALESCE("otherFields", '{}'::jsonb),
-             '{${OPT_OUT_KEY}}',
-             'true'::jsonb,
-             true
-           ),
-           "updatedAt" = NOW()
-       WHERE id = $1`,
-      [clientContactId],
-    );
+    await this.updateSamePersonContacts(workspaceId, clientContactId, {
+      otherFields: () =>
+        `jsonb_set(COALESCE("otherFields", '{}'::jsonb), '{${OPT_OUT_KEY}}', 'true'::jsonb, true)`,
+    });
 
     this.audit({
       workspaceId,
@@ -102,12 +101,40 @@ export class ClientLaneGuardService {
     workspaceId: string;
     clientContactId: string;
   }): Promise<void> {
-    await this.dataSource.query(
-      `UPDATE "${getWorkspaceSchemaName(workspaceId)}"."_clientContact"
-       SET "otherFields" = "otherFields" - '${OPT_OUT_KEY}',
-           "updatedAt" = NOW()
-       WHERE id = $1`,
+    await this.updateSamePersonContacts(workspaceId, clientContactId, {
+      otherFields: () => `"otherFields" - '${OPT_OUT_KEY}'`,
+    });
+  }
+
+  // The flag is changed in SQL, not read and written back, so a permission
+  // switch the recruiter edits at the same moment is not lost
+  private async updateSamePersonContacts(
+    workspaceId: string,
+    clientContactId: string,
+    patch: QueryDeepPartialEntity<ClientContactRecord>,
+  ): Promise<void> {
+    const schema = getWorkspaceSchemaName(workspaceId);
+    const contacts: Array<{ id: string }> = await this.dataSource.query(
+      `SELECT id FROM "${schema}"."_clientContact"
+       WHERE id IN ${samePersonClientContactIdsSql(schema, '$1')}`,
       [clientContactId],
+    );
+
+    if (contacts.length === 0) {
+      return;
+    }
+
+    await withWorkspaceRepository<ClientContactRecord, unknown>(
+      {
+        globalWorkspaceOrmManager: this.globalWorkspaceOrmManager,
+        workspaceId,
+        objectName: 'clientContact',
+      },
+      (repository) =>
+        repository.update(
+          contacts.map(({ id }) => id),
+          patch,
+        ),
     );
   }
 
@@ -121,7 +148,15 @@ export class ClientLaneGuardService {
     clientContactId: string;
     projectId?: string | null;
   }): Promise<boolean> {
-    const key = rateKey(workspaceId, clientContactId);
+    // Reads deleted rows too, so removing a contact never resets the cap
+    const contacts: Array<{ personId: string | null }> =
+      await this.dataSource.query(
+        `SELECT "personId" FROM "${getWorkspaceSchemaName(workspaceId)}"."_clientContact"
+         WHERE id = $1 LIMIT 1`,
+        [clientContactId],
+      );
+    // One person can have a contact row per project but has one phone
+    const key = rateKey(workspaceId, contacts[0]?.personId ?? clientContactId);
     const count = await this.cache.incrBy(key, 1);
 
     if (count === 1) {

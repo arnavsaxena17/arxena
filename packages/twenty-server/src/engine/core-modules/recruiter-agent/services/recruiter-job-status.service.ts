@@ -344,10 +344,10 @@ export class RecruiterJobStatusService {
          FROM "${schema}"."${kind}Target" target
          LEFT JOIN "${schema}"."_candidate" candidate
            ON candidate.id = target."targetCandidateId" AND candidate."projectId" = $1
+          AND candidate."deletedAt" IS NULL
          LEFT JOIN "${schema}"."_clientContact" contact
            ON contact.id = target."targetClientContactId"
-          AND (contact."projectId" = $1
-               OR contact.id = (SELECT "primaryClientContactId" FROM "${schema}"."_project" WHERE id = $1))
+          AND contact."projectId" = $1 AND contact."deletedAt" IS NULL
          WHERE target."deletedAt" IS NULL
            AND (target."targetProjectId" = $1 OR candidate.id IS NOT NULL OR contact.id IS NOT NULL)
          GROUP BY 1

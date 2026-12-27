@@ -61,9 +61,12 @@ export const describeCandidateChange = (
 
   const status = after.candConversationStatus ?? null;
   const previousStatus = before?.candConversationStatus ?? null;
-  // The recruiter or the agent asked for this change, or it is our own first
-  // message going out
+  // The recruiter or the agent asked for this change, it is our own first
+  // message going out, or it came with a booking, which is reported with its time
   const isOwnStatusChange =
+    (status === 'INTERVIEW_SCHEDULED' &&
+      afterFlags.bookedSlot !== undefined &&
+      afterFlags.bookedSlot?.bookedAt !== beforeFlags.bookedSlot?.bookedAt) ||
     status === 'CONVERSATION_STARTED_HAS_NOT_RESPONDED' ||
     (afterFlags.statusSource === 'recruiter' &&
       afterFlags.statusSetAt !== beforeFlags.statusSetAt);

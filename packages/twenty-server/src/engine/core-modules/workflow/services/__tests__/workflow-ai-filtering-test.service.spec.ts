@@ -7,6 +7,7 @@ describe('WorkflowAiFilteringTestService', () => {
     } as never);
 
     const result = await service.test({
+      workspaceId: 'workspace-1',
       prompt: '   ',
       fields: [{ name: 'isSeniorGtm', type: 'boolean' }],
     });
@@ -33,6 +34,7 @@ describe('WorkflowAiFilteringTestService', () => {
     } as never);
 
     const result = await service.test({
+      workspaceId: 'workspace-1',
       prompt: 'Senior GTM only',
       selectedModel: 'decisions',
       fields: [{ name: 'isSeniorGtm', type: 'boolean' }],

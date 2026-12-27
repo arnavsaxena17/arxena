@@ -27,12 +27,8 @@ import {
   type ScreeningPlan,
   type ScreeningResult,
 } from 'twenty-shared/arx';
-import {
-  DataSource,
-  type EntityManager,
-  In,
-  type ObjectLiteral,
-} from 'typeorm';
+import { DataSource, In, type ObjectLiteral } from 'typeorm';
+import { type QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 
 import {
   computeStartChatSpreadDelaysMs,
@@ -81,6 +77,10 @@ import { computeNightBefore } from 'src/engine/core-modules/recruiter-agent/util
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
+import {
+  type LockedRecords,
+  withLockedWorkspaceRecords,
+} from 'src/engine/core-modules/arx-chat/utils/workspace-repository.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 // The stages a candidate chat can run. The video interview used to be a stage
@@ -1162,64 +1162,74 @@ export class CandidateLaneService
     const schema = getWorkspaceSchemaName(workspaceId);
     const projectId = candidate.projectId;
 
-    const booking = await this.dataSource.transaction(async (manager) => {
-      await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
-        `interview-slots-${projectId}`,
-      ]);
+    const booking = await withLockedWorkspaceRecords<
+      CandidateRecord,
+      | { booked: true; slot: CandidateInterviewSlot }
+      | { booked: false; reason: string; freeSlots: CandidateInterviewSlot[] }
+    >(
+      {
+        globalWorkspaceOrmManager: this.globalWorkspaceOrmManager,
+        workspaceId,
+        objectName: 'candidate',
+      },
+      async (records) => {
+        await records.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+          `interview-slots-${projectId}`,
+        ]);
 
-      const rows: Array<{ id: string; candidateFlags: unknown }> =
-        await manager.query(
-          `SELECT id, "candidateFlags" FROM "${schema}"."_candidate"
-           WHERE "projectId" = $1 AND "deletedAt" IS NULL AND id <> $2
-             AND "candidateFlags" ? 'bookedSlot'`,
-          [projectId, candidateId],
+        const rows = await records.query<
+          Array<{ id: string; candidateFlags: unknown }>
+        >(
+            `SELECT id, "candidateFlags" FROM "${schema}"."_candidate"
+             WHERE "projectId" = $1 AND "deletedAt" IS NULL AND id <> $2
+               AND "candidateFlags" ? 'bookedSlot'`,
+            [projectId, candidateId],
+          );
+        const takenSlots = rows
+          .map((row) => parseCandidateFlags(row.candidateFlags)?.bookedSlot)
+          .filter((slot): slot is NonNullable<typeof slot> => !!slot);
+
+        const offered = isSlotOffered(round.slots, start);
+        const conflict = findBookedSlotConflict(takenSlots, start);
+        const freeSlots = round.slots.filter(
+          (slot) => !findBookedSlotConflict(takenSlots, slot.start),
         );
-      const takenSlots = rows
-        .map((row) => parseCandidateFlags(row.candidateFlags)?.bookedSlot)
-        .filter((slot): slot is NonNullable<typeof slot> => !!slot);
 
-      const offered = isSlotOffered(round.slots, start);
-      const conflict = findBookedSlotConflict(takenSlots, start);
-      const freeSlots = round.slots.filter(
-        (slot) => !findBookedSlotConflict(takenSlots, slot.start),
-      );
+        if (!offered) {
+          return {
+            booked: false as const,
+            reason: 'That time was not one of the offered slots',
+            freeSlots,
+          };
+        }
 
-      if (!offered) {
-        return {
-          booked: false as const,
-          reason: 'That time was not one of the offered slots',
-          freeSlots,
-        };
-      }
+        if (conflict) {
+          return {
+            booked: false as const,
+            reason: 'Another candidate already took that slot',
+            freeSlots,
+          };
+        }
 
-      if (conflict) {
-        return {
-          booked: false as const,
-          reason: 'Another candidate already took that slot',
-          freeSlots,
-        };
-      }
-
-      // Written on the transaction's own connection, still under the lock, so
-      // the next booker sees it committed. Going through the ORM here would
-      // open a second connection and the lock would not cover the write.
-      await this.updateFlagsInTransaction({
-        manager,
-        schema,
-        candidate,
-        patch: {
-          bookedSlot: {
-            ...offered,
-            roundId: round.roundId,
-            ...(round.interviewWith && { interviewWith: round.interviewWith }),
-            bookedAt: new Date().toISOString(),
+        // Written on the transaction's own connection, still under the lock, so
+        // the next booker sees it committed
+        await this.updateFlagsInTransaction({
+          records,
+          candidate,
+          patch: {
+            bookedSlot: {
+              ...offered,
+              roundId: round.roundId,
+              ...(round.interviewWith && { interviewWith: round.interviewWith }),
+              bookedAt: new Date().toISOString(),
+            },
           },
-        },
-        conversationStatus: 'INTERVIEW_SCHEDULED',
-      });
+          conversationStatus: 'INTERVIEW_SCHEDULED',
+        });
 
-      return { booked: true as const, slot: offered };
-    });
+        return { booked: true as const, slot: offered };
+      },
+    );
 
     if (booking.booked) {
       await this.publishNews(workspaceId, candidate, {
@@ -1232,49 +1242,33 @@ export class CandidateLaneService
   }
 
   private async updateFlagsInTransaction({
-    manager,
-    schema,
+    records: { findAndLock, update },
     candidate,
     patch,
     conversationStatus,
   }: {
-    manager: EntityManager;
-    schema: string;
+    records: LockedRecords<CandidateRecord>;
     candidate: CandidateRecord;
     patch: Partial<CandidateFlags>;
-    conversationStatus?: CandidateConversationStatus;
+    conversationStatus: CandidateConversationStatus;
   }): Promise<void> {
-    const rows: Array<{ candidateFlags: unknown }> = await manager.query(
-      `SELECT "candidateFlags" FROM "${schema}"."_candidate" WHERE id = $1 FOR UPDATE`,
-      [candidate.id],
-    );
+    const [fresh] = await findAndLock({ where: { id: candidate.id } });
     const merged = mergeCandidateFlags(
-      parseCandidateFlags(rows[0]?.candidateFlags ?? candidate.candidateFlags),
+      parseCandidateFlags(fresh?.candidateFlags ?? candidate.candidateFlags),
       {
         ...patch,
-        ...(conversationStatus
-          ? {
-              statusSource: 'system' as const,
-              statusSetAt: new Date().toISOString(),
-            }
-          : {}),
+        statusSource: 'system',
+        statusSetAt: new Date().toISOString(),
       },
     );
 
-    await manager.query(
-      `UPDATE "${schema}"."_candidate"
-       SET "candidateFlags" = $2::jsonb,
-           "candConversationStatus" = COALESCE($3, "candConversationStatus"),
-           "updatedAt" = now()
-       WHERE id = $1`,
-      [candidate.id, JSON.stringify(merged), conversationStatus ?? null],
-    );
+    await update([candidate.id], {
+      candidateFlags: merged,
+      candConversationStatus: conversationStatus,
+    } as QueryDeepPartialEntity<CandidateRecord>);
 
     candidate.candidateFlags = merged;
-
-    if (conversationStatus) {
-      candidate.candConversationStatus = conversationStatus;
-    }
+    candidate.candConversationStatus = conversationStatus;
   }
 
   // The agent gets a turn id back at once and can ask what became of it. The

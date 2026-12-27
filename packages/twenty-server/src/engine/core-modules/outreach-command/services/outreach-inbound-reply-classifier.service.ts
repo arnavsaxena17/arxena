@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 
+import { OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import {
   buildOutreachInboundReplyClassifierUserPrompt,
   OUTREACH_INBOUND_REPLY_CLASSIFIER_SYSTEM_PROMPT,
@@ -56,8 +57,8 @@ export class OutreachInboundReplyClassifierService {
       const { openAIclient: openai } =
         await this.workspaceQueryService.initializeLLMClients(workspaceId);
 
-      const completion = await openai.chat.completions.create({
-        model: 'gpt-6-luna',
+      const completion = await openai.complete({
+        model: OPENROUTER_CHAT_MODEL,
         messages: [
           {
             role: 'system',

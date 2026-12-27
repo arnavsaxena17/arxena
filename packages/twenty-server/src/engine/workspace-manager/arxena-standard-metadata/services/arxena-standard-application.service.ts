@@ -6,6 +6,7 @@ import { CANDIDATE_CONVERSATION_STATUS_VALUES } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 import { type DataSource } from 'typeorm';
 
+import { putClientContactOnProject } from 'src/engine/workspace-manager/arxena-standard-metadata/utils/put-client-contact-on-project.util';
 import { ApplicationManifestMigrationService } from 'src/engine/core-modules/application/application-manifest/application-manifest-migration.service';
 import { ApplicationService } from 'src/engine/core-modules/application/application.service';
 import { fromApplicationEntityToFlatApplication } from 'src/engine/core-modules/application/utils/from-application-entity-to-flat-application.util';
@@ -55,6 +56,8 @@ const ARXENA_PENDING_FIELD_RENAMES: ArxenaPendingFieldRename[] = [
   },
 ];
 
+const MAIN_CONTACT_STASH_KEY = 'mainContactOfProjectId';
+
 @Injectable()
 export class ArxenaStandardApplicationService {
   private readonly logger = new Logger(ArxenaStandardApplicationService.name);
@@ -98,6 +101,7 @@ export class ArxenaStandardApplicationService {
 
     await this.stashRetiredCandidateStatuses(workspaceId);
     await this.foldClientContactSwitches(workspaceId);
+    await this.splitContactsByPrimaryProject(workspaceId);
 
     try {
       await this.applicationManifestMigrationService.syncMetadataFromManifest({
@@ -114,6 +118,7 @@ export class ArxenaStandardApplicationService {
     }
 
     await this.restoreStashedCandidateStatuses(workspaceId);
+    await this.restoreMainClientContacts(workspaceId);
 
     this.logger.log(
       `Arxena standard application sync completed in ${(performance.now() - syncStart).toFixed(0)}ms`,
@@ -205,6 +210,82 @@ export class ArxenaStandardApplicationService {
            .map(({ column_name: name }) => `'${name}', "${name}"`)
            .join(', ')}))
          || COALESCE(NULLIF("otherFields", 'null'::jsonb), '{}'::jsonb)`,
+    );
+  }
+
+  // project.primaryClientContactId used to tie one contact row to many projects.
+  // The sync drops it, so each of those projects first gets its own contact row.
+  // isMain does not exist yet, so the mark waits in otherFields until it does.
+  private async splitContactsByPrimaryProject(
+    workspaceId: string,
+  ): Promise<void> {
+    const schemaName = getWorkspaceSchemaName(workspaceId);
+    const columns: unknown[] = await this.coreDataSource.query(
+      `SELECT 1
+       FROM information_schema.columns
+       WHERE table_schema = $1 AND table_name = '_project'
+         AND column_name = 'primaryClientContactId'`,
+      [schemaName],
+    );
+
+    if (columns.length === 0) {
+      return;
+    }
+
+    // One row per person and company was the rule; now it is person and project
+    await this.coreDataSource.query(
+      `DROP INDEX IF EXISTS "${schemaName}"."IDX_client_contact_person_company_unique"`,
+    );
+
+    const projects: Array<{ id: string; clientContactId: string }> =
+      await this.coreDataSource.query(
+        `SELECT id, "primaryClientContactId" AS "clientContactId"
+         FROM "${schemaName}"."_project"
+         WHERE "primaryClientContactId" IS NOT NULL AND "deletedAt" IS NULL
+         ORDER BY "createdAt", id`,
+      );
+
+    for (const project of projects) {
+      const clientContactId = await putClientContactOnProject({
+        runQuery: (sql, parameters) =>
+          this.coreDataSource.query(sql, parameters),
+        schema: schemaName,
+        clientContactId: project.clientContactId,
+        projectId: project.id,
+      });
+
+      // The mark names its project, so a copied row does not inherit it
+      await this.coreDataSource.query(
+        `UPDATE "${schemaName}"."_clientContact"
+         SET "otherFields" =
+           COALESCE(NULLIF("otherFields", 'null'::jsonb), '{}'::jsonb)
+           || jsonb_build_object('${MAIN_CONTACT_STASH_KEY}', $2::text)
+         WHERE id = $1`,
+        [clientContactId, project.id],
+      );
+    }
+  }
+
+  private async restoreMainClientContacts(workspaceId: string): Promise<void> {
+    const schemaName = getWorkspaceSchemaName(workspaceId);
+    const columns: unknown[] = await this.coreDataSource.query(
+      `SELECT 1
+       FROM information_schema.columns
+       WHERE table_schema = $1 AND table_name = '_clientContact'
+         AND column_name = 'isMain'`,
+      [schemaName],
+    );
+
+    if (columns.length === 0) {
+      return;
+    }
+
+    await this.coreDataSource.query(
+      `UPDATE "${schemaName}"."_clientContact"
+       SET "isMain" = "isMain" IS TRUE
+             OR "otherFields" ->> '${MAIN_CONTACT_STASH_KEY}' = "projectId"::text,
+           "otherFields" = "otherFields" - '${MAIN_CONTACT_STASH_KEY}'
+       WHERE jsonb_exists("otherFields", '${MAIN_CONTACT_STASH_KEY}')`,
     );
   }
 

@@ -4,7 +4,7 @@ import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
 import { BrightDataModule } from 'src/engine/core-modules/bright-data/bright-data.module';
 import { SerpCompanySearchController } from 'src/engine/core-modules/serp-company-search/controllers/serp-company-search.controller';
 import { SerpCompanySearchService } from 'src/engine/core-modules/serp-company-search/services/serp-company-search.service';
-import { LLMChatModelModule } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.module';
+import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/workspace-cache-storage.module';
 
 @Module({
@@ -12,7 +12,7 @@ import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/
     AuthModule,
     BrightDataModule,
     WorkspaceCacheStorageModule,
-    LLMChatModelModule,
+    MeteredLlmModule,
   ],
   controllers: [SerpCompanySearchController],
   providers: [SerpCompanySearchService],

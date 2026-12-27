@@ -6,7 +6,11 @@ import { Button } from 'twenty-ui/input';
 import React, { useCallback, useEffect, useState } from 'react';
 
 // Local imports
-import { AVAILABLE_MODELS, DEFAULT_FIELD } from './constants';
+import {
+  getFilterModelOptions,
+  toFilterModelValue,
+} from '@/arx-ai-filtering/utils/toFilterModelValue';
+import { DEFAULT_FIELD, DEFAULT_FILTER_MODEL } from './constants';
 import { useApiCalls } from './hooks/useApiCalls';
 import { useDebounce } from './hooks/useDebounce';
 import { useEnrichmentState } from './hooks/useEnrichmentState';
@@ -193,7 +197,7 @@ const DynamicModelCreator: React.FC<DynamicModelCreatorProps> = ({
           prompt: config.prompt,
           fields: config.fields || [],
           selectedMetadataFields: config.selectedMetadataFields || [],
-          selectedModel: config.selectedModel || 'gpt6luna',
+          selectedModel: config.selectedModel || DEFAULT_FILTER_MODEL,
           bestOf: config.bestOf || 1,
         });
         updateEnrichment(normalized);
@@ -277,11 +281,11 @@ const DynamicModelCreator: React.FC<DynamicModelCreatorProps> = ({
         <>
           <SelectLabel>Select Model</SelectLabel>
           <StyledSelect
-            value={currentEnrichment.selectedModel}
+            value={toFilterModelValue(currentEnrichment.selectedModel)}
             onChange={e => updateEnrichment({ selectedModel: e.target.value })}
           >
             <option>Select a model...</option>
-            {AVAILABLE_MODELS.map(model => (
+            {getFilterModelOptions(currentEnrichment.selectedModel).map(model => (
               <option key={model.value} value={model.value}>
                 {model.label}
               </option>

@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
 import { z } from 'zod';
 
 import { DataSourceTransformerFactoryService } from 'src/engine/core-modules/candidate-data-sources/services/data-source-transformer-factory.service';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 import { SourcingService } from 'src/engine/core-modules/sourcing/sourcing.service';
 import { NAUKRI_PAGE_SIZE } from 'src/engine/core-modules/sourcing/sources/naukri.source';
 import { naukriDraftToOutreachRow } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
@@ -57,6 +58,8 @@ export class SaveNaukriProfileTool implements Tool {
   constructor(
     private readonly dataSourceTransformerFactory: DataSourceTransformerFactoryService,
     private readonly sourcingService: SourcingService,
+    @Optional()
+    private readonly rawFetchArchiveService?: RawFetchArchiveService,
   ) {}
 
   async execute(
@@ -87,6 +90,16 @@ export class SaveNaukriProfileTool implements Tool {
 
     const profiles = parsed.data.profiles;
     const dataSource = parsed.data.dataSource;
+
+    await this.rawFetchArchiveService?.archive({
+      provider: 'naukri',
+      endpoint: `save-naukri-profile/${dataSource}`,
+      workspaceId: context.workspaceId,
+      request: { projectId, dataSource },
+      response: profiles,
+      meta: { rowCount: profiles.length },
+    });
+
     const drafts = (
       await this.dataSourceTransformerFactory.transformCandidatesBatch(
         profiles,

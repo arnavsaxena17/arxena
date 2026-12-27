@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import OpenAI from 'openai';
+import { type MeteredChatClient } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 
 import { OrgChartParsed, OrgChartParsedSchema } from 'src/engine/core-modules/candidate-search/schemas/org-chart.schema';
@@ -22,7 +22,7 @@ export class OrgChartIntentService {
   ) {}
 
   async resolveBusinessDivision(
-    openaiClient: OpenAI,
+    openaiClient: MeteredChatClient,
     input: {
       companyName: string;
       userRawText: string;

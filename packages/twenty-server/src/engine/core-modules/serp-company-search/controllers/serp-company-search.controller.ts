@@ -1,16 +1,18 @@
 import {
-    Controller,
-    Get,
-    HttpException,
-    HttpStatus,
-    Query,
-    Req,
-    UseGuards,
+  Controller,
+  Get,
+  HttpException,
+  HttpStatus,
+  Query,
+  Req,
+  UseGuards,
 } from '@nestjs/common';
 
 import { Request } from 'express';
 import { getCountryCodeFromCdnHeaders } from 'twenty-shared';
 
+import { type WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
+import { AuthWorkspace } from 'src/engine/decorators/auth/auth-workspace.decorator';
 import { SerpCompanySearchService } from 'src/engine/core-modules/serp-company-search/services/serp-company-search.service';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
 
@@ -55,6 +57,7 @@ export class SerpCompanySearchController {
   async resolveCompanyWebsiteDomain(
     @Req() req: Request,
     @Query('companyName') companyName: string,
+    @AuthWorkspace() workspace: WorkspaceEntity,
   ) {
     const normalizedCompanyName = companyName?.trim();
     if (!normalizedCompanyName) {
@@ -70,6 +73,7 @@ export class SerpCompanySearchController {
       return await this.serpCompanySearchService.resolveCompanyWebsiteDomain({
         companyName: normalizedCompanyName,
         country,
+        workspaceId: workspace.id,
       });
     } catch (error) {
       throw new HttpException(

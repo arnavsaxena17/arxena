@@ -144,7 +144,10 @@ describe('WhatsappAgentMediaService', () => {
           userWorkspaceId: 'user-workspace-1',
         }),
         expect.anything(),
-        expect.objectContaining({ model: 'whisper-1' }),
+        expect.objectContaining({
+          model: 'openai/whisper-1',
+          filename: 'voice-note-1.ogg',
+        }),
       );
     });
 

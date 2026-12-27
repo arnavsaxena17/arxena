@@ -7,6 +7,7 @@ import { OpenAI } from 'openai';
 import * as path from 'path';
 import * as pdfParse from 'pdf-parse';
 
+import { createOpenRouterClient, OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { ProcessCandidatesService } from '../jobs/process-candidates.service';
@@ -189,15 +190,13 @@ export class ResumeReadParseUploadService {
   }
 
   private initializeOpenAI() {
-    const apiKey = this.configService.get<string>('OPENAI_API_KEY');
+    const apiKey = this.configService.get<string>('OPENROUTER_API_KEY');
     if (!apiKey) {
-      this.logger.warn('OpenAI API key not found. Resume parsing will not work.');
+      this.logger.warn('OpenRouter API key not found. Resume parsing will not work.');
       return;
     }
 
-    this.openaiClient = new OpenAI({
-      apiKey: apiKey,
-    });
+    this.openaiClient = createOpenRouterClient();
   }
 
   /**
@@ -411,7 +410,7 @@ export class ResumeReadParseUploadService {
         { workspaceId, feature: 'RESUME_PARSE', keySource: 'platform' },
         this.openaiClient,
         {
-          model: 'gpt-6-luna',
+          model: OPENROUTER_CHAT_MODEL,
           messages: [
             {
               role: 'system',
@@ -430,7 +429,7 @@ export class ResumeReadParseUploadService {
 
       const responseText = completion.choices[0]?.message?.content;
       if (!responseText) {
-        throw new Error('Empty response from OpenAI');
+        throw new Error('Empty response from the model');
       }
 
       const parsedData = JSON.parse(responseText);
@@ -446,7 +445,7 @@ export class ResumeReadParseUploadService {
       return parsedData as ParsedCVData;
 
     } catch (error) {
-      this.logger.error('Error parsing resume with OpenAI:', error);
+      this.logger.error('Error parsing resume:', error);
       throw new Error(`Failed to parse resume: ${error.message}`);
     }
   }

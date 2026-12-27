@@ -3,7 +3,13 @@ export type RawFetchProvider =
   | 'apify'
   | 'apollo'
   | 'unipile'
-  | 'serp';
+  | 'serp'
+  | 'naukri'
+  | 'chrome-extension'
+  | 'contactout'
+  | 'pdl'
+  | 'lusha'
+  | 'harvest';
 
 export type RawFetchArchiveInput = {
   provider: RawFetchProvider;

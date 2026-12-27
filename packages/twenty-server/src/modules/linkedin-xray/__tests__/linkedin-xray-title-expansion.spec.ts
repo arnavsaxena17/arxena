@@ -1,3 +1,4 @@
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 import { LinkedinXrayService } from 'src/modules/linkedin-xray/linkedin-xray.service';
 
 const buildService = ({
@@ -9,6 +10,7 @@ const buildService = ({
 }) => {
   const service = new LinkedinXrayService(
     {} as never,
+    buildPassthroughMeteredLlm(),
     expandTitles === undefined ? undefined : ({ expandTitles } as never),
   );
 
@@ -42,7 +44,7 @@ describe('LinkedinXrayService title expansion', () => {
     const result = await buildService({
       jobTitle: 'ceo',
       expandTitles: CEO_EXPANSION,
-    }).parseRawQuery('ceo of Acme in India');
+    }).parseRawQuery('ceo of Acme in India', 'workspace-1');
 
     expect(result.query.q).toContain(
       '"ceo" OR "chief executive" OR "managing director"',
@@ -59,7 +61,7 @@ describe('LinkedinXrayService title expansion', () => {
     const result = await buildService({
       jobTitle: '(VP OR Head) AND Sales',
       expandTitles,
-    }).parseRawQuery('vp or head of sales at Acme');
+    }).parseRawQuery('vp or head of sales at Acme', 'workspace-1');
 
     expect(expandTitles).not.toHaveBeenCalled();
     expect(result.titleExpansion.added).toEqual([]);
@@ -69,7 +71,7 @@ describe('LinkedinXrayService title expansion', () => {
     const result = await buildService({
       jobTitle: 'ceo',
       expandTitles: jest.fn().mockRejectedValue(new Error('down')),
-    }).parseRawQuery('ceo of Acme');
+    }).parseRawQuery('ceo of Acme', 'workspace-1');
 
     expect(result.query.q).toContain('"ceo"');
     expect(result.titleExpansion.added).toEqual([]);
@@ -78,6 +80,7 @@ describe('LinkedinXrayService title expansion', () => {
   it('should work with no taxonomy service at all', async () => {
     const result = await buildService({ jobTitle: 'ceo' }).parseRawQuery(
       'ceo of Acme',
+      'workspace-1',
     );
 
     expect(result.query.q).toContain('"ceo"');

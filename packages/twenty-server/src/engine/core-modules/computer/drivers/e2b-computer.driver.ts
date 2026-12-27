@@ -1,5 +1,7 @@
-import { Sandbox } from '@e2b/desktop';
+import { Sandbox, SandboxNotFoundError } from '@e2b/desktop';
 import { Logger } from '@nestjs/common';
+
+import { isDefined } from 'twenty-shared/utils';
 
 import { COMPUTER_SESSION_METADATA_KEY } from 'src/engine/core-modules/computer/constants/computer-session-metadata-key.constant';
 import {
@@ -14,6 +16,7 @@ import {
   type ComputerExecutionContext,
   type ComputerExecutionResult,
 } from 'src/engine/core-modules/computer/drivers/interfaces/computer-driver.interface';
+import { ComputerSessionConnections } from 'src/engine/core-modules/computer/drivers/utils/computer-session-connections.util';
 import {
   ensureChromeExtensionPolicy,
   waitForChromeExtensions,
@@ -26,11 +29,14 @@ import {
 } from 'src/engine/core-modules/computer/drivers/utils/load-unpacked-chrome-extension.util';
 import { prepareComputerDesktop } from 'src/engine/core-modules/computer/drivers/utils/prepare-computer-desktop.util';
 import {
-  isLauncherWindowActive,
-  readActiveWindowTitle,
   readScreenText,
+  SELECT_ACTIVE_PAGE_SCRIPT,
 } from 'src/engine/core-modules/computer/drivers/utils/read-screen-text.util';
 import { releaseComputerSandboxes } from 'src/engine/core-modules/computer/drivers/utils/release-computer-sandboxes.util';
+import {
+  runPageSteps,
+  snapshotPage,
+} from 'src/engine/core-modules/computer/drivers/utils/run-agent-browser.util';
 import { startComputerStream } from 'src/engine/core-modules/computer/drivers/utils/start-computer-stream.util';
 import { sweepExpiredComputerSandboxes } from 'src/engine/core-modules/computer/drivers/utils/sweep-expired-computer-sandboxes.util';
 
@@ -65,7 +71,16 @@ const NAUKRI_SCRIPT_TIMEOUT_MS = 300_000;
 export class E2BComputerDriver implements ComputerDriver {
   private readonly logger = new Logger(E2BComputerDriver.name);
 
-  constructor(private readonly options: E2BComputerDriverOptions) {}
+  // The desktop must outlive one action and the idle window before it pauses
+  private readonly aliveTimeoutMs: number;
+  private readonly sessionConnections: ComputerSessionConnections;
+
+  constructor(private readonly options: E2BComputerDriverOptions) {
+    this.aliveTimeoutMs = Math.max(options.timeoutMs, options.idleTimeoutMs);
+    this.sessionConnections = new ComputerSessionConnections(
+      this.aliveTimeoutMs,
+    );
+  }
 
   isEnabled(): boolean {
     return this.options.apiKey.length > 0;
@@ -76,74 +91,122 @@ export class E2BComputerDriver implements ComputerDriver {
     context?: ComputerExecutionContext,
   ): Promise<ComputerExecutionResult> {
     const sessionId = context?.sessionId;
-    const timeoutMs = this.options.timeoutMs;
-    const idleTimeoutMs = this.options.idleTimeoutMs;
 
-    const { sandbox } = sessionId
-      ? await getOrCreateComputerSandbox({
-          sandboxApi: Sandbox,
-          apiKey: this.options.apiKey,
-          sessionId,
-          timeoutMs,
-          idleTimeoutMs,
-          createSandbox: async (
-            sandboxApi,
-            apiKey,
-            sandboxSessionId,
-            aliveTimeoutMs,
-          ) => {
-            const sandbox = await sandboxApi.create(
-              this.options.template || 'desktop',
-              {
-                apiKey,
-                timeoutMs: aliveTimeoutMs,
-                // Pause instead of kill on idle expiry so a logged-in desktop
-                // survives and resumes on the next connect.
-                lifecycle: { onTimeout: 'pause', autoResume: true },
-                resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
-                metadata: {
-                  [COMPUTER_SESSION_METADATA_KEY]: sandboxSessionId,
-                },
-              },
-            );
+    return sessionId
+      ? this.executeInSession(sessionId, request)
+      : this.executeOnce(request);
+  }
 
-            await prepareComputerDesktop(sandbox);
+  // Looking the desktop up, connecting and refreshing its timeout are separate
+  // calls to E2B, several times slower than the action itself. While the desktop
+  // is known to be alive its connection is reused, and the refresh runs beside
+  // the action instead of before it.
+  private async executeInSession(
+    sessionId: string,
+    request: ComputerActionRequest,
+  ): Promise<ComputerExecutionResult> {
+    const connected = this.sessionConnections.get(sessionId);
 
-            return sandbox;
-          },
-        })
-      : {
-          sandbox: await (async () => {
-            const sandbox = await Sandbox.create(
-              this.options.template || 'desktop',
-              {
-                apiKey: this.options.apiKey,
-                timeoutMs,
-                resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
-              },
-            );
+    if (isDefined(connected)) {
+      const startedAt = Date.now();
+      const [refresh, action, stream] = await Promise.allSettled([
+        connected.setTimeout(this.aliveTimeoutMs),
+        this.performAction(connected, request),
+        startComputerStream(connected),
+      ]);
 
-            await prepareComputerDesktop(sandbox);
+      if (refresh.status === 'fulfilled') {
+        this.sessionConnections.set(sessionId, connected, startedAt);
+      } else {
+        this.sessionConnections.delete(sessionId);
+      }
 
-            return sandbox;
-          })(),
-        };
+      // Another process can remove the desktop. Nothing ran in that case, so
+      // the action is safe to repeat on the desktop the session has now.
+      const isDesktopGone =
+        refresh.status === 'rejected' &&
+        refresh.reason instanceof SandboxNotFoundError;
 
-    // Without a session the desktop must not outlive this call
-    const keepWarm = Boolean(sessionId);
+      if (!isDesktopGone) {
+        if (action.status === 'rejected') {
+          throw action.reason;
+        }
 
-    // Only a kept desktop is worth watching; a throwaway one dies after this call
-    const streamUrl = keepWarm ? await startComputerStream(sandbox) : undefined;
-
-    try {
-      const result = await this.performAction(sandbox, request);
-
-      return streamUrl ? { ...result, streamUrl } : result;
-    } finally {
-      if (!keepWarm) {
-        await sandbox.kill().catch(() => undefined);
+        return this.withStreamUrl(
+          action.value,
+          stream.status === 'fulfilled' ? stream.value : undefined,
+        );
       }
     }
+
+    const startedAt = Date.now();
+    const { sandbox } = await getOrCreateComputerSandbox({
+      sandboxApi: Sandbox,
+      apiKey: this.options.apiKey,
+      sessionId,
+      timeoutMs: this.options.timeoutMs,
+      idleTimeoutMs: this.options.idleTimeoutMs,
+      createSandbox: async (
+        sandboxApi,
+        apiKey,
+        sandboxSessionId,
+        aliveTimeoutMs,
+      ) => {
+        const sandbox = await sandboxApi.create(
+          this.options.template || 'desktop',
+          {
+            apiKey,
+            timeoutMs: aliveTimeoutMs,
+            // Pause instead of kill on idle expiry so a logged-in desktop
+            // survives and resumes on the next connect.
+            lifecycle: { onTimeout: 'pause', autoResume: true },
+            resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
+            metadata: {
+              [COMPUTER_SESSION_METADATA_KEY]: sandboxSessionId,
+            },
+          },
+        );
+
+        await prepareComputerDesktop(sandbox);
+
+        return sandbox;
+      },
+    });
+
+    this.sessionConnections.set(sessionId, sandbox, startedAt);
+
+    const streamUrl = await startComputerStream(sandbox);
+
+    return this.withStreamUrl(
+      await this.performAction(sandbox, request),
+      streamUrl,
+    );
+  }
+
+  // Without a session the desktop must not outlive this call
+  private async executeOnce(
+    request: ComputerActionRequest,
+  ): Promise<ComputerExecutionResult> {
+    const sandbox = await Sandbox.create(this.options.template || 'desktop', {
+      apiKey: this.options.apiKey,
+      timeoutMs: this.options.timeoutMs,
+      resolution: [COMPUTER_DISPLAY_WIDTH, COMPUTER_DISPLAY_HEIGHT],
+    });
+
+    try {
+      await prepareComputerDesktop(sandbox);
+
+      return await this.performAction(sandbox, request);
+    } finally {
+      await sandbox.kill().catch(() => undefined);
+    }
+  }
+
+  private withStreamUrl(
+    result: ComputerExecutionResult,
+    streamUrl: string | undefined,
+  ): ComputerExecutionResult {
+    return streamUrl ? { ...result, streamUrl } : result;
   }
 
   private async performAction(
@@ -198,12 +261,16 @@ for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview
           };
         }
 
-        await sandbox.leftClick(request.x, request.y);
-        await sandbox.wait(COMPUTER_ACTION_SETTLE_MS);
+        // The SDK's own click waits for the pointer to move, which hangs for
+        // 15 s when it is already on the spot
+        await sandbox.commands.run(
+          `xdotool mousemove ${request.x} ${request.y} click 1`,
+        );
 
         return this.describeScreen(
           sandbox,
           `Clicked at (${request.x}, ${request.y})`,
+          { settleMs: COMPUTER_ACTION_SETTLE_MS },
         );
       }
 
@@ -216,7 +283,9 @@ for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview
           };
         }
 
-        await sandbox.moveMouse(request.x, request.y);
+        await sandbox.commands.run(
+          `xdotool mousemove ${request.x} ${request.y}`,
+        );
 
         return { summary: `Moved to (${request.x}, ${request.y})`, files: [] };
       }
@@ -232,11 +301,11 @@ for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview
 
         // Chunked so long text does not drop characters
         await sandbox.write(request.text, { chunkSize: 50, delayInMs: 10 });
-        await sandbox.wait(COMPUTER_ACTION_SETTLE_MS);
 
         return this.describeScreen(
           sandbox,
           `Typed ${request.text.length} characters`,
+          { settleMs: COMPUTER_ACTION_SETTLE_MS },
         );
       }
 
@@ -250,11 +319,11 @@ for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview
         }
 
         await sandbox.press(request.keys);
-        await sandbox.wait(COMPUTER_ACTION_SETTLE_MS);
 
         return this.describeScreen(
           sandbox,
           `Pressed ${request.keys.join('+')}`,
+          { settleMs: COMPUTER_ACTION_SETTLE_MS },
         );
       }
 
@@ -263,20 +332,20 @@ for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview
         const direction = (request.amount ?? 0) < 0 ? 'down' : 'up';
 
         await sandbox.scroll(direction, amount);
-        await sandbox.wait(COMPUTER_ACTION_SETTLE_MS);
 
         return this.describeScreen(
           sandbox,
           `Scrolled ${direction} by ${amount}`,
+          { settleMs: COMPUTER_ACTION_SETTLE_MS },
         );
       }
 
       case 'wait': {
         const durationMs = Math.min(request.durationMs ?? 2_000, 30_000);
 
-        await sandbox.wait(durationMs);
-
-        return this.describeScreen(sandbox, `Waited ${durationMs}ms`);
+        return this.describeScreen(sandbox, `Waited ${durationMs}ms`, {
+          settleMs: durationMs,
+        });
       }
 
       case 'exec': {
@@ -436,11 +505,10 @@ connection.close()
           };
         }
 
-        await sandbox.wait(COMPUTER_ACTION_SETTLE_MS);
-
         const screen = await this.describeScreen(
           sandbox,
           `Evaluated expression in page`,
+          { settleMs: COMPUTER_ACTION_SETTLE_MS },
         );
 
         // The result is what the expression was for; the whole page text on
@@ -484,13 +552,51 @@ connection.close()
             .catch(() => undefined);
         }
 
-        await sandbox.wait(COMPUTER_NAVIGATE_SETTLE_MS);
-
-        return this.describeScreen(sandbox, `Launched ${app}`);
+        return this.describeScreen(sandbox, `Launched ${app}`, {
+          settleMs: COMPUTER_NAVIGATE_SETTLE_MS,
+        });
       }
 
       case 'read_text': {
         return this.describeScreen(sandbox, 'Read the screen');
+      }
+
+      case 'snapshot': {
+        const page = await snapshotPage(sandbox, {
+          selector: request.selector,
+          timeoutMs: this.options.timeoutMs,
+        });
+
+        return {
+          ...page,
+          summary: page.error
+            ? 'Could not list the page controls'
+            : 'Listed the page controls',
+          files: [],
+        };
+      }
+
+      case 'run_steps': {
+        if (!request.steps?.length) {
+          return {
+            summary: 'run_steps requires steps',
+            files: [],
+            error: 'missing steps',
+          };
+        }
+
+        const page = await runPageSteps(sandbox, {
+          steps: request.steps,
+          timeoutMs: this.options.timeoutMs,
+        });
+
+        return {
+          ...page,
+          summary: page.error
+            ? 'Stopped before the end of the steps'
+            : `Ran ${request.steps.length} steps`,
+          files: [],
+        };
       }
 
       case 'read_file': {
@@ -715,46 +821,7 @@ connection.close()
     sandbox: Sandbox,
     expression: string,
   ): Promise<{ value?: string; error?: string }> {
-    const port = (await isLauncherWindowActive(sandbox))
-      ? LAUNCHER_CDP_PORT
-      : CHROME_CDP_PORT;
-    const script = `
-import json
-import sys
-import urllib.request
-
-try:
-    targets = json.load(urllib.request.urlopen("http://127.0.0.1:${port}/json", timeout=5))
-except Exception as error:
-    print("CDP_UNAVAILABLE:" + str(error)[:200])
-    sys.exit(0)
-
-pages = [target for target in targets if target.get("type") == "page"]
-if not pages:
-    print("CDP_NO_PAGE")
-    sys.exit(0)
-
-# Extensions can open their own tabs, so the first page in the target list is
-# not necessarily the one in front. Match the active window title instead.
-active_title = ""
-try:
-    import subprocess
-    active_title = subprocess.check_output(
-        ["xdotool", "getactivewindow", "getwindowname"],
-        stderr=subprocess.DEVNULL,
-        timeout=5,
-    ).decode("utf-8", "ignore").strip()
-except Exception:
-    pass
-
-page = pages[0]
-if active_title:
-    for candidate in pages:
-        title = candidate.get("title") or ""
-        if title and active_title.startswith(title):
-            page = candidate
-            break
-
+    const script = `${SELECT_ACTIVE_PAGE_SCRIPT}
 try:
     import websocket
 except ImportError:
@@ -871,21 +938,18 @@ except Exception as error:
   private async describeScreen(
     sandbox: Sandbox,
     summary: string,
-    options?: { includeScreenshot?: boolean },
+    options?: { includeScreenshot?: boolean; settleMs?: number },
   ): Promise<ComputerExecutionResult> {
-    const screen = await readScreenText(sandbox);
-    const windowTitle =
-      screen.windowTitle ?? (await readActiveWindowTitle(sandbox));
+    const screen = await readScreenText(sandbox, options?.settleMs);
 
     const files = options?.includeScreenshot
       ? [await this.takeScreenshot(sandbox)]
       : [];
 
-    const launcherActive = await isLauncherWindowActive(sandbox);
     const textNote = screen.text
       ? undefined
       : screen.reason === 'cdp_unavailable'
-        ? launcherActive
+        ? screen.isLauncherActive
           ? 'Screen text unavailable: the launcher was not started with remote debugging. Use screenshot to see the page.'
           : 'Screen text unavailable: the browser was not started with remote debugging. Use screenshot to see the page.'
         : 'Screen text unavailable. Use screenshot to see the page.';
@@ -893,7 +957,7 @@ except Exception as error:
     return {
       summary: textNote ? `${summary}. ${textNote}` : summary,
       text: screen.text,
-      windowTitle,
+      windowTitle: screen.windowTitle,
       files,
     };
   }
@@ -910,6 +974,7 @@ except Exception as error:
   }
 
   async releaseSession(sessionId: string): Promise<void> {
+    this.sessionConnections.delete(sessionId);
     await releaseComputerSandboxes(Sandbox, this.options.apiKey, sessionId);
   }
 

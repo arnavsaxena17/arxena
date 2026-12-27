@@ -15,13 +15,12 @@ import {
 import { DataSource } from 'typeorm';
 import { z } from 'zod';
 
+import { createOpenRouterClient, OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
-
-const SCREENING_PLAN_MODEL = 'gpt-6-luna';
 
 // The model writes the plan; the schema keeps it in the shape the lane reads.
 const screeningPlanSchema = z.object({
@@ -109,7 +108,7 @@ export class ScreeningPlanService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
   ) {
-    this.openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    this.openai = createOpenRouterClient();
   }
 
   async getPlan(
@@ -253,7 +252,7 @@ export class ScreeningPlanService {
       { workspaceId, feature: 'AI_BACKGROUND', keySource: 'platform' },
       this.openai,
       {
-        model: SCREENING_PLAN_MODEL,
+        model: OPENROUTER_CHAT_MODEL,
         messages: [
           {
             role: 'system',

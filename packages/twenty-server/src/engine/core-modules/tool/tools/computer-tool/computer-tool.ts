@@ -71,7 +71,7 @@ export class ComputerTool implements Tool {
   private readonly logger = new Logger(ComputerTool.name);
 
   description =
-    'Operate a real graphical desktop with a browser in a sandbox. Use it when a task needs a website a human would click through (filling a form, reading a page rendered by JavaScript, logging into a site) and no API is available. Every action returns the visible text of the frontmost window, which is cheap; screenshot costs far more tokens, so read_text or a normal action first and only screenshot when you need to see layout. Prefer eval over click: eval runs JavaScript in the page and can find and activate an element by its text or selector exactly, while click needs pixel coordinates you have to guess. Use exec to run shell commands in the sandbox, for example to download and install software a site requires. The desktop is per user (one more for each stored Naukri login, see naukriAccountId) and persists across calls and conversations, so a login or a filled form survives a context reset. The screen is 1280x800; coordinates are pixels from the top-left.';
+    'Operate a real graphical desktop with a browser in a sandbox. Use it when a task needs a website a human would click through (filling a form, reading a page rendered by JavaScript, logging into a site) and no API is available. Every action returns the visible text of the frontmost window, which is cheap; screenshot costs far more tokens, so read_text or a normal action first and only screenshot when you need to see layout. For forms and clicking, take a snapshot, which lists the controls with refs, then do everything you already know in one run_steps call: each separate call costs a full turn. Use eval for page details those cannot reach, and click only when nothing else works, since it needs pixel coordinates you have to guess. Use exec to run shell commands in the sandbox, for example to download and install software a site requires. The desktop is per user (one more for each stored Naukri login, see naukriAccountId) and persists across calls and conversations, so a login or a filled form survives a context reset. The screen is 1280x800; coordinates are pixels from the top-left.';
 
   inputSchema = ComputerToolInputZodSchema;
 
@@ -148,6 +148,7 @@ export class ComputerTool implements Tool {
           expression: input.expression,
           app: input.app,
           selector: input.selector,
+          steps: input.steps,
           credentialValue,
         },
         {

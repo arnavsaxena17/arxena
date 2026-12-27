@@ -1,8 +1,11 @@
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 
+import { In } from 'typeorm';
+
 import { CacheLockService } from 'src/engine/core-modules/cache-lock/cache-lock.service';
 
+import { AgentMessageLogService } from '../agent-message-log.service';
 import { WhatsappLeadMessageEntity } from '../entities/whatsapp-lead-message.entity';
 import { WhatsappLeadEntity } from '../entities/whatsapp-lead.entity';
 import { WhatsappAgentMediaService } from '../whatsapp-agent-media.service';
@@ -27,8 +30,21 @@ describe('WhatsappLeadIntakeService', () => {
     find: jest.Mock;
     save: jest.Mock;
     create: jest.Mock;
+    delete: jest.Mock;
   };
-  let sender: { sendText: jest.Mock; sendTemplate: jest.Mock };
+  let sender: {
+    sendText: jest.Mock;
+    sendTemplate: jest.Mock;
+    getAgentPhoneNumberId: jest.Mock;
+  };
+  let messageLogService: {
+    findLatestClientRole: jest.Mock;
+    findCopiedLeadMessageIds: jest.Mock;
+    findClientMessages: jest.Mock;
+    findLastClientInboundAt: jest.Mock;
+    existsByExternalMessageId: jest.Mock;
+    log: jest.Mock;
+  };
   let mediaService: { downloadMedia: jest.Mock };
   let agentService: { runTurn: jest.Mock; writeMessage: jest.Mock };
   const originalIntakeWorkspaceId = process.env.WHATSAPP_INTAKE_WORKSPACE_ID;
@@ -45,12 +61,25 @@ describe('WhatsappLeadIntakeService', () => {
       find: jest.fn().mockResolvedValue([]),
       save: jest.fn(async (message) => message),
       create: jest.fn((message) => message),
+      delete: jest.fn(),
     };
     sender = {
       sendText: jest
         .fn()
         .mockResolvedValue([{ text: 'sent', messageId: 'm1' }]),
       sendTemplate: jest.fn().mockResolvedValue({ messageId: 'm2' }),
+      getAgentPhoneNumberId: jest.fn().mockReturnValue('agent-number'),
+    };
+    messageLogService = {
+      findLatestClientRole: jest.fn().mockResolvedValue({
+        clientContactId: 'contact-1',
+        projectId: 'project-1',
+      }),
+      findCopiedLeadMessageIds: jest.fn().mockResolvedValue(new Set()),
+      findClientMessages: jest.fn().mockResolvedValue([]),
+      findLastClientInboundAt: jest.fn().mockResolvedValue(null),
+      existsByExternalMessageId: jest.fn().mockResolvedValue(false),
+      log: jest.fn().mockResolvedValue('chat-message-1'),
     };
     mediaService = {
       downloadMedia: jest.fn().mockResolvedValue({
@@ -82,6 +111,7 @@ describe('WhatsappLeadIntakeService', () => {
           useValue: { withLock: (callback: () => Promise<void>) => callback() },
         },
         { provide: WhatsappLeadAgentService, useValue: agentService },
+        { provide: AgentMessageLogService, useValue: messageLogService },
       ],
     }).compile();
 
@@ -406,6 +436,212 @@ describe('WhatsappLeadIntakeService', () => {
       sender.sendText.mockResolvedValue([]);
       await expect(write(1)).resolves.toMatchObject({ sent: false });
       expect(leadMessageRepository.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('moving the chat to chatMessage', () => {
+    const sentAt = new Date('2026-12-26T09:30:38.000Z');
+    const repliedAt = new Date('2026-12-26T09:30:40.000Z');
+
+    beforeEach(() => {
+      const stored = [
+        {
+          id: 'lm-1',
+          direction: 'in',
+          body: 'Looking for an HR head',
+          externalMessageId: 'wamid-in',
+          createdAt: sentAt,
+        },
+        {
+          id: 'lm-2',
+          direction: 'out',
+          body: 'Which company?',
+          externalMessageId: 'wamid-out',
+          createdAt: repliedAt,
+        },
+      ];
+
+      leadMessageRepository.find.mockImplementation(async ({ order }) =>
+        order.createdAt === 'ASC' ? [...stored] : [...stored].reverse(),
+      );
+    });
+
+    it('should move the earlier messages in order once the role is sent', async () => {
+      buildLead();
+      agentService.runTurn.mockImplementation(async ({ onSubmitted }) => {
+        await onSubmitted({ lane: 'client', details: '', isFileSaved: false });
+
+        return 'Thanks';
+      });
+
+      await sendMessage({ text: { body: 'Acme Steel' } });
+
+      expect(messageLogService.log.mock.calls.map(([row]) => row)).toEqual([
+        expect.objectContaining({
+          workspaceId: INTAKE_WORKSPACE_ID,
+          lane: 'client',
+          direction: 'in',
+          text: 'Looking for an HR head',
+          phoneFrom: phoneE164,
+          phoneTo: 'agent-number',
+          externalMessageId: 'wamid-in',
+          clientContactId: 'contact-1',
+          projectId: 'project-1',
+          createdAt: sentAt,
+          messageObj: expect.objectContaining({ leadMessageId: 'lm-1' }),
+        }),
+        expect.objectContaining({
+          direction: 'out',
+          text: 'Which company?',
+          phoneFrom: 'agent-number',
+          phoneTo: phoneE164,
+          createdAt: repliedAt,
+          messageObj: expect.objectContaining({ leadMessageId: 'lm-2' }),
+        }),
+      ]);
+      expect(leadMessageRepository.delete).toHaveBeenCalledWith({
+        id: In(['lm-1', 'lm-2']),
+      });
+    });
+
+    it('should not add a message that is already in chatMessage', async () => {
+      buildLead({ lane: 'client', workspaceId: INTAKE_WORKSPACE_ID });
+      messageLogService.findCopiedLeadMessageIds.mockResolvedValue(
+        new Set(['lm-1']),
+      );
+
+      await sendMessage({ text: { body: 'hi' } });
+
+      expect(messageLogService.log).toHaveBeenCalledTimes(1);
+      expect(messageLogService.log).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Which company?' }),
+      );
+    });
+
+    it('should keep a message in intake when saving it to chatMessage failed', async () => {
+      buildLead({ lane: 'client', workspaceId: INTAKE_WORKSPACE_ID });
+      messageLogService.log.mockResolvedValueOnce(null);
+
+      await sendMessage({ text: { body: 'hi' } });
+
+      expect(leadMessageRepository.delete).toHaveBeenCalledWith({
+        id: In(['lm-2']),
+      });
+    });
+
+    it('should save the message when the reply fails', async () => {
+      buildLead({ lane: 'client', workspaceId: INTAKE_WORKSPACE_ID });
+      agentService.runTurn.mockRejectedValue(new Error('model down'));
+
+      await expect(sendMessage({ text: { body: 'hi' } })).rejects.toThrow(
+        'model down',
+      );
+
+      expect(messageLogService.log).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['no role was sent yet', {}],
+      ['a candidate', { lane: 'candidate', workspaceId: INTAKE_WORKSPACE_ID }],
+      [
+        'a client with a login',
+        {
+          lane: 'client',
+          workspaceId: INTAKE_WORKSPACE_ID,
+          userWorkspaceId: 'uw-1',
+        },
+      ],
+    ])('should move nothing for %s', async (_label, overrides) => {
+      buildLead(overrides);
+
+      await sendMessage({ text: { body: 'hi' } });
+
+      expect(messageLogService.log).not.toHaveBeenCalled();
+      expect(leadMessageRepository.delete).not.toHaveBeenCalled();
+    });
+
+    it('should still answer when moving fails', async () => {
+      buildLead({ lane: 'client', workspaceId: INTAKE_WORKSPACE_ID });
+      messageLogService.findCopiedLeadMessageIds.mockRejectedValue(
+        new Error('database down'),
+      );
+
+      await sendMessage({ text: { body: 'hi' } });
+
+      expect(sender.sendText).toHaveBeenCalledTimes(1);
+      expect(leadMessageRepository.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('once a role was sent', () => {
+    beforeEach(() => {
+      buildLead({
+        lane: 'client',
+        stage: 'submitted',
+        details: 'HR head',
+        workspaceId: INTAKE_WORKSPACE_ID,
+      });
+    });
+
+    it('should remember the chat from chatMessage, in order with what is waiting', async () => {
+      messageLogService.findClientMessages.mockResolvedValue([
+        { direction: 'out', body: 'Thanks', createdAt: new Date(2000) },
+        { direction: 'in', body: 'HR head', createdAt: new Date(1000) },
+      ]);
+      leadMessageRepository.find.mockResolvedValue([
+        { id: 'lm-3', direction: 'in', body: 'Hi', createdAt: new Date(3000) },
+      ]);
+
+      await sendMessage({ text: { body: 'Hi' } });
+
+      expect(agentService.runTurn.mock.calls[0][0].messages).toEqual([
+        { role: 'user', content: 'HR head' },
+        { role: 'assistant', content: 'Thanks' },
+        { role: 'user', content: 'Hi' },
+      ]);
+    });
+
+    it('should start over when the role was deleted in the CRM', async () => {
+      messageLogService.findLatestClientRole.mockResolvedValue(null);
+
+      await sendMessage({ text: { body: 'Hi' } });
+
+      expect(agentService.runTurn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lead: expect.objectContaining({
+            stage: 'choose_lane',
+            lane: null,
+            details: null,
+            workspaceId: INTAKE_WORKSPACE_ID,
+          }),
+        }),
+      );
+      expect(messageLogService.log).not.toHaveBeenCalled();
+    });
+
+    it('should ignore a redelivered message that was already moved', async () => {
+      messageLogService.existsByExternalMessageId.mockResolvedValue(true);
+
+      await sendMessage({ text: { body: 'Hi' } });
+
+      expect(agentService.runTurn).not.toHaveBeenCalled();
+    });
+
+    it('should see an open reply window from a moved message', async () => {
+      messageLogService.findLastClientInboundAt.mockResolvedValue(new Date());
+
+      await service.writeToLead({
+        lead: (await leadRepository.findOne()) as never,
+        workspaceId: INTAKE_WORKSPACE_ID,
+        clientContactId: 'contact-1',
+        projectId: 'project-1',
+        instruction: 'Ask for the signed copy',
+        firstName: 'Asha',
+        role: 'Plant Head',
+      });
+
+      expect(sender.sendText).toHaveBeenCalled();
+      expect(sender.sendTemplate).not.toHaveBeenCalled();
     });
   });
 

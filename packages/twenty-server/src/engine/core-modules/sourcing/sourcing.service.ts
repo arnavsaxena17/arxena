@@ -1114,6 +1114,7 @@ export class SourcingService {
     const newVerdicts =
       options.judge && isDefined(options.spec)
         ? await this.judgeRows(
+            workspaceId,
             normalized,
             uniqueRows.filter((row) => !known.has(row.key)),
             options,
@@ -1426,6 +1427,7 @@ export class SourcingService {
   }
 
   private async judgeRows(
+    workspaceId: string,
     normalized: NormalizedToolOutput,
     rows: OutreachRow[],
     options: RecordRowsOptions,
@@ -1439,6 +1441,7 @@ export class SourcingService {
     }
 
     return this.sourcingJudgeService.judgeRows({
+      workspaceId,
       entity: normalized.entity,
       rows,
       spec: options.spec,

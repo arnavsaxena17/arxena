@@ -14,7 +14,6 @@ export type LabClientContact = ObjectRecord & {
   person?: { id?: string; name?: { firstName?: string; lastName?: string }; phones?: { primaryPhoneNumber?: string } } | null;
   company?: { id?: string; name?: string } | null;
   project?: { id?: string; name?: string } | null;
-  primaryProjects?: { edges?: Array<{ node?: { id?: string; name?: string } | null } | null> } | null;
   chatMessages?: { edges?: Array<{ node?: { id?: string; message?: string; name?: string; createdAt?: string; typeOfMessage?: string } | null } | null> } | null;
 };
 export type LabCandidate = ObjectRecord & {
@@ -45,7 +44,6 @@ export const useConversationLabRecords = () => {
       id: true, clientRole: true,
       person: { id: true, name: true, phones: { primaryPhoneNumber: true } },
       company: { id: true, name: true }, project: { id: true, name: true },
-      primaryProjects: { edges: { node: { id: true, name: true } } },
       chatMessages: { edges: { node: { id: true, message: true, name: true, createdAt: true, typeOfMessage: true } } },
     },
   });

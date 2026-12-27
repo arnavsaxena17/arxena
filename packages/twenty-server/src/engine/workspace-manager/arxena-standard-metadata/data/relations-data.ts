@@ -129,23 +129,6 @@ const getAllRelationsData = (
     },
     {
       fromObjectName: 'clientContact',
-      toObjectName: 'project',
-      relationMetadata: {
-        fromDescription: null,
-        fromIcon: 'IconTie',
-        fromLabel: 'Primary Projects',
-        fromName: 'primaryProjects',
-        fromObjectMetadataId: objectsNameIdMap.clientContact,
-        relationType: 'ONE_TO_MANY',
-        toObjectMetadataId: objectsNameIdMap.project,
-        toDescription: 'Primary client contact for this project',
-        toIcon: 'IconUserStar',
-        toLabel: 'Primary Client Contact',
-        toName: 'primaryClientContact',
-      },
-    },
-    {
-      fromObjectName: 'clientContact',
       toObjectName: 'cvSent',
       relationMetadata: {
         fromDescription: null,

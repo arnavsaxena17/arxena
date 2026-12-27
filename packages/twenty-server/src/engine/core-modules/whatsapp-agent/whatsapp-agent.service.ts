@@ -5,7 +5,8 @@ import { randomUUID } from 'crypto';
 import { appendFileSync } from 'fs';
 import { DataSource, Repository } from 'typeorm';
 
-import { FileFolder } from 'twenty-shared/types';
+import { AppPath, FileFolder } from 'twenty-shared/types';
+import { getAppPath } from 'twenty-shared/utils';
 
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
@@ -38,7 +39,6 @@ import {
 } from './whatsapp-agent-router.service';
 import {
   buildAnswer,
-  buildProposalDecision,
   buildProjectReply,
   errorMessage,
   extractImageFilesFromToolOutput,
@@ -46,7 +46,6 @@ import {
   extractText,
   formatForWhatsapp,
   isNonEmpty,
-  renderPendingProposalPrompt,
   renderPendingQuestionPrompt,
   stripRecordReferences,
   type WhatsappInboundMedia,
@@ -575,86 +574,20 @@ export class WhatsappAgentService {
       return;
     }
 
-    // A proposed call parks the thread the same way a question does. WhatsApp
-    // has no approval card, so the reply is read as approve/reject here; a
-    // message that is neither skips the proposal and runs as a new turn.
+    // A proposed call parks the thread the same way a question does. It is
+    // closed unrun and the reply goes to the agent, which decides what it means.
     const pendingProposal = await this.getPendingProposal(threadId);
 
     if (pendingProposal) {
-      const decision = buildProposalDecision(turnText);
+      this.debug('closing-proposal', { threadId });
 
-      if (decision === null) {
-        await this.deliverReply({
-          ...deliveryTarget,
-          text: renderPendingProposalPrompt(pendingProposal.proposal),
-          isPlainText: true,
-        });
-
-        return;
-      }
-
-      this.debug('answering-proposal', {
+      await this.agentChatService.skipPendingToolCall({
         threadId,
-        decision: JSON.stringify(decision),
+        toolCallId: pendingProposal.toolCallId,
+        workspaceId: workspace.id,
+        message:
+          "The proposed call has not been run. The user's next message is their reply to it. If they agree, run the call yourself.",
       });
-
-      const resumed =
-        await this.agentChatStreamingService.answerToolCallAndResumeStream({
-          threadId,
-          toolCallId: pendingProposal.toolCallId,
-          response: decision,
-          userWorkspaceId: userWorkspace.id,
-          workspace,
-          modelId,
-        });
-
-      const proposalReply = await this.waitForReply({
-        threadId,
-        since: startedAt,
-        turnStreamId: resumed.streamId,
-        turnId: resumed.turnId,
-      });
-
-      if (proposalReply.kind === 'reply') {
-        await this.deliverReply({
-          ...deliveryTarget,
-          text: proposalReply.text,
-          files: proposalReply.files,
-        });
-
-        return;
-      }
-
-      if (
-        proposalReply.kind === 'question' ||
-        proposalReply.kind === 'proposal'
-      ) {
-        await this.deliverReply({
-          ...deliveryTarget,
-          text: proposalReply.text,
-          files: proposalReply.files,
-          isPlainText: true,
-        });
-
-        await this.runQueuedBehindQuestion({
-          threadId,
-          workspaceId: workspace.id,
-          userWorkspaceId: userWorkspace.id,
-        });
-
-        return;
-      }
-
-      if (proposalReply.kind === 'timeout') {
-        await this.handOffToDeliveryJob({
-          deliveryTarget,
-          userWorkspaceId: userWorkspace.id,
-          since: startedAt,
-          turnStreamId: proposalReply.turnStreamId,
-        });
-      }
-
-      return;
     }
 
     // A form cannot be filled in a chat. Close it as skipped so the message
@@ -2094,14 +2027,14 @@ export class WhatsappAgentService {
       }
 
       // A proposed call parks the turn the same way. WhatsApp has no approval
-      // card, so the proposal is rendered as a yes/no prompt; without this the
+      // card, so the agent's own summary of the call is sent; without this the
       // poller waits out the timeout and the thread stays parked.
       const pendingProposal = await this.getPendingProposal(threadId);
 
       if (pendingProposal) {
         return {
           kind: 'proposal',
-          text: [text, renderPendingProposalPrompt(pendingProposal.proposal)]
+          text: [text, pendingProposal.proposal.summary]
             .filter(isNonEmpty)
             .join('\n\n'),
           files,
@@ -2163,7 +2096,10 @@ export class WhatsappAgentService {
       ? this.workspaceDomainsService
           .buildWorkspaceURL({
             workspace,
-            pathname: `/objects/projects/${project.id}`,
+            pathname: getAppPath(AppPath.RecordShowPage, {
+              objectNameSingular: 'project',
+              objectRecordId: project.id,
+            }),
           })
           .toString()
       : null;

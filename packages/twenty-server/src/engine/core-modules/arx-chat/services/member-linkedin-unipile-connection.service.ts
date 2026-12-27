@@ -53,9 +53,9 @@ export class MemberLinkedinUnipileConnectionService {
       return false;
     }
 
-    this.logger.log(
-      `Disconnecting stored LinkedIn Unipile account after newly acquired li_a while li_at unchanged workspaceMemberId=${args.workspaceMemberId} accountId=${trimmedAccountId}`,
-    );
+    // this.logger.log(
+    //   `Disconnecting stored LinkedIn Unipile account after newly acquired li_a while li_at unchanged workspaceMemberId=${args.workspaceMemberId} accountId=${trimmedAccountId}`,
+    // );
 
     await this.disconnectMemberLinkedinUnipileAccount({
       accountId: trimmedAccountId,
@@ -92,9 +92,9 @@ export class MemberLinkedinUnipileConnectionService {
       );
     }
 
-    this.logger.log(
-      `Disconnecting LinkedIn Unipile account accountId=${trimmedAccountId} context=${args.context} workspaceMemberId=${workspaceMemberId || 'unknown'}`,
-    );
+    // this.logger.log(
+    //   `Disconnecting LinkedIn Unipile account accountId=${trimmedAccountId} context=${args.context} workspaceMemberId=${workspaceMemberId || 'unknown'}`,
+    // );
 
     await this.linkedinUnipileRequestService.disconnectAccountBestEffort(
       trimmedAccountId,
@@ -158,9 +158,9 @@ export class MemberLinkedinUnipileConnectionService {
     this.linkedinUnipileRequestService.clearLinkedinUnipileAccountFromCaches(
       accountId,
     );
-    this.logger.log(
-      `Clearing stored LinkedIn Unipile account data workspaceMemberId=${workspaceMemberId} accountId=${accountId} context=${context}`,
-    );
+    // this.logger.log(
+    //   `Clearing stored LinkedIn Unipile account data workspaceMemberId=${workspaceMemberId} accountId=${accountId} context=${context}`,
+    // );
     await this.workspaceMemberUnipileService.clearWorkspaceMemberLinkedinUnipileData(
       workspaceMemberId,
       authToken,
@@ -171,23 +171,23 @@ export class MemberLinkedinUnipileConnectionService {
     workspaceMemberId: string,
     run: () => Promise<T>,
   ): Promise<T> {
-    this.logger.log(`With member linkedin connect lock for workspace member id: ${workspaceMemberId}`);
-    this.logger.log(`Run in WITH MEMBER LINKEDIN CONNECT LOCK: ${run}`);
+    // this.logger.log(`With member linkedin connect lock for workspace member id: ${workspaceMemberId}`);
+    // this.logger.log(`Run in WITH MEMBER LINKEDIN CONNECT LOCK: ${run}`);
     const trimmedMemberId = workspaceMemberId.trim();
-    this.logger.log(`Trimmed member id in WITH MEMBER LINKEDIN CONNECT LOCK: ${trimmedMemberId}`);
+    // this.logger.log(`Trimmed member id in WITH MEMBER LINKEDIN CONNECT LOCK: ${trimmedMemberId}`);
     const previous = this.connectLocks.get(trimmedMemberId) ?? Promise.resolve();
-    this.logger.log(`Previous in WITH MEMBER LINKEDIN CONNECT LOCK: ${previous}`);
+    // this.logger.log(`Previous in WITH MEMBER LINKEDIN CONNECT LOCK: ${previous}`);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const chain = previous.then(() => gate);
-    this.logger.log(`Chain in WITH MEMBER LINKEDIN CONNECT LOCK: ${chain}`);
+    // this.logger.log(`Chain in WITH MEMBER LINKEDIN CONNECT LOCK: ${chain}`);
     this.connectLocks.set(trimmedMemberId, chain);
 
     try {
       await previous;
-      this.logger.log(`Previous in WITH MEMBER LINKEDIN CONNECT LOCK: ${previous}`);
+      //  this.logger.log(`Previous in WITH MEMBER LINKEDIN CONNECT LOCK: ${previous}`);
       return await run();
     } finally {
       release();
@@ -213,14 +213,14 @@ export class MemberLinkedinUnipileConnectionService {
       return false;
     }
 
-    this.logger.log(`Fetching account by id if exists: ${trimmed}`);
+    // this.logger.log(`Fetching account by id if exists: ${trimmed}`);
     const lookup =
       await this.linkedinUnipileRequestService.lookupAccountById(trimmed, {
         bypassSnapshot: true,
       });
-    this.logger.log(
-      `Account lookup in CLEANUP UNUSABLE STORED LINKEDIN ACCOUNT IF NEEDED: ${JSON.stringify(lookup, null, 2)}`,
-    );
+    // this.logger.log(
+    //   `Account lookup in CLEANUP UNUSABLE STORED LINKEDIN ACCOUNT IF NEEDED: ${JSON.stringify(lookup, null, 2)}`,
+    // );
 
     if (lookup.status === 'unavailable') {
       this.logger.warn(
@@ -239,26 +239,26 @@ export class MemberLinkedinUnipileConnectionService {
         normalizedSourceStatus === 'pending' ||
         normalizedSourceStatus === 'syncing'
       ) {
-        this.logger.log(
-          `Skipping cleanup for in-flight LinkedIn Unipile account id=${trimmed} sourceStatus=${rawSourceStatus} context=${context}`,
-        );
+        // this.logger.log(
+        //   `Skipping cleanup for in-flight LinkedIn Unipile account id=${trimmed} sourceStatus=${rawSourceStatus} context=${context}`,
+        // );
         return false;
       }
     }
 
     if (lookup.status === 'not_found') {
-      this.logger.log(`Account not found in CLEANUP UNUSABLE STORED LINKEDIN ACCOUNT IF NEEDED`);
+      // this.logger.log(`Account not found in CLEANUP UNUSABLE STORED LINKEDIN ACCOUNT IF NEEDED`);
       this.logger.warn(
         `Clearing missing LinkedIn Unipile account id=${trimmed} from workspace member profile workspaceMemberId=${workspaceMemberId} context=${context}`,
       );
-      this.logger.log(`Clearing missing linkedin account id if needed in CLEANUP UNUSABLE STORED LINKEDIN ACCOUNT IF NEEDED`);
+      // this.logger.log(`Clearing missing linkedin account id if needed in CLEANUP UNUSABLE STORED LINKEDIN ACCOUNT IF NEEDED`);
       await this.clearStoredLinkedinUnipileAccountData(
         workspaceMemberId,
         authToken,
         trimmed,
         context,
       );
-      this.logger.log(`Cleared missing linkedin account id if needed in CLEANUP UNUSABLE STORED LINKEDIN ACCOUNT IF NEEDED`);
+      // this.logger.log(`Cleared missing linkedin account id if needed in CLEANUP UNUSABLE STORED LINKEDIN ACCOUNT IF NEEDED`);
       return true;
     }
 
@@ -269,9 +269,9 @@ export class MemberLinkedinUnipileConnectionService {
     const mappedStatus =
       this.linkedinUnipileRequestService.mapAccountStatus(account);
     if (mappedStatus === 'pending' || mappedStatus === 'checkpoint_required') {
-      this.logger.log(
-        `Skipping cleanup for non-terminal LinkedIn Unipile account id=${trimmed} mappedStatus=${mappedStatus} context=${context}`,
-      );
+      // this.logger.log(
+      //   `Skipping cleanup for non-terminal LinkedIn Unipile account id=${trimmed} mappedStatus=${mappedStatus} context=${context}`,
+      // );
       return false;
     }
     if (mappedStatus !== 'disconnected') {
@@ -346,12 +346,12 @@ export class MemberLinkedinUnipileConnectionService {
     storedAccountId: string | null | undefined,
     workspaceId?: string | null,
   ): Promise<boolean> {
-    this.logger.log(`Clearing stale stored linkedin account id if needed: ${storedAccountId}`);
-    this.logger.log(`Workspace member id in CLEAR STORED LINKEDIN ACCOUNT ID IF NEEDED: ${workspaceMemberId}`);
-    this.logger.log(`Auth token in CLEAR STORED LINKEDIN ACCOUNT ID IF NEEDED: ${authToken}`);
-    this.logger.log(`Workspace id in CLEAR STORED LINKEDIN ACCOUNT ID IF NEEDED: ${workspaceId}`);
-    this.logger.log(`Stored account id in CLEAR STORED LINKEDIN ACCOUNT ID IF NEEDED: ${storedAccountId}`);
-    this.logger.log(`Cleaning up unusable stored linkedin account if needed in CLEAR STORED LINKEDIN ACCOUNT ID IF NEEDED`);
+    // this.logger.log(`Clearing stale stored linkedin account id if needed: ${storedAccountId}`);
+    // this.logger.log(`Workspace member id in CLEAR STORED LINKEDIN ACCOUNT ID IF NEEDED: ${workspaceMemberId}`);
+    // this.logger.log(`Auth token in CLEAR STORED LINKEDIN ACCOUNT ID IF NEEDED: ${authToken}`);
+    // this.logger.log(`Workspace id in CLEAR STORED LINKEDIN ACCOUNT ID IF NEEDED: ${workspaceId}`);
+    // this.logger.log(`Stored account id in CLEAR STORED LINKEDIN ACCOUNT ID IF NEEDED: ${storedAccountId}`);
+    // this.logger.log(`Cleaning up unusable stored linkedin account if needed in CLEAR STORED LINKEDIN ACCOUNT ID IF NEEDED`);
     return this.cleanupUnusableStoredLinkedinAccountIfNeeded(
       workspaceMemberId,
       authToken,
@@ -421,19 +421,19 @@ export class MemberLinkedinUnipileConnectionService {
       return undefined;
     }
 
-    this.logger.log(`Profile in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER: ${JSON.stringify(profile, null, 2)}`);
-    this.logger.log(`Workspace member id in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER: ${workspaceMemberId}`);
-    this.logger.log(`Auth token in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER: ${authToken}`);
+    // this.logger.log(`Profile in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER: ${JSON.stringify(profile, null, 2)}`);
+    // this.logger.log(`Workspace member id in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER: ${workspaceMemberId}`);
+    // this.logger.log(`Auth token in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER: ${authToken}`);
     const accounts = await this.listLinkedinAccountsForMemberStatus(profile);
-    this.logger.log(`Accounts in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER: ${JSON.stringify(accounts, null, 2)}`);
+    // this.logger.log(`Accounts in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER: ${JSON.stringify(accounts, null, 2)}`);
     for (const account of accounts) {
       if (linkedinAccountUsableForWorkspaceMemberProfile(profile, account)) {
-        this.logger.log(`Usable account in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER: ${JSON.stringify(account, null, 2)}`);
+        // this.logger.log(`Usable account in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER: ${JSON.stringify(account, null, 2)}`);
         return account;
       }
     }
 
-    this.logger.log(`No usable account found in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER`);
+    // this.logger.log(`No usable account found in FIND USABLE LINKEDIN ACCOUNT FOR MEMBER`);
     return undefined;
   }
 
@@ -727,10 +727,10 @@ export class MemberLinkedinUnipileConnectionService {
         );
       }
       profile.whatsappUnipileAccountId = matchedAccountId;
-      this.logger.log(
-        `Backfilled whatsappUnipileAccountId=${matchedAccountId} for workspaceMemberId=${backfill.workspaceMemberId} ` +
-          `(previous=${storedId ?? 'none'}, phone match)`,
-      );
+      // this.logger.log(
+      //   `Backfilled whatsappUnipileAccountId=${matchedAccountId} for workspaceMemberId=${backfill.workspaceMemberId} ` +
+      //     `(previous=${storedId ?? 'none'}, phone match)`,
+      // );
     } catch (error) {
       this.logger.warn(
         `Failed to backfill whatsappUnipileAccountId=${matchedAccountId} for workspaceMemberId=${backfill.workspaceMemberId}: ${
@@ -804,9 +804,9 @@ export class MemberLinkedinUnipileConnectionService {
     }
 
     for (const entry of scored.slice(1)) {
-      this.logger.log(
-        `Disconnecting duplicate LinkedIn Unipile account for same member identity: accountId=${entry.id} keptAccountId=${keepId}`,
-      );
+      // this.logger.log(
+      //   `Disconnecting duplicate LinkedIn Unipile account for same member identity: accountId=${entry.id} keptAccountId=${keepId}`,
+      // );
       await this.linkedinUnipileRequestService.disconnectAccountBestEffort(
         entry.id,
         'duplicate LinkedIn Unipile account for same member identity',

@@ -39,6 +39,7 @@ Every action returns the frontmost window's text. Read it before you screenshot.
 | --- | --- |
 | `open` | Load a URL. Opens a new tab when the desktop is already running. |
 | `launch` | Start a desktop app by name, e.g. `app: "naukri-launcher"`. |
+| `snapshot` | List the page's controls. `selector` limits it to one part of a big page. |
 | `read_text` | Re-read the screen after something changed on its own. |
 | `screenshot` | Only when text is not enough, or to find a control. |
 
@@ -46,14 +47,17 @@ A screenshot costs far more tokens than several `read_text` calls.
 
 ## Acting
 
-The screen is 1280x800. `click` and `move` take pixels from the top-left of that screen.
+Each call costs a full turn, so do as much as you know in one.
 
-1. `open` the page, then read the text it returns.
-2. Find the control by its label in the text.
-3. If you cannot tell where it is, take one `screenshot` and pick coordinates from it.
-4. Click, then read the text that comes back to confirm the click landed.
+1. `open` the page, then `snapshot`: it lists the fields, buttons and options, each with a ref such as `@e3`.
+2. Put every step you can already decide into one `run_steps` call: fill several fields, pick options, click, then `wait_for_text` for what should appear.
+3. Read the step report and the new list of controls that come back. Refs change when the page does: use the newest ones.
 
-For text entry, click the field first so it has focus, then `type`. Use `key` with `['ctrl', 'l']` to focus the address bar, or `['enter']` to submit. Scroll with a negative `amount` to go down.
+- A suggestion list (skills, city) appears only after typing: `type`, `wait_for` or `wait_ms` 800, `click` the option as `text=…`, then read back that it was added.
+- When a step fails, the ones after it did not run. Fix that step and send the rest; do not repeat the ones that worked.
+- Submitting something public or paid goes in its own call, after you have checked the values on the page.
+- If a control is not listed, use `eval`. `click` and `move` take pixels on the 1280x800 screen: last resort, from a `screenshot`.
+- `key` with `['ctrl', 'l']` focuses the address bar. Scroll with a negative `amount` to go down.
 
 ## Reading extension storage from the page
 

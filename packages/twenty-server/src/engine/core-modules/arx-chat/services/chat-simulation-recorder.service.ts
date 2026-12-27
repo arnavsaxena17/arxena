@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 
+import { type ObjectLiteral } from 'typeorm';
+
 import {
   type ChatSimulationRecorder,
   getChatSimulationRecorder,
@@ -13,7 +15,10 @@ import {
   type SimulatedCalendarRecord,
   type SimulatedEmailRecord,
 } from 'src/engine/core-modules/arx-chat/utils/chat-simulation-recorder.util';
+import { buildCreatedByFromSystem } from 'src/engine/core-modules/actor/utils/build-created-by-from-system.util';
+import { withWorkspaceRepository } from 'src/engine/core-modules/arx-chat/utils/workspace-repository.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
+import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 
 type ContactMatch = {
   personId: string | null;
@@ -41,6 +46,7 @@ export class ChatSimulationRecorderService
 
   constructor(
     private readonly workspaceQueryService: WorkspaceQueryService,
+    private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
   ) {}
 
   onModuleInit(): void {
@@ -85,7 +91,6 @@ export class ChatSimulationRecorderService
 
       await this.insertChatMessage({
         workspaceId,
-        schema,
         channel: 'EMAIL',
         typeOfMessage: 'email_out',
         name: 'Email',
@@ -149,7 +154,6 @@ export class ChatSimulationRecorderService
 
       await this.insertChatMessage({
         workspaceId,
-        schema,
         channel: 'EMAIL',
         typeOfMessage: 'calendar_out',
         name: 'Calendar',
@@ -207,7 +211,7 @@ export class ChatSimulationRecorderService
            LOWER(p."emailsPrimaryEmail") = $1
            OR p."emailsAdditionalEmails" @> $2::jsonb
          )
-       LIMIT 1`,
+       ORDER BY cc."createdAt" DESC NULLS LAST LIMIT 1`,
       [normalized, JSON.stringify([normalized])],
       workspaceId,
     );
@@ -254,7 +258,6 @@ export class ChatSimulationRecorderService
 
   private async insertChatMessage({
     workspaceId,
-    schema,
     channel,
     typeOfMessage,
     name,
@@ -267,7 +270,6 @@ export class ChatSimulationRecorderService
     recruiterId,
   }: {
     workspaceId: string;
-    schema: string;
     channel: 'EMAIL';
     typeOfMessage: string;
     name: string;
@@ -279,36 +281,33 @@ export class ChatSimulationRecorderService
     contact: ContactMatch;
     recruiterId: string | null;
   }): Promise<void> {
-    await this.workspaceQueryService.executeWorkspaceRawQuery(
-      `INSERT INTO "${schema}"."_chatMessage"
-         (id, name, "phoneFrom", "phoneTo", message, "messageObj",
-          "externalMessageId", "whatsappDeliveryStatus", "typeOfMessage",
-          "createdBySource", "createdByName", "updatedBySource", "updatedByName",
-          "personId", "recruiterId", "projectId", "candidateId",
-          "clientContactId", channel)
-       VALUES
-         ($1, $2, $3, $4, $5, $6::jsonb,
-          $7, $8, $9,
-          'SYSTEM', 'System', 'SYSTEM', 'System',
-          $10, $11, $12, $13, $14, $15::"${schema}"."_chatMessage_channel_enum")`,
-      [
-        randomUUID(),
-        name,
-        phoneFrom,
-        phoneTo,
-        message,
-        JSON.stringify(messageObj),
-        externalMessageId,
-        'sent',
-        typeOfMessage,
-        contact.personId,
-        recruiterId ?? contact.recruiterId,
-        contact.projectId,
-        contact.candidateId,
-        contact.clientContactId,
-        channel,
-      ],
-      workspaceId,
+    const systemActor = buildCreatedByFromSystem();
+
+    await withWorkspaceRepository<{ id: string } & ObjectLiteral, unknown>(
+      {
+        globalWorkspaceOrmManager: this.globalWorkspaceOrmManager,
+        workspaceId,
+        objectName: 'chatMessage',
+      },
+      (repository) =>
+        repository.insert({
+          name,
+          phoneFrom,
+          phoneTo,
+          message,
+          messageObj,
+          externalMessageId,
+          whatsappDeliveryStatus: 'sent',
+          typeOfMessage,
+          createdBy: systemActor,
+          updatedBy: systemActor,
+          personId: contact.personId,
+          recruiterId: recruiterId ?? contact.recruiterId,
+          projectId: contact.projectId,
+          candidateId: contact.candidateId,
+          clientContactId: contact.clientContactId,
+          channel,
+        }),
     );
   }
 }

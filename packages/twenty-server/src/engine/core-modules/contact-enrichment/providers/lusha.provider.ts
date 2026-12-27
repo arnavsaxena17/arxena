@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import axios, { AxiosInstance } from 'axios';
 
 import { EnvironmentService } from 'src/engine/core-modules/environment/environment.service';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 
 import type {
   ContactAvailability,
@@ -17,7 +18,11 @@ export class LushaProvider implements ContactEnrichmentProvider {
   private readonly client: AxiosInstance;
   private readonly apiKey: string | null;
 
-  constructor(private readonly environmentService: EnvironmentService) {
+  constructor(
+    private readonly environmentService: EnvironmentService,
+    @Optional()
+    private readonly rawFetchArchiveService?: RawFetchArchiveService,
+  ) {
     this.apiKey =
       (this.environmentService.get('LUSHA_API_KEY' as any) as
         | string
@@ -76,6 +81,13 @@ export class LushaProvider implements ContactEnrichmentProvider {
       }
 
       const response = await this.client.get('/v2/person', { params });
+
+      await this.rawFetchArchiveService?.archive({
+        provider: 'lusha',
+        endpoint: 'person',
+        request: params,
+        response: response.data,
+      });
 
       if (response.data?.data) {
         const data = response.data.data;

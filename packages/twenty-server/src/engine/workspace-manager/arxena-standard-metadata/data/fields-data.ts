@@ -1027,9 +1027,9 @@ const getAllFieldsData = (
           },
           {
             color: 'turquoise',
-            label: 'gpt-4o-mini-search-preview',
+            label: 'DeepSeek + web search',
             position: 3,
-            value: 'GPT4OMINISEARCHPREVIEW',
+            value: 'DEEPSEEKWEBSEARCH',
           },
         ],
         type: 'SELECT',

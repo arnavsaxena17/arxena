@@ -9,13 +9,35 @@ const CHROME_CDP_PORT = 9222;
 // Chrome.
 const LAUNCHER_CDP_PORT = 9223;
 
-const buildDomTextScript = (port: number): string => `
+// Picks the page to work on: the launcher's port when its window is in front,
+// Chrome's otherwise. It runs inside the script because every separate command
+// costs a round trip to the sandbox.
+export const SELECT_ACTIVE_PAGE_SCRIPT = `
 import json
+import subprocess
 import sys
 import urllib.request
 
+def read_window(command):
+    try:
+        return subprocess.check_output(
+            command, stderr=subprocess.DEVNULL, timeout=5
+        ).decode("utf-8", "ignore").strip()
+    except Exception:
+        return ""
+
+window_id = read_window(["xdotool", "getactivewindow"])
+active_title = read_window(["xdotool", "getwindowname", window_id]) if window_id else ""
+window_class = read_window(["xprop", "-id", window_id, "WM_CLASS"]) if window_id else ""
+launcher_active = "naukri" in window_class.lower()
+port = ${LAUNCHER_CDP_PORT} if launcher_active else ${CHROME_CDP_PORT}
+
+print("WINDOW:" + active_title)
+if launcher_active:
+    print("LAUNCHER_ACTIVE")
+
 try:
-    targets = json.load(urllib.request.urlopen("http://127.0.0.1:${port}/json", timeout=5))
+    targets = json.load(urllib.request.urlopen("http://127.0.0.1:%d/json" % port, timeout=5))
 except Exception:
     print("CDP_UNAVAILABLE")
     sys.exit(0)
@@ -27,17 +49,6 @@ if not pages:
 
 # Extensions can open their own tabs, so the first page in the target list is
 # not necessarily the one in front. Match the active window title instead.
-active_title = ""
-try:
-    import subprocess
-    active_title = subprocess.check_output(
-        ["xdotool", "getactivewindow", "getwindowname"],
-        stderr=subprocess.DEVNULL,
-        timeout=5,
-    ).decode("utf-8", "ignore").strip()
-except Exception:
-    pass
-
 page = pages[0]
 if active_title:
     for candidate in pages:
@@ -45,7 +56,9 @@ if active_title:
         if title and active_title.startswith(title):
             page = candidate
             break
+`;
 
+const DOM_TEXT_SCRIPT = `${SELECT_ACTIVE_PAGE_SCRIPT}
 print("TITLE:" + (page.get("title") or ""))
 
 try:
@@ -78,19 +91,20 @@ except Exception as error:
 export type ScreenTextResult = {
   text?: string;
   windowTitle?: string;
+  isLauncherActive?: boolean;
   // Why the text path produced nothing, so the caller can tell the model which
   // action to use instead of silently returning an empty string
   reason?: 'cdp_unavailable' | 'no_websocket' | 'no_page' | 'error';
 };
 
-const readTitleLine = (stdout: string): string | undefined => {
-  const titleLine = stdout
+const readLine = (stdout: string, prefix: string): string | undefined => {
+  const value = stdout
     .split('\n')
-    .find((line) => line.startsWith('TITLE:'));
+    .find((line) => line.startsWith(prefix))
+    ?.slice(prefix.length)
+    .trim();
 
-  const title = titleLine?.slice('TITLE:'.length).trim();
-
-  return title?.length ? title : undefined;
+  return value?.length ? value : undefined;
 };
 
 const extractVisibleText = (stdout: string): string => {
@@ -107,85 +121,46 @@ const extractVisibleText = (stdout: string): string => {
     .trim();
 };
 
-export const readActiveWindowClass = async (
-  sandbox: Sandbox,
-): Promise<string | undefined> => {
-  try {
-    const execution = await sandbox.commands.run(
-      'xprop -id $(xdotool getactivewindow 2>/dev/null) WM_CLASS 2>/dev/null',
-      { timeoutMs: 10_000 },
-    );
-
-    const windowClass = (execution.stdout ?? '').trim();
-
-    return windowClass.length ? windowClass.toLowerCase() : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-export const isLauncherWindowActive = async (
-  sandbox: Sandbox,
-): Promise<boolean> => {
-  const windowClass = await readActiveWindowClass(sandbox);
-
-  return Boolean(windowClass?.includes('naukri'));
-};
-
 export const readScreenText = async (
   sandbox: Sandbox,
+  // Waiting inside the command saves the round trip a separate sleep costs
+  settleMs = 0,
 ): Promise<ScreenTextResult> => {
-  const port = (await isLauncherWindowActive(sandbox))
-    ? LAUNCHER_CDP_PORT
-    : CHROME_CDP_PORT;
-  const encodedScript = Buffer.from(buildDomTextScript(port), 'utf8').toString(
-    'base64',
-  );
+  const encodedScript = Buffer.from(DOM_TEXT_SCRIPT, 'utf8').toString('base64');
 
   try {
     const execution = await sandbox.commands.run(
-      `echo ${encodedScript} | base64 -d | python3 -`,
-      { timeoutMs: 20_000 },
+      `sleep ${settleMs / 1_000}; echo ${encodedScript} | base64 -d | python3 -`,
+      { timeoutMs: settleMs + 20_000 },
     );
 
     const stdout = execution.stdout ?? '';
     const text = extractVisibleText(stdout);
+    // Page text can contain anything, so status lines are only read before it
+    const status = stdout.split('TEXT_START')[0];
+    const screen = {
+      windowTitle: readLine(status, 'TITLE:') ?? readLine(status, 'WINDOW:'),
+      isLauncherActive: status.includes('\nLAUNCHER_ACTIVE\n'),
+    };
 
     if (text.length > 0) {
-      return { text, windowTitle: readTitleLine(stdout) };
+      return { ...screen, text };
     }
 
-    if (stdout.includes('CDP_UNAVAILABLE')) {
-      return { reason: 'cdp_unavailable' };
+    if (status.includes('CDP_UNAVAILABLE')) {
+      return { ...screen, reason: 'cdp_unavailable' };
     }
 
-    if (stdout.includes('CDP_NO_WEBSOCKET')) {
-      return { reason: 'no_websocket' };
+    if (status.includes('CDP_NO_WEBSOCKET')) {
+      return { ...screen, reason: 'no_websocket' };
     }
 
-    if (stdout.includes('CDP_NO_PAGE')) {
-      return { reason: 'no_page' };
+    if (status.includes('CDP_NO_PAGE')) {
+      return { ...screen, reason: 'no_page' };
     }
 
-    return { reason: 'error' };
+    return { ...screen, reason: 'error' };
   } catch {
     return { reason: 'error' };
-  }
-};
-
-export const readActiveWindowTitle = async (
-  sandbox: Sandbox,
-): Promise<string | undefined> => {
-  try {
-    const execution = await sandbox.commands.run(
-      'xdotool getactivewindow getwindowname 2>/dev/null',
-      { timeoutMs: 10_000 },
-    );
-
-    const title = (execution.stdout ?? '').trim();
-
-    return title.length ? title : undefined;
-  } catch {
-    return undefined;
   }
 };

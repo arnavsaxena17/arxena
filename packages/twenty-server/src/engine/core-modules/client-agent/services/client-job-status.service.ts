@@ -3,8 +3,9 @@ import { InjectDataSource } from '@nestjs/typeorm';
 
 import { DataSource } from 'typeorm';
 
-import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
+import { samePersonClientContactIdsSql } from 'src/engine/core-modules/client-agent/utils/same-person-client-contact-ids.util';
+import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import {
   type JobChoice,
   jobLabel,
@@ -250,7 +251,7 @@ export class ClientJobStatusService {
 
     return `(
       (${targets('target."targetProjectId" = $1')} AND NOT ${targets('target."targetClientContactId" IS NOT NULL')})
-      OR (${targets('target."targetClientContactId" = $2')}
+      OR (${targets(`target."targetClientContactId" IN ${samePersonClientContactIdsSql(schema, '$2')}`)}
           AND (${targets('target."targetProjectId" = $1')} OR NOT ${targets(isAnotherJob)}))
     )`;
   }

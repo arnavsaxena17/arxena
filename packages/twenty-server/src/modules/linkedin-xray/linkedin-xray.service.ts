@@ -5,8 +5,11 @@ import {
   Optional,
 } from '@nestjs/common';
 
-import OpenAI from 'openai';
-
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import {
+  createOpenRouterClient,
+  resolveOpenRouterModel,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { TitleExpansionService } from 'src/engine/core-modules/title-taxonomy/title-expansion.service';
 
 import {
@@ -35,6 +38,7 @@ export class LinkedinXrayService {
 
   constructor(
     private readonly linkedinXrayPeopleResultsJobService: LinkedinXrayPeopleResultsJobService,
+    private readonly meteredLlmService: MeteredLlmService,
     @Optional()
     private readonly titleExpansionService?: TitleExpansionService,
   ) {}
@@ -47,7 +51,7 @@ export class LinkedinXrayService {
   }
 
   buildLinkedinXray(dto: BuildLinkedinXrayDto) {
-    console.log("Building LinkedIn x-ray with dto:", dto)
+    console.log('Building LinkedIn x-ray with dto:', dto);
     const country = this.normalizeCountry(dto.country);
     const education = this.normalizeEducation(dto.education);
     const excludeKeywords =
@@ -64,14 +68,17 @@ export class LinkedinXrayService {
     });
   }
 
-  async parseRawQuery(rawQuery: string) {
+  async parseRawQuery(rawQuery: string, workspaceId: string) {
     const trimmedQuery = this.cleanValue(rawQuery);
 
     if (!trimmedQuery) {
       throw new BadRequestException('"rawQuery" is required');
     }
 
-    const parsed = await this.parseRawLinkedinXrayQueryWithLlm(trimmedQuery);
+    const parsed = await this.parseRawLinkedinXrayQueryWithLlm(
+      trimmedQuery,
+      workspaceId,
+    );
 
     const country = this.normalizeCountry(parsed.country);
     const education = this.normalizeEducation(parsed.education);
@@ -139,9 +146,10 @@ export class LinkedinXrayService {
       apiToken: string;
       origin: string;
       recruiterId: string;
+      workspaceId: string;
     },
   ) {
-    const parsed = await this.parseRawQuery(dto.rawQuery);
+    const parsed = await this.parseRawQuery(dto.rawQuery, input.workspaceId);
     const searchEngine = dto.searchEngine ?? 'google';
     const includePaginatedHtml = dto.includePaginatedHtml === true;
     const paginationMode: LinkedinXrayPaginationMode = includePaginatedHtml
@@ -188,7 +196,7 @@ export class LinkedinXrayService {
     excludeKeywords: string[] | string;
     currentEmployer: string;
   }) {
-    console.log("Generating LinkedIn x-ray response with input:", input)
+    console.log('Generating LinkedIn x-ray response with input:', input);
     const q = this.buildQString(input);
     const asOq = this.buildAsOq(input.education);
 
@@ -328,8 +336,8 @@ export class LinkedinXrayService {
     const rawTerms = Array.isArray(value)
       ? value
       : this.cleanValue(value)
-          ? this.cleanValue(value).split(',')
-          : [];
+        ? this.cleanValue(value).split(',')
+        : [];
 
     return rawTerms
       .map((item) => this.cleanValue(item))
@@ -406,13 +414,10 @@ export class LinkedinXrayService {
 
   private async parseRawLinkedinXrayQueryWithLlm(
     rawQuery: string,
+    workspaceId: string,
   ): Promise<ParsedLlmFields> {
-    const apiKey = process.env.OPENAI_API_KEY;
-
-    if (!apiKey) {
-      throw new InternalServerErrorException(
-        'Missing OPENAI_API_KEY',
-      );
+    if (!process.env.OPENROUTER_API_KEY) {
+      throw new InternalServerErrorException('Missing OPENROUTER_API_KEY');
     }
 
     const countryOptions = LINKEDIN_XRAY_COUNTRIES.map(
@@ -422,32 +427,37 @@ export class LinkedinXrayService {
       (education) => `${education.value}=${education.label}`,
     ).join(', ');
 
-    const openai = new OpenAI({ apiKey });
-    const completion = await openai.chat.completions.create({
-      model: process.env.ARX_LINKEDIN_XRAY_PARSE_MODEL ?? 'gpt-6-luna',
-      temperature: 0,
-      response_format: { type: 'json_object' },
-      messages: [
-        {
-          role: 'system',
-          content:
-            'Extract RecruitEm-style LinkedIn x-ray search fields from a recruiter query. ' +
-            'Return only valid JSON with keys: country, job_title, include_keywords, exclude_keywords, education, current_employer. ' +
-            `Choose country only from these values: ${countryOptions}. ` +
-            `Choose education only from these values: ${educationOptions}. ` +
-            'If a field is not specified, use "" except use "all" for country and education. ' +
-            'job_title should contain the target role only. ' +
-            'include_keywords should contain locations or positive refiners. ' +
-            'exclude_keywords should be an array of strings. ' +
-            'current_employer should contain the current company to source from. ' +
-            'Do not invent extra requirements.',
-        },
-        {
-          role: 'user',
-          content: rawQuery,
-        },
-      ],
-    });
+    const completion = await this.meteredLlmService.openAiChatCompletion(
+      { workspaceId, feature: 'AI_BACKGROUND' },
+      createOpenRouterClient(),
+      {
+        model: resolveOpenRouterModel(
+          process.env.ARX_LINKEDIN_XRAY_PARSE_MODEL,
+        ),
+        temperature: 0,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Extract RecruitEm-style LinkedIn x-ray search fields from a recruiter query. ' +
+              'Return only valid JSON with keys: country, job_title, include_keywords, exclude_keywords, education, current_employer. ' +
+              `Choose country only from these values: ${countryOptions}. ` +
+              `Choose education only from these values: ${educationOptions}. ` +
+              'If a field is not specified, use "" except use "all" for country and education. ' +
+              'job_title should contain the target role only. ' +
+              'include_keywords should contain locations or positive refiners. ' +
+              'exclude_keywords should be an array of strings. ' +
+              'current_employer should contain the current company to source from. ' +
+              'Do not invent extra requirements.',
+          },
+          {
+            role: 'user',
+            content: rawQuery,
+          },
+        ],
+      },
+    );
 
     const content = completion.choices[0]?.message?.content?.trim();
 

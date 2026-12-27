@@ -394,7 +394,10 @@ export class GetSourcingLedgerTool implements Tool {
   // A first brief written as text only gets a typed spec from the requirement
   // parser, so the judge has fields and ranges to work with. Only the first:
   // a later parse could reword a must-have the tab was already judged under.
-  private async withParsedSpec(brief: SourcingBrief): Promise<SourcingBrief> {
+  private async withParsedSpec(
+    brief: SourcingBrief,
+    workspaceId: string,
+  ): Promise<SourcingBrief> {
     const text = [
       brief.who,
       ...(brief.criteria ?? []).map((criterion) =>
@@ -418,6 +421,7 @@ export class GetSourcingLedgerTool implements Tool {
 
     try {
       const spec = await this.sourcingSpecParserService.parse(text, {
+        workspaceId,
         ...(brief.target !== undefined && { targetCount: brief.target }),
       });
 
@@ -496,7 +500,7 @@ export class GetSourcingLedgerTool implements Tool {
         };
         const merged: SourcingBrief =
           previousBrief === undefined && mandate === null
-            ? await this.withParsedSpec(mergedDraft)
+            ? await this.withParsedSpec(mergedDraft, workspaceId)
             : mergedDraft;
         const mustHavesOf = (value: SourcingBrief) =>
           buildSnapshotCriteriaFromSpec(resolveSourcingSpec(value), 'people');

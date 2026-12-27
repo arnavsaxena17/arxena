@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 
-import OpenAI from 'openai';
 import { z } from 'zod';
 
+import { createOpenRouterClient, resolveOpenRouterModel } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import {
@@ -10,7 +10,6 @@ import {
   type OtherFieldKeyScope,
 } from 'src/engine/core-modules/other-field-key/types/other-field-key.types';
 import { type OtherFieldKeyRegistryEntry } from 'src/engine/core-modules/other-field-key/utils/match-other-field-key.util';
-import { OUTREACH_AI_COLUMN_DEFAULT_CHAT_MODEL } from 'src/engine/core-modules/outreach-command/constants/outreach-ai-column-model.const';
 
 const KeyMatchSchema = z.object({
   matches: z.array(
@@ -41,8 +40,7 @@ const describeEntry = (entry: {
 // ask the same thing; the model judges that from labels and descriptions.
 @Injectable()
 export class OtherFieldKeyModelMatcherService {
-  private openai: OpenAI | null = null;
-  private openRouter: OpenAI | null = null;
+  private readonly openRouter = createOpenRouterClient();
 
   constructor(private readonly meteredLlmService: MeteredLlmService) {}
 
@@ -76,7 +74,7 @@ ${proposals.map(describeEntry).join('\n')}`;
 
     const completion = await this.meteredLlmService.openAiChatCompletion(
       { workspaceId, feature: 'FILTER_DESCRIPTION', keySource: 'platform' },
-      this.getClient(model),
+      this.openRouter,
       {
         model,
         messages: [
@@ -119,26 +117,6 @@ ${proposals.map(describeEntry).join('\n')}`;
         .map((entry) => entry.trim())
         .filter((entry) => entry.length > 0)[0] ?? '';
 
-    return (
-      configured ||
-      fast ||
-      OUTREACH_AI_COLUMN_DEFAULT_CHAT_MODEL
-    ).replace(/^openrouter\//, '');
-  }
-
-  // Same routing as column design: a vendor/model slug goes to OpenRouter
-  private getClient(model: string): OpenAI {
-    if (!model.includes('/')) {
-      this.openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-
-      return this.openai;
-    }
-
-    this.openRouter ??= new OpenAI({
-      apiKey: process.env.OPENROUTER_API_KEY,
-      baseURL: 'https://openrouter.ai/api/v1',
-    });
-
-    return this.openRouter;
+    return resolveOpenRouterModel(configured || fast);
   }
 }

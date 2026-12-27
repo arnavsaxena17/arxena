@@ -8,7 +8,8 @@ import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/
 import { ContactEnrichmentWaterfallService } from 'src/engine/core-modules/contact-enrichment/services/contact-enrichment-waterfall.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { OutreachCommandMaterializeService } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
-import { LLMChatModelService } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.service';
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 import { IcpExtractionService } from './icp-extraction.service';
@@ -95,8 +96,8 @@ describe('IcpOutreachMessageService', () => {
       providers: [
         IcpOutreachMessageService,
         {
-          provide: LLMChatModelService,
-          useValue: { getJSONChatModel: () => ({ invoke }) },
+          provide: MeteredLlmService,
+          useValue: buildPassthroughMeteredLlm(invoke),
         },
         {
           provide: LinkedinUnipileRequestService,

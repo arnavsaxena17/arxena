@@ -152,7 +152,8 @@ export class CandidateJobStatusService {
       await this.dataSource.query(
         `SELECT to_jsonb(p) ->> 'candidateGuidance' AS guidance
          FROM "${schema}"."_candidate" c
-         JOIN "${schema}"."_project" p ON p.id = c."projectId"
+         JOIN "${schema}"."_project" p
+           ON p.id = c."projectId" AND p."deletedAt" IS NULL
          WHERE c.id = $1 AND c."deletedAt" IS NULL LIMIT 1`,
         [candidateId],
       );

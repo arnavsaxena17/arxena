@@ -5,6 +5,16 @@ import { createHash } from 'crypto';
 import { Sema } from 'async-sema';
 import { OpenAI } from 'openai';
 
+import { BillingExceptionCode } from 'src/engine/core-modules/billing/billing.exception';
+import { type MeteredChatClient } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import {
+  countOpenRouterWebSearches,
+  createOpenRouterClient,
+  OPENROUTER_CHAT_MODEL,
+  OPENROUTER_WEB_SEARCH,
+  resolveOpenRouterModel,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
@@ -47,7 +57,11 @@ import {
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { isDecisionModelId } from 'src/engine/metadata-modules/ai/ai-decisions/utils/is-decision-model-id.util';
 import { mapDecisionAnswersToRecord } from 'src/engine/metadata-modules/ai/ai-decisions/utils/map-decision-answers-to-record.util';
-import { type DecisionQuestions } from 'src/engine/metadata-modules/ai/ai-decisions/types/decision.type';
+import {
+  type DecisionEvaluateRequest,
+  type DecisionEvaluateResponse,
+  type DecisionQuestions,
+} from 'src/engine/metadata-modules/ai/ai-decisions/types/decision.type';
 
 export type FilterRecord = { id: string } & Record<string, unknown>;
 
@@ -60,10 +74,6 @@ const OPENAI_ATTEMPTS = 4;
 // limit that is the model's 65,536 tokens, and a few calls at once use up a
 // small balance they will never spend
 const OPENROUTER_MAX_ANSWER_TOKENS = 16_000;
-// Default non-web chat model (OpenRouter). Web-search columns still use
-// gpt-6-luna on OpenAI for the Responses API web_search tool.
-const OPENAI_FALLBACK_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
-const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 // Rows in flight for a web lookup. Each provider has its own, lower limit, so
 // this only has to be wide enough to keep every provider of the chain busy.
 const DEFAULT_WEB_CONCURRENCY = 32;
@@ -79,36 +89,8 @@ const billedCostOf = (usage: unknown): number => {
 };
 
 const PRICE_PER_MILLION_TOKENS: Record<string, [number, number]> = {
-  'gpt-6-luna': [0.15, 0.6],
-  'gpt-4o': [2.5, 10],
   'deepseek/deepseek-v4.1-flash-1214': [0.08, 0.1],
 };
-
-// The workspace's fast model, from the environment, for aliases that used to
-// hardcode an OpenAI model this key may not have
-const resolveFastChatModel = (): string => {
-  const configured = (process.env.AI_MODELS_DEFAULT_FAST ?? '')
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0)[0];
-
-  return (configured ?? OPENAI_FALLBACK_MODEL).replace(/^openrouter\//, '');
-};
-
-const OPENAI_MODEL_ALIASES: Record<string, string> = {
-  gpt35turbo: 'gpt-3.5-turbo',
-  gpt51chatlatest: 'gpt-6-luna',
-  gpt54mini: 'gpt-5.4-mini',
-  gpt4o: 'gpt-4o',
-  gpt6luna: OPENAI_FALLBACK_MODEL,
-  deepseek: OPENAI_FALLBACK_MODEL,
-  'deepseek-v4-flash-0731': OPENAI_FALLBACK_MODEL,
-};
-
-// A provider/model slug (deepseek/…, google/gemini-…) is an OpenRouter id;
-// a bare OpenAI id (gpt-…) goes to OpenAI
-const usesOpenRouter = (model: string): boolean =>
-  model.includes('/') || model === 'deepseek';
 
 // The mark makes Gemini and Claude cache the system prompt; other models cache
 // on their own or ignore it. The session id keeps a run's calls on one
@@ -168,6 +150,11 @@ export const isQuotaExhaustedError = (error: unknown): boolean => {
   const code = (error as { code?: string } | null)?.code;
   const status = (error as { status?: number } | null)?.status;
 
+  // The workspace is out of credits, so billing stopped the call
+  if (code === BillingExceptionCode.BILLING_CREDITS_EXHAUSTED) {
+    return true;
+  }
+
   if (status === 402) {
     return !isInFlightCreditError(error);
   }
@@ -200,12 +187,12 @@ const sleep = (milliseconds: number) =>
 @Injectable()
 export class AiFilterEngineService {
   private readonly logger = new Logger(AiFilterEngineService.name);
-  private openAiClient: OpenAI | null = null;
   private openRouterClient: OpenAI | null = null;
   private readonly providerLimiters = new Map<WebSearchProviderId, Sema>();
 
   constructor(
     private readonly decisionsService: DecisionsService,
+    private readonly meteredLlmService: MeteredLlmService,
     // Cheap Google-SERP lookup used before the paid OpenAI web search tool
     @Optional()
     private readonly arxWebSearchService?: ArxWebSearchService,
@@ -219,7 +206,10 @@ export class AiFilterEngineService {
   // employer and cached. Employers the model does not know map to
   // UNKNOWN_EMPLOYER; a failed lookup leaves them out, so the caller reads the
   // person exactly as it did before.
-  async describeEmployers(names: string[]): Promise<Map<string, string>> {
+  async describeEmployers(
+    names: string[],
+    workspaceId: string,
+  ): Promise<Map<string, string>> {
     const nameByKey = new Map<string, string>();
 
     for (const name of names) {
@@ -270,6 +260,7 @@ export class AiFilterEngineService {
           await limiter.acquire();
           const looked = await this.lookUpEmployers(
             batch.map((key) => nameByKey.get(key) ?? key),
+            workspaceId,
           ).finally(() => limiter.release());
 
           batch.forEach((key) => {
@@ -319,22 +310,24 @@ export class AiFilterEngineService {
     );
   }
 
-  private async lookUpEmployers(names: string[]): Promise<Map<string, string>> {
+  private async lookUpEmployers(
+    names: string[],
+    workspaceId: string,
+  ): Promise<Map<string, string>> {
     try {
-      const completion =
-        await this.getOpenRouterClient().chat.completions.create(
-          {
-            model: employerFactsModel(),
-            messages: [
-              { role: 'user', content: buildEmployerFactsPrompt(names) },
-            ],
-            response_format: { type: 'json_object' },
-            max_tokens: 4000,
-            // OpenRouter's reasoning control; not in the OpenAI types
-            ...({ reasoning: { effort: 'low' } } as Record<string, unknown>),
-          },
-          { timeout: 30_000 },
-        );
+      const completion = await this.getChatClient(workspaceId).complete(
+        {
+          model: employerFactsModel(),
+          messages: [
+            { role: 'user', content: buildEmployerFactsPrompt(names) },
+          ],
+          response_format: { type: 'json_object' },
+          max_tokens: 4000,
+          // OpenRouter's reasoning control; not in the OpenAI types
+          ...({ reasoning: { effort: 'low' } } as Record<string, unknown>),
+        },
+        { timeout: 30_000 },
+      );
 
       return parseEmployerFacts(
         completion.choices[0]?.message?.content ?? '',
@@ -381,7 +374,7 @@ export class AiFilterEngineService {
       model:
         engine === 'decisions'
           ? this.decisionsService.resolveWireModel(spec.model)
-          : this.resolveOpenAiModel(spec.model),
+          : this.resolveChatModel(spec.model),
       calls: 0,
       retriedRecords: 0,
       durationMs: 0,
@@ -519,58 +512,40 @@ export class AiFilterEngineService {
     };
   }
 
-  protected getOpenAiClient(): OpenAI {
-    if (!this.openAiClient) {
-      const apiKey = process.env.OPENAI_API_KEY?.trim();
+  private evaluateDecision(
+    workspaceId: string,
+    request: DecisionEvaluateRequest,
+  ): Promise<DecisionEvaluateResponse> {
+    return this.meteredLlmService.evaluateDecision(
+      { workspaceId, feature: 'AI_FILTERING' },
+      this.decisionsService,
+      request,
+    );
+  }
 
-      if (!apiKey) {
-        throw new Error('OPENAI_API_KEY is required for the AI filter.');
-      }
-
-      this.openAiClient = new OpenAI({ apiKey });
-    }
-
-    return this.openAiClient;
+  private getChatClient(workspaceId: string): MeteredChatClient {
+    return this.meteredLlmService.createChatClient(
+      { workspaceId, feature: 'AI_FILTERING' },
+      this.getOpenRouterClient(),
+    );
   }
 
   private getOpenRouterClient(): OpenAI {
     if (!this.openRouterClient) {
-      const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-
-      if (!apiKey) {
-        throw new Error(
-          'OPENROUTER_API_KEY is required for DeepSeek AI column runs.',
-        );
+      if (!process.env.OPENROUTER_API_KEY?.trim()) {
+        throw new Error('OPENROUTER_API_KEY is required for the AI filter.');
       }
 
-      this.openRouterClient = new OpenAI({
-        apiKey,
-        baseURL: OPENROUTER_BASE_URL,
-      });
+      this.openRouterClient = createOpenRouterClient();
     }
 
     return this.openRouterClient;
   }
 
-  private getChatClient(model: string): OpenAI {
-    return usesOpenRouter(model)
-      ? this.getOpenRouterClient()
-      : this.getOpenAiClient();
-  }
-
-  private resolveOpenAiModel(model: string): string {
-    if (isDecisionModelId(model)) {
-      return OPENAI_FALLBACK_MODEL;
-    }
-
-    // The web-search column alias used to mean an OpenAI web model this
-    // workspace may not have; it now follows AI_MODELS_DEFAULT_FAST and is
-    // answered from the SERP chain instead
-    if (model === 'gpt4ominisearchpreview') {
-      return resolveFastChatModel();
-    }
-
-    return OPENAI_MODEL_ALIASES[model] ?? model ?? OPENAI_FALLBACK_MODEL;
+  private resolveChatModel(model: string): string {
+    return isDecisionModelId(model)
+      ? OPENROUTER_CHAT_MODEL
+      : resolveOpenRouterModel(model);
   }
 
   // One decisions call for several records: every record's questions are
@@ -604,7 +579,7 @@ export class AiFilterEngineService {
       }
 
       try {
-        const result = await this.decisionsService.evaluate({
+        const result = await this.evaluateDecision(spec.workspaceId, {
           model: spec.model,
           state: {
             instructions,
@@ -666,7 +641,7 @@ export class AiFilterEngineService {
     });
 
     try {
-      const result = await this.decisionsService.evaluate({
+      const result = await this.evaluateDecision(spec.workspaceId, {
         model: spec.model,
         state,
         questions,
@@ -744,7 +719,7 @@ export class AiFilterEngineService {
   private estimateCostUsd(stats: FilterRunStats): number {
     const [inputPrice, outputPrice] =
       PRICE_PER_MILLION_TOKENS[stats.model] ??
-      PRICE_PER_MILLION_TOKENS[OPENAI_FALLBACK_MODEL];
+      PRICE_PER_MILLION_TOKENS[OPENROUTER_CHAT_MODEL];
 
     return Number(
       (
@@ -756,8 +731,8 @@ export class AiFilterEngineService {
     );
   }
 
-  // One model call. With web search it goes through the Responses API and its
-  // web_search tool; otherwise through strict-schema chat completions. Token
+  // One model call. With web search it uses the provider chain, then
+  // OpenRouter's web search tool; otherwise through strict-schema chat completions. Token
   // and web-search usage are added to the run stats either way.
   private async completeOnce({
     system,
@@ -788,57 +763,43 @@ export class AiFilterEngineService {
         return grounded;
       }
 
-      // The Responses web_search tool needs an OpenAI model. When the run is on
-      // the workspace's OpenRouter model, the SERP chain above is the answer
-      // path; calling OpenAI here only produces a model-not-found failure.
-      if (usesOpenRouter(stats.model)) {
-        return null;
-      }
-
-      const response = await this.withProviderLimit('openai', () =>
-        this.getOpenAiClient().responses.create({
+      const completion = await this.withProviderLimit('openai', () =>
+        this.getChatClient(spec.workspaceId).complete({
           model: stats.model,
-          instructions: system,
-          input: user,
-          // low context keeps each search at the cheapest price tier
-          tools: [{ type: 'web_search_preview', search_context_size: 'low' }],
-          text: {
-            format: {
-              type: 'json_schema',
-              name: 'filter_results',
-              strict: true,
-              schema,
-            },
+          max_tokens: OPENROUTER_MAX_ANSWER_TOKENS,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          ...OPENROUTER_WEB_SEARCH,
+          response_format: {
+            type: 'json_schema',
+            json_schema: { name: 'filter_results', strict: true, schema },
           },
         }),
       );
 
-      stats.inputTokens += response.usage?.input_tokens ?? 0;
-      stats.billedCostUsd += billedCostOf(response.usage);
-      stats.outputTokens += response.usage?.output_tokens ?? 0;
-      stats.webSearchCalls += response.output.filter(
-        (item) => item.type === 'web_search_call',
-      ).length;
+      stats.inputTokens += completion.usage?.prompt_tokens ?? 0;
+      stats.billedCostUsd += billedCostOf(completion.usage);
+      stats.outputTokens += completion.usage?.completion_tokens ?? 0;
+      stats.webSearchCalls += countOpenRouterWebSearches(completion.usage);
       this.countProviderAnswer(stats, 'openai');
 
-      return response.output_text;
+      return completion.choices[0]?.message?.content;
     }
 
     const cached =
-      spec.cacheSystemPrompt === true && usesOpenRouter(stats.model)
+      spec.cacheSystemPrompt === true
         ? buildCachedSystemPrompt(repeatPromptForCache(system, stats.model))
         : undefined;
     const completion = await this.withOptionalTemperature((temperature) =>
-      this.getChatClient(stats.model).chat.completions.create({
+      this.getChatClient(spec.workspaceId).complete({
         model: stats.model,
         ...(temperature !== undefined && { temperature }),
         ...(cached !== undefined && { session_id: cached.sessionId }),
-        ...(usesOpenRouter(stats.model) && {
-          max_tokens: OPENROUTER_MAX_ANSWER_TOKENS,
-        }),
+        max_tokens: OPENROUTER_MAX_ANSWER_TOKENS,
         // OpenRouter's reasoning control; not in the OpenAI types
-        ...(usesOpenRouter(stats.model) &&
-          spec.reasoningEffort !== undefined &&
+        ...(spec.reasoningEffort !== undefined &&
           ({ reasoning: { effort: spec.reasoningEffort } } as Record<
             string,
             unknown
@@ -919,7 +880,7 @@ export class AiFilterEngineService {
   // Walks the provider chain (ARX_WEB_SEARCH_PROVIDERS, default perplexity,
   // serp, openai). A step that gives nothing usable (not configured, failed,
   // or evidence without an answer) hands the record to the next one. Returns
-  // undefined to let the caller run the paid OpenAI web search, and an empty
+  // undefined to let the caller run OpenRouter's paid web search ("openai"), and an empty
   // result, an unanswered record, when the chain ends without "openai".
   private async completeFromProviderChain(input: {
     system: string;
@@ -1032,7 +993,7 @@ export class AiFilterEngineService {
       stats.groundedSearchCostUsd += evidence.costUsd;
 
       const completion = await this.withOptionalTemperature((temperature) =>
-        this.getChatClient(stats.model).chat.completions.create({
+        this.getChatClient(spec.workspaceId).complete({
           model: stats.model,
           ...(temperature !== undefined && { temperature }),
           messages: [
@@ -1078,7 +1039,7 @@ export class AiFilterEngineService {
     stats: FilterRunStats;
   }): Promise<string> {
     const completion = await this.withOptionalTemperature((temperature) =>
-      this.getChatClient(stats.model).chat.completions.create({
+      this.getChatClient(spec.workspaceId).complete({
         model: stats.model,
         ...(temperature !== undefined && { temperature }),
         // A reasoning-style fast model spends tens of tokens thinking before

@@ -7,7 +7,7 @@ const syncWithColumns = async (columns: string[]) => {
       steps.push(sql);
     }
 
-    return sql.includes("table_name = '_clientContact'")
+    return sql.includes('column_name = ANY')
       ? columns.map((column) => ({ column_name: column }))
       : [];
   });

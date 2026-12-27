@@ -8,6 +8,7 @@ import {
 } from 'src/engine/core-modules/provider-call-log/services/provider-call-log.service';
 import { ProviderQueryCacheService } from 'src/engine/core-modules/cache-storage/services/provider-query-cache.service';
 import { EnvironmentService } from 'src/engine/core-modules/environment/environment.service';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 
 import type { SuperImposeHarvestQueryParams } from 'src/engine/core-modules/org-chart/types/super-impose.types';
 import {
@@ -98,6 +99,8 @@ export class HarvestLinkedinService {
     private readonly providerQueryCache?: ProviderQueryCacheService,
     @Optional()
     private readonly providerCallLog?: ProviderCallLogService,
+    @Optional()
+    private readonly rawFetchArchiveService?: RawFetchArchiveService,
   ) {}
 
   isConfigured(): boolean {
@@ -1200,7 +1203,16 @@ export class HarvestLinkedinService {
             }`,
           );
         }
-        return response.json();
+        const payload: unknown = await response.json();
+
+        await this.rawFetchArchiveService?.archive({
+          provider: 'harvest',
+          endpoint: harvestOperationForUrl(url),
+          request: { url },
+          response: payload,
+        });
+
+        return payload;
       },
     );
   }

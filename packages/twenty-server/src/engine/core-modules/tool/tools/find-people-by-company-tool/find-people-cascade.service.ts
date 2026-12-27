@@ -1684,19 +1684,18 @@ export class FindPeopleCascadeService {
     const [ludicrous, instant] = await Promise.all([
       settle(
         withBrightDataPeopleSlot(() =>
-          this.brightDataBusinessSearchService
-            .searchNaturalLanguage({
-              workspaceId,
-              projectId: 'find-people-by-company',
-              entity: 'people',
-              rawQuery: queries.ludicrous,
-              maxBudgetUsd,
-              targetCount: BRIGHT_DATA_CANDIDATES_PER_SEARCH,
-              ...(isNonEmptyString(titleExpression) && { titleExpression }),
-              ...(companyNames.length > 0 && { companyNames }),
-              ...(countryCodes.length > 0 && { countryCodes }),
-              ...(industryLabels.length > 0 && { industryLabels }),
-            }),
+          this.brightDataBusinessSearchService.searchNaturalLanguage({
+            workspaceId,
+            projectId: 'find-people-by-company',
+            entity: 'people',
+            rawQuery: queries.ludicrous,
+            maxBudgetUsd,
+            targetCount: BRIGHT_DATA_CANDIDATES_PER_SEARCH,
+            ...(isNonEmptyString(titleExpression) && { titleExpression }),
+            ...(companyNames.length > 0 && { companyNames }),
+            ...(countryCodes.length > 0 && { countryCodes }),
+            ...(industryLabels.length > 0 && { industryLabels }),
+          }),
         ),
       ),
       settle(
@@ -2167,6 +2166,7 @@ export class FindPeopleCascadeService {
 
     try {
       return await this.sourcingJudgeService.judge({
+        workspaceId,
         entity: 'people',
         target: {
           company,

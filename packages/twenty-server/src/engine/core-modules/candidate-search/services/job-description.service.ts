@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as fs from 'fs';
+import { OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import * as path from 'path';
 import { SearchParametersPrompts } from 'src/engine/core-modules/candidate-search/prompts/search-parameters-prompts';
@@ -74,8 +75,8 @@ export class JobDescriptionService {
         request.industry,
       );
 
-      const completion = await openaiClient.chat.completions.create({
-        model: 'gpt-6-luna',
+      const completion = await openaiClient.complete({
+        model: OPENROUTER_CHAT_MODEL,
         messages: [
           { role: 'system', content: prompt.system },
           { role: 'user', content: prompt.user },

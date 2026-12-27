@@ -1,6 +1,11 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import OpenAI from 'openai';
 
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import {
+  createOpenRouterClient,
+  resolveOpenRouterModel,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { normalizeLlmNullishString } from 'src/engine/core-modules/candidate-search/schemas/org-chart.schema';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 
@@ -42,17 +47,17 @@ const toOptionalWebsite = (
 export class PeopleNaturalLanguageParserService {
   private readonly logger = new Logger(PeopleNaturalLanguageParserService.name);
   private readonly openai: OpenAI;
-  private readonly modelName =
-    process.env.SEARCH_MODELS_OPENAI_MODEL || 'gpt-6-luna';
+  private readonly modelName = resolveOpenRouterModel(
+    process.env.SEARCH_MODELS_OPENAI_MODEL,
+  );
 
-  constructor() {
-    this.openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-    });
+  constructor(private readonly meteredLlmService: MeteredLlmService) {
+    this.openai = createOpenRouterClient();
   }
 
   async parse(
     naturalLanguage: string,
+    workspaceId: string,
   ): Promise<ParsedNaturalLanguagePeopleSearch> {
     const trimmed = naturalLanguage.trim();
     if (!trimmed) {
@@ -62,14 +67,14 @@ export class PeopleNaturalLanguageParserService {
       );
     }
 
-    if (!process.env.OPENAI_API_KEY) {
+    if (!process.env.OPENROUTER_API_KEY) {
       throw new HttpException(
         'Natural language parser is unavailable',
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
 
-    const parsed = await this.runPrompt(trimmed);
+    const parsed = await this.runPrompt(trimmed, workspaceId);
     const jobTitle = toOptionalString(parsed.jobTitle);
 
     if (!jobTitle) {
@@ -95,25 +100,30 @@ export class PeopleNaturalLanguageParserService {
 
   private async runPrompt(
     naturalLanguage: string,
+    workspaceId: string,
   ): Promise<PeopleNaturalLanguageParse> {
-    const completion = await this.openai.chat.completions.create({
-      model: this.modelName,
-      temperature: 0,
-      messages: [
-        {
-          role: 'system',
-          content: PEOPLE_NATURAL_LANGUAGE_PARSE_SYSTEM_PROMPT,
-        },
-        {
-          role: 'user',
-          content: buildPeopleNaturalLanguageParseUserPrompt(naturalLanguage),
-        },
-      ],
-      response_format: toOpenAiJsonSchemaResponseFormat(
-        PeopleNaturalLanguageParseSchema,
-        'peopleNaturalLanguageParse',
-      ),
-    });
+    const completion = await this.meteredLlmService.openAiChatCompletion(
+      { workspaceId, feature: 'AI_BACKGROUND' },
+      this.openai,
+      {
+        model: this.modelName,
+        temperature: 0,
+        messages: [
+          {
+            role: 'system',
+            content: PEOPLE_NATURAL_LANGUAGE_PARSE_SYSTEM_PROMPT,
+          },
+          {
+            role: 'user',
+            content: buildPeopleNaturalLanguageParseUserPrompt(naturalLanguage),
+          },
+        ],
+        response_format: toOpenAiJsonSchemaResponseFormat(
+          PeopleNaturalLanguageParseSchema,
+          'peopleNaturalLanguageParse',
+        ),
+      },
+    );
 
     const raw = completion.choices[0]?.message?.content?.trim();
     if (!raw) {

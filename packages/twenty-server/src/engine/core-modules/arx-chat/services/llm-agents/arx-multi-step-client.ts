@@ -174,7 +174,7 @@ export class OpenAIArxMultiStepClient {
         return null;
       }
 
-      const response = await chatClient.client.chat.completions.create({
+      const response = await chatClient.client.complete({
         model: chatClient.model,
         messages: this.buildChatCompletionMessages(mostRecentMessageArr),
         tools: tools,
@@ -294,7 +294,7 @@ export class OpenAIArxMultiStepClient {
         });
       }
 
-      const response = await chatClient.client.chat.completions.create({
+      const response = await chatClient.client.complete({
         model: chatClient.model,
         messages: this.buildChatCompletionMessages(mostRecentMessageArr),
         tools,

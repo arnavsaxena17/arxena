@@ -14,6 +14,7 @@
  * - `COVVALENT_ORGCHART_LIVE_LLM=1` and `OPENAI_API_KEY` — real
  *   `LinkedinQueryGenerationService.generateSearchQuerySet` (multi-agent LLM).
  */
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 import { LinkedinQueryGenerationService } from 'src/engine/core-modules/linkedin-query-generation/services/linkedin-query-generation.service';
 import type { SearchQuerySet } from 'src/engine/core-modules/linkedin-query-generation/types/linkedin-query-generation.types';
 import { hasMeaningfulOrgChartFunctionRootFilter } from 'src/engine/core-modules/org-chart/utils/orgchart-filter.util';
@@ -669,13 +670,16 @@ function expectQuerySetMapsToClassicUnresolvedParams(
     let linkedinQueryGenerationService: LinkedinQueryGenerationService;
 
     beforeAll(() => {
-      linkedinQueryGenerationService = new LinkedinQueryGenerationService(null);
+      linkedinQueryGenerationService = new LinkedinQueryGenerationService(
+        null,
+        buildPassthroughMeteredLlm(),
+      );
     });
 
     it('generateSearchQuerySet: function_grade HR cleanedQuery (org-chart text)', async () => {
       const orchestrator = await linkedinQueryGenerationService.generateSearchQuerySet(
         CURL_FUNCTION_GRADE_HR.cleanedQuery,
-        { verbose: false },
+        { workspaceId: 'workspace-1', verbose: false },
       );
       expect(
         orchestrator.final_query_set.search_query_set.length,
@@ -692,7 +696,7 @@ function expectQuerySetMapsToClassicUnresolvedParams(
     it('generateSearchQuerySet: leadership cleanedQuery', async () => {
       const orchestrator = await linkedinQueryGenerationService.generateSearchQuerySet(
         CURL_LEADERSHIP.cleanedQuery,
-        { verbose: false },
+        { workspaceId: 'workspace-1', verbose: false },
       );
       expect(
         orchestrator.final_query_set.search_query_set.length,

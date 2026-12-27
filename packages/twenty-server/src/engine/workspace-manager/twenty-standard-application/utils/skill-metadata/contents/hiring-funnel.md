@@ -2,7 +2,7 @@
 label: Hiring Funnel
 icon: IconFilter
 description: |-
-  Estimate how many candidates a recruiting role needs at each stage (mapped, approached, interested, shortlisted, presented, offers, joins), save the plan on the project, track it against actuals, and post the ranked shortlist in chat
+  Estimate candidates needed at each hiring stage, track the plan against actuals, and post the ranked shortlist
 priority: 45
 routes:
   - when: |-

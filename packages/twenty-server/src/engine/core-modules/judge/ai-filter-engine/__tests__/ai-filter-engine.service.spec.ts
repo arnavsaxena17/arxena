@@ -1,3 +1,4 @@
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 import { type FilterSpec } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-contract';
 import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
 
@@ -10,6 +11,7 @@ const fields: FilterSpec['fields'] = [
 ];
 
 const baseSpec = (overrides: Partial<FilterSpec> = {}): FilterSpec => ({
+  workspaceId: 'workspace-1',
   name: 'Keep people',
   subject: 'person',
   criteria: 'Senior sales leaders',
@@ -66,13 +68,14 @@ const buildEngine = ({
     resolveWireModel: (model?: string) => model ?? 'typesafe/jev-1.14',
     evaluate,
   };
-  const service = new AiFilterEngineService(decisions as never);
+  const service = new AiFilterEngineService(
+    decisions as never,
+    buildPassthroughMeteredLlm(),
+  );
   const create = jest.fn();
 
-  // gpt6luna resolves to a deepseek/ slug, which routes through the OpenRouter
-  // client, so stub the client seam rather than one concrete provider.
   jest
-    .spyOn(service as never, 'getChatClient')
+    .spyOn(service as never, 'getOpenRouterClient')
     .mockReturnValue({ chat: { completions: { create } } } as never);
 
   return { service, create, evaluate };

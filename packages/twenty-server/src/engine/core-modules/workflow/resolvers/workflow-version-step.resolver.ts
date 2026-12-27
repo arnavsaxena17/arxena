@@ -209,9 +209,11 @@ export class WorkflowVersionStepResolver {
 
   @Mutation(() => TestWorkflowAiFilteringDTO)
   async testWorkflowAiFiltering(
+    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
     @Args('input') input: TestWorkflowAiFilteringInput,
   ): Promise<TestWorkflowAiFilteringDTO> {
     return this.workflowAiFilteringTestService.test({
+      workspaceId,
       prompt: input.prompt,
       selectedModel: input.selectedModel,
       name: input.name,

@@ -6,6 +6,12 @@ import {
   Optional,
 } from '@nestjs/common';
 import OpenAI from 'openai';
+import { type MeteredChatClient } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import {
+  createOpenRouterClient,
+  resolveOpenRouterModel,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import { z } from 'zod';
 
@@ -45,6 +51,8 @@ import {
 import { applyParsedRequirementToQuerySet } from 'src/engine/core-modules/linkedin-query-generation/utils/apply-parsed-requirement.util';
 
 type LlmOptions = {
+  // Pays for the calls
+  workspaceId: string;
   model?: string;
   temperature?: number;
   verbose?: boolean;
@@ -56,31 +64,32 @@ type LlmOptions = {
 @Injectable()
 export class LinkedinQueryGenerationService {
   private readonly logger = new Logger(LinkedinQueryGenerationService.name);
-  private readonly defaultModel =
+  private readonly defaultModel = resolveOpenRouterModel(
     process.env.SEARCH_QUERY_GENERATOR_MODEL ||
-    process.env.SEARCH_MODELS_OPENAI_MODEL ||
-    'gpt-6-luna';
+      process.env.SEARCH_MODELS_OPENAI_MODEL,
+  );
 
   constructor(
     @Optional()
     private readonly streamProcessingService: StreamProcessingService | null,
+    private readonly meteredLlmService: MeteredLlmService,
   ) {}
 
   async runAgent1(
     rawRequirement: string,
-    options?: LlmOptions,
+    options: LlmOptions,
   ): Promise<ParsedRequirement> {
     console.log(`Running Agent 1 with raw requirement: ${rawRequirement}`);
     const systemPrompt = AGENT1_SYSTEM_PROMPT;
     const userPrompt = buildAgent1UserPrompt(
       rawRequirement,
-      options?.queryIpLocation,
+      options.queryIpLocation,
     );
 
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log('[LinkedinQueryGeneration] Agent 1 - Input:', {
         rawRequirement,
-        queryIpLocation: options?.queryIpLocation,
+        queryIpLocation: options.queryIpLocation,
       });
       console.log(
         '[LinkedinQueryGeneration] Agent 1 - System Prompt:',
@@ -99,7 +108,7 @@ export class LinkedinQueryGenerationService {
 
     const parsed = response as ParsedRequirement;
 
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log(
         '[LinkedinQueryGeneration] Agent 1 - Output:',
         JSON.stringify(parsed, null, 2),
@@ -111,7 +120,7 @@ export class LinkedinQueryGenerationService {
 
   async runAgent2(
     parsedRequirement: ParsedRequirement,
-    options?: LlmOptions,
+    options: LlmOptions,
   ): Promise<MasterLists> {
     console.log(
       `Running Agent 2 with parsed requirement: ${JSON.stringify(parsedRequirement, null, 2)}`,
@@ -119,13 +128,13 @@ export class LinkedinQueryGenerationService {
     const systemPrompt = getAgent2SystemPrompt(parsedRequirement.query_type);
     const userPrompt = buildAgent2UserPrompt(
       parsedRequirement,
-      options?.queryIpLocation,
+      options.queryIpLocation,
     );
 
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log('[LinkedinQueryGeneration] Agent 2 - Input:', {
         parsedRequirement: JSON.stringify(parsedRequirement, null, 2),
-        queryIpLocation: options?.queryIpLocation,
+        queryIpLocation: options.queryIpLocation,
       });
       console.log(
         '[LinkedinQueryGeneration] Agent 2 - System Prompt:',
@@ -156,7 +165,7 @@ export class LinkedinQueryGenerationService {
       },
     };
 
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log(
         '[LinkedinQueryGeneration] Agent 2 - Output:',
         JSON.stringify(masterLists, null, 2),
@@ -169,20 +178,20 @@ export class LinkedinQueryGenerationService {
   async runAgent3(
     parsedRequirement: ParsedRequirement,
     masterLists: MasterLists,
-    options?: LlmOptions,
+    options: LlmOptions,
   ): Promise<PrimaryQuery> {
     const systemPrompt = getAgent3SystemPrompt(parsedRequirement.query_type);
     const userPrompt = buildAgent3UserPrompt(
       parsedRequirement,
       masterLists,
-      options?.queryIpLocation,
+      options.queryIpLocation,
     );
 
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log('[LinkedinQueryGeneration] Agent 3 - Input:', {
         parsedRequirement: JSON.stringify(parsedRequirement, null, 2),
         masterLists: JSON.stringify(masterLists, null, 2),
-        queryIpLocation: options?.queryIpLocation,
+        queryIpLocation: options.queryIpLocation,
       });
       console.log(
         '[LinkedinQueryGeneration] Agent 3 - System Prompt:',
@@ -202,7 +211,7 @@ export class LinkedinQueryGenerationService {
     const result = response as { primary_query: PrimaryQuery };
     const parsed = result.primary_query;
 
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log(
         '[LinkedinQueryGeneration] Agent 3 - Output:',
         JSON.stringify(parsed, null, 2),
@@ -215,20 +224,20 @@ export class LinkedinQueryGenerationService {
   async runAgent4(
     parsedRequirement: ParsedRequirement,
     primaryQuery: PrimaryQuery,
-    options?: LlmOptions,
+    options: LlmOptions,
   ): Promise<FactoredQuery> {
     const systemPrompt = getAgent4SystemPrompt(parsedRequirement.query_type);
     const userPrompt = buildAgent4UserPrompt(
       parsedRequirement,
       primaryQuery,
-      options?.queryIpLocation,
+      options.queryIpLocation,
     );
 
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log('[LinkedinQueryGeneration] Agent 4 - Input:', {
         parsedRequirement: JSON.stringify(parsedRequirement, null, 2),
         primaryQuery: JSON.stringify(primaryQuery, null, 2),
-        queryIpLocation: options?.queryIpLocation,
+        queryIpLocation: options.queryIpLocation,
       });
       console.log(
         '[LinkedinQueryGeneration] Agent 4 - System Prompt:',
@@ -247,7 +256,7 @@ export class LinkedinQueryGenerationService {
 
     const parsed = response as FactoredQuery;
 
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log(
         '[LinkedinQueryGeneration] Agent 4 - Output:',
         JSON.stringify(parsed, null, 2),
@@ -259,13 +268,13 @@ export class LinkedinQueryGenerationService {
 
   async generateSearchQuerySet(
     rawRequirement: string,
-    options?: LlmOptions & {
+    options: LlmOptions & {
       verbose?: boolean;
       sendEvent?: (event: string, data: Record<string, unknown>) => void;
     },
   ): Promise<OrchestratorResult> {
     const startTime = Date.now();
-    const sendEvent = options?.sendEvent;
+    const sendEvent = options.sendEvent;
 
     // Enable streaming if sendEvent is provided
     const streamingOptions: LlmOptions = {
@@ -286,7 +295,7 @@ export class LinkedinQueryGenerationService {
     this.logger.log(
       `Parsed requirement: ${JSON.stringify(parsedRequirement, null, 2)}`,
     );
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log(
         '[LinkedinQueryGeneration] Stage 1 - Parsed requirement:',
         JSON.stringify(parsedRequirement, null, 2),
@@ -308,7 +317,7 @@ export class LinkedinQueryGenerationService {
       streamingOptions,
     );
     this.logger.log(`Master lists: ${JSON.stringify(masterLists, null, 2)}`);
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log(
         '[LinkedinQueryGeneration] Stage 2 - Master lists:',
         JSON.stringify(masterLists, null, 2),
@@ -331,7 +340,7 @@ export class LinkedinQueryGenerationService {
       streamingOptions,
     );
     this.logger.log(`Primary query: ${JSON.stringify(primaryQuery, null, 2)}`);
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log(
         '[LinkedinQueryGeneration] Stage 3 - Primary query:',
         JSON.stringify(primaryQuery, null, 2),
@@ -356,7 +365,7 @@ export class LinkedinQueryGenerationService {
     this.logger.log(
       `Factored query: ${JSON.stringify(factoredQuery, null, 2)}`,
     );
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log(
         '[LinkedinQueryGeneration] Stage 4 - Factored query:',
         JSON.stringify(factoredQuery, null, 2),
@@ -380,8 +389,10 @@ export class LinkedinQueryGenerationService {
     // Agent 3 and 4 are free to ignore what Agent 1 already extracted. Fold it
     // back in here, so a stated industry, certification, company type, years or
     // exclusion survives into the search parameters instead of disappearing.
-    const { querySet: query_set, dropped } =
-      applyParsedRequirementToQuerySet(splitQuerySet, parsedRequirement);
+    const { querySet: query_set, dropped } = applyParsedRequirementToQuerySet(
+      splitQuerySet,
+      parsedRequirement,
+    );
 
     if (dropped.length > 0) {
       this.logger.warn(
@@ -405,7 +416,7 @@ export class LinkedinQueryGenerationService {
       `Splitting strategy: ${JSON.stringify(splitting_strategy, null, 2)}`,
     );
     this.logger.log(`Query set: ${JSON.stringify(query_set, null, 2)}`);
-    if (options?.verbose) {
+    if (options.verbose) {
       console.log(
         '[LinkedinQueryGeneration] Stage 5 - Splitting strategy:',
         JSON.stringify(splitting_strategy, null, 2),
@@ -438,7 +449,7 @@ export class LinkedinQueryGenerationService {
 
     const totalTime = Date.now() - startTime;
 
-    if (options?.verbose) {
+    if (options.verbose) {
       this.logger.log(
         `Generated ${query_set.search_query_set.length} queries in ${totalTime}ms`,
       );
@@ -468,9 +479,9 @@ export class LinkedinQueryGenerationService {
 
   async generateSearchQuerySetBatch(
     requirements: string[],
-    options?: LlmOptions & { verbose?: boolean; parallel?: boolean },
+    options: LlmOptions & { verbose?: boolean; parallel?: boolean },
   ): Promise<OrchestratorResult[]> {
-    if (options?.parallel) {
+    if (options.parallel) {
       return Promise.all(
         requirements.map((requirement) =>
           this.generateSearchQuerySet(requirement, {
@@ -823,17 +834,19 @@ export class LinkedinQueryGenerationService {
   private async callLlm<T>(
     systemPrompt: string,
     userPrompt: string,
-    options: LlmOptions | undefined,
+    options: LlmOptions,
     schemaOption: { schema: z.ZodType<T>; name: string },
   ): Promise<T> {
-    const openai = this.createOpenAiClient();
+    const openai = this.createLlmClient(options.workspaceId);
     const { schema, name } = schemaOption;
-    const shouldStream = options?.streaming && options?.sendEvent;
+    const shouldStream = options.streaming && options.sendEvent;
 
     // When streaming, reuse StreamProcessingService when available (retries, timeout, event shape for assistant frontend)
     if (shouldStream) {
-      const model = options?.model || this.defaultModel;
-      const temperature = options?.temperature ?? 0;
+      const model = options.model
+        ? resolveOpenRouterModel(options.model)
+        : this.defaultModel;
+      const temperature = options.temperature ?? 0;
       const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
@@ -846,7 +859,6 @@ export class LinkedinQueryGenerationService {
             {
               model,
               messages,
-              stream: true,
               response_format: toOpenAiJsonSchemaResponseFormat(schema, name),
             },
             temperature,
@@ -879,7 +891,6 @@ export class LinkedinQueryGenerationService {
         {
           model,
           messages,
-          stream: true,
           response_format: toOpenAiJsonSchemaResponseFormat(schema, name),
         },
         temperature,
@@ -903,8 +914,10 @@ export class LinkedinQueryGenerationService {
     }
 
     // Non-streaming path
-    const model = options?.model || this.defaultModel;
-    const temperature = options?.temperature ?? 0;
+    const model = options.model
+      ? resolveOpenRouterModel(options.model)
+      : this.defaultModel;
+    const temperature = options.temperature ?? 0;
 
     // Only some models support `response_format: { type: "json_schema" }`.
     // For models that don't (e.g. gpt-3.5-turbo), fall back to plain JSON-in-text parsing.
@@ -939,7 +952,7 @@ export class LinkedinQueryGenerationService {
   }
 
   // Some models accept only their provider default temperature and reject any
-  // explicit value (gpt-6-luna answers 400 to temperature 0). Drop the field and
+  // explicit value (some reasoning models answer 400 to temperature 0). Drop the field and
   // retry once, rather than keeping a model allowlist that goes stale.
   private isUnsupportedTemperatureError(error: unknown): boolean {
     const message = error instanceof Error ? error.message : String(error);
@@ -953,7 +966,7 @@ export class LinkedinQueryGenerationService {
   }
 
   private async createChatCompletion(
-    openai: OpenAI,
+    openai: MeteredChatClient,
     params: Omit<
       OpenAI.Chat.ChatCompletionCreateParamsNonStreaming,
       'temperature'
@@ -961,7 +974,7 @@ export class LinkedinQueryGenerationService {
     temperature: number,
   ): Promise<OpenAI.Chat.Completions.ChatCompletion> {
     try {
-      return await openai.chat.completions.create({ ...params, temperature });
+      return await openai.complete({ ...params, temperature });
     } catch (error) {
       if (!this.isUnsupportedTemperatureError(error)) {
         throw error;
@@ -971,17 +984,17 @@ export class LinkedinQueryGenerationService {
         'Model rejects an explicit temperature; retrying with its default',
       );
 
-      return openai.chat.completions.create(params);
+      return openai.complete(params);
     }
   }
 
   private async createChatCompletionStream(
-    openai: OpenAI,
-    params: Omit<OpenAI.Chat.ChatCompletionCreateParamsStreaming, 'temperature'>,
+    openai: MeteredChatClient,
+    params: Omit<Parameters<MeteredChatClient['stream']>[0], 'temperature'>,
     temperature: number,
   ): Promise<AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>> {
     try {
-      return await openai.chat.completions.create({ ...params, temperature });
+      return await openai.stream({ ...params, temperature });
     } catch (error) {
       if (!this.isUnsupportedTemperatureError(error)) {
         throw error;
@@ -991,7 +1004,7 @@ export class LinkedinQueryGenerationService {
         'Model rejects an explicit temperature; retrying with its default',
       );
 
-      return openai.chat.completions.create(params);
+      return openai.stream(params);
     }
   }
 
@@ -1016,17 +1029,18 @@ export class LinkedinQueryGenerationService {
     }
   }
 
-  private createOpenAiClient(): OpenAI {
-    const apiKey = process.env.OPENAI_API_KEY;
-
-    if (!apiKey) {
+  private createLlmClient(workspaceId: string): MeteredChatClient {
+    if (!process.env.OPENROUTER_API_KEY) {
       throw new HttpException(
-        'OPENAI_API_KEY is not configured',
+        'OPENROUTER_API_KEY is not configured',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
 
-    return new OpenAI({ apiKey });
+    return this.meteredLlmService.createChatClient(
+      { workspaceId, feature: 'AI_BACKGROUND' },
+      createOpenRouterClient(),
+    );
   }
 
   private countTerms(expression: string): number {

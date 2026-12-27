@@ -94,16 +94,64 @@ describe('getApiKeyToUseFromLinkedinMessageReceived LinkedIn sender resolution',
 
     await service.getApiKeyToUseFromLinkedinMessageReceived(buildPayload());
 
-    const personQuery = executeWorkspaceRawQuery.mock.calls[0][0] as string;
+    const [personQuery, personParameters] =
+      executeWorkspaceRawQuery.mock.calls[0];
 
-    expect(personQuery).toContain(`"linkedinProfileId" = '${SENDER_PROVIDER_ID}'`);
-    expect(personQuery).not.toContain('gautam-jatia');
+    expect(personQuery).toContain('"linkedinProfileId" = $1');
+    expect(personQuery).toContain('"deletedAt" IS NULL');
+    expect(personParameters[0]).toBe(SENDER_PROVIDER_ID);
 
-    const recentMessageQuery = executeWorkspaceRawQuery.mock
-      .calls[1][0] as string;
+    const [recentMessageQuery, recentMessageParameters] =
+      executeWorkspaceRawQuery.mock.calls[1];
 
-    expect(recentMessageQuery).toContain(`"personId" = '${PERSON_ID}'`);
-    expect(recentMessageQuery).toContain(`"externalChatId" = '${CHAT_ID}'`);
+    expect(recentMessageQuery).toContain('"externalChatId" = $2');
+    expect(recentMessageQuery).toContain('"personId" = $3');
+    expect(recentMessageParameters.slice(1)).toEqual([CHAT_ID, PERSON_ID]);
+  });
+
+  it("should only compare against messages from the sender's own conversation", async () => {
+    const { service, executeWorkspaceRawQuery } = buildService();
+
+    executeWorkspaceRawQuery
+      .mockResolvedValueOnce([{ id: PERSON_ID }])
+      .mockResolvedValueOnce([]);
+
+    await service.getApiKeyToUseFromLinkedinMessageReceived(buildPayload());
+
+    const recentMessageQuery = (
+      executeWorkspaceRawQuery.mock.calls[1][0] as string
+    ).replace(/\s+/g, ' ');
+
+    // The agent-message filter must narrow the match, never widen it
+    expect(recentMessageQuery).toMatch(
+      /WHERE \([^()]+"personId" = \$3\) AND COALESCE/,
+    );
+  });
+
+  it('should keep sender values out of the SQL text', async () => {
+    const { service, executeWorkspaceRawQuery } = buildService();
+    const hostile = "x' OR '1'='1";
+
+    executeWorkspaceRawQuery
+      .mockResolvedValueOnce([{ id: PERSON_ID }])
+      .mockResolvedValueOnce([]);
+
+    await service.getApiKeyToUseFromLinkedinMessageReceived(
+      buildPayload({
+        chat_id: hostile,
+        sender: {
+          ...buildPayload().sender,
+          attendee_provider_id: hostile,
+          attendee_profile_url: `https://www.linkedin.com/in/${hostile}`,
+        },
+      }),
+    );
+
+    expect(executeWorkspaceRawQuery).toHaveBeenCalledTimes(2);
+
+    for (const [sql] of executeWorkspaceRawQuery.mock.calls) {
+      expect(sql.toLowerCase()).not.toContain("'1'='1");
+    }
   });
 
   it('does not resolve the conversation through the empty phone columns', async () => {

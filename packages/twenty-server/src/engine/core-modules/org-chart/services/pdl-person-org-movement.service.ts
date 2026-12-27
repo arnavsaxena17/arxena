@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { EnvironmentService } from 'src/engine/core-modules/environment/environment.service';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 
 import {
     OrgMovementWindowId,
@@ -46,7 +47,11 @@ function escapeSqlString(value: string): string {
 export class PdlPersonOrgMovementService {
   private readonly logger = new Logger(PdlPersonOrgMovementService.name);
 
-  constructor(private readonly environmentService: EnvironmentService) {}
+  constructor(
+    private readonly environmentService: EnvironmentService,
+    @Optional()
+    private readonly rawFetchArchiveService?: RawFetchArchiveService,
+  ) {}
 
   isConfigured(): boolean {
     const key = this.environmentService.get('PDL_API_KEY');
@@ -322,7 +327,14 @@ AND experience.end_date <= '${params.endDate}'
 
     const json = (await response.json()) as PdlSearchResponse;
 
-    if (!response.ok) {
+    if (response.ok) {
+      await this.rawFetchArchiveService?.archive({
+        provider: 'pdl',
+        endpoint: 'person/search',
+        request: body,
+        response: json,
+      });
+    } else {
       this.logger.warn(
         `PDL person search HTTP ${response.status}: ${JSON.stringify(json)}`,
       );

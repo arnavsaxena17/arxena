@@ -1,11 +1,16 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import OpenAI from 'openai';
 
-import { CreditsService } from 'src/engine/core-modules/billing/services/credits.service';
+import { type MeteringContext } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import {
+  createOpenRouterClient,
+  OPENROUTER_CHAT_MODEL,
+  OPENROUTER_WEB_SEARCH,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { BrightDataBillingService } from 'src/engine/core-modules/bright-data/services/ludicrous/bright-data-billing.service';
 import { BrightDataSerpService } from 'src/engine/core-modules/bright-data/services/bright-data-serp.service';
-import { toOpenAiResponsesJsonSchemaFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
-import { NATIVE_WEB_SEARCH_COST_PER_CALL_DOLLARS } from 'src/engine/metadata-modules/ai/ai-billing/constants/native-web-search-cost-per-call-dollars';
+import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import {
   COMPANY_NEWS_DEVELOPER_PROMPT,
   buildCompanyNewsUserPrompt,
@@ -26,7 +31,6 @@ import {
 } from '../utils/map-bright-data-news-to-company-news.util';
 import { OrgChartS3Service } from './orgchart-s3.service';
 
-const COMPANY_NEWS_MODEL = 'gpt-5.4-nano';
 const DEFAULT_COMPANY_NEWS_SOURCE: CompanyNewsSource = 'bright_data';
 
 @Injectable()
@@ -37,18 +41,17 @@ export class OrgChartCompanyNewsService {
     private readonly orgChartS3Service: OrgChartS3Service,
     private readonly brightDataSerpService: BrightDataSerpService,
     private readonly brightDataBillingService: BrightDataBillingService,
-    private readonly creditsService: CreditsService,
+    private readonly meteredLlmService: MeteredLlmService,
   ) {}
 
-  private createOpenAiClient(): OpenAI {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey?.trim()) {
+  private createLlmClient(): OpenAI {
+    if (!process.env.OPENROUTER_API_KEY?.trim()) {
       throw new HttpException(
-        'OpenAI API key is not configured',
+        'OpenRouter API key is not configured',
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
-    return new OpenAI({ apiKey });
+    return createOpenRouterClient();
   }
 
   async getStoredCompanyNews(
@@ -66,28 +69,21 @@ export class OrgChartCompanyNewsService {
     companyName: string;
     location?: string;
     source?: CompanyNewsSource;
-    workspaceId?: string;
+    workspaceId: string;
     userWorkspaceId?: string | null;
   }): Promise<CompanyNewsStorage> {
     const companyId = input.companyId.trim();
     const companyName = input.companyName.trim() || companyId;
     const location = input.location?.trim();
     const source = this.resolveSource(input.source);
-    const workspaceId = input.workspaceId?.trim() || undefined;
+    const { workspaceId } = input;
 
     this.logger.log(
       `Fetching company news for companyId=${companyId} companyName="${companyName}" location="${location ?? ''}" source=${source}`,
     );
 
-    if (workspaceId !== undefined && source === 'bright_data') {
+    if (source === 'bright_data') {
       await this.brightDataBillingService.validateCreditsOrThrow(workspaceId);
-    }
-
-    if (workspaceId !== undefined && source === 'openai') {
-      await this.creditsService.assertCanSpend({
-        workspaceId,
-        feature: 'AI_WEB_SEARCH',
-      });
     }
 
     const { result: llmResult, source: usedSource } =
@@ -95,6 +91,12 @@ export class OrgChartCompanyNewsService {
         companyName,
         location,
         source,
+        metering: {
+          workspaceId,
+          feature: 'AI_BACKGROUND',
+          userWorkspaceId: input.userWorkspaceId,
+          resourceId: companyId,
+        },
       });
     const fetchedAt = new Date().toISOString();
     const fetchRecord = companyNewsFetchRecordSchema.parse({
@@ -114,11 +116,12 @@ export class OrgChartCompanyNewsService {
 
     await this.orgChartS3Service.saveCompanyNews(companyId, nextStorage);
 
-    if (workspaceId !== undefined) {
-      await this.billCompanyNewsFetch({
+    // The model call is charged as it is made; only the news search is left
+    if (usedSource === 'bright_data') {
+      await this.brightDataBillingService.billSerpRequest({
         workspaceId,
-        companyId,
-        usedSource,
+        resourceContext: 'company_news',
+        resourceId: companyId,
         userWorkspaceId: input.userWorkspaceId,
       });
     }
@@ -158,34 +161,6 @@ export class OrgChartCompanyNewsService {
     return Array.from(byUrl.values());
   }
 
-  private async billCompanyNewsFetch(input: {
-    workspaceId: string;
-    companyId: string;
-    usedSource: CompanyNewsSource;
-    userWorkspaceId?: string | null;
-  }): Promise<void> {
-    if (input.usedSource === 'bright_data') {
-      await this.brightDataBillingService.billSerpRequest({
-        workspaceId: input.workspaceId,
-        resourceContext: 'company_news',
-        resourceId: input.companyId,
-        userWorkspaceId: input.userWorkspaceId,
-      });
-
-      return;
-    }
-
-    await this.creditsService.record({
-      workspaceId: input.workspaceId,
-      feature: 'AI_WEB_SEARCH',
-      quantity: 1,
-      providerCostUsd: NATIVE_WEB_SEARCH_COST_PER_CALL_DOLLARS,
-      userWorkspaceId: input.userWorkspaceId ?? null,
-      resourceId: input.companyId,
-      resourceContext: 'company_news',
-    });
-  }
-
   private resolveSource(source?: CompanyNewsSource): CompanyNewsSource {
     if (source !== undefined) {
       return companyNewsSourceSchema.parse(source);
@@ -198,6 +173,7 @@ export class OrgChartCompanyNewsService {
     companyName: string;
     location?: string;
     source: CompanyNewsSource;
+    metering: MeteringContext;
   }): Promise<{ result: CompanyNewsLlmResult; source: CompanyNewsSource }> {
     if (input.source === 'bright_data') {
       if (!this.brightDataSerpService.isGoogleNewsConfigured()) {
@@ -256,35 +232,29 @@ export class OrgChartCompanyNewsService {
   private async fetchCompanyNewsFromLlm(input: {
     companyName: string;
     location?: string;
+    metering: MeteringContext;
   }): Promise<CompanyNewsLlmResult> {
-    const openai = this.createOpenAiClient();
+    const openai = this.createLlmClient();
     const userPrompt = buildCompanyNewsUserPrompt(input);
 
-    const response = await openai.responses.create({
-      model: COMPANY_NEWS_MODEL,
-      reasoning: { effort: 'medium' },
-      tools: [{ type: 'web_search' }],
-      tool_choice: 'required',
-      input: [
-        {
-          role: 'developer',
-          content: COMPANY_NEWS_DEVELOPER_PROMPT,
-        },
-        {
-          role: 'user',
-          content: userPrompt,
-        },
-      ],
-      text: {
-        format: toOpenAiResponsesJsonSchemaFormat(
+    const completion = await this.meteredLlmService.openAiChatCompletion(
+      input.metering,
+      openai,
+      {
+        model: OPENROUTER_CHAT_MODEL,
+        ...OPENROUTER_WEB_SEARCH,
+        messages: [
+          { role: 'system', content: COMPANY_NEWS_DEVELOPER_PROMPT },
+          { role: 'user', content: userPrompt },
+        ],
+        response_format: toOpenAiJsonSchemaResponseFormat(
           companyNewsLlmResultSchema,
           'company_news',
         ),
       },
-      store: true,
-    });
+    );
 
-    const outputText = this.extractResponseOutputText(response);
+    const outputText = completion.choices[0]?.message?.content;
     if (!outputText?.trim()) {
       throw new HttpException(
         'Empty response received from company news search',
@@ -296,32 +266,16 @@ export class OrgChartCompanyNewsService {
       this.parseJson(outputText),
     ) as CompanyNewsLlmResult;
 
+    // The strict schema lets the model pad the list with blank entries
+    parsed.news_items = parsed.news_items.filter(
+      (item) => item.summary.trim() !== '' && item.url.trim() !== '',
+    );
+
     this.logger.log(
       `Company news LLM returned ${parsed.news_items.length} items for "${parsed.company_name}"`,
     );
 
     return parsed;
-  }
-
-  private extractResponseOutputText(response: {
-    output_text?: string | null;
-    output?: Array<{
-      type?: string;
-      content?: Array<{ type?: string; text?: string }>;
-    }>;
-  }): string | null {
-    if (
-      typeof response.output_text === 'string' &&
-      response.output_text.trim()
-    ) {
-      return response.output_text.trim();
-    }
-
-    const message = response.output?.find((item) => item.type === 'message');
-    const textPart = message?.content?.find(
-      (part) => part.type === 'output_text',
-    );
-    return typeof textPart?.text === 'string' ? textPart.text.trim() : null;
   }
 
   private parseJson(content: string): unknown {

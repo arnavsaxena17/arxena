@@ -1,6 +1,8 @@
 import { Test } from '@nestjs/testing';
 import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 
+import { In } from 'typeorm';
+
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { UserRoleService } from 'src/engine/metadata-modules/user-role/user-role.service';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
@@ -37,6 +39,8 @@ describe('WhatsappPhoneBindingService', () => {
     update: jest.Mock;
   };
 
+  let clientContactRepository: { insert: jest.Mock; update: jest.Mock };
+
   let userRoleService: {
     getRolesByUserWorkspaces: jest.Mock;
     assignRoleToManyUserWorkspace: jest.Mock;
@@ -59,11 +63,19 @@ describe('WhatsappPhoneBindingService', () => {
       insert: jest.fn().mockResolvedValue({ identifiers: [{ id: 'wm-1' }] }),
       update: jest.fn().mockResolvedValue(undefined),
     };
+    clientContactRepository = {
+      insert: jest.fn().mockResolvedValue(undefined),
+      update: jest.fn().mockResolvedValue(undefined),
+    };
     globalWorkspaceOrmManager = {
       executeInWorkspaceContext: jest.fn(
         async (callback: () => Promise<void>) => callback(),
       ),
-      getRepository: jest.fn().mockResolvedValue(workspaceMemberRepository),
+      getRepository: jest.fn(async (_workspaceId: string, name: string) =>
+        name === 'clientContact'
+          ? clientContactRepository
+          : workspaceMemberRepository,
+      ),
     };
 
     userRoleService = {
@@ -264,8 +276,7 @@ describe('WhatsappPhoneBindingService', () => {
     dataSource.query
       .mockResolvedValueOnce([{ id: 'client-role' }])
       .mockResolvedValueOnce([]) // existing clientContact
-      .mockResolvedValueOnce([]) // contact a recruiter added earlier
-      .mockResolvedValueOnce([]); // insert clientContact
+      .mockResolvedValueOnce([]); // contact a recruiter added earlier
 
     const result = await service.bindPhoneToUserWorkspace({
       ref: clientRef.ref,
@@ -282,19 +293,18 @@ describe('WhatsappPhoneBindingService', () => {
       userWorkspaceIds: [userWorkspaceId],
       roleId: 'client-role',
     });
-    expect(dataSource.query).toHaveBeenCalledWith(
-      expect.stringContaining('INSERT INTO'),
-      expect.arrayContaining([
-        'person-1',
-        '22222222-2222-4222-8222-222222222222',
-        null,
-        'user-1',
-        'wm-1',
-      ]),
+    expect(clientContactRepository.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personId: 'person-1',
+        companyId: '22222222-2222-4222-8222-222222222222',
+        projectId: null,
+        userId: 'user-1',
+        workspaceMemberId: 'wm-1',
+      }),
     );
   });
 
-  it('should claim the contact a recruiter already added for the same person and company', async () => {
+  it('should put the login on every row a recruiter already added for the person', async () => {
     const clientRef = createClientWhatsappSignupRef({
       phoneE164,
       workspaceId,
@@ -312,7 +322,7 @@ describe('WhatsappPhoneBindingService', () => {
     dataSource.query
       .mockResolvedValueOnce([{ id: 'client-role' }])
       .mockResolvedValueOnce([]) // no contact for this member yet
-      .mockResolvedValueOnce([{ id: 'contact-1' }]); // added by a recruiter
+      .mockResolvedValueOnce([{ id: 'contact-1' }, { id: 'contact-2' }]); // added by a recruiter
 
     await service.bindPhoneToUserWorkspace({
       ref: clientRef.ref,
@@ -320,14 +330,11 @@ describe('WhatsappPhoneBindingService', () => {
       userWorkspaceId,
     });
 
-    expect(dataSource.query).toHaveBeenCalledWith(
-      expect.stringContaining('UPDATE'),
-      ['contact-1', 'user-1', 'wm-1', null],
+    expect(clientContactRepository.update).toHaveBeenCalledWith(
+      { id: In(['contact-1', 'contact-2']) },
+      { userId: 'user-1', workspaceMemberId: 'wm-1' },
     );
-    expect(dataSource.query).not.toHaveBeenCalledWith(
-      expect.stringContaining('INSERT INTO'),
-      expect.anything(),
-    );
+    expect(clientContactRepository.insert).not.toHaveBeenCalled();
   });
 
   it('keeps the admin role of a workspace owner who signs up as a client', async () => {

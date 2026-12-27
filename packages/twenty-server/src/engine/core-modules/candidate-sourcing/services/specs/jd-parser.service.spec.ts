@@ -107,11 +107,11 @@ describe('JDParserService', () => {
     expect(meteredLlmService.openAiChatCompletion).toHaveBeenCalledWith(
       { workspaceId: 'ws-1', feature: 'JD_PARSE', keySource: 'platform' },
       mockOpenAI,
-      expect.objectContaining({ model: 'gpt-6-luna' }),
+      expect.objectContaining({ model: 'deepseek/deepseek-v4.1-flash-1214' }),
     );
     expect(mockOpenAI.chat.completions.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: 'gpt-6-luna',
+        model: 'deepseek/deepseek-v4.1-flash-1214',
         messages: [
           { role: 'system', content: expect.stringContaining('Extract the following details') },
           { role: 'user', content: mockJdText },

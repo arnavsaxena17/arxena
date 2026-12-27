@@ -1,14 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Sema } from 'async-sema';
-import { OpenAI } from 'openai';
 import {
   getValueFromCandidateRecord,
   hasMeaningfulCandidateFieldValue,
 } from 'twenty-shared';
 
+import {
+  createOpenRouterClient,
+  isWebSearchModel,
+  OPENROUTER_CHAT_MODEL,
+  OPENROUTER_WEB_SEARCH,
+  resolveOpenRouterModel,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
-import { DECISION_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { isDecisionModelId } from 'src/engine/metadata-modules/ai/ai-decisions/utils/is-decision-model-id.util';
 import {
@@ -53,18 +58,32 @@ const isRateLimitError = (error: unknown): boolean => {
   return status === 429 || /rate limit|429/i.test(message);
 };
 
-// Mapping from frontend model values to actual OpenAI model names
-const MODEL_MAPPING: Record<string, string> = {
-  gpt35turbo: 'gpt-3.5-turbo',
-  gpt51chatlatest: 'gpt-6-luna',
-  gpt54mini: 'gpt-5.4-mini',
-  gpt4o: 'gpt-4o',
-  gpt6luna: 'gpt-6-luna',
-  gpt4ominisearchpreview: 'gpt-4o-mini-search-preview',
-  decisions: DECISION_MODEL_ID,
-  jev: DECISION_MODEL_ID,
-  'typesafe-ai/jev': DECISION_MODEL_ID,
-};
+// With web search on, json_object mode often answers in prose, so those calls
+// get a strict schema built from the output fields.
+const buildFieldsResponseFormat = (fields: AiFilterField[]) => ({
+  type: 'json_schema' as const,
+  json_schema: {
+    name: 'ai_filter_fields',
+    strict: true,
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: fields.map((field) => field.name),
+      properties: Object.fromEntries(
+        fields.map((field) => {
+          const type = field.type.toLowerCase();
+
+          return [
+            field.name,
+            type === 'number' || type === 'boolean'
+              ? { type: [type, 'null'] }
+              : { type: 'string' },
+          ];
+        }),
+      ),
+    },
+  },
+});
 
 export interface CandidateData {
   id: string;
@@ -78,7 +97,7 @@ export interface AiFilterResult {
 
 @Injectable()
 export class AiFilteringProcessorService {
-  private openaiClient: OpenAI;
+  private readonly openRouterClient = createOpenRouterClient();
 
   constructor(
     private configService: ConfigService,
@@ -86,32 +105,9 @@ export class AiFilteringProcessorService {
     private readonly meteredLlmService: MeteredLlmService,
   ) {}
 
-  /**
-   * Maps frontend model values to actual OpenAI model names
-   */
-  private mapModelName(frontendModel: string): string {
-    const mappedModel =
-      MODEL_MAPPING[frontendModel] || frontendModel || 'gpt-6-luna';
-
-    if (frontendModel && !MODEL_MAPPING[frontendModel]) {
-    } else if (frontendModel && MODEL_MAPPING[frontendModel]) {
-    }
-
-    return mappedModel;
-  }
-
-  private initializeOpenAI(apiKey: string) {
-    if (!this.openaiClient || this.openaiClient.apiKey !== apiKey) {
-      this.openaiClient = new OpenAI({
-        apiKey: apiKey,
-      });
-    }
-  }
-
   async processAiFilters(
     candidates: CandidateData[],
     aiFilters: AiFilterConfig[],
-    openaiApiKey: string,
     workspaceId: string,
     progressCallback?: (
       progress: number,
@@ -119,8 +115,6 @@ export class AiFilteringProcessorService {
       total: number,
     ) => void | Promise<void>,
   ): Promise<AiFilterResult[]> {
-    this.initializeOpenAI(openaiApiKey);
-
     // One semaphore per call so concurrent runs do not share a global cap.
     const semaphore = new Sema(
       resolveConcurrency(
@@ -277,13 +271,13 @@ export class AiFilteringProcessorService {
           !canUseDecisionsForFilterFields(aiFilter.fields)
         ) {
           console.warn(
-            `Decision model selected for filter ${aiFilter.modelName} but it is not configured or fields are not all boolean/enum; falling back to gpt-6-luna`,
+            `Decision model selected for filter ${aiFilter.modelName} but it is not configured or fields are not all boolean/enum; falling back to ${OPENROUTER_CHAT_MODEL}`,
           );
 
-          return this.getOpenAIResponse(
+          return this.getChatModelResponse(
             aiFilter.prompt,
             userInput,
-            'gpt6luna',
+            OPENROUTER_CHAT_MODEL,
             aiFilter.fields,
             workspaceId,
           );
@@ -297,8 +291,8 @@ export class AiFilteringProcessorService {
         );
       }
 
-      // Get response from OpenAI
-      const response = await this.getOpenAIResponse(
+      // Get response from the chat model
+      const response = await this.getChatModelResponse(
         aiFilter.prompt,
         userInput,
         aiFilter.selectedModel,
@@ -338,7 +332,7 @@ export class AiFilteringProcessorService {
     return mapDecisionAnswersToRecord(evaluationResult.answers);
   }
 
-  private async getOpenAIResponse(
+  private async getChatModelResponse(
     systemPrompt: string,
     userInput: string,
     model: string,
@@ -362,30 +356,33 @@ export class AiFilteringProcessorService {
         content: userInput,
       },
     ];
-    console.log('messages for getOpenAIResponse: ', messages);
+    console.log('messages for getChatModelResponse: ', messages);
 
     const maxRetries = 4;
     let lastError: any;
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        const mappedModel = this.mapModelName(model);
-        // Runs on the workspace's own OpenAI key, so it is recorded but not charged in credits
         const completion = await this.meteredLlmService.openAiChatCompletion(
-          { workspaceId, feature: 'AI_FILTERING', keySource: 'workspace' },
-          this.openaiClient,
+          { workspaceId, feature: 'AI_FILTERING', keySource: 'platform' },
+          this.openRouterClient,
           {
-            model: mappedModel,
+            model: resolveOpenRouterModel(model),
             messages: messages,
             temperature: 0,
-            response_format: { type: 'json_object' },
+            ...(isWebSearchModel(model)
+              ? {
+                  ...OPENROUTER_WEB_SEARCH,
+                  response_format: buildFieldsResponseFormat(expectedFields),
+                }
+              : { response_format: { type: 'json_object' as const } }),
             // max_tokens: 1000,
           },
         );
 
         const responseText = completion.choices[0]?.message?.content;
         if (!responseText) {
-          console.warn(`Empty response from OpenAI (attempt ${attempt})`);
+          console.warn(`Empty response from the model (attempt ${attempt})`);
           continue;
         }
 

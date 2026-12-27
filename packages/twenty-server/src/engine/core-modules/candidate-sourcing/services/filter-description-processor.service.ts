@@ -1,10 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Sema } from 'async-sema';
-import OpenAI from 'openai';
+import { createOpenRouterClient, resolveOpenRouterModel } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { z } from 'zod';
-import { OUTREACH_AI_COLUMN_DEFAULT_CHAT_MODEL } from 'src/engine/core-modules/outreach-command/constants/outreach-ai-column-model.const';
 
 // Available input fields that candidates can have
 const AVAILABLE_FIELDS = [
@@ -195,7 +194,7 @@ export type AIFilterModel = z.infer<typeof AIFilterModelSchema>;
 
 @Injectable()
 export class FilterDescriptionProcessorService {
-  // "gpt-6-luna" and other reasoning-style models reject a fixed temperature
+  // Some reasoning-style models reject a fixed temperature
   // with a 400; retry once without it rather than failing the whole design
   private async withOptionalTemperature<TResult>(
     request: (temperature: number | undefined) => Promise<TResult>,
@@ -214,13 +213,12 @@ export class FilterDescriptionProcessorService {
   }
 
   private readonly logger = new Logger(FilterDescriptionProcessorService.name);
-  private openai: OpenAI;
-  private openRouter: OpenAI | undefined;
+  private readonly openRouter = createOpenRouterClient();
   private semaphore: Sema;
 
   // The design call used to be pinned to an OpenAI model this workspace may not
-  // have. AI_MODELS_DEFAULT_FAST now decides, and an OpenRouter slug is sent to
-  // the OpenRouter endpoint instead of OpenAI.
+  // have. AI_MODELS_DEFAULT_FAST now decides, and a vendor/model slug is sent to
+  // OpenRouter; a bare OpenAI id falls back to the default OpenRouter model.
   private resolveDesignModel(): string {
     const configured = (process.env.OUTREACH_AI_COLUMN_DESIGN_MODEL ?? '').trim();
     const fast =
@@ -229,29 +227,10 @@ export class FilterDescriptionProcessorService {
         .map((entry) => entry.trim())
         .filter((entry) => entry.length > 0)[0] ?? '';
 
-    return (configured || fast || OUTREACH_AI_COLUMN_DEFAULT_CHAT_MODEL).replace(
-      /^openrouter\//,
-      '',
-    );
-  }
-
-  private getDesignClient(model: string): OpenAI {
-    if (!model.includes('/')) {
-      return this.openai;
-    }
-
-    this.openRouter ??= new OpenAI({
-      apiKey: process.env.OPENROUTER_API_KEY,
-      baseURL: 'https://openrouter.ai/api/v1',
-    });
-
-    return this.openRouter;
+    return resolveOpenRouterModel(configured || fast);
   }
 
   constructor(private readonly meteredLlmService: MeteredLlmService) {
-    this.openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-    });
     // Initialize semaphore for filter processing (limit to 5 concurrent requests)
     this.semaphore = new Sema(5);
   }
@@ -306,7 +285,7 @@ Guidelines:
       ];
 
       this.logger.log(
-        'Sending messages to OpenAI for filter description processing',
+        'Sending messages to the model for filter description processing',
       );
 
       const maxRetries = 3;
@@ -321,7 +300,7 @@ Guidelines:
                 feature: 'FILTER_DESCRIPTION',
                 keySource: 'platform',
               },
-              this.getDesignClient(model),
+              this.openRouter,
               {
                 model,
                 messages,
@@ -348,7 +327,7 @@ Guidelines:
             JSON.parse(message?.content ?? '{}'),
           );
           if (!result) {
-            throw new Error('Empty or invalid response from OpenAI');
+            throw new Error('Empty or invalid response from the model');
           }
 
           // Validate the result
@@ -481,7 +460,7 @@ REUSE RULE: the table must not hold two columns for the same fact. When a reques
         const completion = await this.withOptionalTemperature((temperature) =>
           this.meteredLlmService.openAiChatCompletion(
             { workspaceId, feature: 'FILTER_DESCRIPTION', keySource: 'platform' },
-            this.getDesignClient(model),
+            this.openRouter,
             {
               model,
               messages: [
@@ -509,7 +488,7 @@ REUSE RULE: the table must not hold two columns for the same fact. When a reques
         );
 
         if (design.fields.length === 0) {
-          throw new Error('Empty column design from OpenAI');
+          throw new Error('Empty column design from the model');
         }
 
         const metadataFields = design.selectedMetadataFields.filter(
@@ -523,14 +502,10 @@ REUSE RULE: the table must not hold two columns for the same fact. When a reques
             metadataFields.length > 0 ? metadataFields : availableFields,
         };
       } catch (error) {
-        const code = (error as { code?: string } | null)?.code;
-
-        if (
-          code === 'insufficient_quota' ||
-          code === 'credit_balance_exhausted'
-        ) {
+        // OpenRouter answers 402 when the account has no credits left
+        if ((error as { status?: number } | null)?.status === 402) {
           throw new Error(
-            'OpenAI credits are exhausted (credit_balance_exhausted). Top up the OpenAI account and try again.',
+            'OpenRouter credits are exhausted. Top up the OpenRouter account and try again.',
           );
         }
 
@@ -603,7 +578,7 @@ Write the summary as one short sentence, for example "Is CEO is Yes, Company emp
         const completion = await this.withOptionalTemperature((temperature) =>
           this.meteredLlmService.openAiChatCompletion(
             { workspaceId, feature: 'FILTER_DESCRIPTION', keySource: 'platform' },
-            this.getDesignClient(model),
+            this.openRouter,
             {
               model,
               messages: [
@@ -630,14 +605,10 @@ Write the summary as one short sentence, for example "Is CEO is Yes, Company emp
           JSON.parse(message?.content ?? '{}'),
         );
       } catch (error) {
-        const code = (error as { code?: string } | null)?.code;
-
-        if (
-          code === 'insufficient_quota' ||
-          code === 'credit_balance_exhausted'
-        ) {
+        // OpenRouter answers 402 when the account has no credits left
+        if ((error as { status?: number } | null)?.status === 402) {
           throw new Error(
-            'OpenAI credits are exhausted (credit_balance_exhausted). Top up the OpenAI account and try again.',
+            'OpenRouter credits are exhausted. Top up the OpenRouter account and try again.',
           );
         }
 

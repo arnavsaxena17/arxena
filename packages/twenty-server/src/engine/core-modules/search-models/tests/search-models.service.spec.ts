@@ -1,3 +1,4 @@
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 import { SearchModelsService } from '../services/search-models.service';
 import {
   CandidateStructuredFields,
@@ -93,7 +94,7 @@ describe('SearchModelsService rubric workflow', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new SearchModelsService();
+    service = new SearchModelsService(buildPassthroughMeteredLlm());
   });
 
   it('takes the candidate, executes runPrompt stages, and forwards parsed completions to subsequent steps', async () => {
@@ -151,13 +152,16 @@ describe('SearchModelsService rubric workflow', () => {
 
     const runPromptSpy = jest.spyOn(service as any, 'runPrompt');
 
-    const result = await service.evaluateStrategyRubrics({
-      naturalLanguageQuery: 'Head of Corporate Strategy',
-      candidate: {
-        name: candidateProfile.name,
-        structuredFields: candidateProfile.structuredFields,
-      } as any,
-    });
+    const result = await service.evaluateStrategyRubrics(
+      {
+        naturalLanguageQuery: 'Head of Corporate Strategy',
+        candidate: {
+          name: candidateProfile.name,
+          structuredFields: candidateProfile.structuredFields,
+        } as any,
+      },
+      'workspace-1',
+    );
 
     expect(runPromptSpy).toHaveBeenCalledTimes(
       strategyPlan.strategies.length + 2,
@@ -197,4 +201,3 @@ describe('SearchModelsService rubric workflow', () => {
     expect(result.searchStrategyPlan).toEqual(strategyPlan);
   });
 });
-

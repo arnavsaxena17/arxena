@@ -2,11 +2,18 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
 import { type ToolSet } from 'ai';
-import { DataSource } from 'typeorm';
+import { DataSource, IsNull, Not } from 'typeorm';
 import { z } from 'zod';
 
-import { FileFolder } from 'twenty-shared/types';
+import {
+  type ActorMetadata,
+  FieldActorSource,
+  FileFolder,
+} from 'twenty-shared/types';
 
+import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
+import { ensureClientContactOnProject } from 'src/engine/core-modules/client-agent/utils/ensure-client-contact-on-project.util';
+import { withWorkspaceRepository } from 'src/engine/core-modules/arx-chat/utils/workspace-repository.util';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { toPhoneDigits } from 'src/engine/core-modules/client-agent/utils/to-phone-digits.util';
 import {
@@ -16,7 +23,6 @@ import {
 import { findDefaultRecruiterId } from 'src/engine/core-modules/client-agent/utils/find-default-recruiter-id.util';
 import { ClientJobStatusService } from 'src/engine/core-modules/client-agent/services/client-job-status.service';
 import { ClientLaneGuardService } from 'src/engine/core-modules/client-agent/services/client-lane-guard.service';
-import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
 import { toSentFilename } from 'src/engine/core-modules/client-agent/utils/to-sent-filename.util';
 import { redactCompanyNamesDeep } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
@@ -43,6 +49,8 @@ import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 import { AgentMessageLogService } from 'src/engine/core-modules/whatsapp-agent/agent-message-log.service';
 import { WhatsappCloudSenderService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-cloud-sender.service';
+import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
+import { type WorkspaceRepository } from 'src/engine/twenty-orm/repository/workspace.repository';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 const failure = (message: string, error?: unknown): ToolOutput => ({
@@ -50,6 +58,35 @@ const failure = (message: string, error?: unknown): ToolOutput => ({
   message,
   error: error instanceof Error ? error.message : (error as string | undefined),
 });
+
+type ProjectRecord = {
+  id: string;
+  name: string | null;
+  searchName: string | null;
+  jobLocation: string | null;
+  clientRequirements: string | null;
+  clientBrief: string | null;
+  recruiterId: string | null;
+  isActive: boolean;
+  createdBy: ActorMetadata;
+  updatedBy: ActorMetadata;
+};
+
+type CandidateRecord = {
+  id: string;
+  name: string | null;
+  projectId: string | null;
+  sharedAt: Date | null;
+  clientFeedback: string | null;
+  clientDecision: string | null;
+};
+
+const CLIENT_ASSISTANT_ACTOR: ActorMetadata = {
+  source: FieldActorSource.AGENT,
+  name: 'Client assistant',
+  workspaceMemberId: null,
+  context: {},
+};
 
 const listShortlistedSchema = z.object({
   projectId: z.string().uuid(),
@@ -205,6 +242,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
     private readonly serviceAgreementService: ServiceAgreementService,
     private readonly companyDetailsLookupService: CompanyDetailsLookupService,
     private readonly reminderService: ReminderService,
+    private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
     private readonly staticGraphQLService?: StaticGraphQLService,
     private readonly recruiterApiTokenService?: RecruiterApiTokenService,
   ) {}
@@ -377,7 +415,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
                       ) AS "yearsOfExperience",
                       c."clientDecision" AS decision, c."clientFeedback" AS feedback
                FROM "${getWorkspaceSchemaName(context.workspaceId)}"."_candidate" c
-               LEFT JOIN "${getWorkspaceSchemaName(context.workspaceId)}".person person ON person.id = c."peopleId"
+               LEFT JOIN "${getWorkspaceSchemaName(context.workspaceId)}".person person ON person.id = c."peopleId" AND person."deletedAt" IS NULL
                WHERE c."projectId" = $1 AND c.id = $2 AND c."deletedAt" IS NULL
                  AND c."sharedAt" IS NOT NULL
                LIMIT 1`,
@@ -447,22 +485,31 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               this.dataSource,
               context.workspaceId,
             );
-            const created: Array<{ id: string }> = await this.dataSource.query(
-              `INSERT INTO "${getWorkspaceSchemaName(context.workspaceId)}"."_project"
-                 (name, "searchName", "jobLocation", "clientRequirements", "primaryClientContactId", "recruiterId", "isActive", "createdBySource", "updatedBySource", "createdByName", "updatedByName")
-               VALUES ($1, $1, $2, $3, $4, $5, true, 'AGENT', 'AGENT', 'Client assistant', 'Client assistant')
-               RETURNING id`,
-              [
-                input.title,
-                input.location ?? null,
-                input.requirements,
-                clientContactId,
-                recruiterId,
-              ],
+            const created = await this.withRepository(
+              context.workspaceId,
+              'project',
+              (repository: WorkspaceRepository<ProjectRecord>) =>
+                repository.save({
+                  name: input.title,
+                  searchName: input.title,
+                  jobLocation: input.location ?? null,
+                  clientRequirements: input.requirements,
+                  recruiterId,
+                  isActive: true,
+                  createdBy: CLIENT_ASSISTANT_ACTOR,
+                  updatedBy: CLIENT_ASSISTANT_ACTOR,
+                }),
             );
-            const projectId = created[0]?.id ?? null;
+            const projectId = created.id ?? null;
 
             if (projectId) {
+              await ensureClientContactOnProject({
+                globalWorkspaceOrmManager: this.globalWorkspaceOrmManager,
+                workspaceId: context.workspaceId,
+                clientContactId,
+                projectId,
+                isMain: true,
+              });
               await this.tellMainAgent({
                 context,
                 projectId,
@@ -513,15 +560,12 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               projectId: input.projectId,
             });
 
-            await this.dataSource.query(
-              `UPDATE "${getWorkspaceSchemaName(context.workspaceId)}"."_project"
-               SET "clientBrief" = COALESCE("clientBrief", '') || $2, "updatedAt" = NOW()
-               WHERE id = $1`,
-              [
-                input.projectId,
-                `\nJD file: ${input.fileId}${attachmentId ? ` (attachment ${attachmentId})` : ''}`,
-              ],
-            );
+            await this.appendToProject({
+              workspaceId: context.workspaceId,
+              projectId: input.projectId,
+              fieldName: 'clientBrief',
+              text: `\nJD file: ${input.fileId}${attachmentId ? ` (attachment ${attachmentId})` : ''}`,
+            });
 
             await this.tellMainAgent({
               context,
@@ -555,30 +599,32 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               return failure('Project not found for this client');
             }
 
-            const updated: Array<{
-              id: string;
-              name: string | null;
-            }> = await this.dataSource.query(
-              // Wrapped in a SELECT: a bare UPDATE returns [rows, count], which
-              // is never empty and reported feedback on unshared candidates
-              `WITH updated AS (
-                 UPDATE "${getWorkspaceSchemaName(context.workspaceId)}"."_candidate"
-                 SET "clientFeedback" = $3,
-                     "clientDecision" = COALESCE($4, "clientDecision"),
-                     "updatedAt" = NOW()
-                 WHERE "projectId" = $1 AND id = $2 AND "deletedAt" IS NULL
-                   AND "sharedAt" IS NOT NULL
-                 RETURNING id, name
-               ) SELECT id, name FROM updated`,
-              [
-                input.projectId,
-                input.candidateId,
-                input.feedback,
-                input.decision ?? null,
-              ],
+            const candidate = await this.withRepository(
+              context.workspaceId,
+              'candidate',
+              async (repository: WorkspaceRepository<CandidateRecord>) => {
+                const shared = await repository.findOne({
+                  where: {
+                    id: input.candidateId,
+                    projectId: input.projectId,
+                    sharedAt: Not(IsNull()),
+                  },
+                });
+
+                if (shared) {
+                  await repository.update(shared.id, {
+                    clientFeedback: input.feedback,
+                    ...(input.decision
+                      ? { clientDecision: input.decision }
+                      : {}),
+                  });
+                }
+
+                return shared;
+              },
             );
 
-            if (updated.length === 0) {
+            if (!candidate) {
               return failure('Candidate is not shared on this project');
             }
 
@@ -586,7 +632,7 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
               context,
               projectId: input.projectId,
               toolName: 'give_candidate_feedback',
-              text: `gave feedback on ${updated[0].name ?? 'a candidate'} (candidateId: ${input.candidateId}) for ${scope.label}${input.decision ? `, decision ${input.decision}` : ', no decision yet'}: "${input.feedback}"`,
+              text: `gave feedback on ${candidate.name ?? 'a candidate'} (candidateId: ${input.candidateId}) for ${scope.label}${input.decision ? `, decision ${input.decision}` : ', no decision yet'}: "${input.feedback}"`,
             });
 
             return {
@@ -881,7 +927,8 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
         `SELECT person."phonesPrimaryPhoneNumber" AS phone,
               person."phonesPrimaryPhoneCallingCode" AS "callingCode"
        FROM "${getWorkspaceSchemaName(workspaceId)}"."_clientContact" cc
-       LEFT JOIN "${getWorkspaceSchemaName(workspaceId)}".person person ON person.id = cc."personId"
+       LEFT JOIN "${getWorkspaceSchemaName(workspaceId)}".person person
+         ON person.id = cc."personId" AND person."deletedAt" IS NULL
        WHERE cc.id = $1 AND cc."deletedAt" IS NULL LIMIT 1`,
         [clientContactId],
       );
@@ -952,7 +999,8 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
                 COALESCE(NULLIF(TRIM(CONCAT(person."nameFirstName", ' ', person."nameLastName")), ''), cc.name),
                 company.name), '') AS name
        FROM "${schema}"."_clientContact" cc
-       LEFT JOIN "${schema}".person person ON person.id = cc."personId"
+       LEFT JOIN "${schema}".person person
+         ON person.id = cc."personId" AND person."deletedAt" IS NULL
        LEFT JOIN "${schema}".company company ON company.id = cc."companyId"
        WHERE cc.id = $1 LIMIT 1`,
       [clientContactId],
@@ -1013,11 +1061,56 @@ export class ClientAgentToolServiceImpl implements ClientAgentToolService {
   ): Promise<void> {
     const dated = `${new Date().toISOString().slice(0, 10)}: ${requirement}`;
 
-    await this.dataSource.query(
-      `UPDATE "${getWorkspaceSchemaName(workspaceId)}"."_project"
-       SET "clientRequirements" = COALESCE("clientRequirements", '') || $2, "updatedAt" = NOW()
-       WHERE id = $1`,
-      [projectId, `\n${dated}`],
+    await this.appendToProject({
+      workspaceId,
+      projectId,
+      fieldName: 'clientRequirements',
+      text: `\n${dated}`,
+    });
+  }
+
+  // Appended in SQL, not read and written back, so two messages arriving
+  // together both keep their text
+  private async appendToProject({
+    workspaceId,
+    projectId,
+    fieldName,
+    text,
+  }: {
+    workspaceId: string;
+    projectId: string;
+    fieldName: 'clientBrief' | 'clientRequirements';
+    text: string;
+  }): Promise<void> {
+    await this.withRepository(
+      workspaceId,
+      'project',
+      (repository: WorkspaceRepository<ProjectRecord>) =>
+        repository
+          .createQueryBuilder('project')
+          .update()
+          .set({
+            [fieldName]: () => `COALESCE("${fieldName}", '') || :appendedText`,
+          })
+          .where({ id: projectId })
+          .setParameter('appendedText', text)
+          .returning('*')
+          .execute(),
+    );
+  }
+
+  private withRepository<TRecord extends { id: string }, TResult>(
+    workspaceId: string,
+    objectName: string,
+    callback: (repository: WorkspaceRepository<TRecord>) => Promise<TResult>,
+  ): Promise<TResult> {
+    return withWorkspaceRepository(
+      {
+        globalWorkspaceOrmManager: this.globalWorkspaceOrmManager,
+        workspaceId,
+        objectName,
+      },
+      callback,
     );
   }
 }

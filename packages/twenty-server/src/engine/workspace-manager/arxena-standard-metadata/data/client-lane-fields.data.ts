@@ -65,6 +65,19 @@ export const getClientLaneFieldsData = (
   {
     objectName: 'clientContact',
     field: {
+      description:
+        'The contact the agents deal with first on this project. When none is marked, the contact added first is used.',
+      icon: 'IconStar',
+      label: 'Main Contact',
+      name: 'isMain',
+      objectMetadataId: objectsNameIdMap.clientContact,
+      type: 'BOOLEAN',
+      defaultValue: false,
+    },
+  },
+  {
+    objectName: 'clientContact',
+    field: {
       description: 'Login user for this contact, when they have one',
       icon: 'IconUser',
       label: 'User Id',

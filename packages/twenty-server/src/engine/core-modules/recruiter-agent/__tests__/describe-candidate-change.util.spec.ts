@@ -41,6 +41,32 @@ describe('describeCandidateChange', () => {
     ).toBeNull();
   });
 
+  it('should not report a booking twice, as its own news carries the time', () => {
+    const booked = {
+      ...candidate,
+      candConversationStatus: 'INTERVIEW_SCHEDULED',
+      candidateFlags: {
+        statusSource: 'system',
+        bookedSlot: {
+          start: '2026-12-15T11:00:00+05:30',
+          end: '2026-12-15T11:30:00+05:30',
+          timeZone: 'Asia/Kolkata',
+          roundId: 'r1',
+          bookedAt: '2026-12-11T10:00:00.000Z',
+        },
+      },
+    };
+
+    expect(describeCandidateChange(candidate, booked)).toBeNull();
+    // A status that moves to scheduled without a new booking is still news
+    expect(
+      describeCandidateChange(
+        { ...booked, candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT' },
+        booked,
+      )?.text,
+    ).toContain('INTERVIEW_SCHEDULED');
+  });
+
   it('should pass on a question the candidate is waiting on', () => {
     const event = describeCandidateChange(candidate, {
       ...candidate,

@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import axios from 'axios';
 
 import { ApolloIoRestService } from 'src/engine/core-modules/candidate-search/services/apollo-io-rest.service';
 import { EnvironmentService } from 'src/engine/core-modules/environment/environment.service';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 
 import type { ContactEnrichmentProvider } from '../interfaces/contact-enrichment-provider.interface';
 import type {
@@ -20,6 +21,8 @@ export class ApolloProvider implements ContactEnrichmentProvider {
   constructor(
     private readonly environmentService: EnvironmentService,
     private readonly apolloIoRestService: ApolloIoRestService,
+    @Optional()
+    private readonly rawFetchArchiveService?: RawFetchArchiveService,
   ) {
     this.apiKey =
       (this.environmentService.get('APOLLO_API_KEY' as never) as
@@ -169,6 +172,14 @@ export class ApolloProvider implements ContactEnrichmentProvider {
           params,
         },
       );
+
+      await this.rawFetchArchiveService?.archive({
+        provider: 'apollo',
+        endpoint: 'people/match',
+        // Not params: they carry our phone webhook address
+        request: { linkedinUrl, wantEmail, wantPhone },
+        response: response.data,
+      });
 
       if (response.data?.person) {
         const person = response.data.person as Record<string, unknown>;

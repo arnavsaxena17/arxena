@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import * as fs from 'fs';
 import OpenAI from 'openai';
+import { createOpenRouterClient, OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -36,9 +37,7 @@ export class JDParserService {
     private readonly meteredLlmService: MeteredLlmService,
     private readonly workspaceQueryService: WorkspaceQueryService,
   ) {
-    this.openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-    });
+    this.openai = createOpenRouterClient();
   }
 
   /**
@@ -191,7 +190,7 @@ export class JDParserService {
 
       this.logger.log(`JD content extracted, length: ${jdText.length} characters`);
 
-      // Extract job details using OpenAI
+      // Extract job details with the LLM
       const fileName = path.basename(filePath);
       return await this.extractJobDetails(jdText, apiToken, fileName);
     } catch (error) {
@@ -214,7 +213,7 @@ export class JDParserService {
   }
 
   /**
-   * Extract job details using OpenAI API with structured output
+   * Extract job details with structured output
    */
   private async extractJobDetails(
     jdText: string,
@@ -249,7 +248,7 @@ export class JDParserService {
         { workspaceId, feature: 'JD_PARSE', keySource: 'platform' },
         this.openai,
         {
-        model: 'gpt-6-luna',
+        model: OPENROUTER_CHAT_MODEL,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: enrichedJdText },
@@ -263,7 +262,7 @@ export class JDParserService {
 
       const responseContent = completion.choices[0]?.message?.content;
       if (!responseContent) {
-        throw new Error('No response content from OpenAI');
+        throw new Error('No response content from the model');
       }
 
       const parsedResponse = JSON.parse(responseContent) as JobDetails;
@@ -271,7 +270,7 @@ export class JDParserService {
       this.logger.log('Successfully extracted job details:', parsedResponse);
       return parsedResponse;
     } catch (error) {
-      this.logger.error('Error extracting job details with OpenAI:', error);
+      this.logger.error('Error extracting job details:', error);
       throw new Error(`Failed to extract job details: ${error.message}`);
     }
   }
@@ -330,7 +329,7 @@ export class JDParserService {
 
       this.logger.log(`JD content extracted, length: ${jdText.length} characters`);
 
-      // Extract job details using OpenAI
+      // Extract job details with the LLM
       const fileName = path.basename(filePath);
       const jobDetails = await this.extractJobDetails(jdText, apiToken, fileName);
       
@@ -355,7 +354,7 @@ export class JDParserService {
     try {
       this.logger.log(`Processing JD text to ParsedJobDescription, length: ${jdText.length} characters`);
       
-      // Extract job details using OpenAI
+      // Extract job details with the LLM
       const jobDetails = await this.extractJobDetails(jdText, apiToken);
       
       // Convert to ParsedJobDescription

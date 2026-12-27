@@ -174,10 +174,12 @@ import { SyncStandardSkillsRunSourcingQueryCommand } from 'src/database/commands
 import { SyncStandardSkillsNaukriSourceJudgePagingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794500000000-sync-standard-skills-naukri-source-judge-paging.command';
 import { SyncStandardSkillsResdexTypedSearchCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794600000000-sync-standard-skills-resdex-typed-search.command';
 import { RetireCandidatePipelineStatusCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797800000000-retire-candidate-pipeline-status.command';
+import { SyncStandardSkillsComputerStepsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1798400000000-sync-standard-skills-computer-steps.command';
 import { SyncStandardSkillsSourceSearchToolsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797700000000-sync-standard-skills-source-search-tools.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
 import { SyncSearchPeopleForCompanyIcpDescriptionCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000185-sync-search-people-for-company-icp-description.command';
 import { FoldClientContactSwitchesIntoOtherFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1798200000000-fold-client-contact-switches-into-other-fields.command';
+import { OneClientContactPerPersonAndProjectCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1798300000000-one-client-contact-per-person-and-project.command';
 import { AddCompanyServiceAgreementFieldsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1798100000000-add-company-service-agreement-fields.command';
 import { AddCompanyGoogleMapsLinkCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000186-add-company-google-maps-link.command';
 import { ResyncOutreachSequencerPersonaGuidanceCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000187-resync-outreach-sequencer-persona-guidance.command';
@@ -414,6 +416,7 @@ import { UserRoleModule } from 'src/engine/metadata-modules/user-role/user-role.
     SyncStandardSkillsNaukriSourceJudgePagingCommand,
     SyncStandardSkillsResdexTypedSearchCommand,
     SyncStandardSkillsSourceSearchToolsCommand,
+    SyncStandardSkillsComputerStepsCommand,
     RetireCandidatePipelineStatusCommand,
     SyncCandidateConversationStatusesCommand,
     SyncStandardSkillsHiringFunnelCommand,
@@ -439,6 +442,7 @@ import { UserRoleModule } from 'src/engine/metadata-modules/user-role/user-role.
     ResyncOutreachSequencerPersonaGuidanceCommand,
     AddCompanyServiceAgreementFieldsCommand,
     FoldClientContactSwitchesIntoOtherFieldsCommand,
+    OneClientContactPerPersonAndProjectCommand,
   ],
 })
 export class V2_25_UpgradeVersionCommandModule {}

@@ -1,9 +1,8 @@
 import {
-  buildProposalDecision,
   buildProjectReply,
   extractMedia,
   formatForWhatsapp,
-  renderPendingProposalPrompt,
+  renderPendingQuestionPrompt,
   stripRecordReferences,
 } from 'src/engine/core-modules/whatsapp-agent/utils/whatsapp-agent-reply.util';
 import { extractWhatsappMessageId } from 'src/engine/core-modules/whatsapp-agent/whatsapp-cloud-sender.service';
@@ -15,10 +14,10 @@ describe('buildProjectReply', () => {
       buildProjectReply({
         formatted: 'Two new profiles.',
         project: { id: 'p1', label: 'Sales Head Pune' },
-        projectUrl: 'https://app/objects/projects/p1',
+        projectUrl: 'https://app/object/project/p1',
       }),
     ).toBe(
-      '[Sales Head Pune] Two new profiles.\n\nOpen in Arxena → https://app/objects/projects/p1',
+      '[Sales Head Pune] Two new profiles.\n\nOpen in Arxena → https://app/object/project/p1',
     );
   });
 
@@ -141,44 +140,31 @@ describe('findProjectsMentionedInText', () => {
   });
 });
 
-describe('buildProposalDecision', () => {
-  it('should approve on a leading yes or the approve option number', () => {
-    expect(buildProposalDecision('1')).toEqual({ decision: 'approve' });
-    expect(buildProposalDecision('Yes')).toEqual({ decision: 'approve' });
-    expect(buildProposalDecision('go ahead')).toEqual({ decision: 'approve' });
-  });
-
-  it('should reject on a leading no or the reject option number', () => {
-    expect(buildProposalDecision('2')).toEqual({ decision: 'reject' });
-    expect(buildProposalDecision('no')).toEqual({ decision: 'reject' });
-  });
-
-  it('should carry the rest of the message as feedback', () => {
-    expect(buildProposalDecision('yes, ask him for Tuesday 3pm')).toEqual({
-      decision: 'approve',
-      feedback: 'ask him for Tuesday 3pm',
-    });
-  });
-
-  it('should not read a new instruction as a decision', () => {
-    expect(buildProposalDecision('Ask him for Tuesday instead')).toBeNull();
-    expect(buildProposalDecision('nothing')).toBeNull();
-  });
-});
-
-describe('renderPendingProposalPrompt', () => {
-  it('should show the summary and the two options', () => {
-    const prompt = renderPendingProposalPrompt({
-      toolName: 'start_candidate_stage',
-      toolLabel: 'Start Candidate Stage',
-      summary: 'Start a candidate chat with Rohit Ner.',
-      arguments: {},
-      template: 'generic',
-    });
-
-    expect(prompt).toContain('Start a candidate chat with Rohit Ner.');
-    expect(prompt).toContain('1) Approve');
-    expect(prompt).toContain('2) Reject');
+describe('renderPendingQuestionPrompt', () => {
+  it('should start with the question and explain each option that has a description', () => {
+    expect(
+      renderPendingQuestionPrompt([
+        {
+          header: 'New client',
+          question: 'How should I proceed?',
+          options: [
+            {
+              label: 'JD first',
+              description: 'I ask the client for the JD.',
+              isRecommended: true,
+            },
+            { label: 'Not yet' },
+          ],
+        },
+      ]),
+    ).toBe(
+      [
+        'How should I proceed?',
+        '   1) JD first (recommended)',
+        '      I ask the client for the JD.',
+        '   2) Not yet',
+      ].join('\n'),
+    );
   });
 });
 

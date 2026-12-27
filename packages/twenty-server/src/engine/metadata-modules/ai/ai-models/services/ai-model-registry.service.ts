@@ -540,7 +540,8 @@ export class AiModelRegistryService {
       return false;
     }
 
-    const providerConfig = this.resolvedProvidersCache?.[providerDef.providerName];
+    const providerConfig =
+      this.resolvedProvidersCache?.[providerDef.providerName];
 
     if (!providerConfig) {
       return false;
@@ -572,6 +573,9 @@ export class AiModelRegistryService {
     model: string;
     supportsStructuredOutputs: boolean;
     providerName: string;
+    registryModelId: string;
+    // Whose key pays for the call
+    keySource: 'platform' | 'workspace';
   } | null> {
     this.ensureFresh();
 
@@ -628,6 +632,8 @@ export class AiModelRegistryService {
       supportsStructuredOutputs:
         baseProviderConfig.supportsStructuredOutputs ?? true,
       providerName,
+      registryModelId: effectiveModelId,
+      keySource: workspaceApiKey ? 'workspace' : 'platform',
     };
   }
 

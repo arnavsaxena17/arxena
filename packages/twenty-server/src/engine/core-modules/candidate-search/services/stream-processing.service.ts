@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import OpenAI from 'openai';
+import { type MeteredChatClient } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
+import { OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import { TokenUsage } from '../utils/token-tracking.util';
 
@@ -142,15 +144,14 @@ export class StreamProcessingService {
    * Create a streaming OpenAI chat completion
    */
   async createStreamingCompletion(
-    openaiClient: OpenAI,
+    openaiClient: MeteredChatClient,
     messages: Array<{ role: 'system' | 'user'; content: string }>,
     responseFormat: ReturnType<typeof toOpenAiJsonSchemaResponseFormat>,
-    model: string = 'gpt-6-luna',
+    model: string = OPENROUTER_CHAT_MODEL,
   ): Promise<AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>> {
-    return openaiClient.chat.completions.create({
+    return openaiClient.stream({
       model,
       messages,
-      stream: true,
       response_format: responseFormat,
     });
   }

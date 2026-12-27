@@ -1,3 +1,5 @@
+import { type ComputerStep } from 'src/engine/core-modules/computer/drivers/interfaces/computer-driver.interface';
+
 export type ComputerToolInput = {
   action:
     | 'open'
@@ -12,7 +14,9 @@ export type ComputerToolInput = {
     | 'exec'
     | 'eval'
     | 'launch'
-    | 'fill_credential';
+    | 'fill_credential'
+    | 'snapshot'
+    | 'run_steps';
   url?: string;
   x?: number;
   y?: number;
@@ -33,6 +37,7 @@ export type ComputerToolInput = {
     | 'apiKey'
     | 'phone';
   selector?: string;
+  steps?: ComputerStep[];
   loadingMessage: string;
   completedMessage?: string;
 };

@@ -7,7 +7,7 @@ import {
   CLIENT_CONTACT_SWITCH_DEFAULTS,
   type ClientContactSwitchName,
 } from 'src/engine/core-modules/client-agent/constants/client-contact-switch-defaults.constant';
-import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
+import { samePersonClientContactIdsSql } from 'src/engine/core-modules/client-agent/utils/same-person-client-contact-ids.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 export type ClientAccess = {
@@ -60,41 +60,40 @@ export class ClientAccessService {
     }> = await this.dataSource.query(
       `SELECT "otherFields"
        FROM "${schema}"."_clientContact"
-       WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
+       WHERE id IN ${samePersonClientContactIdsSql(schema, '$1')}`,
       [clientContactId],
     );
-    const contact = contacts[0];
 
-    if (!contact) {
+    if (contacts.length === 0) {
       return NO_ACCESS;
     }
 
+    // Someone on several projects has one contact row for each, and one chat can
+    // cover them all, so a switch turned off on any row is off
+    const isOnEverywhere = (switchName: ClientContactSwitchName): boolean =>
+      contacts.every(({ otherFields }) => isSwitchOn(otherFields, switchName));
+
     // The switch only applies to agency work: an employer's own contact is the
     // end client
-    const hiddenCompanies: Array<{ name: string | null }> = isSwitchOn(
-      contact.otherFields,
-      'canSeeEndClient',
-    )
+    const hiddenCompanies: Array<{ name: string | null }> = isOnEverywhere('canSeeEndClient')
       ? []
       : await this.dataSource.query(
           `SELECT DISTINCT company.name
              FROM "${schema}"."_project" p
              JOIN "${schema}".company company ON company.id = p."endClientCompanyId"
-             JOIN "${schema}"."_clientContact" contact ON contact.id = $1
+             JOIN "${schema}"."_clientContact" contact
+               ON contact."projectId" = p.id
+              AND contact.id IN ${samePersonClientContactIdsSql(schema, '$1')}
              WHERE p."deletedAt" IS NULL
-               AND ${clientProjectScopeSql(schema, '$1')}
                AND (p."clientType"::text = 'AGENCY' OR contact."clientRole"::text = 'AGENCY_PARTNER')
                AND company.id IS DISTINCT FROM contact."companyId"`,
           [clientContactId],
         );
 
     return {
-      canViewShortlists: isSwitchOn(contact.otherFields, 'canViewShortlists'),
-      canGiveFeedback: isSwitchOn(contact.otherFields, 'canGiveFeedback'),
-      canShareRequirements: isSwitchOn(
-        contact.otherFields,
-        'canShareRequirements',
-      ),
+      canViewShortlists: isOnEverywhere('canViewShortlists'),
+      canGiveFeedback: isOnEverywhere('canGiveFeedback'),
+      canShareRequirements: isOnEverywhere('canShareRequirements'),
       hiddenCompanyNames: hiddenCompanies
         .map((company) => company.name?.trim() ?? '')
         .filter((name) => name.length > 0),

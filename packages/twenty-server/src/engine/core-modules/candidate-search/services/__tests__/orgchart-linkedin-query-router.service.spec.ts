@@ -178,6 +178,7 @@ describe('OrgchartLinkedInQueryRouterService', () => {
         boolean_query: '(marketing OR brand OR communication)',
       });
       const result = await service.enrichBusinessDivisionLinkedinKeywords({
+        workspaceId: 'workspace-1',
         businessDivisionRaw: 'vaccines',
         primaryCompanyName: 'GSK',
         baseBusinessDivisionKeywords: 'vaccine OR vaccines',
@@ -205,6 +206,7 @@ describe('OrgchartLinkedInQueryRouterService', () => {
     it('returns base keywords when title taxonomy returns no clause', async () => {
       titleTaxonomyRemoteService.searchKeywordsFromQuery.mockResolvedValue(null);
       const result = await service.enrichBusinessDivisionLinkedinKeywords({
+        workspaceId: 'workspace-1',
         businessDivisionRaw: 'vaccines',
         primaryCompanyName: 'GSK',
         baseBusinessDivisionKeywords: 'vaccine OR vaccines',

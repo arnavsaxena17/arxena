@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { type PersonCandidateDraft } from 'twenty-shared';
 
@@ -17,6 +17,7 @@ import {
   type SourcingPageRequest,
 } from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
 import { NaukriAccountService } from 'src/engine/core-modules/naukri-mfa/services/naukri-account.service';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 import { naukriDraftToOutreachRow } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
 import { NaukriSandboxBrowserService } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-sandbox-browser.service';
 import { NaukriSessionGuardService } from 'src/engine/core-modules/sourcing/sources/naukri-session-guard.service';
@@ -197,6 +198,8 @@ export class NaukriSource {
     @InjectCacheStorage(CacheStorageNamespace.EngineOutreachCommand)
     private readonly cache: CacheStorageService,
     private readonly naukriAccountService: NaukriAccountService,
+    @Optional()
+    private readonly rawFetchArchiveService?: RawFetchArchiveService,
   ) {}
 
   // Pause between pages like a recruiter paging by hand; a property so tests
@@ -540,6 +543,12 @@ export class NaukriSource {
       );
     }
 
+    await this.archivePage('resdex-search', pageNo, request, capture.tuples, {
+      sid: capture.sid,
+      sidGroupId: capture.sidGroupId,
+      totalResumes: capture.totalResumes ?? null,
+    });
+
     const filter = tabFilterOf(request.query.url);
 
     if (filter !== undefined && capture.sidGroupId !== '') {
@@ -596,6 +605,11 @@ export class NaukriSource {
         download.error,
       );
     }
+
+    await this.archivePage('hiring-applies', pageNo, request, download.rows, {
+      url: download.url,
+      totalResumes: download.totalResumes ?? null,
+    });
 
     const firstRow = download.rows[0];
 
@@ -659,6 +673,14 @@ export class NaukriSource {
         capture.error,
       );
     }
+
+    await this.archivePage(
+      `hiring-folder/${folder}`,
+      pageNo,
+      request,
+      capture.rows,
+      { url: capture.url, totalResumes: capture.totalResumes ?? null },
+    );
 
     const drafts = await this.transform(capture.rows, 'hiring_naukri', request);
 
@@ -729,6 +751,26 @@ export class NaukriSource {
       nextPageToken:
         search === undefined || search === '' ? next : `${next}|${search}`,
     };
+  }
+
+  // Saved before conversion: a field the transformer drops can then be read
+  // from the archive instead of searching Naukri again
+  private async archivePage(
+    endpoint: string,
+    pageNo: number,
+    request: SourcingPageRequest,
+    rows: Record<string, unknown>[],
+    meta: Record<string, unknown>,
+  ): Promise<void> {
+    await this.rawFetchArchiveService?.archive({
+      provider: 'naukri',
+      endpoint,
+      workspaceId: request.context.workspaceId,
+      request: { projectId: request.context.projectId, query: request.query },
+      response: rows,
+      pageKey: pageNo,
+      meta: { ...meta, rowCount: rows.length },
+    });
   }
 
   private async transform(

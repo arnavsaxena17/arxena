@@ -4,6 +4,7 @@ import {
   Get,
   HttpException,
   HttpStatus,
+  Optional,
   Post,
   Req,
   UploadedFile,
@@ -76,6 +77,7 @@ import {
   createProjectIdErrorResponse,
   validateAndExtractProjectId,
 } from 'src/engine/core-modules/candidate-sourcing/utils/project-id.utils';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { GoogleSheetsService } from 'src/engine/core-modules/google-sheets/google-sheets.service';
@@ -158,7 +160,45 @@ export class CandidateSourcingController {
     private readonly fetchLinkedinProfileService: FetchLinkedinProfileService,
     private readonly fileService: FileService,
     private readonly attachmentProcessing: AttachmentProcessingService,
+    @Optional()
+    private readonly rawFetchArchiveService?: RawFetchArchiveService,
   ) {}
+
+  // The extension scrapes these profiles in the recruiter's browser, so this
+  // is the first time the server sees them. Only the profile data is passed:
+  // the request body around it carries the login token.
+  private async archiveExtensionProfiles(
+    endpoint: string,
+    apiToken: string,
+    dataSource: string,
+    profiles: unknown,
+    meta?: Record<string, unknown>,
+  ): Promise<void> {
+    if (!this.rawFetchArchiveService) {
+      return;
+    }
+
+    const workspaceId = await this.workspaceQueryService
+      .getWorkspaceIdFromToken(apiToken)
+      .catch(() => null);
+
+    await this.rawFetchArchiveService.archive({
+      provider: 'chrome-extension',
+      endpoint: `${endpoint}/${dataSource || 'unknown'}`,
+      workspaceId,
+      request: { dataSource },
+      response: profiles,
+      meta,
+    });
+  }
+
+  private readProfileJson(profileDataStr: string | undefined): unknown {
+    try {
+      return JSON.parse(profileDataStr || '{}').json_data ?? null;
+    } catch {
+      return null;
+    }
+  }
 
   @Post('update-candidate')
   @UseGuards(JwtAuthGuard)
@@ -901,6 +941,18 @@ export class CandidateSourcingController {
       console.log(
         `Job ID: ${jobId}, Job Name: ${jobName}, Recruiter ID: ${recruiterId}`,
       );
+
+      // upload-profiles-to-crm posts rows this server already converted; their
+      // raw source was archived when it was fetched
+      if (req.path?.endsWith('/upload-profiles') && candidates?.length > 0) {
+        await this.archiveExtensionProfiles(
+          'upload-profiles',
+          apiToken,
+          dataSource,
+          candidates,
+          { projectId: jobId, rowCount: candidates.length },
+        );
+      }
 
       // Additional debugging for job information extraction
       console.log('Job information extraction debug:');
@@ -2354,6 +2406,13 @@ export class CandidateSourcingController {
         request.headers['x-origin-domain'] || request.headers.origin;
       console.log('This is the data in update contact:', contactData);
 
+      await this.archiveExtensionProfiles(
+        'update-contact',
+        apiToken,
+        contactData.data_source ?? '',
+        contactData.json_data ?? null,
+      );
+
       // Check if this is a direct download (skip processing if true)
       const directDownload = contactData.direct_download || false;
       console.log(
@@ -2641,6 +2700,17 @@ export class CandidateSourcingController {
           error: parseError.message,
         };
       }
+
+      await this.archiveExtensionProfiles(
+        'update-contact-with-cv',
+        apiToken,
+        candidateData.data_source ?? '',
+        {
+          candidateData,
+          profileData: this.readProfileJson(profileDataStr),
+        },
+        { uniqueStringKey, fileName: file.originalname },
+      );
 
       let jobName = 'default_job';
       let jobProcess = {};

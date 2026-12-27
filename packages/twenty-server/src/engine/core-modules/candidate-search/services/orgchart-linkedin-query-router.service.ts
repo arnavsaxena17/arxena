@@ -50,6 +50,7 @@ export class OrgchartLinkedInQueryRouterService {
    * queryGenerator is python (default), else LinkedIn multi-agent orchestrator.
    */
   async enrichBusinessDivisionLinkedinKeywords(args: {
+    workspaceId: string;
     queryGenerator?: OrgchartQueryGeneratorPreference;
     businessDivisionRaw: string;
     primaryCompanyName: string;
@@ -98,6 +99,7 @@ export class OrgchartLinkedInQueryRouterService {
       await this.linkedinQueryGenerationService.generateSearchQuerySet(
         requirementForMultiAgent,
         {
+          workspaceId: args.workspaceId,
           verbose: process.env.LINKEDIN_QUERY_GENERATION_VERBOSE === 'true',
           sendEvent,
         },
@@ -733,6 +735,7 @@ export class OrgchartLinkedInQueryRouterService {
       await this.linkedinQueryGenerationService.generateSearchQuerySet(
         cleanedQuery,
         {
+          workspaceId,
           verbose: process.env.LINKEDIN_QUERY_GENERATION_VERBOSE === 'true',
           sendEvent,
         },

@@ -4,6 +4,8 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { isDefined } from 'twenty-shared/utils';
 import { DataSource } from 'typeorm';
 
+import { mainClientContactIdSql } from 'src/engine/core-modules/client-agent/utils/main-client-contact-id.util';
+import { samePersonClientContactIdsSql } from 'src/engine/core-modules/client-agent/utils/same-person-client-contact-ids.util';
 import { toPhoneDigits } from 'src/engine/core-modules/client-agent/utils/to-phone-digits.util';
 import { KeyValuePairType } from 'src/engine/core-modules/key-value-pair/key-value-pair.entity';
 import { KeyValuePairService } from 'src/engine/core-modules/key-value-pair/key-value-pair.service';
@@ -91,12 +93,17 @@ export class ServiceAgreementStatusService {
               project.id AS "latestProjectId",
               COALESCE(project."searchName", project.name) AS "latestProjectName"
        FROM "${schema}"."_clientContact" cc
-       LEFT JOIN "${schema}".person person ON person.id = cc."personId"
+       LEFT JOIN "${schema}".person person
+         ON person.id = cc."personId" AND person."deletedAt" IS NULL
        LEFT JOIN "${schema}".company company
          ON company.id = cc."companyId" AND company."deletedAt" IS NULL
        LEFT JOIN LATERAL (
          SELECT p.id, p.name, p."searchName", p."recruiterId" FROM "${schema}"."_project" p
-         WHERE p."primaryClientContactId" = cc.id AND p."deletedAt" IS NULL
+         JOIN "${schema}"."_clientContact" project_contact
+           ON project_contact."projectId" = p.id
+          AND project_contact."companyId" IS NOT DISTINCT FROM cc."companyId"
+         WHERE project_contact.id IN ${samePersonClientContactIdsSql(schema, 'cc.id')}
+           AND p."deletedAt" IS NULL
          ORDER BY p."createdAt" DESC LIMIT 1
        ) project ON true
        -- The recruiter's own mailbox or a shared one, never a colleague's
@@ -187,9 +194,7 @@ export class ServiceAgreementStatusService {
 
     const rows: Array<{ clientContactId: string | null }> =
       await this.dataSource.query(
-        `SELECT "primaryClientContactId" AS "clientContactId"
-         FROM "${getWorkspaceSchemaName(workspaceId)}"."_project"
-         WHERE id = $1 LIMIT 1`,
+        `SELECT ${mainClientContactIdSql(getWorkspaceSchemaName(workspaceId), '$1')} AS "clientContactId"`,
         [projectId],
       );
     const clientContactId = rows[0]?.clientContactId;

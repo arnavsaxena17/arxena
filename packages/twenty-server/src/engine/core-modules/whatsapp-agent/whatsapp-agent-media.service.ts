@@ -1,8 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import axios from 'axios';
-import OpenAI from 'openai';
 
+import { createOpenRouterClient } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
+import { OPENROUTER_TRANSCRIPTION_MODEL } from 'src/engine/core-modules/metered-llm/utils/transcribe-with-open-router.util';
 import { DEFAULT_WHATSAPP_GRAPH_VERSION } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { isSimulatedMediaId } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { FileAiChatService } from 'src/engine/core-modules/file/file-ai-chat/services/file-ai-chat.service';
@@ -146,7 +147,7 @@ export class WhatsappAgentMediaService {
   }
 
   // Voice notes are billed as AI_TRANSCRIPTION. Whisper reads ogg/opus
-  // directly, so the buffer is wrapped as an in-memory upload.
+  // directly, so the buffer is sent as is.
   async transcribeAudio({
     buffer,
     filename,
@@ -159,8 +160,6 @@ export class WhatsappAgentMediaService {
     userWorkspaceId: string;
   }): Promise<string | null> {
     try {
-      const file = await OpenAI.toFile(buffer, filename);
-      const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
       const result = await this.meteredLlmService.openAiTranscription(
         {
           workspaceId,
@@ -168,8 +167,12 @@ export class WhatsappAgentMediaService {
           userWorkspaceId,
           keySource: 'platform',
         },
-        client,
-        { file, model: 'whisper-1' },
+        createOpenRouterClient(),
+        {
+          audio: buffer,
+          filename,
+          model: OPENROUTER_TRANSCRIPTION_MODEL,
+        },
       );
 
       return isNonEmpty(result.text) ? result.text : null;

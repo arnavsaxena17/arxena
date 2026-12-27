@@ -2,13 +2,19 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
 import { randomUUID } from 'crypto';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 
 import { FileFolder } from 'twenty-shared/types';
 
+import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
+import { samePersonClientContactIdsSql } from 'src/engine/core-modules/client-agent/utils/same-person-client-contact-ids.util';
 import { ClientAgentRouterService } from 'src/engine/core-modules/client-agent/client-agent-router.service';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+import {
+  withLockedWorkspaceRecords,
+  withWorkspaceRepository,
+} from 'src/engine/core-modules/arx-chat/utils/workspace-repository.util';
 import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import { ClientLaneGuardService } from 'src/engine/core-modules/client-agent/services/client-lane-guard.service';
 import { ClientPromptService } from 'src/engine/core-modules/client-agent/services/client-prompt.service';
@@ -40,6 +46,7 @@ import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models
 import { redactCompanyNames } from 'src/engine/core-modules/client-agent/utils/redact-company-names.util';
 import { toPhoneDigits } from 'src/engine/core-modules/client-agent/utils/to-phone-digits.util';
 import { toSentFilename } from 'src/engine/core-modules/client-agent/utils/to-sent-filename.util';
+import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 const REPLY_TIMEOUT_MS = 240_000;
@@ -49,6 +56,14 @@ const UNREACHABLE_REASON =
   'The client chat cannot write to this contact: they have no phone number on record, or have neither a login nor a WhatsApp conversation with us';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+type SharedCandidateRecord = {
+  id: string;
+  name: string | null;
+  projectId: string | null;
+  sharedAt: Date | null;
+  clientDecision: string | null;
+};
 
 export type ClientOutboundTarget = {
   workspaceId: string;
@@ -95,6 +110,7 @@ export class ClientOutboundService {
     private readonly dataSource: DataSource,
     private readonly clientAccessService: ClientAccessService,
     private readonly whatsappLeadIntakeService: WhatsappLeadIntakeService,
+    private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
   ) {}
 
   // Has the client chat write to the client: a question, a chaser, a
@@ -197,24 +213,43 @@ export class ClientOutboundService {
   ): Promise<
     Array<{ id: string; name: string | null; isNewlyShared: boolean }>
   > {
-    const schema = getWorkspaceSchemaName(workspaceId);
+    if (!projectId) {
+      return [];
+    }
 
-    return this.dataSource.query(
-      // Wrapped in a SELECT: a bare UPDATE returns [rows, count], never empty
-      `WITH before AS (
-         SELECT id, "sharedAt" FROM "${schema}"."_candidate"
-         WHERE id = ANY($1::uuid[]) AND "projectId" = $2 AND "deletedAt" IS NULL
-         FOR UPDATE
-       ), updated AS (
-         UPDATE "${schema}"."_candidate" candidate
-         SET "sharedAt" = COALESCE(candidate."sharedAt", NOW()),
-             "clientDecision" = COALESCE(candidate."clientDecision", 'PENDING'),
-             "updatedAt" = NOW()
-         FROM before WHERE candidate.id = before.id
-         RETURNING candidate.id, candidate.name, before."sharedAt" IS NULL AS "isNewlyShared"
-       ) SELECT * FROM updated`,
-      [candidateIds, projectId],
-    );
+    // Locked so that of two messages sharing a candidate at once, only one
+    // counts it as newly shared and may take it back
+    return withLockedWorkspaceRecords<
+      SharedCandidateRecord,
+      Array<{ id: string; name: string | null; isNewlyShared: boolean }>
+    >(this.candidatesOf(workspaceId), async ({ findAndLock, update }) => {
+      const candidates = await findAndLock({
+        where: { id: In(candidateIds), projectId },
+      });
+
+      const newlyShared = candidates.filter(({ sharedAt }) => !sharedAt);
+      const sharedUndecided = candidates.filter(
+        ({ sharedAt, clientDecision }) => sharedAt && !clientDecision,
+      );
+
+      await update(
+        newlyShared.map(({ id }) => id),
+        {
+          sharedAt: new Date(),
+          clientDecision: () => `COALESCE("clientDecision", 'PENDING')`,
+        },
+      );
+      await update(
+        sharedUndecided.map(({ id }) => id),
+        { clientDecision: 'PENDING' },
+      );
+
+      return candidates.map(({ id, name, sharedAt }) => ({
+        id,
+        name,
+        isNewlyShared: !sharedAt,
+      }));
+    });
   }
 
   private async unmarkShared(
@@ -225,14 +260,24 @@ export class ClientOutboundService {
       return;
     }
 
-    await this.dataSource.query(
-      `UPDATE "${getWorkspaceSchemaName(workspaceId)}"."_candidate"
-       SET "sharedAt" = NULL,
-           "clientDecision" = CASE WHEN "clientDecision"::text = 'PENDING' THEN NULL ELSE "clientDecision" END,
-           "updatedAt" = NOW()
-       WHERE id = ANY($1::uuid[])`,
-      [candidateIds],
+    await withWorkspaceRepository<SharedCandidateRecord, unknown>(
+      this.candidatesOf(workspaceId),
+      (repository) =>
+        repository.update(candidateIds, {
+          sharedAt: null,
+          // A decision the client already gave stays
+          clientDecision: () =>
+            `CASE WHEN "clientDecision" = 'PENDING' THEN NULL ELSE "clientDecision" END`,
+        }),
     );
+  }
+
+  private candidatesOf(workspaceId: string) {
+    return {
+      globalWorkspaceOrmManager: this.globalWorkspaceOrmManager,
+      workspaceId,
+      objectName: 'candidate',
+    };
   }
 
   private async sendThroughClientChat({
@@ -646,13 +691,7 @@ export class ClientOutboundService {
       `SELECT p.id, p.name, p."searchName", p."clientRequirements", p."clientBrief"
        FROM "${schema}"."_project" p
        WHERE p.id = $1 AND p."deletedAt" IS NULL
-         AND (
-           p."primaryClientContactId" = $2
-           OR EXISTS (
-             SELECT 1 FROM "${schema}"."_clientContact" cc
-             WHERE cc.id = $2 AND cc."projectId" = p.id AND cc."deletedAt" IS NULL
-           )
-         )
+         AND ${clientProjectScopeSql(schema, '$2')}
        LIMIT 1`,
       [projectId, clientContactId],
     );
@@ -723,11 +762,17 @@ export class ClientOutboundService {
       callingCode: string | null;
       firstName: string | null;
     }> = await this.dataSource.query(
-      `SELECT cc."userId", person."phonesPrimaryPhoneNumber" AS phone,
+      // A row the recruiter added for another project may not carry the login
+      `SELECT (SELECT login."userId" FROM "${schema}"."_clientContact" login
+               WHERE login.id IN ${samePersonClientContactIdsSql(schema, '$1')}
+                 AND login."userId" <> ''
+               ORDER BY login."createdAt" LIMIT 1) AS "userId",
+              person."phonesPrimaryPhoneNumber" AS phone,
               person."phonesPrimaryPhoneCallingCode" AS "callingCode",
               person."nameFirstName" AS "firstName"
        FROM "${schema}"."_clientContact" cc
-       LEFT JOIN "${schema}".person person ON person.id = cc."personId"
+       LEFT JOIN "${schema}".person person
+         ON person.id = cc."personId" AND person."deletedAt" IS NULL
        WHERE cc.id = $1 AND cc."deletedAt" IS NULL LIMIT 1`,
       [clientContactId],
     );

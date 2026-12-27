@@ -193,8 +193,7 @@ export class FetchProfilesService {
         continue;
       }
 
-      const outcome =
-        row.otherFields.fitmentOutcome;
+      const outcome = row.otherFields.fitmentOutcome;
 
       if (
         wantedIds === null &&
@@ -530,6 +529,7 @@ export class FetchProfilesService {
     if (isDefined(this.sourcingJudgeService)) {
       try {
         const judgements = await this.sourcingJudgeService.judge({
+          workspaceId,
           entity: 'people',
           target: {
             company: companyName,

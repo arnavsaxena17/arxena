@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { BillingModule } from 'src/engine/core-modules/billing/billing.module';
 import { CandidateScoringService } from 'src/engine/core-modules/candidate-search/services/candidate-scoring.service';
 import { CandidateSearchBaseService } from 'src/engine/core-modules/candidate-search/services/candidate-search-base.service';
@@ -56,6 +57,7 @@ import { OrgchartUnipileShardPlannerService } from './services/orgchart-unipile-
     UnipilePoolModule,
     WorkspaceModificationsModule,
     WorkspaceCacheStorageModule,
+    MeteredLlmModule,
     AiBillingModule,
     AiModelsModule,
     CandidateSourcingModule,

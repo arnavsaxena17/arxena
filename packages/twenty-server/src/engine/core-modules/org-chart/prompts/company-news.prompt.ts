@@ -40,5 +40,8 @@ export const buildCompanyNewsUserPrompt = (input: {
   location?: string;
 }): string => {
   const location = input.location?.trim() || 'unknown';
-  return `Company Name: ${input.companyName.trim()}\nLocation: ${location}`;
+  // The model has no clock, and the prompt asks for the past 90 days
+  const today = new Date().toISOString().slice(0, 10);
+
+  return `Company Name: ${input.companyName.trim()}\nLocation: ${location}\nToday: ${today}`;
 };

@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import axios, { AxiosInstance } from 'axios';
 
 import { EnvironmentService } from 'src/engine/core-modules/environment/environment.service';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 
 import type { ContactEnrichmentProvider } from '../interfaces/contact-enrichment-provider.interface';
 import type {
@@ -17,7 +18,11 @@ export class ContactOutProvider implements ContactEnrichmentProvider {
   private readonly client: AxiosInstance;
   private readonly apiToken: string | null;
 
-  constructor(private readonly environmentService: EnvironmentService) {
+  constructor(
+    private readonly environmentService: EnvironmentService,
+    @Optional()
+    private readonly rawFetchArchiveService?: RawFetchArchiveService,
+  ) {
     this.apiToken =
       (this.environmentService.get('CONTACTOUT_API_TOKEN' as any) as
         | string
@@ -117,6 +122,13 @@ export class ContactOutProvider implements ContactEnrichmentProvider {
 
       const response = await this.client.get('/v1/people/linkedin', {
         params,
+      });
+
+      await this.rawFetchArchiveService?.archive({
+        provider: 'contactout',
+        endpoint: 'people/linkedin',
+        request: params,
+        response: response.data,
       });
 
       if (response.data?.status_code === 200 && response.data?.profile) {

@@ -1,5 +1,10 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import OpenAI from 'openai';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import {
+  createOpenRouterClient,
+  resolveOpenRouterModel,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import { ZodSchema } from 'zod';
 
@@ -34,22 +39,24 @@ type PromptExecutionResult<T> = {
 export class SearchModelsService {
   private readonly logger = new Logger(SearchModelsService.name);
   private readonly openai: OpenAI;
-  private readonly modelName = process.env.SEARCH_MODELS_OPENAI_MODEL || 'gpt-6-luna';
+  private readonly modelName = resolveOpenRouterModel(
+    process.env.SEARCH_MODELS_OPENAI_MODEL,
+  );
 
-  constructor() {
-    this.openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-    });
+  constructor(private readonly meteredLlmService: MeteredLlmService) {
+    this.openai = createOpenRouterClient();
   }
 
   async evaluateCandidateShortlist(
     payload: EvaluateShortlistDto,
+    workspaceId: string,
   ): Promise<CandidateShortlistWorkflowResult> {
     try {
       const candidateProfile = this.mapCandidate(payload.candidate);
       const expectations = this.mapExpectations(payload.expectations);
 
       const informationPlan = await this.runPrompt<InformationCollectionPlan>({
+        workspaceId,
         stage: 'information-plan',
         prompt: SearchModelsPrompts.buildInformationPlanPrompt(
           payload.naturalLanguageQuery,
@@ -60,6 +67,7 @@ export class SearchModelsService {
       });
 
       const strategyPlan = await this.runPrompt<SearchStrategyPlan>({
+        workspaceId,
         stage: 'strategy-plan',
         prompt: SearchModelsPrompts.buildStrategyPrompt(
           payload.naturalLanguageQuery,
@@ -74,9 +82,11 @@ export class SearchModelsService {
         naturalLanguageQuery: payload.naturalLanguageQuery,
         candidateProfile,
         strategyPlan: strategyPlan.data,
+        workspaceId,
       });
 
       const queryPlan = await this.runPrompt<SearchQueryPlan>({
+        workspaceId,
         stage: 'query-plan',
         prompt: SearchModelsPrompts.buildQueryPlanPrompt(
           payload.naturalLanguageQuery,
@@ -86,17 +96,19 @@ export class SearchModelsService {
         schemaName: 'queryPlan',
       });
 
-      const shortlistDecision = await this.runPrompt<CandidateShortlistDecision>({
-        stage: 'shortlist-decision',
-        prompt: SearchModelsPrompts.buildShortlistPrompt(
-          payload.naturalLanguageQuery,
-          candidateProfile,
-          expectations,
-          queryPlan.data,
-        ),
-        schema: ShortlistDecisionSchema,
-        schemaName: 'shortlistDecision',
-      });
+      const shortlistDecision =
+        await this.runPrompt<CandidateShortlistDecision>({
+          workspaceId,
+          stage: 'shortlist-decision',
+          prompt: SearchModelsPrompts.buildShortlistPrompt(
+            payload.naturalLanguageQuery,
+            candidateProfile,
+            expectations,
+            queryPlan.data,
+          ),
+          schema: ShortlistDecisionSchema,
+          schemaName: 'shortlistDecision',
+        });
 
       return {
         naturalLanguageQuery: payload.naturalLanguageQuery,
@@ -109,7 +121,10 @@ export class SearchModelsService {
         decision: shortlistDecision.data,
       };
     } catch (error) {
-      this.logger.error('Failed to evaluate candidate shortlist', error.stack || error);
+      this.logger.error(
+        'Failed to evaluate candidate shortlist',
+        error.stack || error,
+      );
       throw new HttpException(
         error.message || 'Failed to evaluate candidate shortlist',
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -119,11 +134,13 @@ export class SearchModelsService {
 
   async evaluateStrategyRubrics(
     payload: EvaluateShortlistDto,
+    workspaceId: string,
   ): Promise<StrategyRubricWorkflowResult> {
     try {
       const candidateProfile = this.mapCandidate(payload.candidate);
 
       const informationPlan = await this.runPrompt<InformationCollectionPlan>({
+        workspaceId,
         stage: 'information-plan',
         prompt: SearchModelsPrompts.buildInformationPlanPrompt(
           payload.naturalLanguageQuery,
@@ -134,6 +151,7 @@ export class SearchModelsService {
       });
 
       const strategyPlan = await this.runPrompt<SearchStrategyPlan>({
+        workspaceId,
         stage: 'strategy-plan',
         prompt: SearchModelsPrompts.buildStrategyPrompt(
           payload.naturalLanguageQuery,
@@ -148,6 +166,7 @@ export class SearchModelsService {
         naturalLanguageQuery: payload.naturalLanguageQuery,
         candidateProfile,
         strategyPlan: strategyPlan.data,
+        workspaceId,
       });
 
       return {
@@ -158,7 +177,10 @@ export class SearchModelsService {
         strategyRubricEvaluations,
       };
     } catch (error) {
-      this.logger.error('Failed to evaluate strategy rubrics', error.stack || error);
+      this.logger.error(
+        'Failed to evaluate strategy rubrics',
+        error.stack || error,
+      );
       throw new HttpException(
         error.message || 'Failed to evaluate strategy rubrics',
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -166,7 +188,9 @@ export class SearchModelsService {
     }
   }
 
-  private mapCandidate(candidate: EvaluateShortlistDto['candidate']): CandidateProfile {
+  private mapCandidate(
+    candidate: EvaluateShortlistDto['candidate'],
+  ): CandidateProfile {
     return {
       candidateId: candidate?.candidateId,
       name: candidate?.name,
@@ -187,7 +211,9 @@ export class SearchModelsService {
     };
   }
 
-  private mapExpectations(expectations?: EvaluateShortlistDto['expectations']): SearchExpectation | undefined {
+  private mapExpectations(
+    expectations?: EvaluateShortlistDto['expectations'],
+  ): SearchExpectation | undefined {
     if (!expectations) {
       return undefined;
     }
@@ -221,12 +247,8 @@ export class SearchModelsService {
       interestedSkills: structured.interestedSkills,
       education: structured.education
         ? {
-            ug: structured.education.ug
-              ? { ...structured.education.ug }
-              : null,
-            pg: structured.education.pg
-              ? { ...structured.education.pg }
-              : null,
+            ug: structured.education.ug ? { ...structured.education.ug } : null,
+            pg: structured.education.pg ? { ...structured.education.pg } : null,
             ppg: structured.education.ppg
               ? { ...structured.education.ppg }
               : null,
@@ -243,7 +265,9 @@ export class SearchModelsService {
           }
         : undefined,
       ctcInfo: structured.ctcInfo ? { ...structured.ctcInfo } : undefined,
-      experience: structured.experience ? { ...structured.experience } : undefined,
+      experience: structured.experience
+        ? { ...structured.experience }
+        : undefined,
       currentLocation: structured.currentLocation,
       preferredLocations: structured.preferredLocations,
       salaryDisclosed: structured.salaryDisclosed,
@@ -259,10 +283,12 @@ export class SearchModelsService {
     naturalLanguageQuery,
     candidateProfile,
     strategyPlan,
+    workspaceId,
   }: {
     naturalLanguageQuery: string;
     candidateProfile: CandidateProfile;
     strategyPlan: SearchStrategyPlan;
+    workspaceId: string;
   }): Promise<StrategyRubricEvaluation[]> {
     if (!strategyPlan.strategies.length) {
       return [];
@@ -275,6 +301,7 @@ export class SearchModelsService {
     const rubricResults = await Promise.all(
       strategyPlan.strategies.map((strategy, index) =>
         this.runPrompt<StrategyRubricEvaluation>({
+          workspaceId,
           stage: `strategy-rubric-${index}`,
           prompt: SearchModelsPrompts.buildStrategyRubricPrompt(
             naturalLanguageQuery,
@@ -299,11 +326,13 @@ export class SearchModelsService {
     schema,
     schemaName,
     stage,
+    workspaceId,
   }: {
     prompt: { system: string; user: string };
     schema: ZodSchema<T>;
     schemaName: string;
     stage: string;
+    workspaceId: string;
   }): Promise<PromptExecutionResult<T>> {
     this.logger.debug(`Running prompt for stage: ${stage}`, {
       schemaName,
@@ -312,15 +341,19 @@ export class SearchModelsService {
         user: prompt.user.length,
       },
     });
-    const completion = await this.openai.chat.completions.create({
-      model: this.modelName,
-      temperature: 0,
-      messages: [
-        { role: 'system', content: prompt.system },
-        { role: 'user', content: prompt.user },
-      ],
-      response_format: toOpenAiJsonSchemaResponseFormat(schema, schemaName),
-    });
+    const completion = await this.meteredLlmService.openAiChatCompletion(
+      { workspaceId, feature: 'AI_BACKGROUND' },
+      this.openai,
+      {
+        model: this.modelName,
+        temperature: 0,
+        messages: [
+          { role: 'system', content: prompt.system },
+          { role: 'user', content: prompt.user },
+        ],
+        response_format: toOpenAiJsonSchemaResponseFormat(schema, schemaName),
+      },
+    );
 
     const raw = completion.choices[0]?.message?.content?.trim();
     this.logger.debug(`Completion received for stage: ${stage}`, {
@@ -344,4 +377,3 @@ export class SearchModelsService {
     }
   }
 }
-

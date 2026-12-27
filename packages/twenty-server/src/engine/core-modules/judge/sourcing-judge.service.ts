@@ -65,6 +65,7 @@ import {
   isNaukriRowFields,
   NAUKRI_JUDGE_EVIDENCE_MAX_CHARS,
 } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
 import { isRealEmployerName } from 'src/engine/core-modules/judge/ai-filter-engine/employer-facts.util';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
@@ -241,6 +242,8 @@ export type SourcingJudgement = JudgementOutcome & {
 };
 
 export type JudgeArgs = {
+  // Pays for the model calls
+  workspaceId: string;
   entity: OutreachEntity;
   subjects: SourcingJudgeSubject[];
   spec?: SourcingSpec;
@@ -626,16 +629,19 @@ export class SourcingJudgeService {
     private readonly judgeService: JudgeService,
     private readonly decisionsService: DecisionsService,
     private readonly aiFilterEngineService: AiFilterEngineService,
+    private readonly meteredLlmService: MeteredLlmService,
   ) {}
 
   // Search rows against the brief's requirement, keyed by OutreachRow.key
   async judgeRows({
+    workspaceId,
     entity,
     rows,
     spec,
     request,
     stage,
   }: {
+    workspaceId: string;
     entity: OutreachEntity;
     rows: OutreachRow[];
     spec: SourcingSpec;
@@ -645,6 +651,7 @@ export class SourcingJudgeService {
     stage?: 'snapshot' | 'profile';
   }): Promise<Map<string, SourcingJudgement>> {
     return this.judge({
+      workspaceId,
       entity,
       subjects: rows.map(toSourcingJudgeSubject),
       spec,
@@ -662,6 +669,7 @@ export class SourcingJudgeService {
   // scored, what the model is asked, what code answers, and the spec sent.
   // judge() runs it; preview() shows it.
   private plan({
+    workspaceId,
     entity,
     spec,
     target,
@@ -704,6 +712,7 @@ export class SourcingJudgeService {
     const withScore = entity === 'people' && !isDefined(target);
     const scoring = withRoleBudget(mergeSourcingScoring(spec?.scoring), spec);
     const judgementSpec: JudgementSpec = {
+      workspaceId,
       name: isDefined(target) ? 'People at company' : 'Sourcing snapshot',
       subject: entity === 'people' ? 'person' : 'company',
       stage: stage ?? 'snapshot',
@@ -1024,6 +1033,7 @@ export class SourcingJudgeService {
     );
     const employerFacts = await this.aiFilterEngineService.describeEmployers(
       [...employersById.values()].flat(),
+      spec.workspaceId,
     );
     const {
       sureFails,
@@ -1033,7 +1043,14 @@ export class SourcingJudgeService {
       inputTokens,
       costUsd,
     } = await screenPeople({
-      decisionsService: this.decisionsService,
+      decisionsService: {
+        evaluate: (request) =>
+          this.meteredLlmService.evaluateDecision(
+            { workspaceId: spec.workspaceId, feature: 'AI_FILTERING' },
+            this.decisionsService,
+            request,
+          ),
+      },
       records,
       employersById,
       employerFacts,
@@ -1110,6 +1127,7 @@ export class SourcingJudgeService {
   // Rows the model says are the same person, as duplicate id -> kept id. Only
   // pairs that could plausibly be one person are asked about.
   async findDuplicates({
+    workspaceId,
     people,
   }: {
     workspaceId: string;
@@ -1163,6 +1181,7 @@ export class SourcingJudgeService {
 
     try {
       const { results } = await this.judgeService.judgeStage(pairRecords, {
+        workspaceId,
         name: 'Same person',
         subject: 'person',
         stage: 'profile',

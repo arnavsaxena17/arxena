@@ -13,7 +13,7 @@ export class LLMChatModelService {
   getJSONChatModel() {
     if (!this.driver) {
       throw new Error(
-        'LLM chat model driver is not configured. Set LLM_CHAT_MODEL_DRIVER=openai and OPENAI_API_KEY.',
+        'LLM chat model driver is not configured. Set OPENROUTER_API_KEY.',
       );
     }
 

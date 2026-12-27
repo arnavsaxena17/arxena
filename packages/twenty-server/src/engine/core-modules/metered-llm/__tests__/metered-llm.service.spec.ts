@@ -3,6 +3,8 @@ import { Logger } from '@nestjs/common';
 import type Anthropic from '@anthropic-ai/sdk';
 import type OpenAI from 'openai';
 
+import { type LLMChatModelService } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.service';
+import { OPENROUTER_BASE_URL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { type CreditsService } from 'src/engine/core-modules/billing/services/credits.service';
 import { MeteredLlmExceptionCode } from 'src/engine/core-modules/metered-llm/metered-llm.exception';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
@@ -40,6 +42,11 @@ const MODELS: Record<string, AiModelConfig> = {
     inputCostPerMillionTokens: 0,
     outputCostPerMillionTokens: 0,
   }),
+  'openrouter/deepseek/deepseek-v4.1-flash-1214': buildModel({
+    modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
+    inputCostPerMillionTokens: 0.08,
+    outputCostPerMillionTokens: 0.1,
+  }),
   'anthropic/claude-sonnet-4-5': buildModel({
     modelId: 'anthropic/claude-sonnet-4-5',
     modelFamily: ModelFamily.CLAUDE,
@@ -60,10 +67,12 @@ describe('MeteredLlmService', () => {
   let service: MeteredLlmService;
   let record: jest.Mock;
   let assertCanSpend: jest.Mock;
+  let invoke: jest.Mock;
 
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    invoke = jest.fn();
     record = jest.fn().mockResolvedValue({ recorded: true });
     assertCanSpend = jest.fn().mockResolvedValue(undefined);
 
@@ -80,6 +89,9 @@ describe('MeteredLlmService', () => {
           return config;
         },
       } as unknown as AiModelRegistryService,
+      {
+        getJSONChatModel: () => ({ invoke }),
+      } as unknown as LLMChatModelService,
     );
   });
 
@@ -260,6 +272,129 @@ describe('MeteredLlmService', () => {
     });
   });
 
+  describe('models served by OpenRouter', () => {
+    const buildOpenRouterClient = (usage: unknown) =>
+      ({
+        baseURL: OPENROUTER_BASE_URL,
+        chat: {
+          completions: {
+            create: jest.fn().mockResolvedValue({ choices: [], usage }),
+          },
+        },
+      }) as unknown as OpenAI;
+
+    it('should charge the cost OpenRouter reports when the model has no listed price', async () => {
+      await service.openAiChatCompletion(
+        CONTEXT,
+        buildOpenRouterClient({
+          prompt_tokens: 100,
+          completion_tokens: 10,
+          cost: 0.0042,
+          // Already part of the reported cost, so it must not be added again
+          server_tool_use_details: { web_search_requests: 1 },
+        }),
+        { model: 'google/gemini-3.8-flash', messages: [] },
+      );
+
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: CONTEXT.workspaceId,
+          quantity: 110,
+          providerCostUsd: 0.0042,
+        }),
+      );
+    });
+
+    it('should log and charge nothing when neither a price nor a cost is known', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error');
+
+      await service.openAiChatCompletion(
+        CONTEXT,
+        buildOpenRouterClient({ prompt_tokens: 100, completion_tokens: 10 }),
+        { model: 'google/gemini-3.8-flash', messages: [] },
+      );
+
+      expect(record).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('createChatClient', () => {
+    it('should charge every call to the workspace it was made for', async () => {
+      const create = jest.fn().mockResolvedValue({
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      });
+      const chatClient = service.createChatClient(CONTEXT, {
+        chat: { completions: { create } },
+      } as unknown as OpenAI);
+
+      await chatClient.complete({ model: 'gpt-6-luna', messages: [] });
+
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: CONTEXT.workspaceId,
+          quantity: 15,
+        }),
+      );
+    });
+
+    it('should not make the call when the workspace has no credits', async () => {
+      const create = jest.fn();
+
+      assertCanSpend.mockRejectedValue(new Error('Credits exhausted'));
+
+      const chatClient = service.createChatClient(CONTEXT, {
+        chat: { completions: { create } },
+      } as unknown as OpenAI);
+
+      await expect(
+        chatClient.stream({ model: 'gpt-6-luna', messages: [] }),
+      ).rejects.toThrow('Credits exhausted');
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('invokeJsonChatModel', () => {
+    it('should return the message and charge its tokens at the model price', async () => {
+      const message = {
+        content: '{}',
+        usage_metadata: { input_tokens: 1_000_000, output_tokens: 1_000_000 },
+      };
+
+      invoke.mockResolvedValue(message);
+
+      await expect(
+        service.invokeJsonChatModel(CONTEXT, 'prompt'),
+      ).resolves.toBe(message);
+
+      const [usage] = record.mock.calls[0];
+
+      expect(usage.quantity).toBe(2_000_000);
+      expect(usage.providerCostUsd).toBeCloseTo(0.18);
+    });
+  });
+
+  describe('evaluateDecision', () => {
+    it('should charge what the gateway reports for the decision', async () => {
+      const response = {
+        model: 'google/gemini-decision-2',
+        answers: {},
+        usage: { inputTokens: 40, outputTokens: 2, costUsd: 0.0003 },
+      };
+
+      await expect(
+        service.evaluateDecision(
+          CONTEXT,
+          { evaluate: jest.fn().mockResolvedValue(response) },
+          { state: '', questions: {} },
+        ),
+      ).resolves.toBe(response);
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({ quantity: 42, providerCostUsd: 0.0003 }),
+      );
+    });
+  });
+
   describe('openAiChatCompletionStream', () => {
     it('should yield every chunk, force usage reporting, and bill from the final chunk', async () => {
       const create = jest.fn().mockResolvedValue(
@@ -277,7 +412,7 @@ describe('MeteredLlmService', () => {
 
       const chunks: unknown[] = [];
 
-      for await (const chunk of service.openAiChatCompletionStream(
+      for await (const chunk of await service.openAiChatCompletionStream(
         CONTEXT,
         client,
         { model: 'gpt-6-luna', messages: [] },
@@ -311,7 +446,7 @@ describe('MeteredLlmService', () => {
         chat: { completions: { create } },
       } as unknown as OpenAI;
 
-      for await (const _chunk of service.openAiChatCompletionStream(
+      for await (const _chunk of await service.openAiChatCompletionStream(
         CONTEXT,
         client,
         { model: 'gpt-6-luna', messages: [] },
@@ -333,7 +468,7 @@ describe('MeteredLlmService', () => {
       } as unknown as OpenAI;
       const warnSpy = jest.spyOn(Logger.prototype, 'warn');
 
-      for await (const _chunk of service.openAiChatCompletionStream(
+      for await (const _chunk of await service.openAiChatCompletionStream(
         CONTEXT,
         client,
         { model: 'gpt-6-luna', messages: [] },
@@ -364,28 +499,33 @@ describe('MeteredLlmService', () => {
   });
 
   describe('openAiTranscription', () => {
+    const AUDIO = { audio: Buffer.from('ogg'), filename: 'note.oga' };
+
     const buildClient = (result: unknown) => {
-      const create = jest.fn().mockResolvedValue(result);
+      const post = jest.fn().mockResolvedValue(result);
 
       return {
-        client: { audio: { transcriptions: { create } } } as unknown as OpenAI,
-        create,
+        client: { post } as unknown as OpenAI,
+        post,
       };
     };
 
     it('should bill whisper-1 by the reported audio duration', async () => {
-      const { client, create } = buildClient({ text: 'hello', duration: 90 });
+      const { client, post } = buildClient({ text: 'hello', duration: 90 });
 
       const result = await service.openAiTranscription(
         { ...CONTEXT, feature: 'AI_TRANSCRIPTION' },
         client,
-        { file: {} as never, model: 'whisper-1' },
+        { ...AUDIO, model: 'openai/whisper-1' },
       );
 
       expect(result).toEqual({ text: 'hello', durationSeconds: 90 });
-      expect(create).toHaveBeenCalledWith(
-        expect.objectContaining({ response_format: 'verbose_json' }),
-      );
+      expect(post).toHaveBeenCalledWith('/audio/transcriptions', {
+        body: {
+          model: 'openai/whisper-1',
+          input_audio: { data: 'b2dn', format: 'ogg' },
+        },
+      });
       expect(record).toHaveBeenCalledWith(
         expect.objectContaining({
           feature: 'AI_TRANSCRIPTION',
@@ -400,8 +540,8 @@ describe('MeteredLlmService', () => {
       const { client } = buildClient({ text: 'hello' });
 
       await service.openAiTranscription(CONTEXT, client, {
-        file: {} as never,
-        model: 'gpt-4o-mini-transcribe',
+        ...AUDIO,
+        model: 'openai/gpt-4o-mini-transcribe',
         durationSecondsHint: 60,
       });
 
@@ -412,8 +552,8 @@ describe('MeteredLlmService', () => {
       const { client } = buildClient({ text: 'hello' });
 
       const result = await service.openAiTranscription(CONTEXT, client, {
-        file: {} as never,
-        model: 'gpt-4o-transcribe',
+        ...AUDIO,
+        model: 'openai/gpt-4o-transcribe',
       });
 
       expect(result).toEqual({ text: 'hello', durationSeconds: null });
@@ -421,15 +561,15 @@ describe('MeteredLlmService', () => {
     });
 
     it('should refuse a model with no transcription price before calling the provider', async () => {
-      const { client, create } = buildClient({});
+      const { client, post } = buildClient({});
 
       await expect(
         service.openAiTranscription(CONTEXT, client, {
-          file: {} as never,
+          ...AUDIO,
           model: 'mystery-model',
         }),
       ).rejects.toMatchObject({ code: MeteredLlmExceptionCode.UNPRICED_MODEL });
-      expect(create).not.toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
     });
   });
 

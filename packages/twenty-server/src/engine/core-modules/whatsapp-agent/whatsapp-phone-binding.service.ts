@@ -2,8 +2,10 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 
 import { type ExtendedUIMessage } from 'twenty-shared/ai';
-import { DataSource, Repository } from 'typeorm';
+import { FieldActorSource } from 'twenty-shared/types';
+import { DataSource, In, Repository } from 'typeorm';
 
+import { ensureClientContactOnProject } from 'src/engine/core-modules/client-agent/utils/ensure-client-contact-on-project.util';
 import { CLIENT_CONTACT_SWITCH_DEFAULTS } from 'src/engine/core-modules/client-agent/constants/client-contact-switch-defaults.constant';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
@@ -259,44 +261,60 @@ export class WhatsappPhoneBindingService {
         return;
       }
 
-      // A recruiter may have added this contact before they signed up. Only one
-      // contact per Person and company can exist, so claim that one.
+      // A recruiter may have added this person before they signed up, once for
+      // each of their projects, so the login goes on all of those rows
       const claimedContacts: Array<{ id: string }> =
         await this.dataSource.query(
           `SELECT id FROM "${schema}"."_clientContact"
-           WHERE "personId" = $1 AND "companyId" IS NOT DISTINCT FROM $2::uuid
+           WHERE "personId" = $1
+             AND ("companyId" IS NOT DISTINCT FROM $2::uuid OR "projectId" = $3::uuid)
              AND COALESCE("workspaceMemberId", '') = '' AND "deletedAt" IS NULL
-           ORDER BY "createdAt" ASC LIMIT 1`,
-          [personId, payload.companyId],
+           ORDER BY "createdAt" ASC`,
+          [personId, payload.companyId, payload.projectId],
+        );
+
+      const clientContactRepository =
+        await this.globalWorkspaceOrmManager.getRepository(
+          workspaceId,
+          'clientContact',
+          { shouldBypassPermissionChecks: true },
         );
 
       if (claimedContacts.length > 0) {
-        await this.dataSource.query(
-          `UPDATE "${schema}"."_clientContact"
-           SET "userId" = $2, "workspaceMemberId" = $3,
-               "projectId" = COALESCE("projectId", $4::uuid), "updatedAt" = now()
-           WHERE id = $1`,
-          [claimedContacts[0].id, userId, workspaceMemberId, payload.projectId],
+        await clientContactRepository.update(
+          { id: In(claimedContacts.map(({ id }) => id)) },
+          { userId, workspaceMemberId },
         );
+
+        if (payload.projectId) {
+          await ensureClientContactOnProject({
+            globalWorkspaceOrmManager: this.globalWorkspaceOrmManager,
+            workspaceId,
+            clientContactId: claimedContacts[0].id,
+            projectId: payload.projectId,
+          });
+        }
 
         return;
       }
 
-      await this.dataSource.query(
-        `INSERT INTO "${schema}"."_clientContact"
-           ("personId", "companyId", "projectId", "userId", "workspaceMemberId",
-            "otherFields",
-            "createdBySource", "updatedBySource", "createdByName", "updatedByName")
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'MANUAL', 'MANUAL', 'System', 'System')`,
-        [
-          personId,
-          payload.companyId,
-          payload.projectId,
-          userId,
-          workspaceMemberId,
-          JSON.stringify(CLIENT_CONTACT_SWITCH_DEFAULTS),
-        ],
-      );
+      const actor = {
+        source: FieldActorSource.MANUAL,
+        name: 'System',
+        workspaceMemberId: null,
+        context: {},
+      };
+
+      await clientContactRepository.insert({
+        personId,
+        companyId: payload.companyId,
+        projectId: payload.projectId,
+        userId,
+        workspaceMemberId,
+        otherFields: CLIENT_CONTACT_SWITCH_DEFAULTS,
+        createdBy: actor,
+        updatedBy: actor,
+      });
     }, authContext);
   }
 

@@ -7,9 +7,8 @@ import {
 } from 'typeorm';
 
 // The transcript of an unknown-number lead conversation. It lives in core
-// because the lead has no workspace yet; once the phone is bound, the intake
-// handoff copies the details into the workspace and the lab can still read
-// this history by phone number.
+// because the lead has no workspace yet. Once a client sends a role, the rows
+// move to chatMessage in the workspace.
 @Entity({ name: 'whatsappLeadMessage', schema: 'core' })
 @Index('IDX_WHATSAPP_LEAD_MESSAGE_LEAD_ID_CREATED_AT', ['leadId', 'createdAt'])
 export class WhatsappLeadMessageEntity {

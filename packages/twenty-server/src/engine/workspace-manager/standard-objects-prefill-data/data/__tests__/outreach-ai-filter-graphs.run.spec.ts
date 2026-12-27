@@ -151,6 +151,7 @@ const runGraph = async ({
         >[0]['filter'] & { candidates: Record<string, unknown>[] };
 
         filterResult = (await service.processAndBuildResult({
+          workspaceId: 'workspace-1',
           candidates: resolved.candidates,
           filter: resolved,
         })) as unknown as Record<string, unknown>;

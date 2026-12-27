@@ -142,13 +142,13 @@ export class LaneNewsService {
     const rows: Array<{ userId: string | null }> = await this.dataSource.query(
       `SELECT wm."userId" FROM "${schema}"."_project" p
        JOIN "${schema}"."workspaceMember" wm ON wm.id = p."recruiterId"
-       WHERE p.id = $1 LIMIT 1`,
+       WHERE p.id = $1 AND p."deletedAt" IS NULL LIMIT 1`,
       [projectId],
     );
     const userId = rows[0]?.userId;
 
     if (!userId) {
-      this.logger.log(`Project ${projectId} has no recruiter; news not posted`);
+      this.logger.log(`Project ${projectId} is deleted or has no recruiter; news not posted`);
 
       return null;
     }

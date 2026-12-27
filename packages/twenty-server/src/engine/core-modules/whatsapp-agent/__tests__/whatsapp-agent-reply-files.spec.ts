@@ -34,9 +34,10 @@ describe('WhatsappAgentService.deliverReply files', () => {
       {} as never,
       {} as never,
       {
-        buildWorkspaceURL: jest.fn().mockReturnValue({
-          toString: () => 'https://app.arxena.com/objects/projects/p1',
-        }),
+        buildWorkspaceURL: jest.fn(
+          ({ pathname }: { pathname: string }) =>
+            new URL(pathname, 'https://app.arxena.com'),
+        ),
       } as never,
       whatsappCloudSenderService as never,
       {} as never,
@@ -100,6 +101,24 @@ describe('WhatsappAgentService.deliverReply files', () => {
         text: '[image: screen-1.png]',
         externalMessageId: 'wamid.image',
       }),
+    );
+  });
+
+  it('links a project reply to the project record page', async () => {
+    const { service, whatsappCloudSenderService } = buildService({
+      fileContent: null,
+      sendMedia: jest.fn(),
+    });
+
+    await service.deliverReply({
+      ...target,
+      project: { id: 'p1', label: 'CEO' },
+      text: 'Posted.',
+    });
+
+    expect(whatsappCloudSenderService.sendText).toHaveBeenCalledWith(
+      '919999999999',
+      '[CEO] Posted.\n\nOpen in Arxena → https://app.arxena.com/object/project/p1',
     );
   });
 

@@ -4,8 +4,9 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 
 import { isNonEmptyString } from '@sniptt/guards';
-import { DataSource, IsNull, type ObjectLiteral } from 'typeorm';
+import { DataSource, In, IsNull, type ObjectLiteral } from 'typeorm';
 
+import { ensureClientContactOnProject } from 'src/engine/core-modules/client-agent/utils/ensure-client-contact-on-project.util';
 import { buildCreatedByFromSystem } from 'src/engine/core-modules/actor/utils/build-created-by-from-system.util';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { findDefaultRecruiterId } from 'src/engine/core-modules/client-agent/utils/find-default-recruiter-id.util';
@@ -178,11 +179,21 @@ export class WhatsappLeadHandoffService {
           projectStatus: 'DRAFT',
           clientRequirements: details,
           clientCompanyId: companyId,
-          primaryClientContactId: contactId,
           recruiterId,
         });
 
-        return { projectId: project.id, clientContactId: contactId };
+        const projectContactId = await ensureClientContactOnProject({
+          globalWorkspaceOrmManager: this.globalWorkspaceOrmManager,
+          workspaceId,
+          clientContactId: contactId,
+          projectId: project.id,
+          isMain: true,
+        });
+
+        return {
+          projectId: project.id,
+          clientContactId: projectContactId ?? contactId,
+        };
       },
     );
 
@@ -211,11 +222,13 @@ export class WhatsappLeadHandoffService {
     });
 
     const target = await this.runInWorkspace(workspaceId, async () => {
-      const project = await this.findLatestClientProject(workspaceId, personId);
+      const latest = await this.findLatestClientProject(workspaceId, personId);
 
-      if (!project) {
+      if (!latest) {
         return null;
       }
+
+      const { project, clientContactId } = latest;
 
       if (isNonEmptyString(details)) {
         const projectRepository = await this.getRepository(
@@ -228,8 +241,6 @@ export class WhatsappLeadHandoffService {
           clientRequirements: appendText(project.clientRequirements, details),
         });
       }
-
-      const clientContactId: string = project.primaryClientContactId;
 
       return { projectId: project.id, clientContactId };
     });
@@ -302,12 +313,12 @@ export class WhatsappLeadHandoffService {
     });
 
     return this.runInWorkspace(workspaceId, async () => {
-      const project = await this.findLatestClientProject(workspaceId, personId);
+      const latest = await this.findLatestClientProject(workspaceId, personId);
 
-      return project
+      return latest
         ? {
-            projectId: project.id,
-            clientContactId: project.primaryClientContactId,
+            projectId: latest.project.id,
+            clientContactId: latest.clientContactId,
           }
         : null;
     });
@@ -316,19 +327,25 @@ export class WhatsappLeadHandoffService {
   private async findLatestClientProject(
     workspaceId: string,
     personId: string,
-  ): Promise<SavedRecord | null> {
+  ): Promise<{ project: SavedRecord; clientContactId: string } | null> {
     const [contactRepository, projectRepository] = await Promise.all([
       this.getRepository(workspaceId, 'clientContact'),
       this.getRepository(workspaceId, 'project'),
     ]);
     const contacts = await contactRepository.find({ where: { personId } });
+    const projectIds = contacts
+      .map(({ projectId }) => projectId)
+      .filter(isNonEmptyString);
+    const project =
+      projectIds.length === 0
+        ? null
+        : await projectRepository.findOne({
+            where: { id: In(projectIds) },
+            order: { createdAt: 'DESC' },
+          });
+    const contact = contacts.find(({ projectId }) => projectId === project?.id);
 
-    return contacts.length === 0
-      ? null
-      : projectRepository.findOne({
-          where: contacts.map(({ id }) => ({ primaryClientContactId: id })),
-          order: { createdAt: 'DESC' },
-        });
+    return project && contact ? { project, clientContactId: contact.id } : null;
   }
 
   private async attachJdAndNotify(

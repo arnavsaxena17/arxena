@@ -35,8 +35,9 @@ export const findPersonIdsByPhone = async ({
             person."phonesPrimaryPhoneCountryCode" AS "countryCode",
             person."phonesAdditionalPhones" AS "additionalPhones"
      FROM ${schema}.person person
-     WHERE person."phonesPrimaryPhoneNumber" = ANY($1::text[])
-        OR person."phonesAdditionalPhones"::text LIKE $2`,
+     WHERE person."deletedAt" IS NULL
+       AND (person."phonesPrimaryPhoneNumber" = ANY($1::text[])
+         OR person."phonesAdditionalPhones"::text LIKE $2)`,
     [variants, `%${variants[0]}%`],
   )) as PersonPhoneRow[];
 

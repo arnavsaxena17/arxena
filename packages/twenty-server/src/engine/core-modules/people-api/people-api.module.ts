@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { UnipilePoolModule } from 'src/engine/core-modules/arx-chat/unipile-pool.module';
 import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
 import { BillingModule } from 'src/engine/core-modules/billing/billing.module';
@@ -33,6 +34,7 @@ import { PeopleSearchDataSourceResolver } from './services/people-search-data-so
     UnipilePoolModule,
     AuthModule,
     BillingModule,
+    MeteredLlmModule,
     WorkspaceCacheStorageModule,
     ThrottlerModule,
     TwentyConfigModule,

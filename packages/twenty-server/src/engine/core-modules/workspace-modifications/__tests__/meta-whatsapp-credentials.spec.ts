@@ -23,6 +23,7 @@ describe('WorkspaceQueryService.getMetaWhatsappCredentials', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
   };
 
@@ -169,6 +170,7 @@ describe('WorkspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers', () => {
       {} as never,
       {} as never,
       metadataDataSource as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

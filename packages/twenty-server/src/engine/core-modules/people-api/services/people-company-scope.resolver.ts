@@ -41,6 +41,7 @@ export type ResolvePeopleCompanyScopeInput = {
   linkedinCompanyUrl?: string;
   country?: string;
   authToken?: string;
+  workspaceId?: string;
 };
 
 type RankedCompanyCandidate = {
@@ -85,6 +86,7 @@ export class PeopleCompanyScopeResolver {
         companyName,
         country: input.country,
         authToken: input.authToken,
+        workspaceId: input.workspaceId,
       });
     }
 
@@ -109,6 +111,7 @@ export class PeopleCompanyScopeResolver {
         resolvedVia: 'companies_es',
         country: input.country,
         authToken: input.authToken,
+        workspaceId: input.workspaceId,
       });
     }
 
@@ -122,6 +125,7 @@ export class PeopleCompanyScopeResolver {
         resolvedVia: 'autocomplete',
         country: input.country,
         authToken: input.authToken,
+        workspaceId: input.workspaceId,
       });
     }
 
@@ -129,6 +133,7 @@ export class PeopleCompanyScopeResolver {
       companyName,
       country: input.country,
       authToken: input.authToken,
+      workspaceId: input.workspaceId,
     });
   }
 
@@ -259,12 +264,14 @@ export class PeopleCompanyScopeResolver {
     companyName: string;
     country?: string;
     authToken?: string;
+    workspaceId?: string;
   }): Promise<PeopleCompanyScope> {
     try {
       const serp =
         await this.serpCompanySearchService.resolveCompanyWebsiteDomain({
           companyName: input.companyName,
           country: input.country,
+          workspaceId: input.workspaceId,
         });
       const domain = serp.domain?.trim();
       if (!domain) {
@@ -282,6 +289,7 @@ export class PeopleCompanyScopeResolver {
         website: domain,
         country: input.country,
         authToken: input.authToken,
+        workspaceId: input.workspaceId,
       });
 
       return {
@@ -317,6 +325,7 @@ export class PeopleCompanyScopeResolver {
       resolvedVia: Exclude<PeopleCompanyScopeResolvedVia, 'unresolved'>;
       country?: string;
       authToken?: string;
+      workspaceId?: string;
     },
   ): Promise<PeopleCompanyScope> {
     if (scope.companyId || !scope.website) {
@@ -337,6 +346,7 @@ export class PeopleCompanyScopeResolver {
       website: scope.website,
       country: scope.country,
       authToken: scope.authToken,
+      workspaceId: scope.workspaceId,
     });
 
     return {
@@ -358,11 +368,13 @@ export class PeopleCompanyScopeResolver {
     companyName?: string;
     country?: string;
     authToken?: string;
+    workspaceId?: string;
   }): Promise<PeopleCompanyScope> {
     const fromDomain = await this.resolveLinkedInFromDomain({
       website: input.website,
       country: input.country,
       authToken: input.authToken,
+      workspaceId: input.workspaceId,
     });
 
     return {
@@ -444,6 +456,7 @@ export class PeopleCompanyScopeResolver {
     website: string;
     country?: string;
     authToken?: string;
+    workspaceId?: string;
   }): Promise<{
     companyId?: string;
     companyName?: string;

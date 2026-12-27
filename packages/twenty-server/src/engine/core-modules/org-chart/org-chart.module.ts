@@ -24,6 +24,7 @@ import { ContactEnrichmentModule } from 'src/engine/core-modules/contact-enrichm
 import { EnvironmentModule } from 'src/engine/core-modules/environment/environment.module';
 import { GraphQLExecutionModule } from 'src/engine/core-modules/graphql/graphql-execution.module';
 import { LinkedInSearchModule } from 'src/engine/core-modules/linkedin-search/linkedin-search.module';
+import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { RedisClientModule } from 'src/engine/core-modules/redis-client/redis-client.module';
 import { TheOfficialBoardModule } from 'src/engine/core-modules/theofficialboard/theofficialboard.module';
 import { BuiltWithModule } from 'src/engine/core-modules/builtwith/builtwith.module';
@@ -96,6 +97,7 @@ import { SuperImposeQueryBuilderService } from './services/super-impose-query-bu
     CandidateSourcingModule,
     ContactEnrichmentModule,
     EnvironmentModule,
+    MeteredLlmModule,
     RedisClientModule,
     GraphQLExecutionModule,
     AccountRateLimitModule,

@@ -1994,6 +1994,7 @@ export class OrgChartSearchService {
     const businessDivisionLinkedinKeywords =
       await this.orgchartLinkedInQueryRouterService.enrichBusinessDivisionLinkedinKeywords(
         {
+          workspaceId,
           queryGenerator: args.queryGenerator,
           businessDivisionRaw: args.businessDivisionRaw,
           primaryCompanyName: args.primaryCompanyName,

@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 
+import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/workspace-cache-storage.module';
+import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
+import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
 import { BrightDataModule } from 'src/engine/core-modules/bright-data/bright-data.module';
 import { GraphQLExecutionModule } from 'src/engine/core-modules/graphql/graphql-execution.module';
 import { MessageQueueModule } from 'src/engine/core-modules/message-queue/message-queue.module';
@@ -17,6 +20,9 @@ import { LinkedinXrayService } from 'src/modules/linkedin-xray/linkedin-xray.ser
     MessageQueueModule,
     GraphQLExecutionModule,
     TitleTaxonomyModule,
+    AuthModule,
+    MeteredLlmModule,
+    WorkspaceCacheStorageModule,
   ],
   controllers: [LinkedinXrayController, LinkedinXrayProgressController],
   providers: [

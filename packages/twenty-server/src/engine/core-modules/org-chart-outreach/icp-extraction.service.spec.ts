@@ -7,7 +7,8 @@ import { UnipileCompanyService } from 'src/engine/core-modules/arx-chat/services
 import { ApolloIoRestService } from 'src/engine/core-modules/candidate-search/services/apollo-io-rest.service';
 import { ResumeReadParseUploadService } from 'src/engine/core-modules/candidate-sourcing/services/resume-read-parse-upload.service';
 import { LinkedInSearchService } from 'src/engine/core-modules/linkedin-search/services/linkedin-search.service';
-import { LLMChatModelService } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.service';
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 
 import {
     deriveCompanyIdentifierFromPersonProfile,
@@ -173,8 +174,8 @@ describe('IcpExtractionService', () => {
       providers: [
         IcpExtractionService,
         {
-          provide: LLMChatModelService,
-          useValue: { getJSONChatModel: () => ({ invoke }) },
+          provide: MeteredLlmService,
+          useValue: buildPassthroughMeteredLlm(invoke),
         },
         {
           provide: LinkedinUnipileRequestService,

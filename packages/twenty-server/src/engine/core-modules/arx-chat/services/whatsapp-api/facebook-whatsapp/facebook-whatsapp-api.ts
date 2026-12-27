@@ -873,8 +873,11 @@ export class FacebookWhatsappChatApi {
       const uploaded = await new AttachmentProcessingService(
         this.staticGraphQLService,
       ).uploadAttachmentFile(filePath, apiToken, audioMessageObject.filename);
-      const audioTranscriptionText =
-        await getTranscriptionFromWhisper(filePath);
+      const audioTranscriptionText = await getTranscriptionFromWhisper(
+        filePath,
+        this.workspaceQueryService.meteredLlmService,
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken),
+      );
 
       return {
         databaseFilePath: uploaded?.url,

@@ -5,6 +5,7 @@ import {
     mutationToCreateOneCandidateEnrichment,
 } from 'twenty-shared';
 
+import { OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -138,12 +139,6 @@ export class AiFilteringService {
       console.log(`Found ${candidates.length} candidates to process`);
 
       const workspaceId = await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-      const { openAIclient } = await this.workspaceQueryService.initializeLLMClients(workspaceId);
-      const openaiApiKey = await this.workspaceQueryService.getWorkspaceApiKey(workspaceId, 'openaikey');
-
-      if (!openaiApiKey) {
-        throw new Error('OpenAI API key not found in workspace API keys');
-      }
 
       const aiFilterConfigs: AiFilterConfig[] = validAiFilters.map(e => {
         const selectedMetadataFields = e.selectedMetadataFields || [];
@@ -153,7 +148,7 @@ export class AiFilteringService {
         return {
           modelName: e.modelName,
           prompt: e.prompt,
-          selectedModel: e.selectedModel || 'gpt-6-luna',
+          selectedModel: e.selectedModel || OPENROUTER_CHAT_MODEL,
           fields: e.fields || e.filterFields || [],
           selectedMetadataFields: selectedMetadataFields.filter(
             (field) => field !== 'resume',
@@ -181,7 +176,6 @@ export class AiFilteringService {
       const aiFilterResults = await this.aiFilteringProcessorService.processAiFilters(
         candidates,
         aiFilterConfigs,
-        openaiApiKey,
         workspaceId,
         async (progress, current, total) => {
           if (recruiterId) {
@@ -338,7 +332,7 @@ export class AiFilteringService {
         return {
           modelName: e.modelName,
           prompt: e.prompt,
-          selectedModel: e.selectedModel || 'gpt-6-luna',
+          selectedModel: e.selectedModel || OPENROUTER_CHAT_MODEL,
           fields: e.fields || e.filterFields || [],
           selectedMetadataFields: selectedMetadataFields.filter(
             (field) => field !== 'resume',

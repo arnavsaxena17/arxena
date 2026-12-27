@@ -1,9 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 
-import { DataSource, type ObjectLiteral } from 'typeorm';
+import { DataSource, type ObjectLiteral, type UpdateResult } from 'typeorm';
 
+import { samePersonClientContactIdsSql } from 'src/engine/core-modules/client-agent/utils/same-person-client-contact-ids.util';
 import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
+import { withWorkspaceRepository } from 'src/engine/core-modules/arx-chat/utils/workspace-repository.util';
 import { buildCreatedByFromSystem } from 'src/engine/core-modules/actor/utils/build-created-by-from-system.util';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
@@ -14,6 +16,7 @@ import {
   AGENT_MESSAGE_TYPE_PREFIX,
   AGENT_OUTBOUND_MESSAGE_TYPE,
   CLIENT_INBOUND_MESSAGE_TYPE,
+  CLIENT_MESSAGE_TYPE_PREFIX,
   CLIENT_OUTBOUND_MESSAGE_TYPE,
 } from 'src/engine/core-modules/whatsapp-agent/constants/agent-chat-message-types.constant';
 
@@ -32,6 +35,8 @@ export type AgentMessageObj = {
   routedBy: AgentMessageRoute;
   lane?: 'recruiter' | 'client';
   clientContactId?: string | null;
+  // The intake transcript row this was moved from
+  leadMessageId?: string;
 };
 
 export type AgentMessageRow = {
@@ -42,6 +47,15 @@ export type AgentMessageRow = {
 };
 
 type ChatMessageRecord = ObjectLiteral & { id: string };
+
+type LoggedMessageRecord = {
+  id: string;
+  projectId: string | null;
+  messageObj: AgentMessageObj | null;
+  externalMessageId: string | null;
+  typeOfMessage: string | null;
+  whatsappDeliveryStatus: string | null;
+};
 
 // The recruiter ↔ agent WhatsApp log lives in chatMessage (A1), next to the
 // candidate chats, as agent_in / agent_out rows with no candidate.
@@ -111,7 +125,9 @@ export class AgentMessageLogService {
   ): Promise<boolean> {
     const rows: Array<{ id: string }> = await this.dataSource.query(
       `SELECT id FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
-       WHERE "externalMessageId" = $1 AND "typeOfMessage" LIKE '${AGENT_MESSAGE_TYPE_PREFIX}%'
+       WHERE "externalMessageId" = $1
+         AND ("typeOfMessage" LIKE '${AGENT_MESSAGE_TYPE_PREFIX}%'
+           OR "typeOfMessage" LIKE '${CLIENT_MESSAGE_TYPE_PREFIX}%')
        LIMIT 1`,
       [externalMessageId],
     );
@@ -185,10 +201,11 @@ export class AgentMessageLogService {
     workspaceId: string,
     clientContactId: string,
   ): Promise<AgentMessageRow | null> {
+    const schema = getWorkspaceSchemaName(workspaceId);
     const rows: AgentMessageRow[] = await this.dataSource.query(
       `SELECT id, "projectId", "createdAt", "messageObj"
-       FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
-       WHERE "clientContactId" = $1 AND "typeOfMessage" IN ($2, $3) AND "deletedAt" IS NULL
+       FROM "${schema}"."_chatMessage"
+       WHERE "clientContactId" IN ${samePersonClientContactIdsSql(schema, '$1')} AND "typeOfMessage" IN ($2, $3) AND "deletedAt" IS NULL
        ORDER BY "createdAt" DESC LIMIT 1`,
       [
         clientContactId,
@@ -249,11 +266,110 @@ export class AgentMessageLogService {
        FROM ${schema}."_clientContact" cc
        WHERE cc."deletedAt" IS NULL
          AND cc."personId" = ANY($1::uuid[])
-       ORDER BY cc."createdAt" ASC LIMIT 1`,
+       ORDER BY (COALESCE(cc."userId", '') <> '') DESC, cc."createdAt" ASC LIMIT 1`,
       [personIds],
     );
 
     return rows[0] ?? null;
+  }
+
+  // The contact and project of the latest role this number sent
+  async findLatestClientRole(
+    workspaceId: string,
+    phoneE164: string,
+  ): Promise<{ clientContactId: string; projectId: string } | null> {
+    const schema = getWorkspaceSchemaName(workspaceId);
+    const personIds = await findPersonIdsByPhone({
+      runQuery: (sql, parameters) => this.dataSource.query(sql, parameters),
+      schema: `"${schema}"`,
+      phone: phoneE164,
+    });
+
+    if (personIds.length === 0) {
+      return null;
+    }
+
+    const rows: Array<{ clientContactId: string; projectId: string }> =
+      await this.dataSource.query(
+        `SELECT contact.id AS "clientContactId", project.id AS "projectId"
+         FROM "${schema}"."_clientContact" contact
+         JOIN "${schema}"."_project" project ON project.id = contact."projectId"
+         WHERE contact."personId" = ANY($1::uuid[])
+           AND contact."deletedAt" IS NULL AND project."deletedAt" IS NULL
+         ORDER BY project."createdAt" DESC LIMIT 1`,
+        [personIds],
+      );
+
+    return rows[0] ?? null;
+  }
+
+  // The chat with this number, newest first. Only live records count, so
+  // deleting the messages, the contact or the person clears the bot's memory
+  async findClientMessages(
+    workspaceId: string,
+    phoneE164: string,
+    limit: number,
+  ): Promise<{ direction: 'in' | 'out'; body: string; createdAt: Date }[]> {
+    const schema = getWorkspaceSchemaName(workspaceId);
+    const personIds = await findPersonIdsByPhone({
+      runQuery: (sql, parameters) => this.dataSource.query(sql, parameters),
+      schema: `"${schema}"`,
+      phone: phoneE164,
+    });
+
+    if (personIds.length === 0) {
+      return [];
+    }
+
+    return this.dataSource.query(
+      `SELECT CASE WHEN chat."typeOfMessage" = $2 THEN 'in' ELSE 'out' END AS direction,
+              chat.message AS body, chat."createdAt"
+       FROM "${schema}"."_chatMessage" chat
+       JOIN "${schema}"."_clientContact" contact ON contact.id = chat."clientContactId"
+       WHERE contact."personId" = ANY($1::uuid[])
+         AND contact."deletedAt" IS NULL AND chat."deletedAt" IS NULL
+         AND chat."typeOfMessage" IN ($2, $3)
+         AND COALESCE(chat.message, '') <> ''
+       ORDER BY chat."createdAt" DESC LIMIT $4`,
+      [
+        personIds,
+        CLIENT_INBOUND_MESSAGE_TYPE,
+        CLIENT_OUTBOUND_MESSAGE_TYPE,
+        limit,
+      ],
+    );
+  }
+
+  // Deleted rows count: WhatsApp's 24 hours run from when the client wrote
+  async findLastClientInboundAt(
+    workspaceId: string,
+    phoneE164: string,
+  ): Promise<Date | null> {
+    const rows: Array<{ createdAt: Date }> = await this.dataSource.query(
+      `SELECT "createdAt"
+       FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
+       WHERE "phoneFrom" = $1 AND "typeOfMessage" = $2
+       ORDER BY "createdAt" DESC LIMIT 1`,
+      [phoneE164, CLIENT_INBOUND_MESSAGE_TYPE],
+    );
+
+    return rows[0]?.createdAt ?? null;
+  }
+
+  // Which intake messages already have a chatMessage, when removing them from
+  // intake failed. Deleted rows count, so a removed message does not come back
+  async findCopiedLeadMessageIds(
+    workspaceId: string,
+    leadMessageIds: string[],
+  ): Promise<Set<string>> {
+    const rows: Array<{ leadMessageId: string }> = await this.dataSource.query(
+      `SELECT "messageObj"->>'leadMessageId' AS "leadMessageId"
+       FROM "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
+       WHERE "messageObj"->>'leadMessageId' = ANY($1::text[])`,
+      [leadMessageIds],
+    );
+
+    return new Set(rows.map(({ leadMessageId }) => leadMessageId));
   }
 
   async log({
@@ -268,6 +384,7 @@ export class AgentMessageLogService {
     messageObj,
     lane = 'recruiter',
     clientContactId = null,
+    createdAt,
   }: {
     workspaceId: string;
     direction: 'in' | 'out';
@@ -280,6 +397,8 @@ export class AgentMessageLogService {
     messageObj: AgentMessageObj;
     lane?: 'recruiter' | 'client';
     clientContactId?: string | null;
+    // When it was sent, for a message moved here later
+    createdAt?: Date;
   }): Promise<string | null> {
     try {
       return await this.globalWorkspaceOrmManager.executeInWorkspaceContext(
@@ -315,6 +434,7 @@ export class AgentMessageLogService {
             recruiterId,
             projectId,
             ...(isClientLane ? { clientContactId } : {}),
+            ...(createdAt ? { createdAt } : {}),
           });
 
           return (saved as ChatMessageRecord).id;
@@ -342,10 +462,9 @@ export class AgentMessageLogService {
     projectId: string | null;
     messageObj: AgentMessageObj;
   }): Promise<void> {
-    await this.dataSource.query(
-      `UPDATE "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
-       SET "projectId" = $2, "messageObj" = $3 WHERE id = $1`,
-      [messageId, projectId, JSON.stringify(messageObj)],
+    await withWorkspaceRepository<LoggedMessageRecord, unknown>(
+      this.chatMessagesOf(workspaceId),
+      (repository) => repository.update(messageId, { projectId, messageObj }),
     );
   }
 
@@ -361,18 +480,29 @@ export class AgentMessageLogService {
     status: string;
   }): Promise<boolean> {
     for (const workspaceId of workspaceIds) {
-      const result: [unknown[], number] = await this.dataSource.query(
-        `UPDATE "${getWorkspaceSchemaName(workspaceId)}"."_chatMessage"
-         SET "whatsappDeliveryStatus" = $2
-         WHERE "externalMessageId" = $1 AND "typeOfMessage" = $3`,
-        [externalMessageId, status, AGENT_OUTBOUND_MESSAGE_TYPE],
+      const { affected } = await withWorkspaceRepository<
+        LoggedMessageRecord,
+        UpdateResult
+      >(this.chatMessagesOf(workspaceId), (repository) =>
+        repository.update(
+          { externalMessageId, typeOfMessage: AGENT_OUTBOUND_MESSAGE_TYPE },
+          { whatsappDeliveryStatus: status },
+        ),
       );
 
-      if (Array.isArray(result) && result[1] > 0) {
+      if ((affected ?? 0) > 0) {
         return true;
       }
     }
 
     return false;
+  }
+
+  private chatMessagesOf(workspaceId: string) {
+    return {
+      globalWorkspaceOrmManager: this.globalWorkspaceOrmManager,
+      workspaceId,
+      objectName: 'chatMessage',
+    };
   }
 }

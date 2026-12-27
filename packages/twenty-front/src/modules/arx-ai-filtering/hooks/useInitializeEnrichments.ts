@@ -1,3 +1,4 @@
+import { DEFAULT_FILTER_MODEL } from '@/arx-ai-filtering/right-side/constants';
 import { activeEnrichmentState, type Enrichment, enrichmentsState, sampleEnrichmentsState } from '@/arx-ai-filtering/states/arxEnrichModalOpenState';
 import { normalizeEnrichmentResumeFlag } from '@/arx-ai-filtering/utils/resumeMetadata';
 import { tokenPairState } from '@/auth/states/tokenPairState';
@@ -18,7 +19,7 @@ const SAMPLE_ENRICHMENTS = [
     selectedMetadataFields: ['resume', 'linkedinProfile'],
     filterDescription: 'Extract technical skills from candidate profiles',
     prompt: 'Analyze the candidate profile and extract their technical skills, experience level, and expertise areas.',
-    selectedModel: 'gpt6luna',
+    selectedModel: DEFAULT_FILTER_MODEL,
     bestOf: 1
   },
   {
@@ -31,7 +32,7 @@ const SAMPLE_ENRICHMENTS = [
     selectedMetadataFields: ['resume', 'linkedinProfile', 'coverLetter'],
     filterDescription: 'Assess cultural fit and soft skills',
     prompt: 'Evaluate the candidate\'s cultural fit, communication style, and team orientation based on their profile.',
-    selectedModel: 'gpt6luna',
+    selectedModel: DEFAULT_FILTER_MODEL,
     bestOf: 1
   },
   {
@@ -44,7 +45,7 @@ const SAMPLE_ENRICHMENTS = [
     selectedMetadataFields: ['resume', 'linkedinProfile'],
     filterDescription: 'Extract salary expectations and benefits preferences',
     prompt: 'Analyze the candidate profile to determine their salary expectations and benefits preferences.',
-    selectedModel: 'gpt6luna',
+    selectedModel: DEFAULT_FILTER_MODEL,
     bestOf: 1
   }
 ];
@@ -72,7 +73,7 @@ export const useInitializeEnrichments = () => {
           selectedMetadataFields: [],
           filterDescription: '',
           prompt: '',
-          selectedModel: 'gpt6luna',
+          selectedModel: DEFAULT_FILTER_MODEL,
           bestOf: 1,
           includeResume: false,
         };

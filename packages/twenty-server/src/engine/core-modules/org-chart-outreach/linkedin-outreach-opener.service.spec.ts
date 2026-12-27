@@ -1,3 +1,4 @@
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 import { LinkedinOutreachOpenerService } from 'src/engine/core-modules/org-chart-outreach/linkedin-outreach-opener.service';
 
 jest.mock(
@@ -111,9 +112,7 @@ describe('LinkedinOutreachOpenerService', () => {
         }),
       });
 
-    const llmChatModelService = {
-      getJSONChatModel: jest.fn().mockReturnValue({ invoke: llmInvoke }),
-    };
+    const meteredLlmService = buildPassthroughMeteredLlm(llmInvoke);
 
     const environmentService = {
       get: jest.fn().mockReturnValue('http://localhost:3001'),
@@ -124,7 +123,7 @@ describe('LinkedinOutreachOpenerService', () => {
       linkedinUnipileEstimateAccountService as never,
       workspaceMemberUnipileService as never,
       orgChartSuperImposeAutocompleteService as never,
-      llmChatModelService as never,
+      meteredLlmService,
       environmentService as never,
     );
 

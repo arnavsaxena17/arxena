@@ -7,6 +7,11 @@ import {
 } from '@nestjs/common';
 import OpenAI from 'openai';
 
+import {
+  createOpenRouterClient,
+  OPENROUTER_CHAT_MODEL,
+  OPENROUTER_WEB_SEARCH,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { ArxWebSearchService } from 'src/engine/core-modules/arx-web-search/arx-web-search.service';
 import { LinkedinUnipileEstimateAccountService } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile-estimate-account.service';
 import { LinkedinUnipileRequestService } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile-request.service';
@@ -19,8 +24,8 @@ import type {
   LinkedInCompanySearchResult,
   LinkedInSearchResult,
 } from 'src/engine/core-modules/linkedin-search/types/linkedin-search-response.type';
-import { LLMChatModelService } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.service';
-import { toOpenAiResponsesJsonSchemaFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import type {
   ExtractIcpFromResumeParams,
   ExtractIcpFromResumeResponse,
@@ -60,8 +65,6 @@ import {
   resolveCurrentCompanyFromParsedCv,
   resolveLinkedinUrlFromResume,
 } from 'src/engine/core-modules/org-chart-outreach/utils/resume-linkedin.util';
-
-const COMPANY_WEBSEARCH_MODEL = 'gpt-5.4-nano';
 
 /** Sales Navigator company-headcount facet buckets (min/max pairs accepted by Unipile). */
 const SALES_NAVIGATOR_HEADCOUNT_BUCKETS: Array<{ min: number; max: number }> = [
@@ -218,7 +221,7 @@ export class IcpExtractionService {
   private readonly logger = new Logger(IcpExtractionService.name);
 
   constructor(
-    private readonly llmChatModelService: LLMChatModelService,
+    private readonly meteredLlmService: MeteredLlmService,
     private readonly linkedinUnipileRequestService: LinkedinUnipileRequestService,
     private readonly linkedinUnipileEstimateAccountService: LinkedinUnipileEstimateAccountService,
     private readonly unipileCompanyService: UnipileCompanyService,
@@ -240,7 +243,7 @@ export class IcpExtractionService {
 
     if (!hasPersonInput) {
       throw new BadRequestException(
-        'Provide personProfile (or personIdentifier); the company can be provided or derived from the person\'s current role',
+        "Provide personProfile (or personIdentifier); the company can be provided or derived from the person's current role",
       );
     }
 
@@ -294,9 +297,9 @@ export class IcpExtractionService {
 
             let fetchedCompany: Record<string, unknown> | null =
               params.companyProfile ?? null;
-            let companyIdentifierUsed = normalizeLinkedinIdentifier(
-              params.companyIdentifier,
-            ) || undefined;
+            let companyIdentifierUsed =
+              normalizeLinkedinIdentifier(params.companyIdentifier) ||
+              undefined;
             let companyIdentifierWasDerived = false;
             if (!fetchedCompany) {
               if (!companyIdentifierUsed) {
@@ -378,18 +381,22 @@ export class IcpExtractionService {
       postsSummary,
     });
 
-    const model = this.llmChatModelService.getJSONChatModel();
-
-    const icpPromise = model.invoke(icpPrompt).then((response) => {
-      const rawContent = normalizeLlmJsonContent(response);
-      if (!rawContent) {
-        throw new BadRequestException('LLM returned empty ICP extraction');
-      }
-      return icpExtractionLlmResultSchema.parse(JSON.parse(rawContent));
-    });
+    const icpPromise = this.meteredLlmService
+      .invokeJsonChatModel(
+        { workspaceId: params.workspaceId, feature: 'AI_BACKGROUND' },
+        icpPrompt,
+      )
+      .then((response) => {
+        const rawContent = normalizeLlmJsonContent(response);
+        if (!rawContent) {
+          throw new BadRequestException('LLM returned empty ICP extraction');
+        }
+        return icpExtractionLlmResultSchema.parse(JSON.parse(rawContent));
+      });
 
     const momTestPromise = includeMomTestQuestions
       ? this.generateMomTestQuestions({
+          workspaceId: params.workspaceId,
           personProfile: personProfileRecord,
           interviewContext: params.interviewContext,
         })
@@ -530,6 +537,7 @@ export class IcpExtractionService {
     if (currentCompany.companyName) {
       try {
         const webCompany = await this.fetchCompanyProfileViaWebSearch({
+          workspaceId: params.workspaceId,
           companyName: currentCompany.companyName,
           personName: parsedResumeSummary.name,
           personRole: currentCompany.role,
@@ -551,18 +559,23 @@ export class IcpExtractionService {
       personProfile,
       companyProfile,
     });
-    const model = this.llmChatModelService.getJSONChatModel();
 
-    const icpPromise = model.invoke(icpPrompt).then((response) => {
-      const rawContent = normalizeLlmJsonContent(response);
-      if (!rawContent) {
-        throw new BadRequestException('LLM returned empty ICP extraction');
-      }
-      return icpExtractionLlmResultSchema.parse(JSON.parse(rawContent));
-    });
+    const icpPromise = this.meteredLlmService
+      .invokeJsonChatModel(
+        { workspaceId: params.workspaceId, feature: 'AI_BACKGROUND' },
+        icpPrompt,
+      )
+      .then((response) => {
+        const rawContent = normalizeLlmJsonContent(response);
+        if (!rawContent) {
+          throw new BadRequestException('LLM returned empty ICP extraction');
+        }
+        return icpExtractionLlmResultSchema.parse(JSON.parse(rawContent));
+      });
 
     const momTestPromise = includeMomTestQuestions
       ? this.generateMomTestQuestions({
+          workspaceId: params.workspaceId,
           resumeText,
           interviewContext: params.interviewContext,
         })
@@ -592,18 +605,19 @@ export class IcpExtractionService {
     };
   }
 
-  private async loadAndParseResume(params: ExtractIcpFromResumeParams): Promise<{
+  private async loadAndParseResume(
+    params: ExtractIcpFromResumeParams,
+  ): Promise<{
     resumeText: string;
     resumeFileName: string;
     parsed: ParsedCVData;
   }> {
     const providedText = params.resumeText?.trim();
     if (providedText) {
-      const parsed =
-        await this.resumeReadParseUploadService.parseResumeText(
-          providedText,
-          params.workspaceId,
-        );
+      const parsed = await this.resumeReadParseUploadService.parseResumeText(
+        providedText,
+        params.workspaceId,
+      );
       return {
         resumeText: providedText,
         resumeFileName: 'resume.txt',
@@ -650,24 +664,24 @@ export class IcpExtractionService {
     };
   }
 
-  private createOpenAiClient(): OpenAI {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey?.trim()) {
-      throw new BadRequestException('OpenAI API key is not configured');
+  private createLlmClient(): OpenAI {
+    if (!process.env.OPENROUTER_API_KEY?.trim()) {
+      throw new BadRequestException('OpenRouter API key is not configured');
     }
-    return new OpenAI({ apiKey });
+    return createOpenRouterClient();
   }
 
   /**
    * LLM web_search fallback for company details when the resume has no LinkedIn URL.
    */
   private async fetchCompanyProfileViaWebSearch(input: {
+    workspaceId: string;
     companyName: string;
     personName?: string;
     personRole?: string;
     location?: string;
   }): Promise<CompanyWebsearchLlmResult> {
-    const openai = this.createOpenAiClient();
+    const openai = this.createLlmClient();
     const userPrompt = buildCompanyWebsearchUserPrompt(input);
 
     this.logger.log(
@@ -686,39 +700,37 @@ export class IcpExtractionService {
         )
       : null;
 
-    const response = await openai.responses.create({
-      model: COMPANY_WEBSEARCH_MODEL,
-      reasoning: { effort: 'medium' },
-      // With Perplexity evidence in hand the paid web_search tool is not needed
-      ...(evidence === null
-        ? { tools: [{ type: 'web_search' as const }], tool_choice: 'required' as const }
-        : {}),
-      input: [
-        {
-          role: 'developer',
-          content:
-            evidence === null
-              ? COMPANY_WEBSEARCH_DEVELOPER_PROMPT
-              : `${COMPANY_WEBSEARCH_DEVELOPER_PROMPT}\n\nWeb search is already done: answer only from the SEARCH RESULTS in the user message and do not guess beyond them.`,
-        },
-        {
-          role: 'user',
-          content:
-            evidence === null
-              ? userPrompt
-              : `${userPrompt}\n\n${evidence.text}`,
-        },
-      ],
-      text: {
-        format: toOpenAiResponsesJsonSchemaFormat(
+    const completion = await this.meteredLlmService.openAiChatCompletion(
+      { workspaceId: input.workspaceId, feature: 'AI_BACKGROUND' },
+      openai,
+      {
+        model: OPENROUTER_CHAT_MODEL,
+        // With Perplexity evidence in hand the paid web search is not needed
+        ...(evidence === null ? OPENROUTER_WEB_SEARCH : {}),
+        messages: [
+          {
+            role: 'system',
+            content:
+              evidence === null
+                ? COMPANY_WEBSEARCH_DEVELOPER_PROMPT
+                : `${COMPANY_WEBSEARCH_DEVELOPER_PROMPT}\n\nWeb search is already done: answer only from the SEARCH RESULTS in the user message and do not guess beyond them.`,
+          },
+          {
+            role: 'user',
+            content:
+              evidence === null
+                ? userPrompt
+                : `${userPrompt}\n\n${evidence.text}`,
+          },
+        ],
+        response_format: toOpenAiJsonSchemaResponseFormat(
           companyWebsearchLlmResultSchema,
           'company_websearch',
         ),
       },
-      store: true,
-    });
+    );
 
-    const outputText = this.extractOpenAiResponseOutputText(response);
+    const outputText = completion.choices[0]?.message?.content;
     if (!outputText?.trim()) {
       throw new BadRequestException(
         `Empty company websearch response for "${input.companyName}"`,
@@ -736,24 +748,6 @@ export class IcpExtractionService {
     return parsed;
   }
 
-  private extractOpenAiResponseOutputText(response: {
-    output_text?: string | null;
-    output?: Array<{
-      type?: string;
-      content?: Array<{ type?: string; text?: string }>;
-    }>;
-  }): string | null {
-    if (typeof response.output_text === 'string' && response.output_text.trim()) {
-      return response.output_text.trim();
-    }
-
-    const message = response.output?.find((item) => item.type === 'message');
-    const textPart = message?.content?.find(
-      (part) => part.type === 'output_text',
-    );
-    return typeof textPart?.text === 'string' ? textPart.text.trim() : null;
-  }
-
   private parseJsonLoose(content: string): unknown {
     const cleaned = content
       .trim()
@@ -769,6 +763,7 @@ export class IcpExtractionService {
    * hypotheses, persona map, rules); user message = resume + optional context.
    */
   private async generateMomTestQuestions(input: {
+    workspaceId: string;
     personProfile?: Record<string, unknown>;
     resumeText?: string;
     interviewContext?: string;
@@ -795,8 +790,10 @@ export class IcpExtractionService {
       ),
     ];
 
-    const model = this.llmChatModelService.getJSONChatModel();
-    const response = await model.invoke(messages);
+    const response = await this.meteredLlmService.invokeJsonChatModel(
+      { workspaceId: input.workspaceId, feature: 'AI_BACKGROUND' },
+      messages,
+    );
     const rawContent = normalizeLlmJsonContent(response);
 
     if (!rawContent) {
@@ -850,6 +847,7 @@ export class IcpExtractionService {
     const shouldRank = params.rank ?? true;
     if (shouldRank && candidates.length > 0) {
       response.ranking = await this.rankCandidatesWithLlm({
+        workspaceId: params.workspaceId,
         icp,
         chartFunction: params.chartFunction,
         candidates,
@@ -987,14 +985,17 @@ export class IcpExtractionService {
   }
 
   private async rankCandidatesWithLlm(input: {
+    workspaceId: string;
     icp: IcpProfile;
     chartFunction?: string | null;
     candidates: IcpCandidateCompany[];
     candidateSource: 'apollo' | 'sales_navigator';
   }): Promise<FetchIcpCandidatesResponse['ranking']> {
     const prompt = buildIcpCandidateRankingPrompt(input);
-    const model = this.llmChatModelService.getJSONChatModel();
-    const response = await model.invoke(prompt);
+    const response = await this.meteredLlmService.invokeJsonChatModel(
+      { workspaceId: input.workspaceId, feature: 'AI_BACKGROUND' },
+      prompt,
+    );
     const rawContent = normalizeLlmJsonContent(response);
 
     if (!rawContent) {

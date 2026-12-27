@@ -17,20 +17,13 @@ describe('OrgChartCompanyNewsService', () => {
     billSerpRequest: jest.fn().mockResolvedValue({ chargedUsd: 0.0015 }),
   };
 
-  const creditsService = {
-    assertCanSpend: jest.fn().mockResolvedValue(undefined),
-    record: jest.fn().mockResolvedValue({
-      recorded: true,
-      chargedUsd: 0.01,
-      creditsUsedMicro: 10_000,
-    }),
-  };
+  const meteredLlmService = { openAiChatCompletion: jest.fn() };
 
   const service = new OrgChartCompanyNewsService(
     orgChartS3Service as never,
     brightDataSerpService as never,
     brightDataBillingService as never,
-    creditsService as never,
+    meteredLlmService as never,
   );
 
   beforeEach(() => {
@@ -129,7 +122,7 @@ describe('OrgChartCompanyNewsService', () => {
       resourceId: 'acme',
       userWorkspaceId: undefined,
     });
-    expect(creditsService.record).not.toHaveBeenCalled();
+    expect(meteredLlmService.openAiChatCompletion).not.toHaveBeenCalled();
     expect(storage.fetches[0]?.source).toBe('bright_data');
     expect(storage.fetches[0]?.result.news_items).toEqual([
       {

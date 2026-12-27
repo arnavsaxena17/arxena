@@ -372,6 +372,7 @@ export class BrightDataBusinessSearchService {
       return row === null ? [] : [{ row, document }];
     });
     const verdicts = await this.sourcingJudge.judgeRows({
+      workspaceId: input.workspaceId,
       entity: input.entity,
       rows: rows.map(({ row }) => row),
       spec: {

@@ -131,6 +131,7 @@ export class WhatsappReengagementService {
     }
 
     const selection = await this.templateSelector.select({
+      workspaceId: input.workspaceId,
       purpose: 'reengagement',
       failedMessage: input.failedMessageText,
       candidateFirstName: candidate.name?.split(' ')[0] ?? '',

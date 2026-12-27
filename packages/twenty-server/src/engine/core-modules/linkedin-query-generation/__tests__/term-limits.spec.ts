@@ -1,10 +1,14 @@
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 import { LinkedinQueryGenerationService } from '../services/linkedin-query-generation.service';
 
 describe('LinkedinQueryGenerationService - term limits', () => {
   let service: LinkedinQueryGenerationService;
 
   beforeEach(() => {
-    service = new LinkedinQueryGenerationService(null);
+    service = new LinkedinQueryGenerationService(
+      null,
+      buildPassthroughMeteredLlm(),
+    );
   });
 
   describe('validateQuerySet', () => {

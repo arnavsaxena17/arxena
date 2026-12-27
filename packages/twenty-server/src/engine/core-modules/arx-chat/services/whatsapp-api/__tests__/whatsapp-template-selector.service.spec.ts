@@ -1,14 +1,9 @@
 import { WhatsappTemplateSelectorService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-selector.service';
 import { DEFAULT_REENGAGEMENT_TEMPLATE } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
-import { LLMChatModelService } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.service';
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 
-const buildService = (invoke: jest.Mock) => {
-  const llmChatModelService = {
-    getJSONChatModel: () => ({ invoke }),
-  } as unknown as LLMChatModelService;
-
-  return new WhatsappTemplateSelectorService(llmChatModelService);
-};
+const buildService = (invoke: jest.Mock) =>
+  new WhatsappTemplateSelectorService(buildPassthroughMeteredLlm(invoke));
 
 describe('WhatsappTemplateSelectorService', () => {
   it('should return the only approved candidate without calling the LLM', async () => {
@@ -16,6 +11,7 @@ describe('WhatsappTemplateSelectorService', () => {
     const service = buildService(invoke);
 
     const result = await service.select({
+      workspaceId: 'workspace-1',
       purpose: 'reengagement',
       approvedTemplateNames: ['application03_any_source_passive_chat_any'],
     });
@@ -51,6 +47,7 @@ describe('WhatsappTemplateSelectorService', () => {
     const service = buildService(invoke);
 
     const result = await service.select({
+      workspaceId: 'workspace-1',
       purpose: 'reengagement',
       approvedTemplateNames: [
         'application03_any_source_passive_chat_any',
@@ -76,6 +73,7 @@ describe('WhatsappTemplateSelectorService', () => {
     const service = buildService(invoke);
 
     const result = await service.select({
+      workspaceId: 'workspace-1',
       purpose: 'reengagement',
       approvedTemplateNames: [
         'application03_any_source_passive_chat_any',
@@ -93,6 +91,7 @@ describe('WhatsappTemplateSelectorService', () => {
     const service = buildService(invoke);
 
     const result = await service.select({
+      workspaceId: 'workspace-1',
       purpose: 'reengagement',
       approvedTemplateNames: [
         'application03_any_source_passive_chat_any',
@@ -109,6 +108,7 @@ describe('WhatsappTemplateSelectorService', () => {
     const service = buildService(invoke);
 
     const result = await service.select({
+      workspaceId: 'workspace-1',
       purpose: 'reengagement',
       approvedTemplateNames: [
         'application03_any_source_passive_chat_any',

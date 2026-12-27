@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import OpenAI from 'openai';
+import { type MeteredChatClient } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
 import { TitleExpansionService } from 'src/engine/core-modules/title-taxonomy/title-expansion.service';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import type { ParsedRequirement } from '../schemas/parsed-requirement.schema';
@@ -24,7 +24,7 @@ export class JobTitleExpanderService {
 
   async expandJobTitles(
     parsedRequirement: ParsedRequirement,
-    openaiClient: OpenAI,
+    openaiClient: MeteredChatClient,
     onTokenUsage?: (usage: TokenUsage) => void,
     sendEvent?: (event: string, data: unknown) => boolean | void,
   ): Promise<JobTitleExpanderResult> {

@@ -4,6 +4,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
 import { clientProjectScopeSql } from 'src/engine/core-modules/client-agent/utils/client-project-scope.util';
+import { samePersonClientContactIdsSql } from 'src/engine/core-modules/client-agent/utils/same-person-client-contact-ids.util';
 import { AgentMessageLogService } from 'src/engine/core-modules/whatsapp-agent/agent-message-log.service';
 import { AgentChatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat.service';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
@@ -201,6 +202,21 @@ export class ClientAgentRouterService {
       };
     }
 
+    const schema = getWorkspaceSchemaName(workspaceId);
+    // The thread may have been opened from another of this person's contact rows
+    const existing: Array<{ id: string }> = await this.dataSource.query(
+      `SELECT id FROM core."agentChatThread"
+       WHERE "userWorkspaceId" = $1 AND "workspaceId" = $2
+         AND "clientContactId" IN ${samePersonClientContactIdsSql(schema, '$3')}
+         AND "projectId" = $4 AND lane = 'client' AND "deletedAt" IS NULL
+       ORDER BY "createdAt" DESC LIMIT 1`,
+      [userWorkspaceId, workspaceId, clientContactId, project.id],
+    );
+
+    if (existing[0]) {
+      return { threadId: existing[0].id, project, routedBy };
+    }
+
     const thread = await this.agentChatService.getOrCreateProjectThread({
       userWorkspaceId,
       workspaceId,
@@ -251,10 +267,11 @@ export class ClientAgentRouterService {
     userWorkspaceId: string;
     clientContactId: string;
   }): Promise<string> {
+    const schema = getWorkspaceSchemaName(workspaceId);
     const existing: Array<{ id: string }> = await this.dataSource.query(
       `SELECT id FROM core."agentChatThread"
        WHERE "userWorkspaceId" = $1 AND "workspaceId" = $2
-         AND "clientContactId" = $3 AND "projectId" IS NULL
+         AND "clientContactId" IN ${samePersonClientContactIdsSql(schema, '$3')} AND "projectId" IS NULL
          AND "deletedAt" IS NULL
        ORDER BY "createdAt" DESC LIMIT 1`,
       [userWorkspaceId, workspaceId, clientContactId],
@@ -457,11 +474,12 @@ export class ClientAgentRouterService {
     clientContactId: string;
     deskThreadId: string;
   }): Promise<{ threadId: string; projectId: string | null } | null> {
+    const schema = getWorkspaceSchemaName(workspaceId);
     const rows: Array<{ id: string; projectId: string | null }> =
       await this.dataSource.query(
         `SELECT t.id, t."projectId" FROM core."agentChatThread" t
          WHERE t."userWorkspaceId" = $1 AND t."workspaceId" = $2
-           AND t."clientContactId" = $3
+           AND t."clientContactId" IN ${samePersonClientContactIdsSql(schema, '$3')}
            AND t."deletedAt" IS NULL AND t."pendingToolCallId" IS NOT NULL
            AND (t.id = $4 OR t."projectId" IS NOT NULL)
            AND EXISTS (

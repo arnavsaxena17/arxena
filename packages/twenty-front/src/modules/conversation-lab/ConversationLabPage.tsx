@@ -70,7 +70,7 @@ export const ConversationLabPage = () => {
     const mapped: LabContact[] = recruiter ? [{ id: `recruiter:${recruiter.id}`, recordId: recruiter.id, lane: 'Recruiter', name: `${recruiter.name.firstName} ${recruiter.name.lastName}`.trim(), org: 'Workspace recruiter', phone: data.recruiterRecord?.phoneNumber ?? recruiter.phoneNumber ?? '', existingMessages: data.recruiterRecord?.chatMessages?.edges?.flatMap((edge) => edge?.node ? [edge.node] : []) }] : [];
     for (const client of data.clientContacts) {
       const fullName = `${client.person?.name?.firstName ?? ''} ${client.person?.name?.lastName ?? ''}`.trim();
-      mapped.push({ id: `client:${client.id}`, recordId: client.id, lane: 'Client', name: fullName || `Client contact ${client.id.slice(0, 8)}`, org: client.company?.name || 'Client organization', phone: client.person?.phones?.primaryPhoneNumber ?? '', existingMessages: client.chatMessages?.edges?.flatMap((edge) => edge?.node ? [edge.node] : []) });
+      mapped.push({ id: `client:${client.id}`, recordId: client.id, lane: 'Client', name: fullName || `Client contact ${client.id.slice(0, 8)}`, org: [client.company?.name || 'Client organization', client.project?.name].filter(Boolean).join(' · '), phone: client.person?.phones?.primaryPhoneNumber ?? '', existingMessages: client.chatMessages?.edges?.flatMap((edge) => edge?.node ? [edge.node] : []) });
     }
     for (const candidate of data.candidates) {
       mapped.push({ id: `candidate:${candidate.id}`, recordId: candidate.id, lane: 'Candidate', name: candidate.name || `Candidate ${candidate.id.slice(0, 8)}`, org: 'Candidate', phone: candidate.people?.phones?.primaryPhoneNumber ?? '', existingMessages: candidate.chatMessages?.edges?.flatMap((edge) => edge?.node ? [edge.node] : []) });

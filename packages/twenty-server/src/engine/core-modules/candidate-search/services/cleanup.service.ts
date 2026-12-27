@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 
 import { WorkspaceQueryService } from '../../workspace-modifications/workspace-modifications.service';
@@ -30,8 +31,8 @@ export class CleanupService {
       const systemPrompt = QueryCleanupPrompts.getSystemPrompt();
       const userPrompt = QueryCleanupPrompts.getUserPrompt(rawQuery);
 
-      const completion = await openai.chat.completions.create({
-        model: 'gpt-6-luna',
+      const completion = await openai.complete({
+        model: OPENROUTER_CHAT_MODEL,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },

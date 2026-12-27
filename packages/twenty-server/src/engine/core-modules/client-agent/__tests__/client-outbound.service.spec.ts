@@ -1,3 +1,5 @@
+import { In } from 'typeorm';
+
 import { ClientOutboundService } from 'src/engine/core-modules/client-agent/services/client-outbound.service';
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
@@ -33,10 +35,6 @@ const buildService = ({
 
       if (query.includes('AS role')) {
         return [{ role: 'Plant Head' }];
-      }
-
-      if (query.includes('"_candidate"') && query.includes('UPDATE')) {
-        return candidateRows;
       }
 
       if (query.includes('"activeStreamId"')) {
@@ -115,6 +113,27 @@ const buildService = ({
     }),
   };
 
+  const lockedUpdate = {
+    update: jest.fn().mockReturnThis(),
+    set: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    returning: jest.fn().mockReturnThis(),
+    execute: jest.fn().mockResolvedValue({ affected: 1 }),
+  };
+  const repository = {
+    find: jest.fn().mockResolvedValue(candidateRows),
+    update: jest.fn().mockResolvedValue({ affected: 1 }),
+    createQueryBuilder: jest.fn().mockReturnValue(lockedUpdate),
+  };
+  const globalWorkspaceOrmManager = {
+    executeInWorkspaceContext: (callback: () => Promise<unknown>) => callback(),
+    getRepository: async () => repository,
+    getGlobalWorkspaceDataSource: async () => ({
+      transaction: (callback: (manager: unknown) => Promise<unknown>) =>
+        callback({ getRepository: () => repository }),
+    }),
+  };
+
   return {
     whatsappLeadIntakeService,
     agentMessageLogService,
@@ -133,7 +152,10 @@ const buildService = ({
       dataSource as never,
       clientAccessService as never,
       whatsappLeadIntakeService as never,
+      globalWorkspaceOrmManager as never,
     ),
+    lockedUpdate,
+    repository,
     dataSource,
     clientAgentRouterService,
     clientPromptService,
@@ -251,8 +273,8 @@ describe('ClientOutboundService', () => {
   });
 
   it('marks candidates as shared and shares the shortlist', async () => {
-    const { service, dataSource, clientLaneGuardService } = buildService({
-      candidateRows: [{ id: 'candidate-1', name: 'Asha', isNewlyShared: true }],
+    const { service, lockedUpdate, clientLaneGuardService } = buildService({
+      candidateRows: [{ id: 'candidate-1', name: 'Asha', sharedAt: null }],
     });
 
     const result = await service.messageClient({
@@ -264,9 +286,12 @@ describe('ClientOutboundService', () => {
     });
 
     expect(result).toMatchObject({ sent: true, shared: 1 });
-    expect(dataSource.query).toHaveBeenCalledWith(
-      expect.stringContaining('UPDATE'),
-      [['candidate-1'], PROJECT_ID],
+    expect(lockedUpdate.where).toHaveBeenCalledWith({
+      id: In(['candidate-1']),
+    });
+    // The ORM refuses a SQL expression on a date field
+    expect(lockedUpdate.set).toHaveBeenCalledWith(
+      expect.objectContaining({ sharedAt: expect.any(Date) }),
     );
     expect(clientLaneGuardService.audit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -277,10 +302,10 @@ describe('ClientOutboundService', () => {
   });
 
   it('takes the share back when WhatsApp did not accept the message', async () => {
-    const { service, dataSource, whatsappCloudSenderService } = buildService({
+    const { service, repository, whatsappCloudSenderService } = buildService({
       candidateRows: [
-        { id: 'candidate-1', name: 'Asha', isNewlyShared: true },
-        { id: 'candidate-2', name: 'Ravi', isNewlyShared: false },
+        { id: 'candidate-1', name: 'Asha', sharedAt: null },
+        { id: 'candidate-2', name: 'Ravi', sharedAt: new Date() },
       ],
     });
 
@@ -296,9 +321,9 @@ describe('ClientOutboundService', () => {
 
     expect(result).toMatchObject({ sent: false, shared: 0 });
     // Ravi was shared earlier, so he stays visible
-    expect(dataSource.query).toHaveBeenCalledWith(
-      expect.stringContaining('"sharedAt" = NULL'),
-      [['candidate-1']],
+    expect(repository.update).toHaveBeenCalledWith(
+      ['candidate-1'],
+      expect.objectContaining({ sharedAt: null }),
     );
   });
 

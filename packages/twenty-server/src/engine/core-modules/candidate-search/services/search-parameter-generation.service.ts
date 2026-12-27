@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import OpenAI from 'openai';
+import { type MeteredChatClient } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import { inspect } from 'util';
 import {
@@ -40,7 +40,7 @@ export class SearchParameterGenerationService {
   ) {}
 
   async streamCompaniesSearchParameters(
-    openaiClient: OpenAI,
+    openaiClient: MeteredChatClient,
     searchType: 'classic' | 'sales_navigator',
     userMessage?: string,
     parsedJobDescription?: ParsedJobDescription,
@@ -122,7 +122,7 @@ export class SearchParameterGenerationService {
    * Stream generation of LinkedIn Classic Projects Search parameters
    */
   async streamJobsSearchParameters(
-    openaiClient: OpenAI,
+    openaiClient: MeteredChatClient,
     userMessage?: string,
     parsedJobDescription?: ParsedJobDescription,
     rawJDText?: string,

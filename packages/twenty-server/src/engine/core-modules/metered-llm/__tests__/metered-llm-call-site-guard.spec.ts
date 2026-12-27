@@ -6,10 +6,10 @@ import { UNMETERED_LLM_CALL_SITES } from 'src/engine/core-modules/metered-llm/co
 const SOURCE_ROOT = join(__dirname, '..', '..', '..', '..');
 
 const RAW_PROVIDER_CALL_PATTERN =
-  /\.chat\.completions\.(create|parse|stream)\(|\.responses\.(create|parse|stream)\(|\.audio\.transcriptions\.create\(|[aA]nthropic\w*\.messages\.(create|stream)\(/;
+  /\.chat\.completions\.(create|parse|stream)\(|\.responses\.(create|parse|stream)\(|\.audio\.transcriptions\.create\(|transcribeWithOpenRouter\(|\.getJSONChatModel\(|[aA]nthropic\w*\.messages\.(create|stream)\(/;
 
 const IGNORED_PATH_PATTERN =
-  /\.spec\.ts$|\.live\.spec\.ts$|__tests__|\/test\/|fixtures|metered-llm\//;
+  /\.spec\.ts$|\.live\.spec\.ts$|__tests__|\/test\/|fixtures|metered-llm\/|llm-chat-model\//;
 
 const collectTypeScriptFiles = (directory: string): string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

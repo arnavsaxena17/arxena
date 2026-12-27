@@ -10,6 +10,7 @@
 //
 // The golden sets are synthetic and labelled against the contexts in campaign-context.ts;
 // extend them with real approved/rejected records from the campaign.
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
 import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 import { OUTREACH_WORKFLOW_GRAPH_TEMPLATES } from 'src/engine/workspace-manager/standard-objects-prefill-data/data/outreach-workflow-graphs';
@@ -64,7 +65,10 @@ const buildService = () => {
   const decisions = new DecisionsService({
     get: (key: string) => process.env[key],
   } as never);
-  const engine = new AiFilterEngineService(decisions);
+  const engine = new AiFilterEngineService(
+    decisions,
+    buildPassthroughMeteredLlm(),
+  );
 
   return new WorkflowAiFilteringService(
     engine,
@@ -86,6 +90,7 @@ const evaluate = async ({
   const seeded = loadSeededFilter(graphName);
   const startedAt = Date.now();
   const result = await buildService().processAndBuildResult({
+    workspaceId: 'workspace-1',
     candidates: golden.map(
       ({ expectedKeep: _expected, why: _why, ...record }) => record,
     ),

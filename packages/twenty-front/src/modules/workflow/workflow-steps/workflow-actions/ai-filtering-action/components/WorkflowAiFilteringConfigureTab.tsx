@@ -1,6 +1,9 @@
 import { getTokenPair } from '@/apollo/utils/getTokenPair';
 import { type OutputSchemaField } from '@/ai/constants/OutputFieldTypeOptions';
-import { AVAILABLE_MODELS } from '@/arx-ai-filtering/right-side/constants';
+import {
+  getFilterModelOptions,
+  toFilterModelValue,
+} from '@/arx-ai-filtering/utils/toFilterModelValue';
 import { FormFieldInputContainer } from '@/object-record/record-field/ui/form-types/components/FormFieldInputContainer';
 import { FormTextFieldInput } from '@/object-record/record-field/ui/form-types/components/FormTextFieldInput';
 import { InputLabel } from '@/ui/input/components/InputLabel';
@@ -303,11 +306,8 @@ export const WorkflowAiFilteringConfigureTab = ({
         <InputLabel>{t`Model`}</InputLabel>
         <Select
           dropdownId={`ai-filtering-model-${action.id}`}
-          options={AVAILABLE_MODELS.map((model) => ({
-            label: model.label,
-            value: model.value,
-          }))}
-          value={input.selectedModel || 'decisions'}
+          options={getFilterModelOptions(input.selectedModel || 'decisions')}
+          value={toFilterModelValue(input.selectedModel || 'decisions')}
           onChange={(value) => updateInput({ selectedModel: value })}
           disabled={readonly}
         />

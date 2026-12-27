@@ -157,7 +157,8 @@ export class WhatsappLaneIdentityService {
            FROM "${schema}"."_clientContact" cc
            WHERE cc."deletedAt" IS NULL
              AND cc."personId" = ANY($1::uuid[])
-           ORDER BY cc."createdAt" ASC LIMIT 1`,
+           ORDER BY (COALESCE(cc."userId", cc."workspaceMemberId", '') <> '') DESC,
+                    cc."createdAt" ASC LIMIT 1`,
           [personIds],
         )
         .catch(() => []);

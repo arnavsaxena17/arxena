@@ -5,6 +5,7 @@ import {
   type OutreachDraftTemplateKey,
 } from 'twenty-shared/arx';
 
+import { OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import {
   buildOutreachConnectionNotePrompt,
   buildOutreachCreateReferralCandidatePrompt,
@@ -3351,7 +3352,7 @@ export const OUTREACH_WORKFLOW_GRAPH_TEMPLATES: Array<{
           },
         ],
         subject: 'person',
-        selectedModel: 'gpt6luna',
+        selectedModel: OPENROUTER_CHAT_MODEL,
         keepField: 'keep',
         selectedMetadataFields: [
           'name',
@@ -3665,7 +3666,7 @@ Return JSON with companyName, isMultiOutlet, numberOutlets, confidence, reasonin
           },
         ],
         subject: 'person',
-        selectedModel: 'gpt6luna',
+        selectedModel: OPENROUTER_CHAT_MODEL,
         keepField: 'keep',
         selectedMetadataFields: [
           'name',
@@ -3754,7 +3755,7 @@ Return JSON with companyName, isMultiOutlet, numberOutlets, confidence, reasonin
           },
         ],
         subject: 'company',
-        selectedModel: 'gpt4o',
+        selectedModel: OPENROUTER_CHAT_MODEL,
         keepField: 'fit',
         selectedMetadataFields: [
           'name',

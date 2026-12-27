@@ -148,6 +148,50 @@ describe('WhatsappAgentService inbound attachments', () => {
     );
   });
 
+  it.each(['yes', 'no', 'Ask him for Tuesday instead'])(
+    'should leave the reply "%s" to a pending proposal to the agent',
+    async (body) => {
+      const streamAgentChat = jest.fn().mockResolvedValue({
+        queued: false,
+        streamId: 'stream-1',
+        messageId: 'message-1',
+        turnId: null,
+      });
+      const skipPendingToolCall = jest.fn().mockResolvedValue(undefined);
+      const { service } = buildService({ mediaService: {}, streamAgentChat });
+
+      Object.assign(service, { agentChatService: { skipPendingToolCall } });
+      service.getPendingProposal.mockResolvedValue({
+        toolCallId: 'call-1',
+        proposal: { summary: 'Start a candidate chat with Rohit Ner.' },
+      });
+
+      await service.handleInbound({
+        messages: [
+          {
+            id: 'wamid.2',
+            from: '918411937769',
+            type: 'text',
+            text: { body },
+          },
+        ],
+      });
+
+      expect(skipPendingToolCall).toHaveBeenCalledWith(
+        expect.objectContaining({ threadId, toolCallId: 'call-1' }),
+      );
+      expect(streamAgentChat).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: expect.stringContaining(body),
+        }),
+      );
+      expect(service.deliverReply).toHaveBeenCalledTimes(1);
+      expect(service.deliverReply).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Attached it.' }),
+      );
+    },
+  );
+
   it('should turn a voice note into its transcript', async () => {
     const mediaService = {
       downloadMedia: jest.fn().mockResolvedValue({

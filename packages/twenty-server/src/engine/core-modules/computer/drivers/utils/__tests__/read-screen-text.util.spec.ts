@@ -1,86 +1,75 @@
 import { type Sandbox } from '@e2b/desktop';
 
 import {
-  isLauncherWindowActive,
   readScreenText,
+  SELECT_ACTIVE_PAGE_SCRIPT,
 } from 'src/engine/core-modules/computer/drivers/utils/read-screen-text.util';
 
 const buildSandbox = (run: jest.Mock) =>
   ({ commands: { run } }) as unknown as Sandbox;
 
-describe('isLauncherWindowActive', () => {
-  it('returns true when the active window class belongs to the launcher', async () => {
-    const run = jest
-      .fn()
-      .mockResolvedValue({ exitCode: 0, stdout: '"naukri launcher", "Naukri Launcher"' });
-    const sandbox = buildSandbox(run);
-
-    await expect(isLauncherWindowActive(sandbox)).resolves.toBe(true);
-  });
-
-  it('returns false when the active window is Chrome', async () => {
-    const run = jest
-      .fn()
-      .mockResolvedValue({ exitCode: 0, stdout: '"google-chrome", "Google-chrome"' });
-    const sandbox = buildSandbox(run);
-
-    await expect(isLauncherWindowActive(sandbox)).resolves.toBe(false);
-  });
-
-  it('returns false when the window class cannot be read', async () => {
-    const run = jest.fn().mockRejectedValue(new Error('exit status 1'));
-    const sandbox = buildSandbox(run);
-
-    await expect(isLauncherWindowActive(sandbox)).resolves.toBe(false);
-  });
-});
+const readWithOutput = (stdout: string) =>
+  readScreenText(
+    buildSandbox(jest.fn().mockResolvedValue({ exitCode: 0, stdout })),
+  );
 
 describe('readScreenText', () => {
-  it('reads the launcher page over its own CDP port when the launcher is in front', async () => {
-    const run = jest
-      .fn()
-      .mockResolvedValueOnce({
-        exitCode: 0,
-        stdout: '"naukri launcher", "Naukri Launcher"',
-      })
-      .mockResolvedValueOnce({
-        exitCode: 0,
-        stdout: 'TITLE:Login\nTEXT_START\nLog in\n',
-      });
-    const sandbox = buildSandbox(run);
+  it('should read the page in a single command', async () => {
+    const run = jest.fn().mockResolvedValue({
+      exitCode: 0,
+      stdout:
+        'WINDOW:Naukri - Google Chrome\nTITLE:Naukri\nTEXT_START\nRecruiter portal\n',
+    });
 
-    const result = await readScreenText(sandbox);
-
-    expect(result.text).toBe('Log in');
-    const script = Buffer.from(
-      (run.mock.calls[1][0] as string).match(/echo (\S+) \| base64 -d/)?.[1] ??
-        '',
-      'base64',
-    ).toString('utf8');
-    expect(script).toContain('http://127.0.0.1:9223/json');
+    await expect(readScreenText(buildSandbox(run), 400)).resolves.toEqual({
+      text: 'Recruiter portal',
+      windowTitle: 'Naukri',
+      isLauncherActive: false,
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0][0]).toMatch(/^sleep 0\.4; /);
   });
 
-  it('reads Chrome over the default CDP port when Chrome is in front', async () => {
-    const run = jest
-      .fn()
-      .mockResolvedValueOnce({
-        exitCode: 0,
-        stdout: '"google-chrome", "Google-chrome"',
-      })
-      .mockResolvedValueOnce({
-        exitCode: 0,
-        stdout: 'TITLE:Naukri\nTEXT_START\nRecruiter portal\n',
-      });
-    const sandbox = buildSandbox(run);
+  it('should extend the command timeout by the settle time', async () => {
+    const run = jest.fn().mockResolvedValue({ exitCode: 0, stdout: '' });
 
-    const result = await readScreenText(sandbox);
+    await readScreenText(buildSandbox(run), 30_000);
 
-    expect(result.text).toBe('Recruiter portal');
-    const script = Buffer.from(
-      (run.mock.calls[1][0] as string).match(/echo (\S+) \| base64 -d/)?.[1] ??
-        '',
-      'base64',
-    ).toString('utf8');
-    expect(script).toContain('http://127.0.0.1:9222/json');
+    expect(run.mock.calls[0][1]).toEqual({ timeoutMs: 50_000 });
+  });
+
+  it('should report the launcher and its window title when it has no debugging port', async () => {
+    await expect(
+      readWithOutput(
+        'WINDOW:Naukri Launcher\nLAUNCHER_ACTIVE\nCDP_UNAVAILABLE\n',
+      ),
+    ).resolves.toEqual({
+      reason: 'cdp_unavailable',
+      windowTitle: 'Naukri Launcher',
+      isLauncherActive: true,
+    });
+  });
+
+  it('should not read status lines out of the page text', async () => {
+    const screen = await readWithOutput(
+      'WINDOW:Docs\nTITLE:Docs\nTEXT_START\nintro\nLAUNCHER_ACTIVE\nCDP_NO_PAGE\n',
+    );
+
+    expect(screen.isLauncherActive).toBe(false);
+    expect(screen.text).toContain('CDP_NO_PAGE');
+  });
+
+  it('should return an error reason when the command fails', async () => {
+    const run = jest.fn().mockRejectedValue(new Error('exit status 1'));
+
+    await expect(readScreenText(buildSandbox(run))).resolves.toEqual({
+      reason: 'error',
+    });
+  });
+
+  it('should use the launcher port only while the launcher is in front', () => {
+    expect(SELECT_ACTIVE_PAGE_SCRIPT).toContain(
+      'port = 9223 if launcher_active else 9222',
+    );
   });
 });

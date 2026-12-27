@@ -70,7 +70,11 @@ describe('WorkflowAiFilteringService.processAndBuildResult', () => {
       }),
     ]);
 
-    const result = await service.processAndBuildResult({ candidates, filter });
+    const result = await service.processAndBuildResult({
+      workspaceId: 'workspace-1',
+      candidates,
+      filter,
+    });
 
     expect(result.kept?.map((record) => record.id)).toEqual(['a']);
     expect(
@@ -93,7 +97,11 @@ describe('WorkflowAiFilteringService.processAndBuildResult', () => {
       verdict('c', { keep: true }),
     ]);
 
-    const result = await service.processAndBuildResult({ candidates, filter });
+    const result = await service.processAndBuildResult({
+      workspaceId: 'workspace-1',
+      candidates,
+      filter,
+    });
 
     expect(result.rejected?.[0].reason).toBe('Did not meet "keep"');
   });
@@ -111,8 +119,27 @@ describe('WorkflowAiFilteringService.processAndBuildResult', () => {
     );
 
     await expect(
-      service.processAndBuildResult({ candidates, filter }),
+      service.processAndBuildResult({
+      workspaceId: 'workspace-1',
+      candidates,
+      filter,
+    }),
     ).rejects.toThrow('no valid answer for any of 3 records');
+  });
+
+  it.each([
+    ['deepseekwebsearch', true],
+    ['decisions', undefined],
+  ])('searches the web for %s: %s', async (selectedModel, webSearch) => {
+    const { service, run } = buildService([verdict('a', { keep: true })]);
+
+    await service.processAndBuildResult({
+      workspaceId: 'workspace-1',
+      candidates: [candidates[0]],
+      filter: { ...filter, selectedModel },
+    });
+
+    expect(run.mock.calls[0][1].webSearch).toBe(webSearch);
   });
 
   it('passes the criteria, merged context and fields to the engine', async () => {
@@ -121,6 +148,7 @@ describe('WorkflowAiFilteringService.processAndBuildResult', () => {
     );
 
     await service.processAndBuildResult({
+      workspaceId: 'workspace-1',
       candidates,
       filter: { ...filter, context: 'Campaign: fintech' },
       workspaceContext: 'Target locations: India',

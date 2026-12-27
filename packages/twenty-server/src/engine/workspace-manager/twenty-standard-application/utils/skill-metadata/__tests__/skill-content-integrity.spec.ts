@@ -83,7 +83,9 @@ const SKILL_TOKEN_BUDGETS: Record<string, number> = {
   // Raised to 1_600 for the ARX::GET_STORAGE page-to-extension bridge section.
   // Raised for the sandbox-cannot-reach-localhost, silent-bridge and
   // no-resubmit notes; the skill is inlined whenever the computer tool is.
-  computer: 1_750,
+  // Raised to 1_950 for snapshot and run_steps: a form filled in a few calls
+  // instead of dozens.
+  computer: 1_950,
   setup: 800,
   'view-building': 1_500,
   'view-filters-and-sorts': 1_500,
@@ -128,6 +130,8 @@ const loadAllSkills = (): Record<string, string> =>
 
 // Registered in ActionToolProvider's map or created by the core tool set
 const OTHER_KNOWN_TOOLS = [
+  // An action of the computer tool, not a tool of its own
+  'run_steps',
   'extract_json_paths',
   'search_output',
   'learn_tools',

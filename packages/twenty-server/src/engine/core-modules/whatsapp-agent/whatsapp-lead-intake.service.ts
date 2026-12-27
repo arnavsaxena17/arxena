@@ -1,12 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
 import { type ModelMessage } from 'ai';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 
 import { CacheLockService } from 'src/engine/core-modules/cache-lock/cache-lock.service';
 import { buildChaserMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/chaser-message.util';
 import { readLeadFileText } from 'src/engine/core-modules/recruiter-agent/utils/read-lead-file-text.util';
+import { AgentMessageLogService } from './agent-message-log.service';
 import { WhatsappLeadAgentService } from './whatsapp-lead-agent.service';
 import { WhatsappAgentMediaService } from './whatsapp-agent-media.service';
 import { WhatsappCloudSenderService } from './whatsapp-cloud-sender.service';
@@ -25,6 +26,8 @@ import {
 
 const MAX_PROFILE_NAME_LENGTH = 100;
 const MAX_TRANSCRIPT_MESSAGES = 40;
+// Covers a whole intake chat the first time it is moved
+const MAX_MOVED_MESSAGES = 200;
 // Longer than an agent turn, which can create or read an agreement
 const LEAD_LOCK_OPTIONS = { ms: 200, maxRetries: 750, ttl: 150_000 };
 const UUID_PATTERN =
@@ -56,9 +59,12 @@ const getIntakeWorkspaceId = (): string | null => {
 // Unknown numbers have no workspace while they are being asked what they want,
 // so the state lives in core (whatsappLead / whatsappLeadMessage). The intake
 // agent reads that transcript, replies, and turns the lead into records in the
-// intake workspace. Nobody has to sign up.
+// intake workspace. A client's chat then moves to chatMessage. Nobody has to
+// sign up.
 @Injectable()
 export class WhatsappLeadIntakeService {
+  private readonly logger = new Logger(WhatsappLeadIntakeService.name);
+
   constructor(
     @InjectRepository(WhatsappLeadEntity)
     private readonly leadRepository: Repository<WhatsappLeadEntity>,
@@ -68,6 +74,7 @@ export class WhatsappLeadIntakeService {
     private readonly sender: WhatsappCloudSenderService,
     private readonly cacheLockService: CacheLockService,
     private readonly whatsappLeadAgentService: WhatsappLeadAgentService,
+    private readonly agentMessageLogService: AgentMessageLogService,
   ) {}
 
   // True for a number that intake already turned into records and that has no
@@ -114,12 +121,12 @@ export class WhatsappLeadIntakeService {
     role: string | null;
   }): Promise<LeadSendResult> {
     return this.withLeadLock(lead.phoneE164, async () => {
-      const isWindowOpen = await this.isLeadWindowOpen(lead.id);
+      const isWindowOpen = await this.isLeadWindowOpen(lead);
       const text = await this.whatsappLeadAgentService.writeMessage({
         workspaceId,
         clientContactId,
         projectId,
-        messages: await this.buildMessages(lead.id, null),
+        messages: await this.buildMessages(lead, null),
         instruction,
         isInsideTemplate: !isWindowOpen,
       });
@@ -171,7 +178,7 @@ export class WhatsappLeadIntakeService {
     send: () => Promise<{ messageId: string | null } | null>;
   }): Promise<LeadSendResult> {
     return this.withLeadLock(lead.phoneE164, async () => {
-      if (!(await this.isLeadWindowOpen(lead.id))) {
+      if (!(await this.isLeadWindowOpen(lead))) {
         return { sent: false, reason: FILE_WINDOW_CLOSED_REASON };
       }
 
@@ -192,13 +199,25 @@ export class WhatsappLeadIntakeService {
     });
   }
 
-  private async isLeadWindowOpen(leadId: string): Promise<boolean> {
+  private async isLeadWindowOpen(lead: WhatsappLeadEntity): Promise<boolean> {
     const lastInbound = await this.leadMessageRepository.findOne({
-      where: { leadId, direction: 'in' },
+      where: { leadId: lead.id, direction: 'in' },
       order: { createdAt: 'DESC' },
     });
 
-    return isReplyWindowOpen(lastInbound?.createdAt);
+    if (isReplyWindowOpen(lastInbound?.createdAt)) {
+      return true;
+    }
+
+    return (
+      lead.workspaceId !== null &&
+      isReplyWindowOpen(
+        await this.agentMessageLogService.findLastClientInboundAt(
+          lead.workspaceId,
+          lead.phoneE164,
+        ),
+      )
+    );
   }
 
   private withLeadLock<TResult>(
@@ -206,10 +225,99 @@ export class WhatsappLeadIntakeService {
     callback: () => Promise<TResult>,
   ): Promise<TResult> {
     return this.cacheLockService.withLock(
-      callback,
+      async () => {
+        try {
+          return await callback();
+        } finally {
+          await this.moveToChatMessages(phoneE164);
+        }
+      },
       `whatsapp-lead:${phoneE164}`,
       LEAD_LOCK_OPTIONS,
     );
+  }
+
+  // Once a role is sent, chatMessage holds the whole chat: recruiters read it
+  // there and the bot remembers from there. It needs the contact and project a
+  // role creates, so until then messages wait in the intake transcript.
+  private async moveToChatMessages(phoneE164: string): Promise<void> {
+    try {
+      const lead = await this.leadRepository.findOne({ where: { phoneE164 } });
+
+      // Someone with a login is logged by the client lane
+      if (!lead?.workspaceId || lead.userWorkspaceId || lead.lane !== 'client') {
+        return;
+      }
+
+      const { workspaceId } = lead;
+      const role = await this.agentMessageLogService.findLatestClientRole(
+        workspaceId,
+        phoneE164,
+      );
+
+      if (!role) {
+        return;
+      }
+
+      const messages = await this.leadMessageRepository.find({
+        where: { leadId: lead.id },
+        order: { createdAt: 'ASC' },
+        take: MAX_MOVED_MESSAGES,
+      });
+
+      if (messages.length === 0) {
+        return;
+      }
+
+      const movedIds =
+        await this.agentMessageLogService.findCopiedLeadMessageIds(
+          workspaceId,
+          messages.map(({ id }) => id),
+        );
+      const agentPhone =
+        this.sender.getAgentPhoneNumberId() || 'whatsapp-client-agent';
+
+      for (const message of messages) {
+        if (movedIds.has(message.id)) {
+          continue;
+        }
+
+        const isInbound = message.direction === 'in';
+        const chatMessageId = await this.agentMessageLogService.log({
+          workspaceId,
+          direction: isInbound ? 'in' : 'out',
+          recruiterId: null,
+          projectId: role.projectId,
+          phoneFrom: isInbound ? phoneE164 : agentPhone,
+          phoneTo: isInbound ? agentPhone : phoneE164,
+          text: message.body,
+          externalMessageId: message.externalMessageId,
+          messageObj: {
+            threadId: null,
+            replyToMessageId: null,
+            routedBy: 'agent',
+            leadMessageId: message.id,
+          },
+          lane: 'client',
+          clientContactId: role.clientContactId,
+          createdAt: message.createdAt,
+        });
+
+        if (chatMessageId) {
+          movedIds.add(message.id);
+        }
+      }
+
+      // Only what is safely in chatMessage leaves intake
+      if (movedIds.size > 0) {
+        await this.leadMessageRepository.delete({ id: In([...movedIds]) });
+      }
+    } catch (error) {
+      // The client already has their answer; the next message moves the rest
+      this.logger.error(
+        `Failed to move the WhatsApp intake chat to chatMessage: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   // One message at a time per number: people send a CV and a text together, and
@@ -228,14 +336,11 @@ export class WhatsappLeadIntakeService {
   }: LeadMessage): Promise<void> {
     const lead = await this.findOrCreateLead(phoneE164);
 
-    if (
-      message.id &&
-      (await this.leadMessageRepository.findOne({
-        where: { leadId: lead.id, externalMessageId: message.id },
-      }))
-    ) {
+    if (message.id && (await this.isAlreadyHandled(lead, message.id))) {
       return;
     }
+
+    await this.forgetDeletedRole(lead);
 
     const media = extractMedia(message);
 
@@ -271,7 +376,7 @@ export class WhatsappLeadIntakeService {
     const file = this.getStoredFile(lead);
     const reply = await this.whatsappLeadAgentService.runTurn({
       lead,
-      messages: await this.buildMessages(lead.id, file),
+      messages: await this.buildMessages(lead, file),
       workspaceId,
       profileName:
         profileName?.trim().slice(0, MAX_PROFILE_NAME_LENGTH) || null,
@@ -294,21 +399,79 @@ export class WhatsappLeadIntakeService {
     await this.sendAndLog(lead, fromPhone, reply);
   }
 
+  private async isAlreadyHandled(
+    lead: WhatsappLeadEntity,
+    externalMessageId: string,
+  ): Promise<boolean> {
+    if (
+      await this.leadMessageRepository.findOne({
+        where: { leadId: lead.id, externalMessageId },
+      })
+    ) {
+      return true;
+    }
+
+    return (
+      lead.workspaceId !== null &&
+      (await this.agentMessageLogService.existsByExternalMessageId(
+        lead.workspaceId,
+        externalMessageId,
+      ))
+    );
+  }
+
+  // A recruiter can delete the role's records. The agent must then not be told
+  // that a role was sent, because its tools no longer find one
+  private async forgetDeletedRole(lead: WhatsappLeadEntity): Promise<void> {
+    if (
+      !lead.workspaceId ||
+      lead.lane !== 'client' ||
+      (await this.agentMessageLogService.findLatestClientRole(
+        lead.workspaceId,
+        lead.phoneE164,
+      ))
+    ) {
+      return;
+    }
+
+    lead.stage = 'choose_lane';
+    lead.lane = null;
+    lead.details = null;
+    await this.leadRepository.save(lead);
+  }
+
   private async buildMessages(
-    leadId: string,
+    lead: WhatsappLeadEntity,
     file: { buffer: Buffer; filename: string } | null,
   ): Promise<ModelMessage[]> {
-    const newestFirst = await this.leadMessageRepository.find({
-      where: { leadId },
-      order: { createdAt: 'DESC' },
-      take: MAX_TRANSCRIPT_MESSAGES,
-    });
-    const messages = newestFirst.reverse().map(
-      ({ direction, body }): ModelMessage => ({
-        role: direction === 'in' ? 'user' : 'assistant',
-        content: body,
+    const [waitingMessages, chatMessages] = await Promise.all([
+      this.leadMessageRepository.find({
+        where: { leadId: lead.id },
+        order: { createdAt: 'DESC' },
+        take: MAX_TRANSCRIPT_MESSAGES,
       }),
-    );
+      lead.workspaceId
+        ? this.agentMessageLogService.findClientMessages(
+            lead.workspaceId,
+            lead.phoneE164,
+            MAX_TRANSCRIPT_MESSAGES,
+          )
+        : [],
+    ]);
+    const messages = [...waitingMessages, ...chatMessages]
+      .sort(
+        (first, second) =>
+          new Date(second.createdAt).getTime() -
+          new Date(first.createdAt).getTime(),
+      )
+      .slice(0, MAX_TRANSCRIPT_MESSAGES)
+      .reverse()
+      .map(
+        ({ direction, body }): ModelMessage => ({
+          role: direction === 'in' ? 'user' : 'assistant',
+          content: body,
+        }),
+      );
 
     // Models expect the person to speak first
     while (messages[0]?.role === 'assistant') {

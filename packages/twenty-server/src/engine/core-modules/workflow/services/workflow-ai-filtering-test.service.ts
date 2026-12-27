@@ -30,6 +30,7 @@ export class WorkflowAiFilteringTestService {
   ) {}
 
   async test({
+    workspaceId,
     prompt,
     selectedModel,
     name,
@@ -38,6 +39,7 @@ export class WorkflowAiFilteringTestService {
     fields,
     candidates,
   }: {
+    workspaceId: string;
     prompt: string;
     selectedModel?: string;
     name?: string;
@@ -74,6 +76,7 @@ export class WorkflowAiFilteringTestService {
 
       const result =
         await this.workflowAiFilteringService.processAndBuildResult({
+          workspaceId,
           candidates: sampleCandidates,
           filter: {
             name: name || 'AiFilteringTest',

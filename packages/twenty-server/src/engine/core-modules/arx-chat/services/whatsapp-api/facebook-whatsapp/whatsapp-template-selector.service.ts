@@ -10,10 +10,11 @@ import {
   type WhatsappTemplatePurpose,
   type WhatsappTemplateRegistryEntry,
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
-import { LLMChatModelService } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.service';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { normalizeLlmJsonContent } from 'src/engine/core-modules/org-chart-outreach/utils/outreach-company-resolver.util';
 
 export type SelectWhatsappTemplateInput = {
+  workspaceId: string;
   purpose: WhatsappTemplatePurpose;
   // The message that failed, so the selector can keep the same intent
   failedMessage?: string;
@@ -54,7 +55,9 @@ const buildPrompt = (
   entries: WhatsappTemplateRegistryEntry[],
 ): string => {
   const facts = [
-    input.candidateFirstName ? `Candidate first name: ${input.candidateFirstName}` : null,
+    input.candidateFirstName
+      ? `Candidate first name: ${input.candidateFirstName}`
+      : null,
     input.jobPositionName ? `Role: ${input.jobPositionName}` : null,
     input.companyName ? `Hiring company: ${input.companyName}` : null,
     input.jobLocation ? `Location: ${input.jobLocation}` : null,
@@ -89,7 +92,7 @@ const buildPrompt = (
 export class WhatsappTemplateSelectorService {
   private readonly logger = new Logger(WhatsappTemplateSelectorService.name);
 
-  constructor(private readonly llmChatModelService: LLMChatModelService) {}
+  constructor(private readonly meteredLlmService: MeteredLlmService) {}
 
   // Templates that are both in the registry and approved in Meta. An empty
   // approved list means Meta could not be read, so the registry is used as-is
@@ -132,8 +135,10 @@ export class WhatsappTemplateSelectorService {
     }
 
     try {
-      const model = this.llmChatModelService.getJSONChatModel();
-      const response = await model.invoke(buildPrompt(input, candidates));
+      const response = await this.meteredLlmService.invokeJsonChatModel(
+        { workspaceId: input.workspaceId, feature: 'AI_BACKGROUND' },
+        buildPrompt(input, candidates),
+      );
       const raw = normalizeLlmJsonContent(response);
 
       if (!raw) {

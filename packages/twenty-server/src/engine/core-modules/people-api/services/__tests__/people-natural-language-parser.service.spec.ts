@@ -1,3 +1,4 @@
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 import { HttpStatus } from '@nestjs/common';
 
 import { PeopleNaturalLanguageParserService } from '../people-natural-language-parser.service';
@@ -25,17 +26,19 @@ const buildCompletionResponse = (payload: unknown) => ({
 });
 
 describe('PeopleNaturalLanguageParserService', () => {
-  const originalOpenAiKey = process.env.OPENAI_API_KEY;
+  const originalOpenRouterKey = process.env.OPENROUTER_API_KEY;
   let service: PeopleNaturalLanguageParserService;
 
   beforeEach(() => {
-    process.env.OPENAI_API_KEY = 'test-key';
+    process.env.OPENROUTER_API_KEY = 'test-key';
     mockCompletionCreate.mockReset();
-    service = new PeopleNaturalLanguageParserService();
+    service = new PeopleNaturalLanguageParserService(
+      buildPassthroughMeteredLlm(),
+    );
   });
 
   afterEach(() => {
-    process.env.OPENAI_API_KEY = originalOpenAiKey;
+    process.env.OPENROUTER_API_KEY = originalOpenRouterKey;
   });
 
   it('should extract job title, company, website, and locations', async () => {
@@ -48,7 +51,7 @@ describe('PeopleNaturalLanguageParserService', () => {
       }),
     );
 
-    const result = await service.parse('CEO at StayVista in India');
+    const result = await service.parse('CEO at StayVista in India', 'workspace-1');
 
     expect(mockCompletionCreate).toHaveBeenCalledTimes(1);
     expect(result).toEqual({
@@ -70,6 +73,7 @@ describe('PeopleNaturalLanguageParserService', () => {
 
     const result = await service.parse(
       'CEO at Acme in UAE and Saudi Arabia',
+      'workspace-1',
     );
 
     expect(result).toEqual({
@@ -89,7 +93,7 @@ describe('PeopleNaturalLanguageParserService', () => {
       }),
     );
 
-    const result = await service.parse('Head of Engineering at stripe.com');
+    const result = await service.parse('Head of Engineering at stripe.com', 'workspace-1');
 
     expect(result).toEqual({
       jobTitle: 'Head of Engineering',
@@ -108,15 +112,15 @@ describe('PeopleNaturalLanguageParserService', () => {
       }),
     );
 
-    await expect(service.parse('at Apple')).rejects.toMatchObject({
+    await expect(service.parse('at Apple', 'workspace-1')).rejects.toMatchObject({
       status: HttpStatus.BAD_REQUEST,
     });
   });
 
-  it('should throw when OPENAI_API_KEY is missing', async () => {
-    delete process.env.OPENAI_API_KEY;
+  it('should throw when OPENROUTER_API_KEY is missing', async () => {
+    delete process.env.OPENROUTER_API_KEY;
 
-    await expect(service.parse('CEO at StayVista')).rejects.toMatchObject({
+    await expect(service.parse('CEO at StayVista', 'workspace-1')).rejects.toMatchObject({
       status: HttpStatus.SERVICE_UNAVAILABLE,
     });
   });

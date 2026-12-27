@@ -1,3 +1,4 @@
+import { ensureClientContactOnProject } from 'src/engine/core-modules/client-agent/utils/ensure-client-contact-on-project.util';
 import { WhatsappLeadHandoffService } from 'src/engine/core-modules/recruiter-agent/services/whatsapp-lead-handoff.service';
 
 const createAttachmentFromBuffer = jest.fn();
@@ -12,6 +13,11 @@ jest.mock(
   }),
 );
 
+jest.mock(
+  'src/engine/core-modules/client-agent/utils/ensure-client-contact-on-project.util',
+  () => ({ ensureClientContactOnProject: jest.fn() }),
+);
+
 const JD = {
   buffer: Buffer.from('Plant head, Pune, 15 years'),
   filename: 'jd.txt',
@@ -23,7 +29,10 @@ const buildService = (latestProject: Record<string, unknown> | null = null) => {
     save: jest.fn(async (record) => ({ id: 'new-project', ...record })),
   };
   const others = {
-    find: jest.fn().mockResolvedValue([{ id: 'contact-1' }]),
+    find: jest.fn().mockResolvedValue([
+      { id: 'contact-0', projectId: 'older-project' },
+      { id: 'contact-1', projectId: 'project-1' },
+    ]),
     findOne: jest.fn().mockResolvedValue({ id: 'record-1', name: 'Acme' }),
     save: jest.fn(async (record) => ({ id: 'record-2', ...record })),
     createQueryBuilder: () => {
@@ -36,11 +45,13 @@ const buildService = (latestProject: Record<string, unknown> | null = null) => {
       return builder;
     },
   };
+  const query = jest.fn().mockResolvedValue([{ id: 'recruiter-1' }]);
   const laneNewsService = {
     publish: jest.fn().mockResolvedValue(undefined),
   };
 
   createAttachmentFromBuffer.mockResolvedValue({ id: 'attachment-1' });
+  jest.mocked(ensureClientContactOnProject).mockResolvedValue('contact-2');
 
   return {
     projects,
@@ -56,7 +67,7 @@ const buildService = (latestProject: Record<string, unknown> | null = null) => {
       {} as never,
       { getToken: async () => 'token' } as never,
       laneNewsService as never,
-      { query: async () => [{ id: 'recruiter-1' }] } as never,
+      { query } as never,
     ),
   };
 };
@@ -71,7 +82,6 @@ const lead = {
 
 const latestProject = {
   id: 'project-1',
-  primaryClientContactId: 'contact-1',
   clientCompanyId: 'company-1',
   recruiterId: 'recruiter-1',
 };
@@ -101,6 +111,27 @@ describe('WhatsappLeadHandoffService client requests', () => {
           }),
         ],
       }),
+    );
+  });
+
+  it('should put the client on the new project as its main contact', async () => {
+    const { service, laneNewsService } = buildService();
+
+    await service.submitClient({
+      ...lead,
+      companyName: 'Acme',
+      roleTitle: 'CFO, Pune',
+    });
+
+    expect(ensureClientContactOnProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientContactId: 'record-1',
+        projectId: 'new-project',
+        isMain: true,
+      }),
+    );
+    expect(laneNewsService.publish.mock.calls[0][0].events[0].text).toContain(
+      'clientContactId: contact-2',
     );
   });
 
@@ -162,6 +193,7 @@ describe('WhatsappLeadHandoffService client requests', () => {
     );
 
     expect(first).toMatchObject({ projectId: 'project-1', lane: 'client' });
+    expect(first.events[0].text).toContain('clientContactId: contact-1');
     expect(first.events[0].text).toContain('Can you remind them once again?');
     expect(first.events[0].id).not.toBe(second.events[0].id);
     expect(projects.save).not.toHaveBeenCalled();

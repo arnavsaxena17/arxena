@@ -39,9 +39,9 @@ import { CodeInterpreterService } from 'src/engine/core-modules/code-interpreter
 import { WorkspaceDomainsService } from 'src/engine/core-modules/domain/workspace-domains/services/workspace-domains.service';
 import { ExceptionHandlerService } from 'src/engine/core-modules/exception-handler/exception-handler.service';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
+import { CLIENT_AGENT_TOOL_NAMES } from 'src/engine/core-modules/tool-provider/constants/client-agent-tool-names.const';
 import { getPreloadToolNames } from 'src/engine/core-modules/tool-provider/constants/common-preload-tools.const';
 import { SOURCING_TOOL_NAME_SET } from 'src/engine/core-modules/tool-provider/constants/sourcing-tool-names.const';
-import { CLIENT_AGENT_TOOL_NAMES } from 'src/engine/core-modules/tool-provider/constants/client-agent-tool-names.const';
 import { ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import {
   EXECUTE_TOOL_TOOL_NAME,
@@ -81,6 +81,7 @@ import {
   RUN_SUBAGENT_TOOL_NAME,
   createRunSubagentTool,
 } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/run-subagent.tool';
+import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/subagent-run-store.service';
 import { finalizeDanglingToolParts } from 'src/engine/metadata-modules/ai/ai-agent-execution/utils/finalize-dangling-tool-parts.util';
 import { guideUncallableToolCallsToMetaTool } from 'src/engine/metadata-modules/ai/ai-agent-execution/utils/guide-uncallable-tool-calls-to-meta-tool.util';
 import { AGENT_CONFIG } from 'src/engine/metadata-modules/ai/ai-agent/constants/agent-config.const';
@@ -104,17 +105,16 @@ import { type ExtractedFile } from 'src/engine/metadata-modules/ai/ai-chat/types
 import {
   buildInputTokenBreakdown,
   estimateToolDefinitionTokens,
-  formatInputTokenBreakdown,
   isTokenBreakdownLoggingEnabled,
-  type InputTokenBreakdown,
+  type InputTokenBreakdown
 } from 'src/engine/metadata-modules/ai/ai-chat/utils/build-input-token-breakdown.util';
 import { compactHistoryForModel } from 'src/engine/metadata-modules/ai/ai-chat/utils/compact-history-for-model.util';
 import { extractCodeInterpreterFiles } from 'src/engine/metadata-modules/ai/ai-chat/utils/extract-code-interpreter-files.util';
 import {
-  formatContentPartsForLog,
   formatMessagesForLog,
-  formatToolSetForLog,
+  formatToolSetForLog
 } from 'src/engine/metadata-modules/ai/ai-chat/utils/format-messages-for-log.util';
+import { getPausingToolNamesForChannel } from 'src/engine/metadata-modules/ai/ai-chat/utils/get-pausing-tool-names-for-channel.util';
 import { injectMessageTimestamps } from 'src/engine/metadata-modules/ai/ai-chat/utils/inject-message-timestamps.util';
 import { inlineFilePartsForModel } from 'src/engine/metadata-modules/ai/ai-chat/utils/inline-file-parts-for-model.util';
 import {
@@ -123,7 +123,6 @@ import {
   injectCacheBreakpoint,
 } from 'src/engine/metadata-modules/ai/ai-chat/utils/provider-options.util';
 import { replaceUnsupportedFileParts } from 'src/engine/metadata-modules/ai/ai-chat/utils/replace-unsupported-file-parts.util';
-import { getPausingToolNamesForChannel } from 'src/engine/metadata-modules/ai/ai-chat/utils/get-pausing-tool-names-for-channel.util';
 import { shouldIncludeOutreachActionRules } from 'src/engine/metadata-modules/ai/ai-chat/utils/should-include-outreach-action-rules.util';
 import { AI_TELEMETRY_CONFIG } from 'src/engine/metadata-modules/ai/ai-models/constants/ai-telemetry.const';
 import { AiModelConfigService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-config.service';
@@ -136,8 +135,6 @@ import {
   AiExceptionCode,
 } from 'src/engine/metadata-modules/ai/ai.exception';
 import { SkillService } from 'src/engine/metadata-modules/skill/skill.service';
-import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/subagent-run-store.service';
-import { isSubagentOnlySkill } from 'src/engine/workspace-manager/twenty-standard-application/utils/skill-metadata/skill-library';
 
 const CLIENT_AGENT_TOOL_NAME_SET = new Set<string>(CLIENT_AGENT_TOOL_NAMES);
 
@@ -342,16 +339,16 @@ export class ChatExecutionService {
           ...getPreloadToolNames(mainAgentExcludedToolNames),
         ];
 
-    this.logger.log(
-      `[AI_CHAT] catalogs tools=${toolCatalog.length} skills=${skillCatalog.length} ` +
-        `schemas_preloaded=${preloadedToolNameList.length} ` +
-        `arxena=${arxenaCount} external_mcp=${externalMcpCount} ` +
-        `skillNames=[${skillCatalog
-          .filter((skill) => !isSubagentOnlySkill(skill.name))
-          .map((skill) => skill.name)
-          .join(', ')}]`,
-      `toolNames=[${toolCatalog.map((tool) => tool.name).join(', ')}]`,
-    );
+    // this.logger.log(
+    //   `[AI_CHAT] catalogs tools=${toolCatalog.length} skills=${skillCatalog.length} ` +
+    //     `schemas_preloaded=${preloadedToolNameList.length} ` +
+    //     `arxena=${arxenaCount} external_mcp=${externalMcpCount} ` +
+    //     `skillNames=[${skillCatalog
+    //       .filter((skill) => !isSubagentOnlySkill(skill.name))
+    //       .map((skill) => skill.name)
+    //       .join(', ')}]`,
+    //   `toolNames=[${toolCatalog.map((tool) => tool.name).join(', ')}]`,
+    // );
 
     const preloadedTools = await this.toolRegistry.getToolsByName(
       preloadedToolNameList,
@@ -598,14 +595,14 @@ export class ChatExecutionService {
           [LOAD_SKILL_TOOL_NAME]: coreTools.loadSkills,
         };
 
-    this.logger.log(
-      `[AI_CHAT] activeTools count=${Object.keys(activeTools).length} ` +
-        `names=[${Object.keys(activeTools).join(', ')}]`,
-    );
+    // this.logger.log(
+    //   `[AI_CHAT] activeTools count=${Object.keys(activeTools).length} ` +
+    //     `names=[${Object.keys(activeTools).join(', ')}]`,
+    // );
 
-    this.logger.log(
-      `[AI_CHAT] activeTools\n\n${formatToolSetForLog(activeTools)}`,
-    );
+    // this.logger.log(
+    //   `[AI_CHAT] activeTools\n\n${formatToolSetForLog(activeTools)}`,
+    // );
 
     const isCodeInterpreterEnabled = this.codeInterpreterService.isEnabled();
 
@@ -738,12 +735,12 @@ export class ChatExecutionService {
 
     const providerOptions = getCacheProviderOptions(registeredModel.sdkPackage);
 
-    this.logger.log(
-      `[AI_CHAT] promptReady systemPromptLength=${systemPrompt.length} ` +
-        `preloadedToolNames=[${preloadedToolNames.join(', ')}] ` +
-        `hasAdditionalInstructions=${isDefined(workspace.aiAdditionalInstructions)} ` +
-        `providerOptions=${JSON.stringify(providerOptions)}`,
-    );
+    // this.logger.log(
+    //   `[AI_CHAT] promptReady systemPromptLength=${systemPrompt.length} ` +
+    //     `preloadedToolNames=[${preloadedToolNames.join(', ')}] ` +
+    //     `hasAdditionalInstructions=${isDefined(workspace.aiAdditionalInstructions)} ` +
+    //     `providerOptions=${JSON.stringify(providerOptions)}`,
+    // );
 
     const sanitizedMessages = this.sanitizeMessagePartsForModel(
       processedMessages,
@@ -763,11 +760,11 @@ export class ChatExecutionService {
 
     const rawModelMessages = await convertToModelMessages(messagesForModel);
 
-    this.logger.log(
-      `[AI_CHAT] convertToModelMessages sanitizedCount=${messagesForModel.length} ` +
-        `rawModelMessageCount=${rawModelMessages.length} ` +
-        `roles=[${rawModelMessages.map((message) => message.role).join(', ')}]`,
-    );
+    // this.logger.log(
+    //   `[AI_CHAT] convertToModelMessages sanitizedCount=${messagesForModel.length} ` +
+    //     `rawModelMessageCount=${rawModelMessages.length} ` +
+    //     `roles=[${rawModelMessages.map((message) => message.role).join(', ')}]`,
+    // );
 
     // Earlier requests' reasoning, superseded or routing-only skill sections,
     // and schemas of tools never called are dropped once, here, so every step
@@ -791,15 +788,15 @@ export class ChatExecutionService {
         conversationSizeTokens,
       );
 
-    this.logger.log(
-      `[AI_CHAT] pruning wasPruned=${pruningResult.wasPruned} ` +
-        `isStillOverLimit=${pruningResult.isStillOverLimit} ` +
-        `messagesBefore=${rawModelMessages.length} ` +
-        `messagesAfter=${pruningResult.messages.length} ` +
-        `contextWindowTokens=${modelConfig.contextWindowTokens} ` +
-        `conversationSizeTokens=${conversationSizeTokens} ` +
-        `restoredSkills=${isDefined(pruningResult.restoredSkillsSection)}`,
-    );
+    // this.logger.log(
+    //   `[AI_CHAT] pruning wasPruned=${pruningResult.wasPruned} ` +
+    //     `isStillOverLimit=${pruningResult.isStillOverLimit} ` +
+    //     `messagesBefore=${rawModelMessages.length} ` +
+    //     `messagesAfter=${pruningResult.messages.length} ` +
+    //     `contextWindowTokens=${modelConfig.contextWindowTokens} ` +
+    //     `conversationSizeTokens=${conversationSizeTokens} ` +
+    //     `restoredSkills=${isDefined(pruningResult.restoredSkillsSection)}`,
+    // );
 
     if (pruningResult.isStillOverLimit) {
       throw new AiException(
@@ -897,22 +894,22 @@ export class ChatExecutionService {
         convertDollarsToBillingCredits(costInDollars),
       );
 
-      this.logger.log(
-        `[AI_CHAT_TURN_USAGE] model=${registeredModel.modelId} ` +
-          `steps=${steps.length} inputTokens=${usage.inputTokens ?? 0} ` +
-          `outputTokens=${usage.outputTokens ?? 0} ` +
-          `totalTokens=${usage.totalTokens ?? 0} ` +
-          `noCacheTokens=${usage.inputTokenDetails?.noCacheTokens ?? 0} ` +
-          `cacheReadTokens=${usage.inputTokenDetails?.cacheReadTokens ?? 0} ` +
-          `cacheWriteTokens=${usage.inputTokenDetails?.cacheWriteTokens ?? 0} ` +
-          `cacheCreationTokens=${cacheCreationTokens} ` +
-          `textTokens=${usage.outputTokenDetails?.textTokens ?? 0} ` +
-          `reasoningTokens=${usage.outputTokenDetails?.reasoningTokens ?? 0} ` +
-          `billedTotalTokens=${totalTokens} costInDollars=${costInDollars} ` +
-          `creditsUsedMicro=${creditsUsedMicro} ` +
-          `nativeWebSearchCalls=${nativeWebSearchCalls} ` +
-          `turnLatencyMs=${Math.round(performance.now() - streamStartedAt)}`,
-      );
+      // this.logger.log(
+      //   `[AI_CHAT_TURN_USAGE] model=${registeredModel.modelId} ` +
+      //     `steps=${steps.length} inputTokens=${usage.inputTokens ?? 0} ` +
+      //     `outputTokens=${usage.outputTokens ?? 0} ` +
+      //     `totalTokens=${usage.totalTokens ?? 0} ` +
+      //     `noCacheTokens=${usage.inputTokenDetails?.noCacheTokens ?? 0} ` +
+      //     `cacheReadTokens=${usage.inputTokenDetails?.cacheReadTokens ?? 0} ` +
+      //     `cacheWriteTokens=${usage.inputTokenDetails?.cacheWriteTokens ?? 0} ` +
+      //     `cacheCreationTokens=${cacheCreationTokens} ` +
+      //     `textTokens=${usage.outputTokenDetails?.textTokens ?? 0} ` +
+      //     `reasoningTokens=${usage.outputTokenDetails?.reasoningTokens ?? 0} ` +
+      //     `billedTotalTokens=${totalTokens} costInDollars=${costInDollars} ` +
+      //     `creditsUsedMicro=${creditsUsedMicro} ` +
+      //     `nativeWebSearchCalls=${nativeWebSearchCalls} ` +
+      //     `turnLatencyMs=${Math.round(performance.now() - streamStartedAt)}`,
+      // );
 
       await this.aiBillingService.emitAiTokenUsageEvent(
         workspace.id,
@@ -1022,7 +1019,7 @@ export class ChatExecutionService {
       }),
       prepareStep: ({ messages: stepMessages }) => {
         stepStartedAt = performance.now();
-        const nextStepIndex = stepIndex + 1;
+        // const nextStepIndex = stepIndex + 1;
 
         if (isTokenBreakdownLoggingEnabled()) {
           lastInputBreakdown = buildInputTokenBreakdown({
@@ -1031,12 +1028,12 @@ export class ChatExecutionService {
           });
         }
 
-        this.logger.log(
-          `[AI_CHAT] prepareStep #${nextStepIndex} ` +
-            `stepMessageCount=${stepMessages.length} ` +
-            `roles=[${stepMessages.map((message) => message.role).join(', ')}]\n` +
-            `$$#### stepMessages\n\n${formatMessagesForLog(stepMessages)}`,
-        );
+        // this.logger.log(
+        //   `[AI_CHAT] prepareStep #${nextStepIndex} ` +
+        //     `stepMessageCount=${stepMessages.length} ` +
+        //     `roles=[${stepMessages.map((message) => message.role).join(', ')}]\n` +
+        //     `$$#### stepMessages\n\n${formatMessagesForLog(stepMessages)}`,
+        // );
 
         return {
           messages: injectCacheBreakpoint(
@@ -1088,21 +1085,21 @@ export class ChatExecutionService {
         const currentStepIndex = ++stepIndex;
 
         if (isTokenBreakdownLoggingEnabled() && isDefined(lastInputBreakdown)) {
-          this.logger.log(
-            formatInputTokenBreakdown({
-              breakdown: lastInputBreakdown,
-              stepNumber: currentStepIndex,
-              reportedInputTokens: step.usage.inputTokens,
-              cacheReadTokens: step.usage.inputTokenDetails?.cacheReadTokens,
-              contextWindowTokens: modelConfig.contextWindowTokens,
-            }),
-          );
+          // this.logger.log(
+          //   formatInputTokenBreakdown({
+          //     breakdown: lastInputBreakdown,
+          //     stepNumber: currentStepIndex,
+          //     reportedInputTokens: step.usage.inputTokens,
+          //     cacheReadTokens: step.usage.inputTokenDetails?.cacheReadTokens,
+          //     contextWindowTokens: modelConfig.contextWindowTokens,
+          //   }),
+          // );
         }
-        const stepLatencyMs = Math.round(performance.now() - stepStartedAt);
-        const toolNames = step.toolCalls.map((toolCall) => toolCall.toolName);
-        this.logger.log(
-          `[AI_CHAT_STEP] #${currentStepIndex} output\n\n${formatContentPartsForLog(step.content)}`,
-        );
+        // const stepLatencyMs = Math.round(performance.now() - stepStartedAt);
+        // const toolNames = step.toolCalls.map((toolCall) => toolCall.toolName);
+        // this.logger.log(
+        //   `[AI_CHAT_STEP] #${currentStepIndex} output\n\n${formatContentPartsForLog(step.content)}`,
+        // );
         const cacheCreationTokens = extractCacheCreationTokens(
           step.providerMetadata,
         );
@@ -1115,25 +1112,25 @@ export class ChatExecutionService {
           bucketBoundaries: AI_LATENCY_MS_BUCKET_BOUNDARIES,
         });
 
-        this.logger.log(
-          `[AI_CHAT_STEP] #${currentStepIndex} finishReason=${step.finishReason} ` +
-            `latencyMs=${stepLatencyMs} toolNames=[${toolNames.join(', ')}] ` +
-            `toolCallIds=[${step.toolCalls.map((toolCall) => toolCall.toolCallId).join(', ')}] ` +
-            `contentPartTypes=[${step.content.map((part) => part.type).join(', ')}]`,
-        );
+        // this.logger.log(
+        //   `[AI_CHAT_STEP] #${currentStepIndex} finishReason=${step.finishReason} ` +
+        //     `latencyMs=${stepLatencyMs} toolNames=[${toolNames.join(', ')}] ` +
+        //     `toolCallIds=[${step.toolCalls.map((toolCall) => toolCall.toolCallId).join(', ')}] ` +
+        //     `contentPartTypes=[${step.content.map((part) => part.type).join(', ')}]`,
+        // );
 
-        this.logger.log(
-          `[AI_CHAT_TOKENS] step #${currentStepIndex} — ` +
-            `outputTokens=${step.usage.outputTokens ?? 0}, ` +
-            `reasoningTokens=${step.usage.outputTokenDetails?.reasoningTokens ?? 0}, ` +
-            `textTokens=${step.usage.outputTokenDetails?.textTokens ?? 0}, ` +
-            `inputTokens(fullContext)=${step.usage.inputTokens ?? 0}, ` +
-            `noCacheTokens=${step.usage.inputTokenDetails?.noCacheTokens ?? 0}, ` +
-            `cacheReadTokens=${step.usage.inputTokenDetails?.cacheReadTokens ?? 0}, ` +
-            `cacheWriteTokens=${step.usage.inputTokenDetails?.cacheWriteTokens ?? 0}, ` +
-            `cacheCreationTokens=${cacheCreationTokens}, ` +
-            `totalTokens=${step.usage.totalTokens ?? 0}`,
-        );
+        // this.logger.log(
+        //   `[AI_CHAT_TOKENS] step #${currentStepIndex} — ` +
+        //     `outputTokens=${step.usage.outputTokens ?? 0}, ` +
+        //     `reasoningTokens=${step.usage.outputTokenDetails?.reasoningTokens ?? 0}, ` +
+        //     `textTokens=${step.usage.outputTokenDetails?.textTokens ?? 0}, ` +
+        //     `inputTokens(fullContext)=${step.usage.inputTokens ?? 0}, ` +
+        //     `noCacheTokens=${step.usage.inputTokenDetails?.noCacheTokens ?? 0}, ` +
+        //     `cacheReadTokens=${step.usage.inputTokenDetails?.cacheReadTokens ?? 0}, ` +
+        //     `cacheWriteTokens=${step.usage.inputTokenDetails?.cacheWriteTokens ?? 0}, ` +
+        //     `cacheCreationTokens=${cacheCreationTokens}, ` +
+        //     `totalTokens=${step.usage.totalTokens ?? 0}`,
+        // );
 
         const { hasNoMoreAvailableCredits: stepHasNoMoreAvailableCredits } =
           await this.aiBillingService.decrementAndCheckAvailableCredits(
@@ -1166,11 +1163,11 @@ export class ChatExecutionService {
 
           const resolvedName = resolveToolName(part);
 
-          this.logger.log(
-            `[AI_CHAT] toolResult step=#${currentStepIndex} ` +
-              `tool=${resolvedName} type=${part.type} succeeded=${succeeded} ` +
-              `outputTokens≈${outputTokens}`,
-          );
+          // this.logger.log(
+          //   `[AI_CHAT] toolResult step=#${currentStepIndex} ` +
+          //     `tool=${resolvedName} type=${part.type} succeeded=${succeeded} ` +
+          //     `outputTokens≈${outputTokens}`,
+          // );
 
           const executionAttributes = {
             model: registeredModel.modelId,

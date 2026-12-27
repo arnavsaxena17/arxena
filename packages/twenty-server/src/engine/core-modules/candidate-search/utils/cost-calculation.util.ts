@@ -11,6 +11,11 @@ export type ModelPricing = {
 
 // Model pricing table (prices per 1M tokens)
 const MODEL_PRICING: Record<string, ModelPricing> = {
+  'deepseek/deepseek-v4.1-flash-1214': {
+    input: 0.08,
+    cachedInput: 0.006,
+    output: 0.1,
+  },
   'gpt-5.2': { input: 1.75, cachedInput: 0.175, output: 14.0 },
   'gpt-5.1': { input: 1.25, cachedInput: 0.125, output: 10.0 },
   'gpt-5': { input: 1.25, cachedInput: 0.125, output: 10.0 },
@@ -56,7 +61,6 @@ const MODEL_PRICING: Record<string, ModelPricing> = {
   'gpt-5.1-codex-mini': { input: 0.25, cachedInput: 0.025, output: 2.0 },
   'codex-mini-latest': { input: 1.5, cachedInput: 0.375, output: 6.0 },
   'gpt-5-search-api': { input: 1.25, cachedInput: 0.125, output: 10.0 },
-  'gpt-4o-mini-search-preview': { input: 0.15, output: 0.6 },
   'gpt-4o-search-preview': { input: 2.5, output: 10.0 },
   'computer-use-preview': { input: 3.0, output: 12.0 },
   'gpt-image-1.5': { input: 5.0, cachedInput: 1.25, output: 10.0 },

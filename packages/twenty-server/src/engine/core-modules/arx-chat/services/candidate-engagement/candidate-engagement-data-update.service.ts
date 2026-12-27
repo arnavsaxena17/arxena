@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { BillingExceptionCode } from 'src/engine/core-modules/billing/billing.exception';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { materializeCandidateTouchWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
@@ -24,7 +25,8 @@ import { FilterCandidates } from './filter-candidates';
 // EngagedCandidateQueueService. It lives in its own service because both need
 // the same chain: UpdateChat calls it while sending, the queue service calls it
 // while processing. Injecting one into the other would make them a cycle.
-// OpenAI reports an exhausted balance either on the error or in its body
+// The provider reports an exhausted balance either on the error or in its body.
+// A workspace out of credits is stopped by billing before the call is made.
 const isInsufficientQuotaError = (error: unknown): boolean => {
   const openAiError = error as
     | { code?: string; error?: { type?: string } }
@@ -33,7 +35,8 @@ const isInsufficientQuotaError = (error: unknown): boolean => {
 
   return (
     openAiError?.error?.type === 'insufficient_quota' ||
-    openAiError?.code === 'insufficient_quota'
+    openAiError?.code === 'insufficient_quota' ||
+    openAiError?.code === BillingExceptionCode.BILLING_CREDITS_EXHAUSTED
   );
 };
 

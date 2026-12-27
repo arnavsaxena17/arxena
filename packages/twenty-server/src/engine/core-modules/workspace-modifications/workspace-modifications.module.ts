@@ -11,6 +11,7 @@ import { EmailModule } from 'src/engine/core-modules/email/email.module';
 import { EnvironmentModule } from 'src/engine/core-modules/environment/environment.module';
 import { FeatureFlagModule } from 'src/engine/core-modules/feature-flag/feature-flag.module';
 import { GraphQLExecutionModule } from 'src/engine/core-modules/graphql/graphql-execution.module';
+import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { JwtModule } from 'src/engine/core-modules/jwt/jwt.module';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
@@ -49,6 +50,7 @@ import { WorkspaceQueryService } from './workspace-modifications.service';
     WorkspaceCacheStorageModule,
     EnvironmentModule,
     EmailModule,
+    MeteredLlmModule,
   ],
   providers: [WorkspaceQueryService, UnipileBackfillMemberMappingsCommand],
   controllers: [WorkspaceModificationsController],

@@ -1,9 +1,5 @@
-import type {
-  AskQuestionItem,
-  AskQuestionResponse,
-  ProposedToolCall,
-  ToolCallApprovalResponse,
-} from 'twenty-shared/ai';
+import { isNonEmptyString } from '@sniptt/guards';
+import type { AskQuestionItem, AskQuestionResponse } from 'twenty-shared/ai';
 
 import { type ProjectSummary } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent-router.service';
 
@@ -244,63 +240,12 @@ export const buildAnswer = (
     : null;
 };
 
-// WhatsApp has no approval card, so a proposed call is answered in words. Only
-// a leading yes/no counts as a decision; anything else is a new instruction and
-// the proposal is skipped rather than guessed at.
-const APPROVE_PATTERN =
-  /^(?:1|y|yes|yeah|yep|ok|okay|sure|approve|approved|go ahead|do it|send it|confirm)\b/i;
-const REJECT_PATTERN =
-  /^(?:2|n|no|nope|reject|rejected|cancel|stop|don'?t|do not)\b/i;
-
-export const buildProposalDecision = (
-  text: string,
-): ToolCallApprovalResponse | null => {
-  const trimmed = text.trim();
-
-  const readFeedback = (pattern: RegExp): string | undefined => {
-    const rest = trimmed
-      .replace(pattern, '')
-      .replace(/^[\s,.:;-]+/, '')
-      .trim();
-
-    return rest.length > 0 ? rest : undefined;
-  };
-
-  if (APPROVE_PATTERN.test(trimmed)) {
-    const feedback = readFeedback(APPROVE_PATTERN);
-
-    return feedback
-      ? { decision: 'approve', feedback }
-      : { decision: 'approve' };
-  }
-
-  if (REJECT_PATTERN.test(trimmed)) {
-    const feedback = readFeedback(REJECT_PATTERN);
-
-    return feedback ? { decision: 'reject', feedback } : { decision: 'reject' };
-  }
-
-  return null;
-};
-
-export const renderPendingProposalPrompt = (
-  proposal: ProposedToolCall,
-): string =>
-  [
-    'I need a quick answer before I can run this:',
-    '',
-    proposal.summary,
-    '',
-    '1) Approve',
-    '2) Reject',
-    '',
-    'Reply 1 to approve, 2 to reject, or type what you want changed.',
-  ].join('\n');
-
+// The agent's own question and options. The numbers are what buildAnswer reads
+// back, so nothing else is added to the agent's words.
 export const renderPendingQuestionPrompt = (
   questions: AskQuestionItem[],
 ): string => {
-  const lines = ['I need a quick answer before I can run this:', ''];
+  const lines: string[] = [];
 
   questions.forEach((question) => {
     lines.push(question.question);
@@ -308,13 +253,15 @@ export const renderPendingQuestionPrompt = (
       lines.push(
         `   ${optionIndex + 1}) ${option.label}${option.isRecommended ? ' (recommended)' : ''}`,
       );
+
+      if (isNonEmptyString(option.description)) {
+        lines.push(`      ${option.description.trim()}`);
+      }
     });
     lines.push('');
   });
 
-  lines.push(`Reply with the number of your choice, or type your own answer.`);
-
-  return lines.join('\n');
+  return lines.join('\n').trim();
 };
 
 // Record references are an in-app affordance: the chat UI turns them into

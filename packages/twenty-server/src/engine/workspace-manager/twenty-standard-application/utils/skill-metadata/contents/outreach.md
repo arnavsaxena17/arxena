@@ -196,7 +196,7 @@ Start a seeded workflow by name with `run_workflow({ workflow, payload })`. The 
 
 These three existing graphs now start from a webhook (no more CRON / company.created) and have the AI filtering step already in them (search → filter → save only the kept records); never add or edit steps to run them. Seeded workflows start as drafts: `activate_workflow_version` once, then run. The filter prompt is on the AI filtering step ("Company fit" / "Keep people"); change it with `update_workflow_version_step` when the ICP changes.
 
-The AI filtering step ("Company fit filter", "Keep people filter") outputs `kept`, `rejected` (each with a `reason`) and `failed` (the model gave no usable answer: re-run, do not treat as rejected). Its `selectedModel` is set per step; the company filter uses `gpt4o` and the people filter `gpt6luna` because small models misread headcount bands. Change the model or prompt with `update_workflow_version_step`; the answer contract (`keep`/`fit` boolean, `confidence` strong|borderline, optional `reason`) is the same for every model. The workspace ICP (titles, locations) is appended to the prompt at run time.
+The AI filtering step ("Company fit filter", "Keep people filter") outputs `kept`, `rejected` (each with a `reason`) and `failed` (the model gave no usable answer: re-run, do not treat as rejected). Its `selectedModel` is set per step; both seeded filters use `deepseek/deepseek-v4.1-flash-1214`, and `deepseekwebsearch` looks each record up on the web. Change the model or prompt with `update_workflow_version_step`; the answer contract (`keep`/`fit` boolean, `confidence` strong|borderline, optional `reason`) is the same for every model. The workspace ICP (titles, locations) is appended to the prompt at run time.
 
 Rules:
 

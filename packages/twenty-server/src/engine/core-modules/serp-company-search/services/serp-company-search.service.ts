@@ -2,16 +2,16 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { BrightDataSerpService } from 'src/engine/core-modules/bright-data/services/bright-data-serp.service';
 import {
-    buildGoogleCompanyWebsiteSearchUrl,
-    buildGoogleLinkedinCompanySearchUrl,
-    buildGoogleLinkedinCompanySearchUrlFromDomain,
-    extractCompanyWebsiteCandidatesFromSerpOrganic,
-    extractLinkedinCompanyCandidatesFromSerpOrganic,
+  buildGoogleCompanyWebsiteSearchUrl,
+  buildGoogleLinkedinCompanySearchUrl,
+  buildGoogleLinkedinCompanySearchUrlFromDomain,
+  extractCompanyWebsiteCandidatesFromSerpOrganic,
+  extractLinkedinCompanyCandidatesFromSerpOrganic,
 } from 'src/engine/core-modules/serp-company-search/utils/linkedin-company-from-serp.util';
-import { LLMChatModelService } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.service';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import {
-    extractCompanyNameStemFromDomain,
-    normalizeBareCompanyDomain,
+  extractCompanyNameStemFromDomain,
+  normalizeBareCompanyDomain,
 } from 'src/engine/core-modules/org-chart/utils/org-chart-resolve-domain.util';
 
 export type ResolveLinkedinCompanyInput = {
@@ -46,7 +46,7 @@ export class SerpCompanySearchService {
 
   constructor(
     private readonly brightDataSerpService: BrightDataSerpService,
-    private readonly llmChatModelService: LLMChatModelService,
+    private readonly meteredLlmService: MeteredLlmService,
   ) {}
 
   async resolveLinkedinCompanyUrl(
@@ -66,7 +66,8 @@ export class SerpCompanySearchService {
       companyName,
       country,
     });
-    const serp = await this.brightDataSerpService.requestSerpGoogleJson(searchUrl);
+    const serp =
+      await this.brightDataSerpService.requestSerpGoogleJson(searchUrl);
     const candidates = extractLinkedinCompanyCandidatesFromSerpOrganic({
       organic: serp.organic,
       targetCompanyName: companyName,
@@ -109,8 +110,7 @@ export class SerpCompanySearchService {
     }
 
     const country = input.country?.trim() || undefined;
-    const scoreTarget =
-      extractCompanyNameStemFromDomain(domain) ?? domain;
+    const scoreTarget = extractCompanyNameStemFromDomain(domain) ?? domain;
     const searchUrl = buildGoogleLinkedinCompanySearchUrlFromDomain({
       domain,
       country,
@@ -168,6 +168,8 @@ export class SerpCompanySearchService {
   async resolveCompanyWebsiteDomain(input: {
     companyName: string;
     country?: string;
+    // Pays for the model's pick; without it the ranking decides
+    workspaceId?: string;
   }): Promise<ResolveCompanyWebsiteResult> {
     const companyName = input.companyName.trim();
     if (!companyName) {
@@ -183,7 +185,8 @@ export class SerpCompanySearchService {
       companyName,
       country,
     });
-    const serp = await this.brightDataSerpService.requestSerpGoogleJson(searchUrl);
+    const serp =
+      await this.brightDataSerpService.requestSerpGoogleJson(searchUrl);
     const candidates = extractCompanyWebsiteCandidatesFromSerpOrganic({
       organic: serp.organic,
       targetCompanyName: companyName,
@@ -211,6 +214,7 @@ export class SerpCompanySearchService {
     }
 
     const llmSelectedDomain = await this.selectWebsiteDomainWithLlm({
+      workspaceId: input.workspaceId,
       companyName,
       country,
       candidates: candidates.slice(0, 6).map((candidate) => ({
@@ -251,6 +255,7 @@ export class SerpCompanySearchService {
   }
 
   private async selectWebsiteDomainWithLlm(input: {
+    workspaceId?: string;
     companyName: string;
     country: string;
     candidates: Array<{
@@ -261,8 +266,11 @@ export class SerpCompanySearchService {
       sourceTitle?: string;
     }>;
   }): Promise<string | null> {
+    if (!input.workspaceId) {
+      return null;
+    }
+
     try {
-      const model = this.llmChatModelService.getJSONChatModel();
       const prompt = [
         'You are given company website candidates from search results.',
         'Select the most likely official company website domain.',
@@ -272,7 +280,10 @@ export class SerpCompanySearchService {
         `Country hint: ${input.country}`,
         `Candidates JSON: ${JSON.stringify(input.candidates)}`,
       ].join('\n');
-      const response = await model.invoke(prompt);
+      const response = await this.meteredLlmService.invokeJsonChatModel(
+        { workspaceId: input.workspaceId, feature: 'AI_BACKGROUND' },
+        prompt,
+      );
       const rawContent = this.normalizeLlmResponseContent(response);
 
       if (!rawContent) {

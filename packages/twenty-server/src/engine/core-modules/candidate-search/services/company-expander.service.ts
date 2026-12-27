@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import OpenAI from 'openai';
+import { type MeteredChatClient } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import type { ParsedRequirement } from '../schemas/parsed-requirement.schema';
 import {
@@ -19,7 +19,7 @@ export class CompanyExpanderService {
 
   async expandCompanies(
     parsedRequirement: ParsedRequirement,
-    openaiClient: OpenAI,
+    openaiClient: MeteredChatClient,
     onTokenUsage?: (usage: TokenUsage) => void,
     sendEvent?: (event: string, data: unknown) => boolean | void,
   ): Promise<CompanyExpanderResult> {

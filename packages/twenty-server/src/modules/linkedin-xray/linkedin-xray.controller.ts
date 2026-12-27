@@ -1,5 +1,8 @@
-import { Body, Controller, Get, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 
+import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
+import { type WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
+import { AuthWorkspace } from 'src/engine/decorators/auth/auth-workspace.decorator';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { BuildLinkedinXrayDto } from 'src/modules/linkedin-xray/dtos/build-linkedin-xray.dto';
@@ -24,15 +27,22 @@ export class LinkedinXrayController {
     return this.linkedinXrayService.buildLinkedinXray(dto);
   }
 
+  // The caller's workspace pays for the model call, so a login is required
   @Post('parse')
-  async parse(@Body() dto: ParseLinkedinXrayDto) {
-    return this.linkedinXrayService.parseRawQuery(dto.rawQuery);
+  @UseGuards(JwtAuthGuard)
+  async parse(
+    @Body() dto: ParseLinkedinXrayDto,
+    @AuthWorkspace() workspace: WorkspaceEntity,
+  ) {
+    return this.linkedinXrayService.parseRawQuery(dto.rawQuery, workspace.id);
   }
 
   @Post('fetch-people-results')
+  @UseGuards(JwtAuthGuard)
   async fetchPeopleResults(
     @Body() dto: FetchLinkedinXrayPeopleResultsDto,
     @Req() request: any,
+    @AuthWorkspace() workspace: WorkspaceEntity,
   ) {
     const apiToken =
       request?.headers?.authorization?.split(' ')[1]?.replace(/[\r\n]+/g, '') ||
@@ -71,7 +81,10 @@ export class LinkedinXrayController {
       throw new Error('Authorization token is required');
     }
 
-    console.log('[LinkedinXrayController] Calling getCurrentUser with origin:', origin);
+    console.log(
+      '[LinkedinXrayController] Calling getCurrentUser with origin:',
+      origin,
+    );
     const currentUser = await new WorkspaceMemberArxService(
       this.staticGraphQLService,
     ).getCurrentUser(apiToken, origin);
@@ -85,6 +98,7 @@ export class LinkedinXrayController {
       apiToken,
       origin,
       recruiterId,
+      workspaceId: workspace.id,
     });
   }
 }

@@ -448,3 +448,135 @@ describe('NaukriSource with several accounts', () => {
     );
   });
 });
+
+describe('NaukriSource raw page archive', () => {
+  const context = {
+    workspaceId: 'workspace',
+    workspaceMemberId: 'member',
+    projectId: 'project',
+  };
+
+  const buildSource = (browser: Record<string, unknown>) => {
+    const steps: string[] = [];
+    const archive = jest.fn(async (_input: unknown) => {
+      steps.push('archive');
+
+      return null;
+    });
+    const transformCandidatesBatch = jest.fn(async () => {
+      steps.push('transform');
+
+      return [];
+    });
+    const source = new NaukriSource(
+      { isEnabled: () => true, ...browser } as never,
+      {} as never,
+      { transformCandidatesBatch } as never,
+      {
+        get: async () => undefined,
+        set: async () => undefined,
+        del: async () => undefined,
+      } as never,
+      noStoredLogin as never,
+      { archive } as never,
+    );
+
+    source.waitBetweenPages = async () => undefined;
+
+    return { source, archive, steps };
+  };
+
+  it('should archive the untouched Resdex tuples before converting them', async () => {
+    const tuples = [
+      { jsUserName: 'K.c.saini', activeDateMillis: 1262304000000 },
+    ];
+    const { source, archive, steps } = buildSource({
+      setPageSize: jest.fn().mockResolvedValue({
+        ok: true,
+        url: 'https://resdex.naukri.com/v3/search?sid=1&sidGroupId=group-1',
+      }),
+      captureResdexPage: jest.fn().mockResolvedValue({
+        ok: true,
+        tuples,
+        totalResumes: 1,
+        sid: '1',
+        sidGroupId: 'group-1',
+      }),
+    });
+
+    await source.fetchPage({
+      entity: 'people',
+      variant: 'resdex',
+      query: { url: 'sid=1' },
+      context,
+    } as never);
+
+    expect(steps).toEqual(['archive', 'transform']);
+    expect(archive.mock.calls[0][0]).toMatchObject({
+      provider: 'naukri',
+      endpoint: 'resdex-search',
+      workspaceId: 'workspace',
+      pageKey: 1,
+      response: tuples,
+    });
+  });
+
+  it('should archive a Hiring page even when its columns are not recognised', async () => {
+    const rows = [{ 'Unknown column': 'value' }];
+    const { source, archive, steps } = buildSource({
+      setPageSize: jest.fn().mockResolvedValue({
+        ok: true,
+        url: 'https://hiring.naukri.com/hiring/123/applies',
+      }),
+      downloadHiringPage: jest.fn().mockResolvedValue({
+        ok: true,
+        rows,
+        totalResumes: 1,
+        url: 'https://hiring.naukri.com/hiring/123/applies',
+      }),
+    });
+
+    await expect(
+      source.fetchPage({
+        entity: 'people',
+        variant: 'hiring',
+        query: { url: 'https://hiring.naukri.com/hiring/123/applies' },
+        context,
+      } as never),
+    ).rejects.toThrow('no Name or Email column');
+
+    expect(steps).toEqual(['archive']);
+    expect(archive.mock.calls[0][0]).toMatchObject({
+      endpoint: 'hiring-applies',
+      response: rows,
+    });
+  });
+
+  it('should archive the Hiring Others folder before converting it', async () => {
+    const rows = [{ name: 'Asha Rao' }];
+    const { source, archive, steps } = buildSource({
+      captureHiringInbox: jest.fn().mockResolvedValue({
+        ok: true,
+        rows,
+        totalResumes: 1,
+        url: 'https://hiring.naukri.com/hiring/123/applies',
+      }),
+    });
+
+    await source.fetchPage({
+      entity: 'people',
+      variant: 'hiring',
+      query: {
+        url: 'https://hiring.naukri.com/hiring/123/applies',
+        folder: 'others',
+      },
+      context,
+    } as never);
+
+    expect(steps).toEqual(['archive', 'transform']);
+    expect(archive.mock.calls[0][0]).toMatchObject({
+      endpoint: 'hiring-folder/others',
+      response: rows,
+    });
+  });
+});

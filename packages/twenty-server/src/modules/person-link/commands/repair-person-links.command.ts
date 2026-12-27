@@ -23,10 +23,7 @@ type RepairPersonLinksCommandOptions = {
 type Row = ObjectLiteral & { id: string; name?: string | null };
 
 // Two records of one Person clash when they share this parent
-const DUPLICATE_SCOPE_FIELD = {
-  candidate: 'projectId',
-  clientContact: 'companyId',
-} as const satisfies Record<PersonLinkedObjectName, string>;
+const DUPLICATE_SCOPE_FIELD = 'projectId';
 
 @Command({
   name: 'person-link:repair',
@@ -77,8 +74,9 @@ export class RepairPersonLinksCommand extends CommandRunner {
     objectName: PersonLinkedObjectName,
     apply: boolean,
   ): Promise<void> {
+
     const { idField } = PERSON_LINK_FIELDS[objectName];
-    const scopeField = DUPLICATE_SCOPE_FIELD[objectName];
+
     const rows = (
       await this.findRows(workspaceId, objectName, { [idField]: IsNull() })
     ).filter(({ name }) => isNonEmptyString(name?.trim()));
@@ -94,26 +92,29 @@ export class RepairPersonLinksCommand extends CommandRunner {
       objectName,
       rows,
     );
+
     const planned = await this.personResolverService.resolveMany({
       workspaceId,
       identities,
       shouldWrite: false,
     });
+
     const linkedRows = await this.findRows(workspaceId, objectName, {
       [idField]: In(planned.map(({ personId }) => personId).filter(isDefined)),
     });
+
     const takenKeys = new Set(
-      linkedRows.map((row) => `${row[idField]}|${row[scopeField]}`),
+      linkedRows.map((row) => `${row[idField]}|${row[DUPLICATE_SCOPE_FIELD]}`),
     );
     const linkable: number[] = [];
     const counts: Record<string, number> = {};
 
     rows.forEach((row, index) => {
       const resolution = planned[index];
-      const key = `${resolution.personId}|${row[scopeField]}`;
+      const key = `${resolution.personId}|${row[DUPLICATE_SCOPE_FIELD]}`;
       const isDuplicate =
         isDefined(resolution.personId) &&
-        isDefined(row[scopeField]) &&
+        isDefined(row[DUPLICATE_SCOPE_FIELD]) &&
         takenKeys.has(key);
       const action = isDuplicate
         ? 'duplicate (review)'
@@ -132,13 +133,8 @@ export class RepairPersonLinksCommand extends CommandRunner {
       this.logger.log(`${objectName} ${row.id}: ${action}`);
     });
 
-    this.logger.log(
-      `${objectName}: ${rows.length} without a Person: ${JSON.stringify(counts)}`,
-    );
-
     if (!apply) {
       this.logger.log('Dry run: nothing was changed');
-
       return;
     }
 

@@ -179,29 +179,32 @@ export class WhatsappAgentRouterService {
       return { threadId: deskThreadId, project: null, routedBy: 'decision' };
     }
 
-    // 4. The text names exactly one active project, or several that share the
-    // name (a re-run of the same requirement) and one of them is in focus
     const mentioned = await this.findMentionedActiveProjects(workspaceId, text);
 
+    // Several projects can share a name (a re-run of the same requirement), and
+    // the model cannot tell those apart: the one in focus wins
+    const isFocusAmongNamesakes =
+      mentioned.length > 1 &&
+      mentioned.some((project) => project.id === focusedProjectId);
+
+    if (decided && !isFocusAmongNamesakes) {
+      return this.routeToProject({
+        workspaceId,
+        userWorkspace,
+        projectId: decided.projectId,
+        routedBy: 'decision',
+      });
+    }
+
+    // 4. Without a confident decision, a text that names exactly one active
+    // project goes there. A name alone is weak evidence: a CEO brief that lists
+    // an "Operations Head" among the reportees also names that project.
     if (mentioned.length === 1) {
       return this.routeToProject({
         workspaceId,
         userWorkspace,
         projectId: mentioned[0].id,
         routedBy: 'name_match',
-      });
-    }
-
-    const isFocusMentioned =
-      isNonEmpty(focusedProjectId) &&
-      mentioned.some((project) => project.id === focusedProjectId);
-
-    if (decided && !isFocusMentioned) {
-      return this.routeToProject({
-        workspaceId,
-        userWorkspace,
-        projectId: decided.projectId,
-        routedBy: 'decision',
       });
     }
 

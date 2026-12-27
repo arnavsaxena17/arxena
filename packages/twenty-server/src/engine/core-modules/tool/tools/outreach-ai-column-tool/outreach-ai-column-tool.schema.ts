@@ -215,7 +215,7 @@ export const OutreachAiColumnFilterZodSchema = z.object({
   selectedModel: z
     .string()
     .describe(
-      'decisions (boolean filters from fields on the row), deepseek (default chat), gpt4ominisearchpreview (web search: revenue, headcount), gpt4o',
+      'decisions (boolean filters from fields on the row), deepseek (default chat), deepseekwebsearch (web search: revenue, headcount), or an OpenRouter model id such as openai/gpt-6-luna',
     ),
   fields: z.array(fieldSchema).min(1).max(4),
   selectedMetadataFields: z

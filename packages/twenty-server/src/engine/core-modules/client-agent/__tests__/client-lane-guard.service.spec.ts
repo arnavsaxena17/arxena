@@ -9,7 +9,7 @@ const buildService = ({
   const dataSource = {
     query: jest.fn(async (query: string) => {
       if (query.trim().startsWith('SELECT')) {
-        return [{ otherFields }];
+        return [{ id: 'client-1', otherFields }];
       }
 
       return [];
@@ -26,12 +26,20 @@ const buildService = ({
     }),
   };
 
+  const repository = { update: jest.fn().mockResolvedValue({ affected: 1 }) };
+  const globalWorkspaceOrmManager = {
+    executeInWorkspaceContext: (callback: () => Promise<unknown>) => callback(),
+    getRepository: jest.fn().mockResolvedValue(repository),
+  };
+
   return {
     service: new ClientLaneGuardService(
       dataSource as never,
       cache as never,
       eventLogEmitterService as never,
+      globalWorkspaceOrmManager as never,
     ),
+    repository,
     dataSource,
     cache,
     eventLogEmitterService,
@@ -64,7 +72,7 @@ describe('ClientLaneGuardService', () => {
   });
 
   it('writes the opt-out flag and audits it', async () => {
-    const { service, dataSource, eventLogEmitterService } = buildService();
+    const { service, repository, eventLogEmitterService } = buildService();
 
     await service.optOut({
       workspaceId: WORKSPACE_ID,
@@ -72,9 +80,12 @@ describe('ClientLaneGuardService', () => {
       projectId: 'project-1',
     });
 
-    expect(dataSource.query).toHaveBeenCalledWith(
-      expect.stringContaining('clientLaneOptOut'),
-      ['client-1'],
+    expect(repository.update).toHaveBeenCalledWith(['client-1'], {
+      otherFields: expect.any(Function),
+    });
+    // Merged into the other keys, which hold the permission switches
+    expect(repository.update.mock.calls[0][1].otherFields()).toMatch(
+      /jsonb_set\(COALESCE\("otherFields"[^]*clientLaneOptOut/,
     );
     expect(
       eventLogEmitterService.createContext().insertWorkspaceEvent,

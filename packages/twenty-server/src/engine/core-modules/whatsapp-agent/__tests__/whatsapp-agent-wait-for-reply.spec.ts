@@ -218,8 +218,7 @@ describe('WhatsappAgentService.waitForReply', () => {
     const outcome = await runPoller(service);
 
     expect(outcome.kind).toBe('proposal');
-    expect(outcome.text).toContain('Start a candidate chat with Rohit Ner.');
-    expect(outcome.text).toContain('1) Approve');
+    expect(outcome.text).toBe('Start a candidate chat with Rohit Ner.');
   });
 
   // A worker crash leaves the stream claimed. A message sent just after it is

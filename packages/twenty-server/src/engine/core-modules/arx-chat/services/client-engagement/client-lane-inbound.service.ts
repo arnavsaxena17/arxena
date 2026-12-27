@@ -84,10 +84,7 @@ export class ClientLaneInboundService {
               `SELECT cc."id", cc."workspaceMemberId"
              FROM ${dataSourceSchema}."_clientContact" cc
              WHERE cc."deletedAt" IS NULL
-               AND ($2::uuid IS NULL OR cc."projectId" = $2 OR EXISTS (
-                 SELECT 1 FROM ${dataSourceSchema}."_project" p
-                 WHERE p."id" = $2 AND p."primaryClientContactId" = cc."id"
-               ))
+               AND ($2::uuid IS NULL OR cc."projectId" = $2)
                AND cc."personId" = ANY($1::uuid[])
              LIMIT 50`,
               [personIds, projectId ?? null],

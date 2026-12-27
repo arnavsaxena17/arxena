@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import OpenAI from 'openai';
+import { type MeteredChatClient } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 
 import {
@@ -22,7 +22,7 @@ export class RequirementAnalyzerService {
   async analyzeRequirement(
     rawQuery: string,
     cleanedQuery: string,
-    openaiClient: OpenAI,
+    openaiClient: MeteredChatClient,
     onTokenUsage?: (usage: TokenUsage) => void,
     sendEvent?: (event: string, data: unknown) => boolean | void,
   ): Promise<ParsedRequirement> {

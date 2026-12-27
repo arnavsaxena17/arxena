@@ -11,6 +11,10 @@ import {
   Repository,
 } from 'typeorm';
 
+import {
+  createOpenRouterClient,
+  OPENROUTER_CHAT_MODEL,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { ApiKeyService } from 'src/engine/core-modules/api-key/services/api-key.service';
 import {
   buildChatCompletionReasoningParams,
@@ -26,6 +30,8 @@ import { EnvironmentService } from 'src/engine/core-modules/environment/environm
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { DataSourceEntity } from 'src/engine/metadata-modules/data-source/data-source.entity';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import { type MeteredChatClient } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
 import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { type WorkspaceRepository } from 'src/engine/twenty-orm/repository/workspace.repository';
@@ -35,8 +41,6 @@ import { WorkspaceDataSourceService } from 'src/engine/workspace-datasource/work
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 import { WebSocketService } from 'src/modules/websocket/websocket.service';
 import { StaticGraphQLService } from '../graphql/static-graphql.service';
-
-const DEFAULT_CHAT_COMPLETION_MODEL = 'gpt-4o';
 
 const readTrimmedId = (value: unknown): string | undefined => {
   if (typeof value === 'string') {
@@ -134,6 +138,7 @@ export class WorkspaceQueryService {
     private readonly twentyORMGlobalManager: TwentyORMGlobalManager,
     private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
     private readonly aiModelRegistryService: AiModelRegistryService,
+    public readonly meteredLlmService: MeteredLlmService,
   ) {}
 
   async getWorkspaceIdFromToken(apiToken: string) {
@@ -294,13 +299,15 @@ export class WorkspaceQueryService {
   }
 
   async initializeLLMClients(workspaceId: string) {
-    const openAIKey =
-      (await this.getWorkspaceApiKey(workspaceId, 'openaikey')) || '';
     const anthropicKey =
       (await this.getWorkspaceApiKey(workspaceId, 'anthropicKey')) || '';
 
     return {
-      openAIclient: new OpenAI({ apiKey: openAIKey }),
+      // Talks to OpenRouter and charges each call to this workspace
+      openAIclient: this.meteredLlmService.createChatClient(
+        { workspaceId, feature: 'AI_BACKGROUND' },
+        createOpenRouterClient(),
+      ),
       anthropic: new Anthropic({ apiKey: anthropicKey }),
     };
   }
@@ -311,7 +318,7 @@ export class WorkspaceQueryService {
   // agents use the same path instead of the legacy `openaikey` column, which
   // is empty on most workspaces.
   async getWorkspaceChatCompletionClient(workspaceId: string): Promise<{
-    client: OpenAI;
+    client: MeteredChatClient;
     model: string;
     supportsStructuredOutputs: boolean;
     // Extra request fields the provider needs on every call. OpenRouter needs
@@ -338,12 +345,20 @@ export class WorkspaceQueryService {
 
         if (providerConfig) {
           return {
-            client: new OpenAI({
-              apiKey: providerConfig.apiKey,
-              ...(providerConfig.baseUrl
-                ? { baseURL: providerConfig.baseUrl }
-                : {}),
-            }),
+            client: this.meteredLlmService.createChatClient(
+              {
+                workspaceId,
+                feature: 'AI_BACKGROUND',
+                keySource: providerConfig.keySource,
+                registryModelId: providerConfig.registryModelId,
+              },
+              new OpenAI({
+                apiKey: providerConfig.apiKey,
+                ...(providerConfig.baseUrl
+                  ? { baseURL: providerConfig.baseUrl }
+                  : {}),
+              }),
+            ),
             model: providerConfig.model,
             supportsStructuredOutputs: providerConfig.supportsStructuredOutputs,
             reasoningParams: buildChatCompletionReasoningParams(
@@ -358,20 +373,18 @@ export class WorkspaceQueryService {
       }
     }
 
-    // Workspaces that still carry a legacy OpenAI key keep working even when
-    // no registry provider is configured.
-    const legacyOpenAiKey =
-      (await this.getWorkspaceApiKey(workspaceId, 'openaikey'))?.trim() ?? '';
-
-    if (!legacyOpenAiKey) {
+    if (!process.env.OPENROUTER_API_KEY?.trim()) {
       return null;
     }
 
     return {
-      client: new OpenAI({ apiKey: legacyOpenAiKey }),
-      model: DEFAULT_CHAT_COMPLETION_MODEL,
+      client: this.meteredLlmService.createChatClient(
+        { workspaceId, feature: 'AI_BACKGROUND' },
+        createOpenRouterClient(),
+      ),
+      model: OPENROUTER_CHAT_MODEL,
       supportsStructuredOutputs: true,
-      reasoningParams: {},
+      reasoningParams: buildChatCompletionReasoningParams('openrouter'),
     };
   }
 

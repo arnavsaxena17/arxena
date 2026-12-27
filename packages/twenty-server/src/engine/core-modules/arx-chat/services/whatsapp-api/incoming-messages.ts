@@ -8,7 +8,7 @@ import {
   Project,
   WhatsAppBusinessAccount,
 } from 'twenty-shared';
-import { getStoredNumberVariants } from 'twenty-shared/utils';
+import { escapeForIlike, getStoredNumberVariants } from 'twenty-shared/utils';
 import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
 import { EntityManager } from 'typeorm';
 import { UnipileMessageWebhook } from '../../types/unipile-webhook.types';
@@ -546,8 +546,6 @@ export class IncomingWhatsappMessages {
       );
     };
 
-    const escapeForLike = (value: string): string => value.replace(/'/g, "''");
-
     const incomingSenderIdentifierId = normalizeLinkedinIdentifier(
       sender.attendee_profile_url ||
         sender.attendee_provider_id ||
@@ -663,27 +661,32 @@ export class IncomingWhatsappMessages {
       incomingSenderIdentifierId,
     );
 
-    const safeChatId = escapeForLike(chat_id ?? '');
-
-    const recentMessageConditions = [
-      `("_chatMessage"."phoneFrom" ILIKE '%${escapeForLike(incomingSenderIdentifierId)}%' OR "_chatMessage"."phoneTo" ILIKE '%${escapeForLike(incomingSenderIdentifierId)}%')`,
-      EXCLUDE_AGENT_CHAT_MESSAGES_SQL,
+    const recentMessageParameters: unknown[] = [
+      `%${escapeForIlike(incomingSenderIdentifierId)}%`,
+    ];
+    // Any one of these ties a message to this conversation
+    const conversationConditions = [
+      `"_chatMessage"."phoneFrom" ILIKE $1`,
+      `"_chatMessage"."phoneTo" ILIKE $1`,
     ];
 
-    if (safeChatId) {
-      recentMessageConditions.push(
-        `"_chatMessage"."externalChatId" = '${safeChatId}'`,
+    if (chat_id) {
+      recentMessageParameters.push(chat_id);
+      conversationConditions.push(
+        `"_chatMessage"."externalChatId" = $${recentMessageParameters.length}`,
       );
     }
 
     if (person[0]?.id) {
-      recentMessageConditions.push(
-        `"_chatMessage"."personId" = '${escapeForLike(person[0].id)}'`,
+      recentMessageParameters.push(person[0].id);
+      conversationConditions.push(
+        `"_chatMessage"."personId" = $${recentMessageParameters.length}`,
       );
     }
 
     const recentMessageQuery = `SELECT * FROM ${dataSourceSchema}."_chatMessage"
-      WHERE ${recentMessageConditions.join(' OR ')}
+      WHERE (${conversationConditions.join(' OR ')})
+        AND ${EXCLUDE_AGENT_CHAT_MESSAGES_SQL}
       ORDER BY "updatedAt" DESC
       LIMIT 20`;
 
@@ -695,7 +698,7 @@ export class IncomingWhatsappMessages {
     const recentMessage =
       (await this.workspaceQueryService.executeWorkspaceRawQuery(
         recentMessageQuery,
-        [],
+        recentMessageParameters,
         workspaceId,
       )) as Array<Record<string, unknown>>;
 
@@ -796,35 +799,22 @@ export class IncomingWhatsappMessages {
     senderIdentifierId: string;
     senderSlug: string;
   }): Promise<Array<{ id: string }>> {
-    const escapeForLike = (value: string): string => value.replace(/'/g, "''");
-    const safeProviderId = escapeForLike(senderProviderId ?? '');
-
-    const conditions: string[] = [];
-
-    if (senderProviderId) {
-      conditions.push(`"person"."linkedinProfileId" = '${safeProviderId}'`);
-    }
-
-    conditions.push(
-      `"person"."linkedinLinkPrimaryLinkUrl" ILIKE '%${escapeForLike(senderIdentifierId)}%'`,
-    );
-
-    if (senderSlug) {
-      conditions.push(
-        `"person"."linkedinLinkPrimaryLinkUrl" ILIKE '%${escapeForLike(senderSlug)}%'`,
-      );
-    }
+    const urlPatterns = [senderIdentifierId, senderSlug]
+      .filter((value) => value.length > 0)
+      .map((value) => `%${escapeForIlike(value)}%`);
 
     // Prefer the stable profile-id match over a vanity URL match.
-    const personQuery = `SELECT * FROM ${dataSourceSchema}.person WHERE ${conditions.join(
-      ' OR ',
-    )} ORDER BY ("person"."linkedinProfileId" = '${safeProviderId}') DESC LIMIT 1`;
+    const personQuery = `SELECT * FROM ${dataSourceSchema}.person
+      WHERE "person"."deletedAt" IS NULL
+        AND ("person"."linkedinProfileId" = $1
+          OR "person"."linkedinLinkPrimaryLinkUrl" ILIKE ANY($2::text[]))
+      ORDER BY ("person"."linkedinProfileId" = $1) DESC NULLS LAST LIMIT 1`;
 
     console.log('Person query for LinkedIn contact::', personQuery);
 
     return this.workspaceQueryService.executeWorkspaceRawQuery(
       personQuery,
-      [],
+      [senderProviderId || null, urlPatterns],
       workspaceId,
     );
   }
@@ -973,7 +963,7 @@ export class IncomingWhatsappMessages {
 
           if (senderIdentifierForWorkspace.includes('linkedin')) {
             recentMessageQuery = `SELECT * FROM ${dataSourceSchema}."_chatMessage"
-             WHERE ("_chatMessage"."phoneFrom" ILIKE '%${senderIdentifierForWorkspace}%' OR "_chatMessage"."phoneTo" ILIKE '%${senderIdentifierForWorkspace}%')
+             WHERE ("_chatMessage"."phoneFrom" ILIKE $1 OR "_chatMessage"."phoneTo" ILIKE $1)
               AND ${EXCLUDE_AGENT_CHAT_MESSAGES_SQL}
              ORDER BY "updatedAt" DESC
              LIMIT 1`;
@@ -994,7 +984,7 @@ export class IncomingWhatsappMessages {
             (await this.workspaceQueryService.executeWorkspaceRawQuery(
               recentMessageQuery,
               senderIdentifierForWorkspace.includes('linkedin')
-                ? []
+                ? [`%${escapeForIlike(senderIdentifierForWorkspace)}%`]
                 : [getStoredNumberVariants(senderIdentifierForWorkspace)],
               workspaceId,
             )) as Array<Record<string, unknown>>;
@@ -1042,8 +1032,10 @@ export class IncomingWhatsappMessages {
             );
           const person = senderIdentifierForWorkspace.includes('linkedin')
             ? ((await runQuery(
-                `SELECT * FROM ${dataSourceSchema}.person WHERE "person"."linkedinLinkPrimaryLinkUrl" ILIKE '%${senderIdentifierForWorkspace}%'`,
-                [],
+                `SELECT * FROM ${dataSourceSchema}.person
+                 WHERE "person"."deletedAt" IS NULL
+                   AND "person"."linkedinLinkPrimaryLinkUrl" ILIKE $1`,
+                [`%${escapeForIlike(senderIdentifierForWorkspace)}%`],
               )) as unknown[])
             : await findPersonIdsByPhone({
                 runQuery,

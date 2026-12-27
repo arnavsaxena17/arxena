@@ -4,6 +4,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { FieldActorSource } from 'twenty-shared/types';
 import { DataSource, type ObjectLiteral } from 'typeorm';
 
+import { samePersonClientContactIdsSql } from 'src/engine/core-modules/client-agent/utils/same-person-client-contact-ids.util';
 import { findDefaultRecruiterId } from 'src/engine/core-modules/client-agent/utils/find-default-recruiter-id.util';
 import { transformRichTextValue } from 'src/engine/core-modules/record-transformer/utils/transform-rich-text.util';
 import { AgentTaskWakeService } from 'src/engine/core-modules/recruiter-agent/services/agent-task-wake.service';
@@ -254,7 +255,7 @@ export class ReminderService {
          AND EXISTS (
            SELECT 1 FROM "${schema}"."taskTarget" target
            WHERE target."taskId" = task.id AND target."deletedAt" IS NULL
-             AND target."targetClientContactId" = $1
+             AND target."targetClientContactId" IN ${samePersonClientContactIdsSql(schema, '$1')}
          )
          AND ($2::uuid IS NULL OR EXISTS (
            SELECT 1 FROM "${schema}"."taskTarget" target

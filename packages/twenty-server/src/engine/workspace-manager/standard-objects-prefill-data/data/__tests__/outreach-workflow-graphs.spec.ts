@@ -1540,20 +1540,26 @@ describe('GTM outreach workflow graphs', () => {
   });
 
   it.each([
-    ['Find companies', 'Company fit filter', 'fit', 'company', 'gpt4o'],
+    [
+      'Find companies',
+      'Company fit filter',
+      'fit',
+      'company',
+      'deepseek/deepseek-v4.1-flash-1214',
+    ],
     [
       'Find people by company',
       'Keep people filter',
       'keep',
       'person',
-      'gpt6luna',
+      'deepseek/deepseek-v4.1-flash-1214',
     ],
     [
       'Find people by search',
       'Keep people filter',
       'keep',
       'person',
-      'gpt6luna',
+      'deepseek/deepseek-v4.1-flash-1214',
     ],
   ])(
     'seeds %s as a webhook search → AI filter → save of the kept records',

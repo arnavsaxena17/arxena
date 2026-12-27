@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import axios, { AxiosInstance } from 'axios';
 
 import { EnvironmentService } from 'src/engine/core-modules/environment/environment.service';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 
 import type {
   ContactAvailability,
@@ -17,7 +18,11 @@ export class PdlProvider implements ContactEnrichmentProvider {
   private readonly client: AxiosInstance;
   private readonly apiKey: string | null;
 
-  constructor(private readonly environmentService: EnvironmentService) {
+  constructor(
+    private readonly environmentService: EnvironmentService,
+    @Optional()
+    private readonly rawFetchArchiveService?: RawFetchArchiveService,
+  ) {
     this.apiKey =
       (this.environmentService.get('PDL_API_KEY') as string | undefined) ??
       null;
@@ -102,6 +107,13 @@ export class PdlProvider implements ContactEnrichmentProvider {
       }
 
       const response = await this.client.get('/v5/person/enrich', { params });
+
+      await this.rawFetchArchiveService?.archive({
+        provider: 'pdl',
+        endpoint: 'person/enrich',
+        request: params,
+        response: response.data,
+      });
 
       if (response.data?.status === 200 && response.data?.data) {
         const data = response.data.data;

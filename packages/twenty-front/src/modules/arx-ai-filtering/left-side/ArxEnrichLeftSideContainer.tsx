@@ -1,3 +1,4 @@
+import { DEFAULT_FILTER_MODEL } from '@/arx-ai-filtering/right-side/constants';
 import {
   activeEnrichmentState,
   enrichmentsState,
@@ -131,7 +132,7 @@ export const ModalNavElementContainer = () => {
       selectedMetadataFields: [],
       filterDescription: '',
       prompt: '',
-      selectedModel: 'gpt6luna',
+      selectedModel: DEFAULT_FILTER_MODEL,
       bestOf: 1,
       includeResume: false,
     };

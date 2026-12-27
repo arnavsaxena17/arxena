@@ -171,7 +171,10 @@ export class WhatsappLeadAgentService {
       ],
     });
 
-    return text.includes(NO_MESSAGE_MARKER) ? null : text;
+    const result = text.includes(NO_MESSAGE_MARKER) ? null : text;
+    this.logger.debug(`writeMessage returned ${result === null ? 'no message' : `a message of ${result.length} chars`}`,
+    );
+    return result;
   }
 
   private async generate({
@@ -193,6 +196,8 @@ export class WhatsappLeadAgentService {
         { modelId: workspace.fastModel },
         workspaceId,
       );
+      this.logger.debug(`Resolved model ${modelId} for workspace ${workspaceId} in WhatsappLeadAgentService`);
+      this.logger.debug(`Messages: ${JSON.stringify(messages, null, 2)}`);
     const { text } = await this.aiSdkExecutionService.generateText({
       workspaceId,
       modelId,
@@ -229,8 +234,8 @@ export class WhatsappLeadAgentService {
         serviceAgreementService: this.serviceAgreementService,
         companyDetailsLookupService: this.companyDetailsLookupService,
         resolveScope,
-        // Intake keeps its own transcript of this number
-        delivery: { phone: lead.phoneE164, shouldLogMessage: false },
+        // The intake transcript has only text, so the file is logged here
+        delivery: { phone: lead.phoneE164, shouldLogMessage: true },
       }),
       record_signed_agreement: tool({
         description:

@@ -3,16 +3,27 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import type Anthropic from '@anthropic-ai/sdk';
+import type { BaseLanguageModelInput } from '@langchain/core/language_models/base';
+import type { AIMessageChunk } from '@langchain/core/messages';
 import type OpenAI from 'openai';
-import type { Uploadable } from 'openai/uploads';
 
+import { LLMChatModelService } from 'src/engine/core-modules/llm-chat-model/llm-chat-model.service';
+import {
+  countOpenRouterWebSearches,
+  OPENROUTER_BASE_URL,
+  OPENROUTER_CHAT_MODEL,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
+import { transcribeWithOpenRouter } from 'src/engine/core-modules/metered-llm/utils/transcribe-with-open-router.util';
 import { CreditsService } from 'src/engine/core-modules/billing/services/credits.service';
 import { TRANSCRIPTION_COST_PER_MINUTE_USD } from 'src/engine/core-modules/metered-llm/constants/transcription-cost-per-minute.const';
 import {
   MeteredLlmException,
   MeteredLlmExceptionCode,
 } from 'src/engine/core-modules/metered-llm/metered-llm.exception';
-import { type MeteringContext } from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
+import {
+  type MeteredChatClient,
+  type MeteringContext,
+} from 'src/engine/core-modules/metered-llm/types/metered-llm.types';
 import {
   countResponsesWebSearchCalls,
   countTotalTokens,
@@ -28,8 +39,25 @@ import {
 } from 'src/engine/metadata-modules/ai/ai-billing/utils/compute-cost-breakdown.util';
 import { AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
 import { type AiModelConfig } from 'src/engine/metadata-modules/ai/ai-models/types/ai-model-config.type';
+import { type DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
+import {
+  type DecisionEvaluateRequest,
+  type DecisionEvaluateResponse,
+} from 'src/engine/metadata-modules/ai/ai-decisions/types/decision.type';
 
 type LlmProvider = 'openai' | 'anthropic' | 'openrouter';
+
+type CallPricing = AiModelConfig & {
+  isUnpriced?: boolean;
+  // The price table has no entry; charge what OpenRouter says the call cost
+  usesReportedCost?: boolean;
+};
+
+const reportedCostOf = (usage: unknown): number | undefined => {
+  const cost = (usage as { cost?: unknown } | null | undefined)?.cost;
+
+  return typeof cost === 'number' && Number.isFinite(cost) ? cost : undefined;
+};
 
 type ChatCompletionParams = OpenAI.Chat.ChatCompletionCreateParamsNonStreaming;
 type ChatCompletionStreamParams = Omit<
@@ -50,7 +78,22 @@ export class MeteredLlmService {
   constructor(
     private readonly creditsService: CreditsService,
     private readonly aiModelRegistryService: AiModelRegistryService,
+    private readonly llmChatModelService: LLMChatModelService,
   ) {}
+
+  // A chat client that charges every call to one workspace. Hand this to code
+  // that makes calls instead of the SDK client, which would not be billed.
+  createChatClient(
+    context: MeteringContext,
+    client: OpenAI,
+  ): MeteredChatClient {
+    return {
+      complete: (params, options) =>
+        this.openAiChatCompletion(context, client, params, options),
+      stream: (params, options) =>
+        this.openAiChatCompletionStream(context, client, params, options),
+    };
+  }
 
   async assertCanSpend(context: MeteringContext): Promise<void> {
     await this.creditsService.assertCanSpend({
@@ -66,8 +109,11 @@ export class MeteredLlmService {
     params: ChatCompletionParams,
     options?: OpenAI.RequestOptions,
   ): Promise<OpenAI.Chat.ChatCompletion> {
-    const provider = this.resolveChatProvider(params.model);
-    const pricing = this.resolvePricedModel(context, provider, params.model);
+    const { provider, pricing } = this.resolveChatPricing(
+      context,
+      client,
+      params.model,
+    );
 
     await this.assertCanSpend(context);
 
@@ -78,6 +124,10 @@ export class MeteredLlmService {
       pricing,
       provider,
       usage: normalizeOpenAiChatUsage(completion.usage),
+      extraCostUsd:
+        countOpenRouterWebSearches(completion.usage) *
+        NATIVE_WEB_SEARCH_COST_PER_CALL_DOLLARS,
+      reportedCostUsd: reportedCostOf(completion.usage),
     });
 
     return completion;
@@ -85,14 +135,19 @@ export class MeteredLlmService {
 
   // Yields the provider chunks unchanged. Usage arrives in the final chunk, so
   // stream_options.include_usage is always set. The charge is recorded when the
-  // consumer finishes or stops reading.
-  async *openAiChatCompletionStream(
+  // consumer finishes or stops reading. The call opens before this resolves, so
+  // a rejected request throws here and not at the first chunk.
+  async openAiChatCompletionStream(
     context: MeteringContext,
     client: OpenAI,
     params: ChatCompletionStreamParams,
     options?: OpenAI.RequestOptions,
-  ): AsyncGenerator<OpenAI.Chat.ChatCompletionChunk> {
-    const pricing = this.resolvePricedModel(context, 'openai', params.model);
+  ): Promise<AsyncGenerator<OpenAI.Chat.ChatCompletionChunk>> {
+    const { provider, pricing } = this.resolveChatPricing(
+      context,
+      client,
+      params.model,
+    );
 
     await this.assertCanSpend(context);
 
@@ -101,6 +156,20 @@ export class MeteredLlmService {
       options,
     );
 
+    return this.billStreamedChunks({ context, provider, pricing, stream });
+  }
+
+  private async *billStreamedChunks({
+    context,
+    provider,
+    pricing,
+    stream,
+  }: {
+    context: MeteringContext;
+    provider: LlmProvider;
+    pricing: CallPricing;
+    stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>;
+  }): AsyncGenerator<OpenAI.Chat.ChatCompletionChunk> {
     let usage: OpenAI.CompletionUsage | null | undefined;
 
     try {
@@ -120,11 +189,89 @@ export class MeteredLlmService {
         await this.billTokens({
           context,
           pricing,
-          provider: 'openai',
+          provider,
           usage: normalizeOpenAiChatUsage(usage),
+          extraCostUsd:
+            countOpenRouterWebSearches(usage) *
+            NATIVE_WEB_SEARCH_COST_PER_CALL_DOLLARS,
+          reportedCostUsd: reportedCostOf(usage),
         });
       }
     }
+  }
+
+  // The shared JSON-answer LangChain model
+  async invokeJsonChatModel(
+    context: MeteringContext,
+    input: BaseLanguageModelInput,
+  ): Promise<AIMessageChunk> {
+    const pricing = this.resolvePricedModel(
+      context,
+      'openrouter',
+      OPENROUTER_CHAT_MODEL,
+    );
+
+    await this.assertCanSpend(context);
+
+    const message = await this.llmChatModelService
+      .getJSONChatModel()
+      .invoke(input);
+    const usage = message.usage_metadata;
+
+    if (!usage) {
+      this.logger.error(
+        `${pricing.modelId} reported no usage (workspace ${context.workspaceId}, feature ${context.feature}); nothing was billed`,
+      );
+
+      return message;
+    }
+
+    await this.billTokens({
+      context,
+      pricing,
+      provider: 'openrouter',
+      usage: {
+        inputTokens: usage.input_tokens,
+        outputTokens: usage.output_tokens,
+        cachedInputTokens: usage.input_token_details?.cache_read ?? 0,
+        reasoningTokens: usage.output_token_details?.reasoning ?? 0,
+      },
+    });
+
+    return message;
+  }
+
+  // Decision models have no token price; the gateway reports each call's cost
+  async evaluateDecision(
+    context: MeteringContext,
+    decisionsService: Pick<DecisionsService, 'evaluate'>,
+    request: DecisionEvaluateRequest,
+  ): Promise<DecisionEvaluateResponse> {
+    await this.assertCanSpend(context);
+
+    const response = await decisionsService.evaluate(request);
+    const costUsd = response.usage?.costUsd;
+
+    if (costUsd === undefined) {
+      this.logger.error(
+        `Decision by ${response.model} reported no cost (workspace ${context.workspaceId}, feature ${context.feature}); nothing was billed`,
+      );
+
+      return response;
+    }
+
+    const inputTokens = response.usage?.inputTokens ?? 0;
+    const outputTokens = response.usage?.outputTokens ?? 0;
+
+    await this.recordUsage({
+      context,
+      quantity: inputTokens + outputTokens,
+      providerCostUsd: costUsd,
+      resourceContext: response.model,
+      metadata: { provider: 'decisions', inputTokens, outputTokens },
+    });
+
+    return response;
   }
 
   async openAiResponse(
@@ -160,7 +307,8 @@ export class MeteredLlmService {
     context: MeteringContext,
     client: OpenAI,
     params: {
-      file: Uploadable;
+      audio: Buffer;
+      filename: string;
       model: string;
       language?: string;
       prompt?: string;
@@ -181,11 +329,7 @@ export class MeteredLlmService {
 
     const { durationSecondsHint, ...request } = params;
 
-    // Only whisper-1 can return the audio duration in its response
-    const result = (await client.audio.transcriptions.create({
-      ...request,
-      response_format: params.model === 'whisper-1' ? 'verbose_json' : 'json',
-    })) as { text: string; duration?: number; usage?: { seconds?: number } };
+    const result = await transcribeWithOpenRouter(client, request);
 
     const durationSeconds =
       result.duration ?? result.usage?.seconds ?? durationSecondsHint ?? null;
@@ -206,7 +350,7 @@ export class MeteredLlmService {
       quantity: Math.max(1, Math.ceil(minutes)),
       providerCostUsd: minutes * costPerMinuteUsd,
       resourceContext: params.model,
-      metadata: { provider: 'openai', durationSeconds },
+      metadata: { provider: 'openrouter', durationSeconds },
     });
 
     return { text: result.text, durationSeconds };
@@ -282,6 +426,40 @@ export class MeteredLlmService {
     }
   }
 
+  // OpenRouter serves models the price table does not list. It reports what each
+  // call cost, so those are charged at that instead of being refused.
+  private resolveChatPricing(
+    context: MeteringContext,
+    client: OpenAI,
+    model: string,
+  ): { provider: LlmProvider; pricing: CallPricing } {
+    const isOpenRouter = client.baseURL === OPENROUTER_BASE_URL;
+    const provider = isOpenRouter
+      ? 'openrouter'
+      : this.resolveChatProvider(model);
+
+    try {
+      return {
+        provider,
+        pricing: this.resolvePricedModel(context, provider, model),
+      };
+    } catch (error) {
+      if (!isOpenRouter) {
+        throw error;
+      }
+
+      return {
+        provider,
+        pricing: {
+          modelId: `openrouter/${model}`,
+          usesReportedCost: true,
+          inputCostPerMillionTokens: 0,
+          outputCostPerMillionTokens: 0,
+        } as CallPricing,
+      };
+    }
+  }
+
   private getTreatmentOverride(context: MeteringContext) {
     return context.keySource === 'workspace' ? ('SYSTEM' as const) : undefined;
   }
@@ -298,6 +476,7 @@ export class MeteredLlmService {
     model: string,
   ): AiModelConfig {
     const candidateModelIds = [
+      ...(context.registryModelId ? [context.registryModelId] : []),
       `${provider}/${model}`,
       `${provider}/${stripModelSnapshotSuffix(model)}`,
     ];
@@ -339,23 +518,38 @@ export class MeteredLlmService {
     provider,
     usage,
     extraCostUsd = 0,
+    reportedCostUsd,
   }: {
     context: MeteringContext;
-    pricing: AiModelConfig;
+    pricing: CallPricing;
     provider: LlmProvider;
     usage: TokenUsageInput;
     extraCostUsd?: number;
+    reportedCostUsd?: number;
   }): Promise<void> {
-    const breakdown = computeCostBreakdown(pricing, usage);
+    if (pricing.usesReportedCost && reportedCostUsd === undefined) {
+      this.logger.error(
+        `${pricing.modelId} has no price and OpenRouter reported no cost (workspace ${context.workspaceId}, feature ${context.feature}); nothing was billed`,
+      );
+
+      return;
+    }
+
+    // The reported cost already includes any web search
+    const providerCostUsd =
+      pricing.usesReportedCost && reportedCostUsd !== undefined
+        ? reportedCostUsd
+        : computeCostBreakdown(pricing, usage).totalCostInDollars +
+          extraCostUsd;
 
     await this.recordUsage({
       context,
       quantity: countTotalTokens(usage),
-      providerCostUsd: breakdown.totalCostInDollars + extraCostUsd,
+      providerCostUsd,
       resourceContext: pricing.modelId,
       metadata: {
         provider,
-        ...('isUnpriced' in pricing ? { unpriced: true } : {}),
+        ...(pricing.isUnpriced ? { unpriced: true } : {}),
         inputTokens: usage.inputTokens ?? 0,
         outputTokens: usage.outputTokens ?? 0,
         cachedInputTokens: usage.cachedInputTokens ?? 0,

@@ -4,7 +4,6 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
   const buildService = ({
     workspace,
     providerConfig,
-    legacyOpenAiKey,
   }: {
     workspace: { id: string; fastModel?: string; smartModel?: string } | null;
     providerConfig: {
@@ -13,8 +12,9 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
       model: string;
       supportsStructuredOutputs: boolean;
       providerName?: string;
+      registryModelId?: string;
+      keySource?: 'platform' | 'workspace';
     } | null;
-    legacyOpenAiKey?: string | null;
   }) => {
     const workspaceRepository = {
       findOne: jest.fn().mockResolvedValue(workspace),
@@ -24,6 +24,9 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
         .fn()
         .mockResolvedValue(providerConfig),
     };
+
+    const createChatClient = jest.fn();
+    const meteredLlmService = { createChatClient };
 
     const service = new WorkspaceQueryService(
       workspaceRepository as never,
@@ -40,17 +43,14 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
       {} as never,
       {} as never,
       aiModelRegistryService as never,
+      meteredLlmService as never,
     );
 
-    jest
-      .spyOn(service, 'getWorkspaceApiKey')
-      .mockResolvedValue(legacyOpenAiKey ?? null);
-
-    return { service, aiModelRegistryService };
+    return { service, aiModelRegistryService, createChatClient };
   };
 
   it('uses the workspace model provider instead of the legacy openaikey column', async () => {
-    const { service, aiModelRegistryService } = buildService({
+    const { service, aiModelRegistryService, createChatClient } = buildService({
       workspace: {
         id: 'workspace-1',
         fastModel: 'default-fast-model',
@@ -62,8 +62,9 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
         model: 'deepseek/deepseek-v4.1-flash-1214',
         supportsStructuredOutputs: true,
         providerName: 'openrouter',
+        registryModelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
+        keySource: 'workspace',
       },
-      legacyOpenAiKey: null,
     });
 
     const result =
@@ -78,7 +79,15 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
     expect(result).not.toBeNull();
     expect(result?.model).toBe('deepseek/deepseek-v4.1-flash-1214');
     expect(result?.supportsStructuredOutputs).toBe(true);
-    expect(result?.client.baseURL).toBe('https://openrouter.ai/api/v1');
+    // On the workspace's own key the call is recorded, not charged
+    expect(createChatClient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: 'workspace-1',
+        keySource: 'workspace',
+        registryModelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
+      }),
+      expect.objectContaining({ baseURL: 'https://openrouter.ai/api/v1' }),
+    );
     expect(result?.reasoningParams).toEqual({
       reasoning: { exclude: true },
       provider: { require_parameters: true },
@@ -94,7 +103,6 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
         supportsStructuredOutputs: true,
         providerName: 'openai',
       },
-      legacyOpenAiKey: null,
     });
 
     const result =
@@ -103,31 +111,47 @@ describe('WorkspaceQueryService.getWorkspaceChatCompletionClient', () => {
     expect(result?.reasoningParams).toEqual({});
   });
 
-  it('falls back to the legacy OpenAI key when no provider resolves', async () => {
-    const { service } = buildService({
-      workspace: { id: 'workspace-1', smartModel: 'openrouter/unknown' },
-      providerConfig: null,
-      legacyOpenAiKey: 'legacy-openai-key',
+  describe('when no provider resolves', () => {
+    const originalOpenRouterKey = process.env.OPENROUTER_API_KEY;
+
+    afterEach(() => {
+      if (originalOpenRouterKey === undefined) {
+        delete process.env.OPENROUTER_API_KEY;
+      } else {
+        process.env.OPENROUTER_API_KEY = originalOpenRouterKey;
+      }
     });
 
-    const result =
-      await service.getWorkspaceChatCompletionClient('workspace-1');
+    const buildUnresolvedService = () =>
+      buildService({
+        workspace: { id: 'workspace-1', smartModel: 'openrouter/unknown' },
+        providerConfig: null,
+      });
 
-    expect(result).not.toBeNull();
-    expect(result?.model).toBe('gpt-4o');
-    expect(result?.client.baseURL).toBe('https://api.openai.com/v1');
-  });
+    it('falls back to DeepSeek on OpenRouter', async () => {
+      process.env.OPENROUTER_API_KEY = 'openrouter-key';
 
-  it('returns null when neither a provider nor a legacy key is configured', async () => {
-    const { service } = buildService({
-      workspace: { id: 'workspace-1', smartModel: 'openrouter/unknown' },
-      providerConfig: null,
-      legacyOpenAiKey: null,
+      const { service, createChatClient } = buildUnresolvedService();
+      const result =
+        await service.getWorkspaceChatCompletionClient('workspace-1');
+
+      expect(result?.model).toBe('deepseek/deepseek-v4.1-flash-1214');
+      expect(createChatClient).toHaveBeenCalledWith(
+        { workspaceId: 'workspace-1', feature: 'AI_BACKGROUND' },
+        expect.objectContaining({ baseURL: 'https://openrouter.ai/api/v1' }),
+      );
+      expect(result?.reasoningParams.reasoning).toEqual({ exclude: true });
     });
 
-    await expect(
-      service.getWorkspaceChatCompletionClient('workspace-1'),
-    ).resolves.toBeNull();
+    it('returns null when OpenRouter has no key either', async () => {
+      delete process.env.OPENROUTER_API_KEY;
+
+      await expect(
+        buildUnresolvedService().service.getWorkspaceChatCompletionClient(
+          'workspace-1',
+        ),
+      ).resolves.toBeNull();
+    });
   });
 
   it('returns null when the workspace does not exist', async () => {

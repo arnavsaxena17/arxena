@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { LinkedinQueryGenerationService } from 'src/engine/core-modules/linkedin-query-generation/services/linkedin-query-generation.service';
 import {
   LinkedInClassicCompaniesSearchRequest,
@@ -159,7 +160,7 @@ export class CandidateSearchHandlerService {
   ) {
     const { tokenAccumulator, accumulateTokens } =
       this.createTokenAccumulator();
-    const model = 'gpt-6-luna';
+    const model = OPENROUTER_CHAT_MODEL;
 
     try {
       this.throwIfAborted(abortSignal);
@@ -223,6 +224,7 @@ export class CandidateSearchHandlerService {
         preUnresolved =
           await this.generateUnresolvedSearchParametersFromLinkedinQueryGeneration(
             cleanedQuery || rawQuery,
+            await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken),
             searchType,
             sendEvent,
           );
@@ -474,6 +476,7 @@ export class CandidateSearchHandlerService {
 
   async generateUnresolvedSearchParametersFromLinkedinQueryGeneration(
     requirement: string,
+    workspaceId: string,
     searchType: 'classic' | 'sales_navigator' | 'recruiter' = 'classic',
     sendEvent?: (event: string, data: any) => void,
   ): Promise<GeneratedSearchParameters> {
@@ -489,6 +492,7 @@ export class CandidateSearchHandlerService {
       await this.linkedinQueryGenerationService.generateSearchQuerySet(
         requirement,
         {
+          workspaceId,
           verbose: process.env.LINKEDIN_QUERY_GENERATION_VERBOSE === 'true',
           sendEvent,
         },
@@ -827,10 +831,10 @@ export class CandidateSearchHandlerService {
     },
   ): Promise<GeneratedSearchParameters> {
     try {
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
       const { openAIclient: openaiClient } =
-        await this.workspaceQueryService.initializeLLMClients(
-          await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken),
-        );
+        await this.workspaceQueryService.initializeLLMClients(workspaceId);
       const generatedParameters: GeneratedSearchParameters = {};
       this.logger.log(
         `Generating search parameters for search type: ${searchType}, search category: ${searchCategory}`,
@@ -897,10 +901,6 @@ export class CandidateSearchHandlerService {
         let titleTaxonomyResolvedIntent: Record<string, unknown> | undefined;
         if (businessDivisionRaw && primaryCompanyName) {
           if (!businessDivisionLinkedinKeywords) {
-            const workspaceId =
-              await this.workspaceQueryService.getWorkspaceIdFromToken(
-                apiToken,
-              );
             const { openAIclient: openaiClient } =
               await this.workspaceQueryService.initializeLLMClients(
                 workspaceId,
@@ -957,6 +957,7 @@ export class CandidateSearchHandlerService {
             businessDivisionLinkedinKeywords =
               await this.orgchartLinkedInQueryRouterService.enrichBusinessDivisionLinkedinKeywords(
                 {
+                  workspaceId,
                   queryGenerator: orgChartGenerateOptions?.queryGenerator,
                   businessDivisionRaw,
                   primaryCompanyName,
@@ -1089,6 +1090,7 @@ export class CandidateSearchHandlerService {
         const multiAgentResult =
           await this.generateUnresolvedSearchParametersFromLinkedinQueryGeneration(
             rawQuery,
+            workspaceId,
             searchType,
             sendEvent,
           );

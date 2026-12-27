@@ -259,6 +259,7 @@ export class CandidateFitmentService {
       const { results } = await this.judgeService.judgeStage(
         [{ id: candidate.id, ...evidence }],
         {
+          workspaceId,
           name: `Fitment (${stage})`,
           subject: 'person',
           stage,

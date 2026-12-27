@@ -5,15 +5,22 @@ import {
   Output,
   type StepResult,
   type ToolSet,
+  asSchema,
   generateText,
+  jsonSchema,
 } from 'ai';
-import { type z } from 'zod';
 
 import { EXECUTE_TOOL_TOOL_NAME } from 'src/engine/core-modules/tool-provider/tools/execute-tool.tool';
 import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
 import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
 import { extractCacheCreationTokensFromSteps } from 'src/engine/metadata-modules/ai/ai-billing/utils/extract-cache-creation-tokens.util';
+import { unnestStringifiedArguments } from 'src/engine/metadata-modules/ai/ai-agent/utils/unnest-stringified-arguments.util';
 import { AI_TELEMETRY_CONFIG } from 'src/engine/metadata-modules/ai/ai-models/constants/ai-telemetry.const';
+
+type JsonSchema = Parameters<typeof jsonSchema>[0];
+
+// The turn waits for the repair, so it may not hang on a slow model
+const REPAIR_TIMEOUT_MS = 30_000;
 
 type ToolCall = {
   type: 'tool-call';
@@ -82,7 +89,10 @@ export const repairToolCall = async ({
 }: {
   toolCall: ToolCall;
   tools: Record<string, unknown>;
-  inputSchema: (toolCall: { toolName: string }) => unknown;
+  // The SDK hands this over as a promise
+  inputSchema: (toolCall: {
+    toolName: string;
+  }) => JsonSchema | PromiseLike<JsonSchema>;
   error: Error;
   model: LanguageModel;
   billingContext?: RepairToolCallBillingContext;
@@ -100,19 +110,27 @@ export const repairToolCall = async ({
     return null;
   }
 
-  const schema = inputSchema(toolCall);
+  const unnestedInput = unnestStringifiedArguments(toolCall.input);
 
-  if (!schema || typeof schema !== 'object') {
-    return null;
+  if (unnestedInput) {
+    const validation = await asSchema(
+      tool.inputSchema as Parameters<typeof asSchema>[0],
+    ).validate?.(JSON.parse(unnestedInput));
+
+    if (validation?.success) {
+      return { ...toolCall, input: unnestedInput };
+    }
   }
 
   let usage: LanguageModelUsage | undefined;
   let steps: StepResult<ToolSet>[] | undefined;
 
   try {
+    const schema = await inputSchema(toolCall);
     const result = await generateText({
       model,
-      output: Output.object({ schema: schema as z.ZodTypeAny }),
+      abortSignal: AbortSignal.timeout(REPAIR_TIMEOUT_MS),
+      output: Output.object({ schema: jsonSchema(schema) }),
       prompt: [
         `The AI model attempted to call the tool "${toolCall.toolName}" with invalid input.`,
         ``,

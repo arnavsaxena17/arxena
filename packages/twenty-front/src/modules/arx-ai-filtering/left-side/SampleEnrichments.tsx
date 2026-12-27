@@ -1,3 +1,4 @@
+import { DEFAULT_FILTER_MODEL } from '@/arx-ai-filtering/right-side/constants';
 import {
   activeEnrichmentState,
   enrichmentsState,
@@ -69,7 +70,7 @@ const SAMPLE_ENRICHMENTS = [
       },
     ],
     selectedMetadataFields: ['location_name'],
-    selectedModel: 'gpt6luna',
+    selectedModel: DEFAULT_FILTER_MODEL,
     bestOf: 1,
   },
   {
@@ -97,7 +98,7 @@ const SAMPLE_ENRICHMENTS = [
       },
     ],
     selectedMetadataFields: ['jobTitle'],
-    selectedModel: 'gpt6luna',
+    selectedModel: DEFAULT_FILTER_MODEL,
     bestOf: 1,
   },
 ];

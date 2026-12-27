@@ -2,17 +2,19 @@ import fs from 'fs';
 import path from 'path';
 
 import ffmpeg from 'fluent-ffmpeg';
-import OpenAI from 'openai';
 import { CandidateNode } from 'twenty-shared';
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
-export function sortCandidatesByLatestChatMessage (candidates  : CandidateNode[]) {
+import { type MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import { createOpenRouterClient } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
+import { OPENROUTER_TRANSCRIPTION_MODEL } from 'src/engine/core-modules/metered-llm/utils/transcribe-with-open-router.util';
+
+export function sortCandidatesByLatestChatMessage(candidates: CandidateNode[]) {
   const sortedCandidates: CandidateNode[] = candidates;
   sortedCandidates?.forEach((candidate) => {
     candidate?.chatMessages?.edges.sort((a, b) => {
-        return (
-          new Date(b.node.createdAt).getTime() -
-          new Date(a.node.createdAt).getTime()
+      return (
+        new Date(b.node.createdAt).getTime() -
+        new Date(a.node.createdAt).getTime()
       );
     });
   });
@@ -95,6 +97,8 @@ async function convertOggToWav(inputFilePath: string) {
 
 export async function getTranscriptionFromWhisper(
   filePath: string,
+  meteredLlmService: MeteredLlmService,
+  workspaceId: string,
 ): Promise<string> {
   const inputFilePath = path.resolve(filePath);
   const outputFilePath = inputFilePath.replace('.ogg', '.wav');
@@ -107,10 +111,15 @@ export async function getTranscriptionFromWhisper(
       console.error('Error converting file:', err);
     });
 
-  const transcription = await openai.audio.transcriptions.create({
-    file: fs.createReadStream(outputFilePath),
-    model: 'whisper-1',
-  });
+  const transcription = await meteredLlmService.openAiTranscription(
+    { workspaceId, feature: 'AI_TRANSCRIPTION' },
+    createOpenRouterClient(),
+    {
+      audio: await fs.promises.readFile(outputFilePath),
+      filename: outputFilePath,
+      model: OPENROUTER_TRANSCRIPTION_MODEL,
+    },
+  );
 
   console.log(transcription.text);
 

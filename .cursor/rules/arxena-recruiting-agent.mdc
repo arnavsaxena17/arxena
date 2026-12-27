@@ -45,7 +45,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 ### `core-modules/whatsapp-agent/` — recruiter-facing WhatsApp lane (Ask AI over WhatsApp)
 
 - `whatsapp-agent.service.ts` (~1521 lines): `handleInbound`, `handleRecruiterMessage`, `runAgentTurn`, `deliverReply`, `waitForReply`, `sendAndLog`. `REPLY_TIMEOUT_MS = 240_000` (4 min), `JOB_WAIT_TIMEOUT_MS = 540_000` (9 min).
-- `whatsapp-agent-router.service.ts`: routing cascade `swipe_reply` → `pending_question` (unless the decision model reads the message as being for another project) → `decision` says desk (a new requirement, `DecisionsService`) → `name_match` → `decision` → `focus` (30 min) → `desk`. `FOCUS_WINDOW_MS = 30 * 60 * 1000`.
+- `whatsapp-agent-router.service.ts`: routing cascade `swipe_reply` → `pending_question` (unless the decision model reads the message as being for another project) → `decision` when confident, desk included (`DecisionsService`; if several projects share the mentioned name, the one in focus wins) → `name_match` → `focus` (30 min) → `desk`. `FOCUS_WINDOW_MS = 30 * 60 * 1000`.
 - `whatsapp-cloud-sender.service.ts`: `sendText` (chunks at 4000 chars) and `sendMedia` (uploads to `/media` first, then sends `document`/`image`/`audio` with the returned id).
 - `whatsapp-agent-media.service.ts`: `downloadMedia` (Meta media id → bytes, max 100 MB), `storeAsAgentChatFile` (`FileAiChatService.uploadFile` → `AiChatFileAttachment`), `transcribeAudio` (voice notes → transcript).
 - `agent-message-log.service.ts`: `chatMessage` rows (`agent_in`/`agent_out`), wamid dedupe.

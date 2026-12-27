@@ -1,7 +1,9 @@
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 import { type FilterSpec } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-contract';
 import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
 
 const enrichmentSpec = (overrides: Partial<FilterSpec> = {}): FilterSpec => ({
+  workspaceId: 'workspace-1',
   name: 'Company size',
   subject: 'person',
   criteria: 'Number of employees of the company in companyName',
@@ -38,6 +40,7 @@ const buildEngine = (arxWebSearch?: {
       isConfigured: () => false,
       evaluate: jest.fn(),
     } as never,
+    buildPassthroughMeteredLlm(),
     (arxWebSearch === undefined
       ? undefined
       : {
@@ -48,28 +51,32 @@ const buildEngine = (arxWebSearch?: {
         }) as never,
   );
   const chatCreate = jest.fn();
-  const responsesCreate = jest.fn();
+  const webSearchCreate = jest.fn();
 
-  const client = {
-    chat: { completions: { create: chatCreate } },
-    responses: { create: responsesCreate },
-  };
+  // The web search step is the same chat call with OpenRouter's search tool, so
+  // split the two here to count them apart.
+  const create = (params: { tools?: unknown[] }) =>
+    params.tools === undefined ? chatCreate(params) : webSearchCreate(params);
 
-  // gpt6luna resolves to a deepseek/ slug, which routes chat through the
-  // OpenRouter client; the web-search Responses API still uses OpenAI.
   jest
-    .spyOn(service as never, 'getChatClient')
-    .mockReturnValue(client as never);
-  jest
-    .spyOn(service as never, 'getOpenAiClient')
-    .mockReturnValue(client as never);
+    .spyOn(service as never, 'getOpenRouterClient')
+    .mockReturnValue({ chat: { completions: { create } } } as never);
 
-  return { service, chatCreate, responsesCreate };
+  return { service, chatCreate, webSearchCreate };
 };
 
 const chatReply = (results: Array<Record<string, unknown>>) => ({
   choices: [{ message: { content: JSON.stringify({ results }) } }],
   usage: { prompt_tokens: 100, completion_tokens: 20 },
+});
+
+const webSearchReply = (results: Array<Record<string, unknown>>) => ({
+  ...chatReply(results),
+  usage: {
+    prompt_tokens: 10,
+    completion_tokens: 5,
+    server_tool_use_details: { web_search_requests: 1 },
+  },
 });
 
 describe('AiFilterEngineService enrichment columns', () => {
@@ -140,20 +147,14 @@ describe('AiFilterEngineService enrichment columns', () => {
   });
 
   it('should look each record up on its own through web search and count the searches', async () => {
-    const { service, chatCreate, responsesCreate } = buildEngine();
+    const { service, chatCreate, webSearchCreate } = buildEngine();
 
-    responsesCreate.mockImplementation(async ({ input }) => {
-      const id = /RECORD (\S+)/.exec(input)?.[1];
+    webSearchCreate.mockImplementation(async ({ messages }) => {
+      const id = /RECORD (\S+)/.exec(messages[1].content)?.[1];
 
-      return {
-        output_text: JSON.stringify({
-          results: [
+      return webSearchReply([
             { id, employees: 500, band: '50-500', source: 'example.com' },
-          ],
-        }),
-        output: [{ type: 'web_search_call' }, { type: 'message' }],
-        usage: { input_tokens: 400, output_tokens: 50 },
-      };
+          ]);
     });
 
     const { verdicts, stats } = await service.run(
@@ -162,9 +163,9 @@ describe('AiFilterEngineService enrichment columns', () => {
     );
 
     expect(chatCreate).not.toHaveBeenCalled();
-    expect(responsesCreate).toHaveBeenCalledTimes(2);
-    expect(responsesCreate.mock.calls[0][0].tools).toEqual([
-      { type: 'web_search_preview', search_context_size: 'low' },
+    expect(webSearchCreate).toHaveBeenCalledTimes(2);
+    expect(webSearchCreate.mock.calls[0][0].tools).toEqual([
+      expect.objectContaining({ type: 'openrouter:web_search' }),
     ]);
     expect(verdicts.map((verdict) => verdict.status)).toEqual([
       'answered',
@@ -176,27 +177,21 @@ describe('AiFilterEngineService enrichment columns', () => {
   });
 
   describe('web search provider chain', () => {
-    it('should use the OpenAI web search tool and never call Perplexity when the chain is only openai', async () => {
+    it('should use the OpenRouter web search tool and never call Perplexity when the chain is only openai', async () => {
       process.env.ARX_WEB_SEARCH_PROVIDERS = 'openai';
 
       const search = jest.fn();
       const completeStructured = jest.fn();
-      const { service, chatCreate, responsesCreate } = buildEngine({
+      const { service, chatCreate, webSearchCreate } = buildEngine({
         isAvailable: () => true,
         isStructuredAvailable: () => true,
         completeStructured,
         search,
       });
 
-      responsesCreate.mockResolvedValue({
-        output_text: JSON.stringify({
-          results: [
+      webSearchCreate.mockResolvedValue(webSearchReply([
             { id: 'a', employees: 7, band: '<50', source: 'example.com' },
-          ],
-        }),
-        output: [{ type: 'web_search_call' }],
-        usage: { input_tokens: 10, output_tokens: 5 },
-      });
+          ]));
 
       const { verdicts, stats } = await service.run(
         [rows[0]],
@@ -206,10 +201,9 @@ describe('AiFilterEngineService enrichment columns', () => {
       expect(search).not.toHaveBeenCalled();
       expect(completeStructured).not.toHaveBeenCalled();
       expect(chatCreate).not.toHaveBeenCalled();
-      expect(responsesCreate).toHaveBeenCalledTimes(1);
-      expect(responsesCreate.mock.calls[0][0].tools[0]).toMatchObject({
-        type: 'web_search_preview',
-        search_context_size: 'low',
+      expect(webSearchCreate).toHaveBeenCalledTimes(1);
+      expect(webSearchCreate.mock.calls[0][0].tools[0]).toMatchObject({
+        type: 'openrouter:web_search',
       });
       expect(verdicts[0].answers).toMatchObject({ employees: 7 });
       expect(stats).toMatchObject({ groundedSearches: 0, webSearchCalls: 1 });
@@ -235,15 +229,9 @@ describe('AiFilterEngineService enrichment columns', () => {
       snippets: [],
       text: 'SEARCH RESULTS:\n1. Acme (https://acme.com)\n500 employees',
     };
-    const openAiReply = {
-      output_text: JSON.stringify({
-        results: [
+    const openAiReply = webSearchReply([
           { id: 'a', employees: 900, band: '>500', source: 'example.com' },
-        ],
-      }),
-      output: [{ type: 'web_search_call' }],
-      usage: { input_tokens: 10, output_tokens: 5 },
-    };
+        ]);
     const mockSerpChat = (chatCreate: jest.Mock) =>
       chatCreate.mockImplementation(async ({ messages }) =>
         messages[0].content.startsWith('Write one Google search query')
@@ -258,7 +246,7 @@ describe('AiFilterEngineService enrichment columns', () => {
 
     it('should answer from Sonar first and leave SERP and OpenAI untouched by default', async () => {
       const search = jest.fn();
-      const { service, responsesCreate } = buildEngine({
+      const { service, webSearchCreate } = buildEngine({
         isAvailable: () => true,
         isStructuredAvailable: () => true,
         completeStructured: jest.fn().mockResolvedValue(sonarAnswer),
@@ -271,13 +259,13 @@ describe('AiFilterEngineService enrichment columns', () => {
       );
 
       expect(search).not.toHaveBeenCalled();
-      expect(responsesCreate).not.toHaveBeenCalled();
+      expect(webSearchCreate).not.toHaveBeenCalled();
       expect(stats.webSearchProviders).toEqual({ perplexity: 1 });
     });
 
     it('should hand the record to the SERP when Sonar fails', async () => {
       const search = jest.fn().mockResolvedValue(serpEvidence);
-      const { service, chatCreate, responsesCreate } = buildEngine({
+      const { service, chatCreate, webSearchCreate } = buildEngine({
         isAvailable: () => true,
         isStructuredAvailable: () => true,
         completeStructured: jest.fn().mockResolvedValue(null),
@@ -294,13 +282,13 @@ describe('AiFilterEngineService enrichment columns', () => {
       expect(search).toHaveBeenCalledWith('acme employees', {
         serpOnly: true,
       });
-      expect(responsesCreate).not.toHaveBeenCalled();
+      expect(webSearchCreate).not.toHaveBeenCalled();
       expect(verdicts[0].answers).toMatchObject({ employees: 500 });
       expect(stats.webSearchProviders).toEqual({ serp: 1 });
     });
 
-    it('should end on the paid OpenAI web search only after Sonar and the SERP gave nothing', async () => {
-      const { service, chatCreate, responsesCreate } = buildEngine({
+    it('should end on the paid web search only after Sonar and the SERP gave nothing', async () => {
+      const { service, chatCreate, webSearchCreate } = buildEngine({
         isAvailable: () => true,
         isStructuredAvailable: () => true,
         completeStructured: jest.fn().mockResolvedValue(null),
@@ -311,7 +299,7 @@ describe('AiFilterEngineService enrichment columns', () => {
         choices: [{ message: { content: 'acme employees' } }],
         usage: { prompt_tokens: 50, completion_tokens: 5 },
       });
-      responsesCreate.mockResolvedValue(openAiReply);
+      webSearchCreate.mockResolvedValue(openAiReply);
 
       const { verdicts, stats } = await service.run(
         [rows[0]],
@@ -322,10 +310,10 @@ describe('AiFilterEngineService enrichment columns', () => {
       expect(stats.webSearchProviders).toEqual({ openai: 1 });
     });
 
-    it('should leave the record unanswered, not pay for OpenAI, when the chain has no openai step', async () => {
+    it('should leave the record unanswered, not pay for a search, when the chain has no openai step', async () => {
       process.env.ARX_WEB_SEARCH_PROVIDERS = 'perplexity,serp';
 
-      const { service, responsesCreate } = buildEngine({
+      const { service, webSearchCreate } = buildEngine({
         isAvailable: () => true,
         isStructuredAvailable: () => true,
         completeStructured: jest.fn().mockResolvedValue(null),
@@ -337,7 +325,7 @@ describe('AiFilterEngineService enrichment columns', () => {
         enrichmentSpec({ webSearch: true, model: 'gpt-4o' }),
       );
 
-      expect(responsesCreate).not.toHaveBeenCalled();
+      expect(webSearchCreate).not.toHaveBeenCalled();
       expect(verdicts[0].status).toBe('failed');
     });
 
@@ -385,7 +373,7 @@ describe('AiFilterEngineService enrichment columns', () => {
 
     it('should answer from search evidence without calling the paid web search tool', async () => {
       const search = jest.fn().mockResolvedValue(evidence);
-      const { service, chatCreate, responsesCreate } = buildEngine({
+      const { service, chatCreate, webSearchCreate } = buildEngine({
         isAvailable: () => true,
         search,
       });
@@ -403,7 +391,7 @@ describe('AiFilterEngineService enrichment columns', () => {
         enrichmentSpec({ webSearch: true, model: 'gpt-4o' }),
       );
 
-      expect(responsesCreate).not.toHaveBeenCalled();
+      expect(webSearchCreate).not.toHaveBeenCalled();
       expect(search).toHaveBeenCalledWith('acme employees', {
         serpOnly: true,
       });
@@ -417,34 +405,28 @@ describe('AiFilterEngineService enrichment columns', () => {
     });
 
     it('should fall back to the web search tool when no provider gave anything', async () => {
-      const { service, chatCreate, responsesCreate } = buildEngine({
+      const { service, chatCreate, webSearchCreate } = buildEngine({
         isAvailable: () => true,
         search: jest.fn().mockResolvedValue(null),
       });
 
       chatCreate.mockResolvedValue(queryReply);
-      responsesCreate.mockResolvedValue({
-        output_text: JSON.stringify({
-          results: [
+      webSearchCreate.mockResolvedValue(webSearchReply([
             { id: 'a', employees: 7, band: '<50', source: 'example.com' },
-          ],
-        }),
-        output: [{ type: 'web_search_call' }],
-        usage: { input_tokens: 10, output_tokens: 5 },
-      });
+          ]));
 
       const { verdicts, stats } = await service.run(
         [rows[0]],
         enrichmentSpec({ webSearch: true, model: 'gpt-4o' }),
       );
 
-      expect(responsesCreate).toHaveBeenCalledTimes(1);
+      expect(webSearchCreate).toHaveBeenCalledTimes(1);
       expect(verdicts[0].answers).toMatchObject({ employees: 7 });
       expect(stats).toMatchObject({ groundedSearches: 0, webSearchCalls: 1 });
     });
 
     it('should fall back when the evidence held no answer', async () => {
-      const { service, chatCreate, responsesCreate } = buildEngine({
+      const { service, chatCreate, webSearchCreate } = buildEngine({
         isAvailable: () => true,
         search: jest.fn().mockResolvedValue(evidence),
       });
@@ -456,15 +438,9 @@ describe('AiFilterEngineService enrichment columns', () => {
               { id: 'a', employees: null, band: 'unknown', source: 'unknown' },
             ]),
       );
-      responsesCreate.mockResolvedValue({
-        output_text: JSON.stringify({
-          results: [
+      webSearchCreate.mockResolvedValue(webSearchReply([
             { id: 'a', employees: 900, band: '>500', source: 'example.com' },
-          ],
-        }),
-        output: [{ type: 'web_search_call' }],
-        usage: { input_tokens: 10, output_tokens: 5 },
-      });
+          ]));
 
       const { verdicts, stats } = await service.run(
         [rows[0]],
@@ -481,7 +457,7 @@ describe('AiFilterEngineService enrichment columns', () => {
       process.env.ARX_WEB_SEARCH_PROVIDER = 'perplexity';
     });
 
-    it('should answer from one Sonar call and never use the paid OpenAI web search tool', async () => {
+    it('should answer from one Sonar call and never use the paid web search tool', async () => {
       const completeStructured = jest.fn().mockResolvedValue({
         content: JSON.stringify({
           results: [
@@ -492,7 +468,7 @@ describe('AiFilterEngineService enrichment columns', () => {
         outputTokens: 30,
         costUsd: 0.006,
       });
-      const { service, chatCreate, responsesCreate } = buildEngine({
+      const { service, chatCreate, webSearchCreate } = buildEngine({
         isAvailable: () => true,
         isStructuredAvailable: () => true,
         completeStructured,
@@ -506,7 +482,7 @@ describe('AiFilterEngineService enrichment columns', () => {
 
       expect(completeStructured).toHaveBeenCalledTimes(1);
       expect(chatCreate).not.toHaveBeenCalled();
-      expect(responsesCreate).not.toHaveBeenCalled();
+      expect(webSearchCreate).not.toHaveBeenCalled();
       expect(verdicts[0]).toMatchObject({
         status: 'answered',
         answers: { employees: 500 },
@@ -516,7 +492,7 @@ describe('AiFilterEngineService enrichment columns', () => {
     });
 
     it('should treat an empty Sonar answer as no credible answer, not a failure or a paid retry', async () => {
-      const { service, responsesCreate } = buildEngine({
+      const { service, webSearchCreate } = buildEngine({
         isAvailable: () => true,
         isStructuredAvailable: () => true,
         completeStructured: jest.fn().mockResolvedValue({
@@ -537,7 +513,7 @@ describe('AiFilterEngineService enrichment columns', () => {
         enrichmentSpec({ webSearch: true, model: 'gpt-4o' }),
       );
 
-      expect(responsesCreate).not.toHaveBeenCalled();
+      expect(webSearchCreate).not.toHaveBeenCalled();
       expect(verdicts[0].status).toBe('answered');
     });
   });

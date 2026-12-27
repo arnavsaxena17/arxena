@@ -19,20 +19,21 @@ export class SourcingSpecParserService {
 
   async parse(
     requirementText: string,
-    options?: {
+    options: {
+      workspaceId: string;
       targetCount?: number | null;
       budgetUsd?: number;
-      llmOptions?: Agent1Options;
+      llmOptions?: Omit<Agent1Options, 'workspaceId'>;
     },
   ): Promise<SourcingSpecDraft> {
     const parsed = await this.linkedinQueryGenerationService.runAgent1(
       requirementText,
-      options?.llmOptions,
+      { ...options.llmOptions, workspaceId: options.workspaceId },
     );
 
     return sourcingSpecFromParsedRequirement(parsed, {
-      targetCount: options?.targetCount,
-      budgetUsd: options?.budgetUsd,
+      targetCount: options.targetCount,
+      budgetUsd: options.budgetUsd,
     });
   }
 }

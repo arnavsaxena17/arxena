@@ -16,9 +16,11 @@ export const ComputerToolInputZodSchema = z.object({
       'eval',
       'launch',
       'fill_credential',
+      'snapshot',
+      'run_steps',
     ])
     .describe(
-      'What to do on the desktop. read_text returns the visible text of the frontmost window and costs far fewer tokens than screenshot, so read before you screenshot. eval runs JavaScript in the page and is far more reliable than guessing click coordinates; prefer it for finding and clicking elements. exec runs a shell command in the sandbox, for installing software or inspecting files.',
+      'What to do on the desktop. read_text returns the visible text of the frontmost window and costs far fewer tokens than screenshot, so read before you screenshot. snapshot lists the controls of the page in front, each with a ref such as @e3. run_steps fills, clicks and waits on several of them in one call and returns a new snapshot; prefer it for forms and for clicking. eval runs JavaScript in the page, for what those two cannot reach. exec runs a shell command in the sandbox, for installing software or inspecting files.',
     ),
   url: z
     .string()
@@ -96,7 +98,46 @@ export const ComputerToolInputZodSchema = z.object({
     .string()
     .optional()
     .describe(
-      'Required for action=fill_credential. CSS selector of the input to fill, e.g. "#password".',
+      'Required for action=fill_credential: CSS selector of the input to fill, e.g. "#password". Optional for action=snapshot: list only this part of the page.',
+    ),
+  steps: z
+    .array(
+      z.object({
+        do: z
+          .enum([
+            'fill',
+            'type',
+            'click',
+            'select',
+            'check',
+            'uncheck',
+            'press',
+            'wait_for',
+            'wait_for_text',
+            'wait_ms',
+          ])
+          .describe(
+            'fill replaces the content of a field, rich text editors included; type adds to it key by key. select picks from a native dropdown. press sends a key such as Enter to the focused element. wait_for waits for target, wait_for_text for the text in value, up to 8 s each.',
+          ),
+        target: z
+          .string()
+          .optional()
+          .describe(
+            'The element: a ref from the latest snapshot ("@e3"), a CSS selector, or "text=Save". Not used by press, wait_for_text and wait_ms.',
+          ),
+        value: z
+          .string()
+          .optional()
+          .describe(
+            'The text for fill and type, the option label for select, the key for press, the text for wait_for_text, or milliseconds for wait_ms.',
+          ),
+      }),
+    )
+    .min(1)
+    .max(25)
+    .optional()
+    .describe(
+      'Required for action=run_steps. Run in order; the first failure stops the rest. Example: [{"do":"fill","target":"@e4","value":"CEO"},{"do":"click","target":"@e9"},{"do":"wait_for_text","value":"Saved"}].',
     ),
   loadingMessage: z
     .string()

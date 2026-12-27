@@ -8,6 +8,7 @@ import {
   type FilterSpec,
 } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-contract';
 import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
+import { isWebSearchModel } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { DECISION_MODEL_ID } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
 import { AiFilterContextService } from 'src/modules/workflow/workflow-executor/workflow-actions/ai-filtering/ai-filter-context.service';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
@@ -151,6 +152,7 @@ export class WorkflowAiFilteringService {
   }
 
   async processAndBuildResult(input: {
+    workspaceId: string;
     candidates: Record<string, unknown>[];
     filter: ProcessWorkflowAiFilteringJobData['filter'];
     // Workspace facts resolved by the caller; appended to filter.context.
@@ -189,6 +191,7 @@ export class WorkflowAiFilteringService {
       (field) => field !== 'resume',
     );
     const spec: FilterSpec = {
+      workspaceId: input.workspaceId,
       name: input.filter.name || 'AiFiltering',
       subject: input.filter.subject ?? 'record',
       criteria: input.filter.prompt,
@@ -198,6 +201,9 @@ export class WorkflowAiFilteringService {
       fields,
       keepField,
       model: input.filter.selectedModel || DECISION_MODEL_ID,
+      ...(isWebSearchModel(input.filter.selectedModel ?? '') && {
+        webSearch: true,
+      }),
       metadataFields:
         metadataFields.length > 0
           ? metadataFields
@@ -273,6 +279,7 @@ export class WorkflowAiFilteringService {
           jobData.workspaceId,
         );
       const result = await this.processAndBuildResult({
+        workspaceId: jobData.workspaceId,
         candidates: jobData.candidates,
         filter: jobData.filter,
         workspaceContext,

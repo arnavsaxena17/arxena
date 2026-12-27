@@ -1,3 +1,4 @@
+import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/__tests__/passthrough-metered-llm';
 import { screenPeople } from 'src/engine/core-modules/judge/screen-people.util';
 import { JudgeService } from 'src/engine/core-modules/judge/judge.service';
 import {
@@ -170,7 +171,8 @@ describe('SourcingJudgeService screening', () => {
       { judgeStage } as never,
       { evaluate } as never,
       noEmployerFacts,
-    ).judge({ entity: 'people', subjects, spec });
+      buildPassthroughMeteredLlm(),
+    ).judge({ workspaceId: 'workspace-1', entity: 'people', subjects, spec });
 
     return {
       evaluate,
@@ -310,7 +312,8 @@ describe('SourcingJudgeService screening', () => {
         { judgeStage } as never,
         { evaluate } as never,
         noEmployerFacts,
-      ).judge({ entity: 'people', subjects, spec, stage: 'profile' });
+        buildPassthroughMeteredLlm(),
+      ).judge({ workspaceId: 'workspace-1', entity: 'people', subjects, spec, stage: 'profile' });
 
       expect(judgeStage.mock.calls[0][0].map(({ id }) => id)).toEqual([
         'unsure-exclusion',
@@ -330,7 +333,9 @@ describe('SourcingJudgeService screening', () => {
         { judgeStage } as never,
         { evaluate } as never,
         noEmployerFacts,
+        buildPassthroughMeteredLlm(),
       ).judge({
+        workspaceId: 'workspace-1',
         entity: 'people',
         subjects,
         spec,
@@ -406,7 +411,9 @@ describe('SourcingJudgeService screening', () => {
       { judgeStage } as never,
       { evaluate } as never,
       noEmployerFacts,
+      buildPassthroughMeteredLlm(),
     ).judge({
+      workspaceId: 'workspace-1',
       entity: 'people',
       subjects: [people[0]],
       spec,
@@ -485,6 +492,7 @@ describe('toSourcingJudgeSubject employers', () => {
 
 describe('JudgeService reasoning effort', () => {
   const judgementSpec = {
+    workspaceId: 'workspace-1',
     name: 'Sourcing snapshot',
     subject: 'person' as const,
     stage: 'profile' as const,

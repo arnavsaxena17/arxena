@@ -420,6 +420,8 @@ describe('AiModelRegistryService', () => {
         model: 'deepseek/deepseek-v4.1-flash-1214',
         supportsStructuredOutputs: true,
         providerName: 'openrouter',
+        registryModelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
+        keySource: 'platform',
       });
     });
 

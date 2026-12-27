@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { EnvironmentService } from 'src/engine/core-modules/environment/environment.service';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 
 const CONTACTOUT_PEOPLE_SEARCH = 'https://api.contactout.com/v1/people/search';
 
@@ -58,7 +59,11 @@ export type ContactOutPeopleSearchResult = {
 export class ContactOutPeopleSearchService {
   private readonly logger = new Logger(ContactOutPeopleSearchService.name);
 
-  constructor(private readonly environmentService: EnvironmentService) {}
+  constructor(
+    private readonly environmentService: EnvironmentService,
+    @Optional()
+    private readonly rawFetchArchiveService?: RawFetchArchiveService,
+  ) {}
 
   isConfigured(): boolean {
     const token = this.environmentService.get('CONTACTOUT_API_TOKEN');
@@ -203,7 +208,14 @@ export class ContactOutPeopleSearchService {
 
     const json = (await response.json()) as ContactOutSearchResponse;
 
-    if (!response.ok) {
+    if (response.ok) {
+      await this.rawFetchArchiveService?.archive({
+        provider: 'contactout',
+        endpoint: 'people/search',
+        request: body,
+        response: json,
+      });
+    } else {
       this.logger.warn(
         `ContactOut people search HTTP ${response.status}: ${JSON.stringify(json)}`,
       );
