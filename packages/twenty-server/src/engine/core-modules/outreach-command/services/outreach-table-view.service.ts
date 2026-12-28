@@ -1,6 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 
-import { isDefined, toOtherFieldsKey } from 'twenty-shared/utils';
+import {
+  isDefined,
+  toCanonicalOtherFieldsKey,
+  toOtherFieldsKey,
+} from 'twenty-shared/utils';
 
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
@@ -65,20 +69,29 @@ const CORE_COLUMNS: Record<OutreachTableTab, OutreachTableColumn[]> = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-// Enrollment writes otherFields through buildOtherFieldsFromUnmapped, which
-// snake_cases every key except fitment keys. A column keyed in camelCase must
-// still find its value once the row leaves the tab.
-const readOtherFieldValue = (
+// Tab rows are keyed in camelCase; enrollment snake_cases every key except
+// fitment keys. A column asked for in either spelling must find its value.
+export const readOtherFieldValue = (
   otherFields: Record<string, unknown>,
   key: string,
 ): unknown => {
-  if (key in otherFields) {
-    return otherFields[key];
-  }
+  const storedKey = [
+    key,
+    toOtherFieldsKey(key),
+    toCanonicalOtherFieldsKey(key),
+  ].find((candidate) => candidate in otherFields);
 
-  const storedKey = toOtherFieldsKey(key);
+  return storedKey === undefined ? undefined : otherFields[storedKey];
+};
 
-  return storedKey in otherFields ? otherFields[storedKey] : undefined;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}.*)?$/;
+
+// Milliseconds of an ISO date, or undefined for any other text
+export const parseIsoDate = (value: unknown): number | undefined => {
+  const text = typeof value === 'string' ? value.trim() : '';
+  const time = ISO_DATE_PATTERN.test(text) ? Date.parse(text) : Number.NaN;
+
+  return Number.isFinite(time) ? time : undefined;
 };
 
 // Text shown in the table cell for this column. Filters compare against it,
@@ -119,7 +132,8 @@ export const readCellText = (row: OutreachTabRow, columnId: string): string => {
     case 'candConversationStatus':
       return row.candConversationStatus ?? '';
     case 'bookedSlot':
-      return isRecord(row.bookedSlot) && typeof row.bookedSlot.start === 'string'
+      return isRecord(row.bookedSlot) &&
+        typeof row.bookedSlot.start === 'string'
         ? row.bookedSlot.start
         : '';
     case 'stopChat':
@@ -139,8 +153,11 @@ export const matchesTableFilter = (
 
   const haystack = cellText.toLowerCase();
   const needle = filter.value.trim().toLowerCase();
-  const cellNumber = Number(cellText);
-  const needleNumber = Number(needle.replace(/,/g, ''));
+  const cellDate = parseIsoDate(cellText);
+  const needleDate = parseIsoDate(filter.value);
+  const areDates = cellDate !== undefined && needleDate !== undefined;
+  const cellNumber = areDates ? cellDate : Number(cellText);
+  const needleNumber = areDates ? needleDate : Number(needle.replace(/,/g, ''));
   const isComparable =
     cellText !== '' &&
     needle !== '' &&
@@ -386,19 +403,39 @@ export class OutreachTableViewService {
     });
     const known = new Set(columns.map((column) => column.columnId));
     const warnings: string[] = [];
-    const validFilters = filters.filter((filter) => {
-      const isKnown = known.has(filter.columnId);
+    const validFilters = filters.flatMap((filter) => {
+      const columnId = this.resolveColumnId(filter.columnId, known, rows);
 
-      if (!isKnown) {
+      if (columnId === undefined) {
         warnings.push(`Unknown column "${filter.columnId}" was skipped.`);
+
+        return [];
       }
 
-      return isKnown;
+      return [{ ...filter, columnId }];
     });
-    const validSort = sort !== null && known.has(sort.columnId) ? sort : null;
+    const sortColumnId =
+      sort === null
+        ? undefined
+        : this.resolveColumnId(sort.columnId, known, rows);
+    const validSort =
+      sort === null || sortColumnId === undefined
+        ? null
+        : { ...sort, columnId: sortColumnId };
 
     if (sort !== null && validSort === null) {
       warnings.push(`Unknown sort column "${sort.columnId}" was skipped.`);
+    }
+
+    // Saving an empty view would clear the one on screen and read as success
+    if (
+      warnings.length > 0 &&
+      validFilters.length === 0 &&
+      validSort === null
+    ) {
+      throw new BadRequestException(
+        `Nothing was applied and the table is unchanged. ${warnings.join(' ')}`,
+      );
     }
 
     const view: OutreachTableView = {
@@ -426,6 +463,32 @@ export class OutreachTableViewService {
       total: rows.length,
       warnings,
     };
+  }
+
+  // The id the table shows this column under. A bare key (fitmentScore) and
+  // either spelling of a field reach the same column.
+  private resolveColumnId(
+    columnId: string,
+    known: ReadonlySet<string>,
+    rows: OutreachTabRow[],
+  ): string | undefined {
+    if (known.has(columnId)) {
+      return columnId;
+    }
+
+    const key = columnId.startsWith(AI_COLUMN_PREFIX)
+      ? columnId.slice(AI_COLUMN_PREFIX.length)
+      : columnId;
+    const canonicalKey = toCanonicalOtherFieldsKey(key);
+    const candidate = `${AI_COLUMN_PREFIX}${canonicalKey}`;
+
+    if (known.has(candidate)) {
+      return candidate;
+    }
+
+    return rows.some((row) => readCellText(row, candidate) !== '')
+      ? candidate
+      : undefined;
   }
 
   private toTableFilter(

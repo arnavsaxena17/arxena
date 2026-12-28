@@ -257,7 +257,17 @@ export class GetOutreachTabTool implements Tool {
       ]),
     ];
     const truncated = includeRows && next < matchedRows.length;
+    // zod drops options it does not know, so the answer would look like what
+    // was asked for
+    const ignoredOptions = Object.keys(parameters).filter(
+      (key) => !(key in GetOutreachTabInputZodSchema.shape),
+    );
     const messageParts = [
+      ...(ignoredOptions.length > 0
+        ? [
+            `Ignored unknown option(s) ${ignoredOptions.join(', ')}: the options are ${Object.keys(ReadProjectPeopleInputZodSchema.shape).join(', ')}.`,
+          ]
+        : []),
       includeRows
         ? `Returned ${pageRows.length} of ${matchedRows.length} ${isQuery ? 'matching ' : ''}${tab} row(s)${isQuery ? ` (tab total ${allRows.length})` : ''}.${tabRows.length > allRows.length ? ` ${tabRows.length - allRows.length} rejected row(s) are hidden (pass includeRejected to see them); the tab holds ${tabRows.length} rows in all.` : ''}`
         : `Counted ${matchedRows.length} of ${allRows.length} ${tab} row(s).`,
@@ -817,7 +827,7 @@ export class ApplyOutreachTableViewTool implements Tool {
         message:
           applied.view.filters.length === 0 && applied.view.sort === null
             ? 'Filters and sort cleared.'
-            : `Applied: ${applied.view.summary} (${applied.matchCount} of ${applied.total} rows).`,
+            : `Applied: ${applied.view.summary} (${applied.matchCount} of ${applied.total} rows).${applied.warnings.length > 0 ? ` Only in part: ${applied.warnings.join(' ')}` : ''}`,
         result: applied,
       };
     } catch (error) {

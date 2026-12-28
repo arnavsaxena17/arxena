@@ -18,10 +18,10 @@ A copy of public LinkedIn data, searched with structured filters (called Ludicro
 
 ### Build the query
 
-- `titles`: equivalent job titles, one per entry, without AND, OR or quotes. A person matches when any one title has all its words, so "Plant Head" also finds "Head of Plant".
+- `titles`: equivalent job titles, one per entry, without AND, OR or quotes. A person matches when any one title has all its words, so "Nursing Director" also finds "Director of Nursing".
 - `excludeTitleWords` removes noise ("assistant", "deputy", "sales") and works only together with `titles`.
 - `booleanTitleExpression` is for a Boolean string the user wrote: pass it verbatim, instead of `titles`.
-- `industries` are LinkedIn's labels. For anything narrower (vitrified tiles, sanitaryware) use `specialtiesAny`, which looks in the about text.
+- `industries` are LinkedIn's labels. For anything narrower (dialysis, payroll software) use `specialtiesAny`, which looks in the about text.
 - `countryCodes` are two letters: `IN`, `US`, `GB`. For companies, the country is anywhere they have an office and the city is the headquarters.
 - Different kinds of filter all have to match; entries inside one filter are alternatives. Two or three filters are usually enough.
 
@@ -46,13 +46,13 @@ $0.002 per record, so 25 records are $0.05 and a full query about $2.20. Probe w
 
 ```
 search_bright_data_people({
-  "titles": ["Plant Head", "Factory Manager", "Works Manager"],
+  "titles": ["Nursing Director", "Nursing Superintendent", "Chief Nursing Officer"],
   "excludeTitleWords": ["assistant", "deputy"],
-  "industries": ["Glass, Ceramics and Concrete Manufacturing"],
+  "industries": ["Hospitals and Health Care"],
   "countryCodes": ["IN"],
   "want": 25,
   "maxUsd": 0.05,
-  "tier": "Ceramics"
+  "tier": "Hospitals"
 })
 ```
 <!-- search-bright-data-people-source-section:end -->

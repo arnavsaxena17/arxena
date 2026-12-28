@@ -49,6 +49,18 @@ export class VideoInterviewChatProcesses {
     apiToken: string,
   ) {
     try {
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+      if (
+        !workspaceId ||
+        !(await this.workspaceQueryService.isVideoInterviewInstalled(
+          workspaceId,
+        ))
+      ) {
+        return;
+      }
+
       const candidateObj: CandidateNode = await new FilterCandidates(
         this.workspaceQueryService,
         this.staticGraphQLService,

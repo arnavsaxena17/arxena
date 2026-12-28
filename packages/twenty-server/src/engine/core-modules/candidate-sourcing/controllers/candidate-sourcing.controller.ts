@@ -567,6 +567,18 @@ export class CandidateSourcingController {
     apiToken: string,
   ) {
     try {
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+      if (
+        !workspaceId ||
+        !(await this.workspaceQueryService.isVideoInterviewInstalled(
+          workspaceId,
+        ))
+      ) {
+        return;
+      }
+
       console.log('Going to create video interview templates');
       console.log(
         'Going to create video interview templates for ob ide:',
@@ -3953,11 +3965,20 @@ export class CandidateSourcingController {
       { targetProjectId: { eq: actualProjectId } },
       'attachments',
     );
-    await softDeleteByFilter(
-      graphqlMutationToDeleteManyVideoInterviewTemplates,
-      { projectId: { eq: actualProjectId } },
-      'videoInterviewTemplates',
-    );
+
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+    if (
+      workspaceId &&
+      (await this.workspaceQueryService.isVideoInterviewInstalled(workspaceId))
+    ) {
+      await softDeleteByFilter(
+        graphqlMutationToDeleteManyVideoInterviewTemplates,
+        { projectId: { eq: actualProjectId } },
+        'videoInterviewTemplates',
+      );
+    }
 
     if (deleteCandidates) {
       const BATCH_SIZE = 100;

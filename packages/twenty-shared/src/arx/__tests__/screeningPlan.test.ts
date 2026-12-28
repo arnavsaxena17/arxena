@@ -1,9 +1,8 @@
 import {
   buildScreeningPlanPrompt,
-  computeScreeningMaxScore,
+  buildScreeningVerdictPrompt,
   parseScreeningPlan,
   resolveScreeningPlanMode,
-  scoreScreeningAnswers,
   screeningPlanToChatQuestions,
   type ScreeningPlan,
 } from '../screeningPlan';
@@ -40,7 +39,6 @@ const plan: ScreeningPlan = {
   ],
   rubric: {
     scale: '0 = none, 1 = partial, 2 = specific',
-    passScore: 6,
     disqualifiers: ['will not relocate'],
   },
   generatedAt: '2026-01-01T00:00:00.000Z',
@@ -50,6 +48,12 @@ const plan: ScreeningPlan = {
 describe('parseScreeningPlan', () => {
   it('should round-trip a plan', () => {
     expect(parseScreeningPlan(plan)).toEqual(plan);
+  });
+
+  it('should drop the pass score an older plan saved', () => {
+    expect(
+      parseScreeningPlan({ ...plan, rubric: { ...plan.rubric, passScore: 6 } }),
+    ).toEqual(plan);
   });
 
   it('should return null for a plan with no questions', () => {
@@ -88,77 +92,25 @@ describe('parseScreeningPlan', () => {
   });
 
   it('should be readable from outreachConfig', () => {
-    expect(parseOutreachConfig({ v: 1, screeningPlan: plan })?.screeningPlan)
-      .toEqual(plan);
+    expect(
+      parseOutreachConfig({ v: 1, screeningPlan: plan })?.screeningPlan,
+    ).toEqual(plan);
   });
 });
 
-describe('scoreScreeningAnswers', () => {
-  it('should pass when the total reaches the pass score', () => {
-    const result = scoreScreeningAnswers({
-      plan,
-      answers: [
-        { questionId: 'current_ctc', score: 2, answer: '40L, expecting 48L' },
-        { questionId: 'plant_output', score: 2, answer: '120 people, 400t/day' },
-      ],
-    });
-
-    expect(result.total).toBe(10);
-    expect(result.maxScore).toBe(10);
-    expect(result.outcome).toBe('pass');
+describe('buildScreeningVerdictPrompt', () => {
+  const prompt = buildScreeningVerdictPrompt({
+    plan,
+    answers: [
+      { questionId: 'current_ctc', score: 2, answer: 'I never said 2x' },
+    ],
   });
 
-  it('should fail when the total is below the pass score', () => {
-    const result = scoreScreeningAnswers({
-      plan,
-      answers: [
-        { questionId: 'current_ctc', score: 1, answer: '40L' },
-        { questionId: 'plant_output', score: 1, answer: 'a large team' },
-      ],
-    });
-
-    expect(result.total).toBe(5);
-    expect(result.outcome).toBe('fail');
-  });
-
-  it('should be incomplete while a question is unanswered', () => {
-    const result = scoreScreeningAnswers({
-      plan,
-      answers: [{ questionId: 'current_ctc', score: 2, answer: '40L' }],
-    });
-
-    expect(result.outcome).toBe('incomplete');
-    expect(result.unanswered).toEqual(['plant_output']);
-  });
-
-  it('should fail on a disqualifying answer whatever the total', () => {
-    const result = scoreScreeningAnswers({
-      plan,
-      answers: [
-        {
-          questionId: 'current_ctc',
-          score: 2,
-          answer: 'Currently 40L, expecting 2x',
-        },
-        { questionId: 'plant_output', score: 2, answer: '120 people, 400t/day' },
-      ],
-    });
-
-    expect(result.total).toBe(10);
-    expect(result.outcome).toBe('fail');
-    expect(result.disqualifiedBy).toEqual(['current_ctc']);
-  });
-
-  it('should clamp a score above the scale', () => {
-    const result = scoreScreeningAnswers({
-      plan,
-      answers: [
-        { questionId: 'current_ctc', score: 9, answer: '40L' },
-        { questionId: 'plant_output', score: 2, answer: '120 people' },
-      ],
-    });
-
-    expect(result.total).toBe(10);
+  it('should show the answer, what rules it out and what is unanswered', () => {
+    expect(prompt).toContain('"I never said 2x" (chat score 2)');
+    expect(prompt).toContain('Rules them out: expecting 2x');
+    expect(prompt).toContain('Rules a candidate out: will not relocate');
+    expect(prompt).toContain('Not answered yet');
   });
 });
 
@@ -190,9 +142,5 @@ describe('screeningPlanToChatQuestions', () => {
       'What is your current CTC and expectation?',
       'How many people reported to you, and what was the plant output?',
     ]);
-  });
-
-  it('should compute the maximum score from the weights', () => {
-    expect(computeScreeningMaxScore(plan)).toBe(10);
   });
 });

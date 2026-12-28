@@ -28,7 +28,7 @@ const RejudgeProjectPeopleInputZodSchema = z.object({
   action: z
     .enum(['check', 'run', 'rescore'])
     .describe(
-      'check: which verdicts were given under other must-haves; changes nothing. run: judge those rows again. rescore: re-rank the rows already judged under the current must-haves from their stored grades and structured fields (years, pay, notice, last active, location), with no model call; use after changing only the ranges or the scoring weights.',
+      'check: which verdicts were given under other must-haves; changes nothing. run: judge those rows again. rescore: re-rank the rows already judged under the current must-haves from their stored grades, with no model call; use after changing only weights. A new dimension, new anchors, or a preference whose range or tiers are new or changed needs grading: use run with force.',
     ),
   scope: z
     .enum(['passes', 'passes_and_unknown', 'unjudged', 'hunted', 'all'])
@@ -40,7 +40,7 @@ const RejudgeProjectPeopleInputZodSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "With run. true judges every row in the scope again, including rows already judged under the current must-haves: use after the rows' evidence changed (headline, skills, last active filled in), not the criteria. Costs a model call per row; check first and tell the recruiter how many rows it covers.",
+      "With run. true judges every row in the scope again, including rows already judged under the current must-haves: use after the rows' evidence changed (headline, skills, last active filled in), or the brief's scoring dimensions, anchors or preferences did, not the must-haves. Costs a model call per row; check first and tell the recruiter how many rows it covers.",
     ),
 });
 
@@ -109,7 +109,7 @@ Uses the evidence already on the tab: no search, no Naukri credits. currentPasse
           }
         : {
             success: true,
-            message: `Re-ranked ${rescored.rescored} passing and undecided rows. No model was called.`,
+            message: `Re-ranked ${rescored.rescored} passing and undecided rows. No model was called.${rescored.ungraded > 0 ? ` ${rescored.ungraded} of them have no grade for at least one thing the brief now ranks on, so it did not count for them: action "run" with force grades them.` : ''}`,
             result: rescored,
           };
     }

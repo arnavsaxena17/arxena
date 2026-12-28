@@ -1,38 +1,28 @@
-import {
-  SOURCING_SCORE_BANDS,
-  type SourcingScoring,
-  type SourcingScoringDimensionKey,
-} from 'twenty-shared/arx';
+import { SOURCING_SCORE_BANDS, type SourcingScoring } from 'twenty-shared/arx';
 
 import { type FilterFieldSpec } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-contract';
 import { type FitmentResult } from 'src/engine/core-modules/judge/fitment-score.util';
-import { type StructuredPart } from 'src/engine/core-modules/judge/structured-score.util';
 
 // Must-haves decide who passes; they cannot rank the people who do, since
 // everyone who meets them all would score the same. The ranking is a weighted
-// mix of the dimensions the model grades 1 to 5 (role level, industry,
-// scale, credibility, employers, trajectory, stability, education) and the
-// structured fields code scores against the mandate's ranges (years, pay, notice, last active, location). Code, not the
-// model, adds them up and places the total in the band of the outcome.
+// mix of the grades the model gives, 1 to 5, on the scoring dimensions and on
+// the brief's preferences (pay, years, notice, last active, location). Code
+// only adds up the grades and places the total in the band of the outcome.
 
 const MAX_GRADE = 5;
 
 export const SCORE_REASON_KEY = 'score_reason';
 export const NOT_SCORED = 'Not scored';
 
-const DIMENSION_LABELS: Record<SourcingScoringDimensionKey, string> = {
-  role_level: 'Role',
-  industry_closeness: 'Industry',
-  scale: 'Scale',
-  level_credibility: 'Credibility',
-  employer_calibre: 'Employers',
-  career_trajectory: 'Trajectory',
-  career_stability: 'Stability',
-  education_tier: 'Education',
+// A dimension reads as its key: relocation_likelihood is
+// "Relocation likelihood"
+const labelOf = (key: string): string => {
+  const words = key.replace(/_/g, ' ');
+
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 };
 
-export const scoreFieldOf = (key: SourcingScoringDimensionKey): string =>
-  `score_${key}`;
+export const scoreFieldOf = (key: string): string => `score_${key}`;
 
 // Asked after the verdicts, so the model grades with them already written
 export const buildScorePrompt = (scoring: SourcingScoring): string =>
@@ -76,8 +66,8 @@ const gradeOf = (value: unknown): number | undefined => {
     : undefined;
 };
 
-// The model's grades, kept on the row so a change to the weights or the
-// structured ranges re-ranks without asking the model again
+// The model's grades, kept on the row so a change to the weights re-ranks
+// without asking the model again
 export const subscoresFromAnswers = (
   answers: Record<string, unknown>,
   scoring: SourcingScoring,
@@ -123,12 +113,10 @@ export type FitmentRank = {
 export const rankFitment = ({
   result,
   subscores,
-  structured,
   scoring,
 }: {
   result: FitmentResult;
   subscores: Record<string, number>;
-  structured: StructuredPart[];
   scoring: SourcingScoring;
 }): FitmentRank => {
   // A fail is never ranked against the passes: it stays in its band by the
@@ -141,34 +129,22 @@ export const rankFitment = ({
     };
   }
 
-  const semantic = scoring.dimensions.flatMap((dimension) => {
+  const parts = scoring.dimensions.flatMap((dimension) => {
     const grade = subscores[dimension.key];
 
     return grade === undefined
       ? []
       : [
           {
-            label: DIMENSION_LABELS[dimension.key],
             weight: dimension.weight,
             value: (grade - 1) / (MAX_GRADE - 1),
-            text: `${DIMENSION_LABELS[dimension.key]} ${grade}/${MAX_GRADE}`,
+            text: `${labelOf(dimension.key)} ${grade}/${MAX_GRADE}`,
           },
         ];
   });
-  const parts = [
-    ...semantic,
-    ...structured.map((part) => ({
-      label: part.label,
-      weight: part.weight,
-      value: part.value,
-      text: part.missing
-        ? `${part.label} ?`
-        : `${part.label} ${part.note}`.trim(),
-    })),
-  ];
   const weight = parts.reduce((sum, part) => sum + part.weight, 0);
 
-  if (semantic.length === 0 && structured.every((part) => part.missing)) {
+  if (parts.length === 0) {
     return {
       score: placeInBand(result.outcome, 0),
       breakdown: NOT_SCORED,

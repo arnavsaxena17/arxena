@@ -3,6 +3,8 @@ import { isDefined } from 'twenty-shared/utils';
 import { type OutreachTabRow } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
 import {
   matchesTableFilter,
+  parseIsoDate,
+  readOtherFieldValue,
   readCellText,
 } from 'src/engine/core-modules/outreach-command/services/outreach-table-view.service';
 import { type OutreachTableFilter } from 'src/engine/core-modules/outreach-command/utils/outreach-cache-realtime.constants';
@@ -76,6 +78,7 @@ export const findUnknownOutreachTabKeys = (
 
     return !rows.some(
       (row) =>
+        readOtherFieldValue(row.otherFields, fieldKey) !== undefined ||
         fieldKey in row.otherFields ||
         (includeRowProperties &&
           isDefined((row as unknown as Record<string, unknown>)[key])),
@@ -91,8 +94,10 @@ const readFieldValue = (row: OutreachTabRow, key: string): unknown => {
 
   const fieldKey = columnId.slice(OTHER_FIELDS_PREFIX.length);
 
-  if (fieldKey in row.otherFields) {
-    return row.otherFields[fieldKey];
+  const value = readOtherFieldValue(row.otherFields, fieldKey);
+
+  if (value !== undefined) {
+    return value;
   }
 
   // headline, linkedinUrl, segment, source… live on the row, not otherFields
@@ -130,8 +135,10 @@ export const sortOutreachTabRows = (
       const leftValue = readFieldValue(left, columnId);
       const rightValue = readFieldValue(right, columnId);
 
-      const leftEmpty = leftValue === undefined || leftValue === null || leftValue === '';
-      const rightEmpty = rightValue === undefined || rightValue === null || rightValue === '';
+      const leftEmpty =
+        leftValue === undefined || leftValue === null || leftValue === '';
+      const rightEmpty =
+        rightValue === undefined || rightValue === null || rightValue === '';
 
       if (leftEmpty || rightEmpty) {
         if (leftEmpty !== rightEmpty) {
@@ -141,8 +148,12 @@ export const sortOutreachTabRows = (
         continue;
       }
 
-      const leftNumber = toNumber(leftValue);
-      const rightNumber = toNumber(rightValue);
+      // As a number, 2026-12-20 would read as 2026
+      const leftDate = parseIsoDate(leftValue);
+      const rightDate = parseIsoDate(rightValue);
+      const areDates = leftDate !== undefined && rightDate !== undefined;
+      const leftNumber = areDates ? leftDate : toNumber(leftValue);
+      const rightNumber = areDates ? rightDate : toNumber(rightValue);
 
       const result =
         leftNumber !== undefined && rightNumber !== undefined

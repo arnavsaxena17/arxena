@@ -205,14 +205,7 @@ describe('SourcingJudgeService screening', () => {
       'soft_0_industry',
       'exclude_0_company',
       'enough_data',
-      'grade_role_level',
-      'grade_industry_closeness',
-      'grade_scale',
-      'grade_level_credibility',
-      'grade_employer_calibre',
-      'grade_career_trajectory',
-      'grade_career_stability',
-      'grade_education_tier',
+      'grade_overall_fit',
     ]);
     expect(state.person).not.toHaveProperty('name');
   });
@@ -262,14 +255,9 @@ describe('SourcingJudgeService screening', () => {
               choice: 'enough',
               probabilities: { enough: 1, thin: 0 },
             },
-            grade_role_level: {
+            grade_overall_fit: {
               type: 'score',
               score: 3.2,
-              probabilities: {},
-            },
-            grade_industry_closeness: {
-              type: 'score',
-              score: 2,
               probabilities: {},
             },
           },
@@ -313,7 +301,13 @@ describe('SourcingJudgeService screening', () => {
         { evaluate } as never,
         noEmployerFacts,
         buildPassthroughMeteredLlm(),
-      ).judge({ workspaceId: 'workspace-1', entity: 'people', subjects, spec, stage: 'profile' });
+      ).judge({
+        workspaceId: 'workspace-1',
+        entity: 'people',
+        subjects,
+        spec,
+        stage: 'profile',
+      });
 
       expect(judgeStage.mock.calls[0][0].map(({ id }) => id)).toEqual([
         'unsure-exclusion',
@@ -321,7 +315,7 @@ describe('SourcingJudgeService screening', () => {
       ]);
       expect(judgements.get('sure')).toMatchObject({
         outcome: 'pass',
-        subscores: { role_level: 4, industry_closeness: 3 },
+        subscores: { overall_fit: 4 },
       });
       expect(judgements.get('sure')?.reason).toContain(
         'google/gemini-decision-2 screen',
@@ -464,6 +458,7 @@ describe('SourcingJudgeService screening', () => {
     });
 
     expect(evaluate.mock.calls[0][0].state).toEqual({
+      today: expect.any(String),
       person: { title: 'Plant Head', company: 'Kuvag' },
       employerFacts: { Kuvag: 'Composite polymer insulators' },
     });

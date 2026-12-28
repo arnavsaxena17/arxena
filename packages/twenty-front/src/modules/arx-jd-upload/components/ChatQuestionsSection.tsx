@@ -381,14 +381,7 @@ export const ChatQuestionsSection: React.FC<FormComponentProps> = ({
         {screeningPlan ? (
           <StyledPlanSummary>
             <div>{screeningPlan.successDefinition}</div>
-            <div>
-              Pass at {screeningPlan.rubric.passScore} of{' '}
-              {screeningPlan.questions.reduce(
-                (total, question) => total + question.weight * 2,
-                0,
-              )}
-              . {screeningPlan.rubric.scale}
-            </div>
+            <div>{screeningPlan.rubric.scale}</div>
             {screeningPlan.assumptions.length > 0 ? (
               <div>Assumed: {screeningPlan.assumptions.join('; ')}</div>
             ) : null}

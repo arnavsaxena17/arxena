@@ -4,10 +4,10 @@ import {
   type CandidateStatusSource,
   type CandidateWakeUpKind,
   type ScreeningPlan,
-  type ScreeningResult,
 } from 'twenty-shared/arx';
 
 import { type CandidateJobStatus } from 'src/engine/core-modules/recruiter-agent/services/candidate-job-status.service';
+import { type RecordedScreeningAnswer } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
 
 // What the candidate-lane tool code (built with `new`, outside Nest DI) needs
 // from CandidateLaneService. A dependency-free registry, so arx-chat files can
@@ -63,14 +63,14 @@ export type CandidateLaneBridge = {
     plan: ScreeningPlan;
     answeredQuestionIds: string[];
   } | null>;
-  // Records one scored answer and returns the running total
+  // Records one scored answer and returns how the screening stands
   recordScreeningAnswer(input: {
     workspaceId: string;
     candidateId: string;
     questionId: string;
     answer: string;
     score: number;
-  }): Promise<ScreeningResult | null>;
+  }): Promise<RecordedScreeningAnswer | null>;
   // Closes the loop on a turn the agent asked for: the lane reports back
   // whether the reply it was asked to write actually went out.
   markLaneTurnSent(input: {

@@ -2,6 +2,7 @@ import { print, type ExecutionResult } from 'graphql';
 import { useEffect, useState } from 'react';
 
 import { EVENT_LOGS_LIVE_SUBSCRIPTION } from '@/settings/event-logs/graphql/subscriptions/EventLogsLiveSubscription';
+import { areSseStreamsPausedState } from '@/sse-db-event/states/areSseStreamsPausedState';
 import { sseClientState } from '@/sse-db-event/states/sseClientState';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { captureException } from '@sentry/react';
@@ -26,6 +27,7 @@ export const useEventLogsLiveStream = ({
   enabled: boolean;
 }): EventLogRecord[] => {
   const sseClient = useAtomStateValue(sseClientState);
+  const areSseStreamsPaused = useAtomStateValue(areSseStreamsPausedState);
   const [liveRecords, setLiveRecords] = useState<EventLogRecord[]>([]);
 
   useEffect(() => {
@@ -39,7 +41,7 @@ export const useEventLogsLiveStream = ({
   }, [enabled]);
 
   useEffect(() => {
-    if (!enabled || !isDefined(sseClient)) {
+    if (!enabled || areSseStreamsPaused || !isDefined(sseClient)) {
       return;
     }
 
@@ -62,7 +64,7 @@ export const useEventLogsLiveStream = ({
     );
 
     return () => dispose();
-  }, [enabled, sseClient, table]);
+  }, [enabled, areSseStreamsPaused, sseClient, table]);
 
   return liveRecords;
 };

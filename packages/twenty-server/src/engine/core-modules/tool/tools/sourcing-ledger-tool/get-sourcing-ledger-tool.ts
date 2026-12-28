@@ -3,11 +3,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 
 import { isNonEmptyString } from '@sniptt/guards';
-import {
-  SOURCING_CONSTRAINT_FIELDS,
-  SOURCING_ROLE_GRADES,
-  SOURCING_SCORING_DIMENSION_KEYS,
-} from 'twenty-shared/arx';
+import { SOURCING_CONSTRAINT_FIELDS } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 import { z } from 'zod';
 
@@ -58,7 +54,7 @@ const SpecConstraintZodSchema = z.object({
   field: z
     .enum(SOURCING_CONSTRAINT_FIELDS as unknown as [string, ...string[]])
     .describe(
-      'What the constraint is about. experience_years, salary (lakh a year), notice_period (days), last_active (days since seen) and location are scored by code from the row fields; the rest are read by the judge model',
+      'What the constraint is about. Units: experience_years in years, salary in lakh a year, notice_period in days, last_active in days since seen',
     ),
   userWords: z.string().min(1).max(400),
   normalized: z.array(z.string().max(120)).max(30).optional(),
@@ -71,7 +67,7 @@ const SpecConstraintZodSchema = z.object({
     })
     .optional()
     .describe(
-      'For experience_years, salary, notice_period, last_active. min/max are the limits; idealMin..idealMax scores full marks',
+      'For experience_years, salary, notice_period, last_active. min/max are the limits; idealMin..idealMax is the best fit',
     ),
   tiers: z
     .object({
@@ -88,7 +84,9 @@ const SpecConstraintZodSchema = z.object({
     .min(0)
     .max(100)
     .optional()
-    .describe('Soft constraints only: how much it moves the ranking'),
+    .describe(
+      'Soft constraints only: how much it moves the ranking, on the same scale as the scoring dimensions',
+    ),
 });
 
 const SpecZodSchema = z
@@ -104,52 +102,39 @@ const SpecZodSchema = z
       .optional(),
     scoring: z
       .object({
-        grade: z
-          .enum(SOURCING_ROLE_GRADES)
-          .optional()
-          .describe(
-            "The role's level; picks the default weights. Map the title taxonomy std_grade: ceo, leadership, senior -> leadership; mid -> mid; entry, intern -> entry.",
-          ),
-        functionRoot: z
-          .string()
-          .max(60)
-          .optional()
-          .describe(
-            "The role's title taxonomy std_function_root (sales, engineering, ...); picks the default anchors for that function.",
-          ),
         dimensions: z
           .array(
             z.object({
-              key: z.enum(
-                SOURCING_SCORING_DIMENSION_KEYS as unknown as [
-                  string,
-                  ...string[],
-                ],
-              ),
-              weight: z.number().min(0).max(100),
+              key: z
+                .string()
+                .regex(/^[a-z][a-z0-9_]{1,39}$/)
+                .describe('A snake_case name for what people are ranked on'),
+              weight: z
+                .number()
+                .min(0)
+                .max(100)
+                .describe('Relative to the others; 0 leaves it out'),
               anchors: z
                 .object({
-                  high: z.string().max(300),
-                  mid: z.string().max(300),
-                  low: z.string().max(300),
+                  high: z.string().min(1).max(300),
+                  mid: z.string().min(1).max(300),
+                  low: z.string().min(1).max(300),
                 })
-                .partial()
-                .optional(),
+                .describe('What a 5, a 3 and a 1 look like for this role'),
             }),
           )
-          .max(SOURCING_SCORING_DIMENSION_KEYS.length)
-          .optional()
+          .max(16)
           .describe(
-            'Only the dimensions this mandate changes; the rest keep the grade defaults. Weight 0 turns one off.',
+            'The list replaces the one saved before, so repeat what still holds.',
           ),
       })
       .optional()
       .describe(
-        `How passes are ranked: the model grades ${SOURCING_SCORING_DIMENSION_KEYS.join(', ')} 1 to 5 against their anchors, weighted by the role grade's defaults unless overridden here.`,
+        'How passes are ranked: the dimensions you choose for this role, which the model grades 1 to 5 against your anchors. There are no built-in ones: without any, people are ranked on one overall-fit grade.',
       ),
   })
   .describe(
-    'The typed requirement. Prefer it over free-text criteria: hard constraints must hold, soft ones rank, exclusions reject. Give ranges for experience_years and salary, tiers for location and industry, so code can score them and the ranking can change without judging again.',
+    'The typed requirement. Prefer it over free-text criteria: hard constraints must hold, soft ones rank, exclusions reject. Give a range or tiers where they say what the recruiter means: the judge model reads them, and grades a soft constraint that has one 1 to 5.',
   );
 
 const BriefZodSchema = z.object({
@@ -817,6 +802,9 @@ export class GetSourcingLedgerTool implements Tool {
         shortfall
           ? `${funnel.outcomes.pass} of ${shortfall.target} pass the brief; ${funnel.qualified} of them qualified (contact shown on the row); ${funnel.awaitingProfile} await a profile (about ${shortfall.expectedFromAwaitingProfile} more expected).`
           : `${funnel.outcomes.pass} pass the brief; ${funnel.qualified} of them qualified (contact shown on the row); ${funnel.awaitingProfile} await a profile.`,
+        briefDraft !== undefined && latestBrief?.spec?.scoring === undefined
+          ? 'The brief has no spec.scoring.dimensions, so people who pass are ranked on one overall-fit grade, which separates them poorly.'
+          : undefined,
       ].filter((part): part is string => part !== undefined);
 
       return {

@@ -16,7 +16,8 @@ import { useMutation } from '@apollo/client/react';
 import { styled } from '@linaria/react';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 import { useState, useContext } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { isNavigationModifierPressed } from 'twenty-ui/utilities';
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
 import { useAtomState } from '@/ui/utilities/state/jotai/hooks/useAtomState';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
@@ -41,7 +42,10 @@ import { useModal } from '@/ui/layout/modal/hooks/useModal';
 import { isNavigationDrawerExpandedState } from '@/ui/navigation/states/isNavigationDrawerExpanded';
 import { navigationDrawerExpandedMemorizedState } from '@/ui/navigation/states/navigationDrawerExpandedMemorizedState';
 import { navigationMemorizedUrlState } from '@/ui/navigation/states/navigationMemorizedUrlState';
+import { OUTREACH_PROJECT_ID_QUERY_PARAM } from '@/outreach-home/constants/outreach-command.constants';
 import { UpdateOneProject } from 'twenty-shared/graphql';
+import { AppPath } from 'twenty-shared/types';
+import { getAppPath } from 'twenty-shared/utils';
 
 type ProjectCardProps = {
   id: string;
@@ -104,6 +108,11 @@ const StyledCardTitle = styled.h3`
   overflow: hidden;
   text-overflow: ellipsis;
   word-break: break-word;
+`;
+
+const StyledCardTitleLink = styled(Link)`
+  color: inherit;
+  text-decoration: none;
 `;
 
 const StyledTitleEditor = styled.div`
@@ -365,6 +374,19 @@ export const ProjectCard = ({
     minute: '2-digit',
   });
 
+  const projectPath = `/${getAppPath(AppPath.OutreachHome)}?${OUTREACH_PROJECT_ID_QUERY_PARAM}=${id}`;
+
+  const handleTitleClick = (event: React.MouseEvent) => {
+    // Let the browser open the link in a new tab without also navigating this one
+    if (isNavigationModifierPressed(event)) {
+      event.stopPropagation();
+      return;
+    }
+
+    // Plain clicks bubble up to handleCardClick, which navigates or selects
+    event.preventDefault();
+  };
+
   const handleCardClick = (event: React.MouseEvent) => {
     // Don't navigate if clicking on the menu button or dropdown
     if ((event.target as HTMLElement).closest('.menu-container')) {
@@ -385,7 +407,7 @@ export const ProjectCard = ({
     setNavigationDrawerExpandedMemorized(isNavigationDrawerExpanded);
     setIsNavigationDrawerExpanded(true);
     setNavigationMemorizedUrl(location.pathname + location.search);
-    navigate(`/project/${id}`);
+    navigate(projectPath);
   };
 
   const handleToggleJobStatus = () => {
@@ -514,177 +536,183 @@ export const ProjectCard = ({
   };
 
   return (
-    <StyledCard onClick={handleCardClick}>
-      <StyledCardHeader>
-        {isMergeMode && (
-          <StyledMergeCheckbox
-            className="merge-checkbox"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleSelect?.(id);
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={!!isSelected}
-              onChange={() => onToggleSelect?.(id)}
+    <>
+      <StyledCard onClick={handleCardClick}>
+        <StyledCardHeader>
+          {isMergeMode && (
+            <StyledMergeCheckbox
+              className="merge-checkbox"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSelect?.(id);
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={!!isSelected}
+                onChange={() => onToggleSelect?.(id)}
+                onClick={(e) => e.stopPropagation()}
+              />
+            </StyledMergeCheckbox>
+          )}
+          {isEditingName ? (
+            <StyledTitleEditor
+              className="project-name-editor"
               onClick={(e) => e.stopPropagation()}
-            />
-          </StyledMergeCheckbox>
-        )}
-        {isEditingName ? (
-          <StyledTitleEditor
-            className="project-name-editor"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <StyledTitleInput
-              value={nameValue}
-              onChange={(e) => setNameValue(e.target.value)}
-              onKeyDown={handleNameKeyDown}
-              onBlur={handleNameSave}
-              placeholder="Enter project name..."
-              aria-label="Project name"
-              autoFocus
-            />
-            <StyledActionButtons>
-              <StyledEditButton
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleNameSave}
-              >
-                <IconCheck size={14} />
-              </StyledEditButton>
-              <StyledEditButton
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleNameCancel}
-              >
-                <IconX size={14} />
-              </StyledEditButton>
-            </StyledActionButtons>
-          </StyledTitleEditor>
-        ) : (
-          <StyledCardTitle title={name}>{name}</StyledCardTitle>
-        )}
-        <div className="menu-container" onClick={(e) => e.stopPropagation()}>
-          <Dropdown
-            dropdownId={dropdownId}
-            dropdownPlacement="bottom-end"
-            clickableComponent={
-              <StyledMenuButton type="button">
-                <IconDotsVertical size={16} />
-              </StyledMenuButton>
-            }
-            dropdownComponents={
-              <DropdownContent widthInPixels={280}>
-                <DropdownMenuItemsContainer>
-                  <MenuItem
-                    onClick={handleStartRename}
-                    text="Rename"
-                    LeftIcon={IconPencil}
-                  />
-                  <MenuItem
-                    accent={isActive ? 'default' : 'danger'}
-                    onClick={handleToggleJobStatus}
-                    text={isActive ? 'Mark as Inactive' : 'Mark as Active'}
-                    LeftIcon={IconBriefcase}
-                  />
-                  <MenuItem
-                    accent="danger"
-                    onClick={handleOpenDeleteProjectModal}
-                    text="Delete Project"
-                    LeftIcon={IconTrash}
-                  />
-                  <MenuItem
-                    accent="danger"
-                    onClick={handleOpenDeleteProjectWithCandidatesModal}
-                    text="Delete Project with Candidates"
-                    LeftIcon={IconTrashX}
-                  />
-                </DropdownMenuItemsContainer>
-              </DropdownContent>
-            }
-          />
-        </div>
-      </StyledCardHeader>
-
-      <StyledCardContent>
-        <StyledChipsRow
-          className="project-card-chips"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <RecordLink
-            objectNameSingular="project"
-            recordId={id}
-            displayName={name}
-          />
-          <ProjectCreatedByChip createdBy={createdBy} />
-        </StyledChipsRow>
-
-        <StyledInfoItem>
-          <IconCalendar size={16} />
-          Created on {formattedDate}
-        </StyledInfoItem>
-
-        {jobLocation && (
-          <StyledInfoItem>
-            <IconMap size={16} />
-            {jobLocation}
-          </StyledInfoItem>
-        )}
-
-        <StyledEditableField onClick={(e) => e.stopPropagation()}>
-          {isEditingSearchName ? (
-            <>
-              <StyledEditableInput
-                value={searchNameValue}
-                onChange={(e) => setSearchNameValue(e.target.value)}
-                onKeyDown={handleSearchNameKeyDown}
-                placeholder="Enter search name..."
+            >
+              <StyledTitleInput
+                value={nameValue}
+                onChange={(e) => setNameValue(e.target.value)}
+                onKeyDown={handleNameKeyDown}
+                onBlur={handleNameSave}
+                placeholder="Enter project name..."
+                aria-label="Project name"
                 autoFocus
               />
               <StyledActionButtons>
-                <StyledEditButton onClick={handleSearchNameSave}>
+                <StyledEditButton
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleNameSave}
+                >
                   <IconCheck size={14} />
                 </StyledEditButton>
-                <StyledEditButton onClick={handleSearchNameCancel}>
+                <StyledEditButton
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleNameCancel}
+                >
                   <IconX size={14} />
                 </StyledEditButton>
               </StyledActionButtons>
-            </>
+            </StyledTitleEditor>
           ) : (
-            <StyledEditableText onClick={handleSearchNameEdit}>
-              <IconPencil size={14} />
-              {searchName || 'Search remarks...'}
-            </StyledEditableText>
+            <StyledCardTitle title={name}>
+              <StyledCardTitleLink to={projectPath} onClick={handleTitleClick}>
+                {name}
+              </StyledCardTitleLink>
+            </StyledCardTitle>
           )}
-        </StyledEditableField>
+          <div className="menu-container" onClick={(e) => e.stopPropagation()}>
+            <Dropdown
+              dropdownId={dropdownId}
+              dropdownPlacement="bottom-end"
+              clickableComponent={
+                <StyledMenuButton type="button">
+                  <IconDotsVertical size={16} />
+                </StyledMenuButton>
+              }
+              dropdownComponents={
+                <DropdownContent widthInPixels={280}>
+                  <DropdownMenuItemsContainer>
+                    <MenuItem
+                      onClick={handleStartRename}
+                      text="Rename"
+                      LeftIcon={IconPencil}
+                    />
+                    <MenuItem
+                      accent={isActive ? 'default' : 'danger'}
+                      onClick={handleToggleJobStatus}
+                      text={isActive ? 'Mark as Inactive' : 'Mark as Active'}
+                      LeftIcon={IconBriefcase}
+                    />
+                    <MenuItem
+                      accent="danger"
+                      onClick={handleOpenDeleteProjectModal}
+                      text="Delete Project"
+                      LeftIcon={IconTrash}
+                    />
+                    <MenuItem
+                      accent="danger"
+                      onClick={handleOpenDeleteProjectWithCandidatesModal}
+                      text="Delete Project with Candidates"
+                      LeftIcon={IconTrashX}
+                    />
+                  </DropdownMenuItemsContainer>
+                </DropdownContent>
+              }
+            />
+          </div>
+        </StyledCardHeader>
 
-        {/* <StyledInfoItem> */}
-        {/* <IconUser size={16} /> */}
-        {/* {candidateCount} {candidateCount === 1 ? 'Candidate' : 'Candidates'} */}
-        {/* </StyledInfoItem> */}
-      </StyledCardContent>
-
-      <StyledCardFooter>
-        <StyledActiveStatus isActive={isActive}>
-          <IconBriefcase size={16} />
-          {isActive ? 'Active' : 'Inactive'}
-        </StyledActiveStatus>
-        {onOpenOrgChart && (
-          <StyledOrgChartButton
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenOrgChart(id, name);
-            }}
+        <StyledCardContent>
+          <StyledChipsRow
+            className="project-card-chips"
+            onClick={(e) => e.stopPropagation()}
           >
-            <IconHierarchy2 size={14} />
-            Org chart
-          </StyledOrgChartButton>
-        )}
-      </StyledCardFooter>
+            <RecordLink
+              objectNameSingular="project"
+              recordId={id}
+              displayName={name}
+            />
+            <ProjectCreatedByChip createdBy={createdBy} />
+          </StyledChipsRow>
 
+          <StyledInfoItem>
+            <IconCalendar size={16} />
+            Created on {formattedDate}
+          </StyledInfoItem>
+
+          {jobLocation && (
+            <StyledInfoItem>
+              <IconMap size={16} />
+              {jobLocation}
+            </StyledInfoItem>
+          )}
+
+          <StyledEditableField onClick={(e) => e.stopPropagation()}>
+            {isEditingSearchName ? (
+              <>
+                <StyledEditableInput
+                  value={searchNameValue}
+                  onChange={(e) => setSearchNameValue(e.target.value)}
+                  onKeyDown={handleSearchNameKeyDown}
+                  placeholder="Enter search name..."
+                  autoFocus
+                />
+                <StyledActionButtons>
+                  <StyledEditButton onClick={handleSearchNameSave}>
+                    <IconCheck size={14} />
+                  </StyledEditButton>
+                  <StyledEditButton onClick={handleSearchNameCancel}>
+                    <IconX size={14} />
+                  </StyledEditButton>
+                </StyledActionButtons>
+              </>
+            ) : (
+              <StyledEditableText onClick={handleSearchNameEdit}>
+                <IconPencil size={14} />
+                {searchName || 'Search remarks...'}
+              </StyledEditableText>
+            )}
+          </StyledEditableField>
+
+          {/* <StyledInfoItem> */}
+          {/* <IconUser size={16} /> */}
+          {/* {candidateCount} {candidateCount === 1 ? 'Candidate' : 'Candidates'} */}
+          {/* </StyledInfoItem> */}
+        </StyledCardContent>
+
+        <StyledCardFooter>
+          <StyledActiveStatus isActive={isActive}>
+            <IconBriefcase size={16} />
+            {isActive ? 'Active' : 'Inactive'}
+          </StyledActiveStatus>
+          {onOpenOrgChart && (
+            <StyledOrgChartButton
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenOrgChart(id, name);
+              }}
+            >
+              <IconHierarchy2 size={14} />
+              Org chart
+            </StyledOrgChartButton>
+          )}
+        </StyledCardFooter>
+      </StyledCard>
+      {/* Outside the card: portal clicks bubble through React, so confirming would open the project */}
       <ConfirmationModal
         modalInstanceId={deleteProjectModalId}
         title="Delete project"
@@ -703,6 +731,6 @@ export const ProjectCard = ({
         confirmButtonAccent="danger"
         loading={isDeleting}
       />
-    </StyledCard>
+    </>
   );
 };

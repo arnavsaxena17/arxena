@@ -76,7 +76,7 @@ export const GoogleListInputZodSchema = z.strictObject({
     .string()
     .optional()
     .describe(
-      'The Google search string, operators included, e.g. site:linkedin.com/in "plant head" "Clariant"',
+      'The Google search string, operators included, e.g. site:linkedin.com/in "head of nursing" "Apollo Hospitals"',
     ),
   ...PAID_SEARCH_RUN_FIELDS,
 });

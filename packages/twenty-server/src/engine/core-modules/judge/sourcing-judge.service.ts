@@ -2,9 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import {
   SOURCING_SCORE_BANDS,
-  mergeSourcingScoring,
+  OVERALL_FIT_DIMENSION,
   type SourcingConstraintRange,
   type SourcingScoring,
+  type SourcingScoringDimension,
 } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 
@@ -19,16 +20,6 @@ import {
   SCORE_REASON_KEY,
   subscoresFromAnswers,
 } from 'src/engine/core-modules/judge/fitment-ranking.util';
-import {
-  extractScoringInputs,
-  type ScoringInputs,
-} from 'src/engine/core-modules/judge/scoring-inputs.util';
-import {
-  gateConstraint,
-  isCodeScoredConstraint,
-  scoreStructuredParts,
-  type StructuredPart,
-} from 'src/engine/core-modules/judge/structured-score.util';
 import {
   getFakeProfileThreshold,
   getFitmentThreshold,
@@ -62,9 +53,11 @@ import {
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-spec.util';
 import {
   describeNaukriFieldsForJudge,
+  describePay,
   isNaukriRowFields,
   NAUKRI_JUDGE_EVIDENCE_MAX_CHARS,
 } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
+import { isFoundByLookup } from 'src/engine/core-modules/sourcing/target-hunt/public-profile-evidence.util';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { AiFilterEngineService } from 'src/engine/core-modules/judge/ai-filter-engine/ai-filter-engine.service';
 import { isRealEmployerName } from 'src/engine/core-modules/judge/ai-filter-engine/employer-facts.util';
@@ -194,9 +187,6 @@ export type SourcingJudgeSubject = {
   // The full provider record; its education and experience feed the fake check
   profile?: unknown;
   contact?: string;
-  // The structured fields code scores and gates on (years, pay, notice, last
-  // active, location), read from the row the transformers wrote
-  inputs?: ScoringInputs;
   // Current and recent employers, whose facts the screen reads
   employers?: string[];
 };
@@ -225,10 +215,10 @@ export type CriterionVerdict = {
 // requirement (score, outcome, failed must-haves) plus what the judge said
 // about the company, the role, the user's own criteria and the profile itself
 export type SourcingJudgement = JudgementOutcome & {
-  // What the score is made of ("Role 4/5 · Industry 5/5 · Exp 22 yrs")
+  // What the score is made of ("Role 4/5 · Industry 5/5 · Salary 3/5")
   breakdown?: string;
-  // The model's 1-5 grades, kept so a change to the weights or ranges
-  // re-ranks without judging again
+  // The model's 1-5 grades, kept so a change to the weights re-ranks without
+  // judging again
   subscores?: Record<string, number>;
   fitsSearch: boolean;
   likelyFake: boolean;
@@ -271,15 +261,6 @@ export type SourcingJudgePreview = {
     description: string;
     mustHave: boolean;
     weight: number;
-    answeredBy: 'model' | 'code';
-  }>;
-  structured: Array<{
-    key: string;
-    field: string;
-    userWords: string;
-    weight: number;
-    range?: SourcingConstraint['range'];
-    tiers?: SourcingConstraint['tiers'];
   }>;
   scoring?: SourcingScoring;
   screen: {
@@ -292,10 +273,6 @@ export type SourcingJudgePreview = {
     id: string;
     name: string;
     text: string;
-    inputs: ScoringInputs;
-    gates: Record<string, string>;
-    structured: StructuredPart[];
-    decidedByCode: boolean;
   }>;
 };
 
@@ -393,6 +370,38 @@ const employersOfRow = (row: OutreachRow): string[] => {
   ].filter(isRealEmployerName);
 };
 
+// The facts a row holds as fields, stated for the model: a listing text often
+// leaves them out
+const describeRowFacts = (row: OutreachRow): string => {
+  const fields = row.otherFields ?? {};
+  // A looked-up profile counts only the jobs it shows, so its years are a
+  // minimum; describePublicProfile says so
+  const years = [
+    fields.inferredYearsExperience,
+    isFoundByLookup(fields) ? undefined : fields.experienceYears,
+  ].find((value) => typeof value === 'number');
+  const labelled = [
+    ['notice period', fields.noticePeriod],
+    ['last active', fields.lastActive],
+    ['preferred locations', fields.preferredLocations],
+  ].flatMap(([label, value]) => {
+    const text = Array.isArray(value) ? value.join(', ') : value;
+
+    return typeof text === 'string' && text.trim() !== ''
+      ? [`${label} ${text.trim()}`]
+      : [];
+  });
+
+  return [
+    years === undefined ? '' : `Total experience: ${years} years`,
+    describePay(fields.inferredSalary),
+    ...labelled,
+  ]
+    .filter((fact) => fact !== '' && row.about?.includes(fact) !== true)
+    .map((fact) => `${fact}.`)
+    .join(' ');
+};
+
 // A search row as a judge subject; its key is the id the verdict comes back on
 export const toSourcingJudgeSubject = (
   row: OutreachRow,
@@ -410,31 +419,18 @@ export const toSourcingJudgeSubject = (
         evidence: describeNaukriFieldsForJudge(row.otherFields),
         evidenceMaxChars: NAUKRI_JUDGE_EVIDENCE_MAX_CHARS,
       }
-    : { evidence: row.about }),
+    : {
+        evidence: [describeRowFacts(row), row.about]
+          .filter((part) => isDefined(part) && part !== '')
+          .join(' '),
+      }),
   // A Resdex preview never shows contacts, so a "contactable" must-have would
   // leave every fitting row undecided until a paid profile open
   ...(row.otherFields?.dataSource === 'resdex_naukri' && {
     contact: RESDEX_PREVIEW_CONTACT,
   }),
-  inputs: extractScoringInputs(row.otherFields, {
-    location: row.location || row.country,
-  }),
   employers: employersOfRow(row),
 });
-
-const describeConstraint = (constraint: SourcingConstraint): string => {
-  const expansions = constraint.normalized.filter(
-    (term) => term.toLowerCase() !== constraint.userWords.toLowerCase(),
-  );
-  const range =
-    constraint.range === undefined
-      ? ''
-      : ` (${constraint.range.min ?? ''}–${constraint.range.max ?? ''})`;
-
-  return `${constraint.field}: ${constraint.userWords}${range}${
-    expansions.length > 0 ? ` (also counts: ${expansions.join(', ')})` : ''
-  }`;
-};
 
 const describeRange = ({ min, max }: SourcingConstraintRange): string =>
   min !== undefined && max !== undefined
@@ -443,40 +439,111 @@ const describeRange = ({ min, max }: SourcingConstraintRange): string =>
       ? `up to ${max}`
       : `at least ${min}`;
 
-// Level credibility weighs years and pay against this role, not the market,
-// so its middle anchor carries the budget the mandate gives
-export const withRoleBudget = (
-  scoring: SourcingScoring,
-  spec: Pick<SourcingSpec, 'hard' | 'soft'> | undefined,
-): SourcingScoring => {
-  const budget = [...(spec?.hard ?? []), ...(spec?.soft ?? [])].flatMap(
-    ({ field, range }) =>
-      (field === 'salary' || field === 'experience_years') &&
-      (range?.min !== undefined || range?.max !== undefined)
-        ? [
-            field === 'salary'
-              ? `pay ${describeRange(range)} lakh a year`
-              : `${describeRange(range)} years of experience`,
-          ]
-        : [],
+// Symbols only: the fingerprint ignores them, so the limits read clearly
+// without making the verdicts already given outdated
+const describeLimits = ({ min, max }: SourcingConstraintRange): string =>
+  min !== undefined && max !== undefined
+    ? ` (${min}–${max})`
+    : max !== undefined
+      ? ` (≤ ${max})`
+      : min !== undefined
+        ? ` (≥ ${min})`
+        : '';
+
+const describeConstraint = (constraint: SourcingConstraint): string => {
+  const expansions = constraint.normalized.filter(
+    (term) => term.toLowerCase() !== constraint.userWords.toLowerCase(),
+  );
+  const tiers = [
+    ['fits', constraint.tiers?.direct],
+    ['also acceptable', constraint.tiers?.adjacent],
+    ['does not fit', constraint.tiers?.notRelevant],
+  ].flatMap(([label, values]) =>
+    Array.isArray(values) && values.length > 0
+      ? [`${label}: ${values.join(', ')}`]
+      : [],
   );
 
-  return budget.length === 0
-    ? scoring
-    : {
-        ...scoring,
-        dimensions: scoring.dimensions.map((dimension) =>
-          dimension.key === 'level_credibility'
-            ? {
-                ...dimension,
-                anchors: {
-                  ...dimension.anchors,
-                  mid: `${dimension.anchors.mid} (this role: ${budget.join(', ')})`,
-                },
-              }
-            : dimension,
-        ),
-      };
+  return `${constraint.field}: ${constraint.userWords}${describeLimits(
+    constraint.range ?? {},
+  )}${
+    expansions.length > 0 ? ` (also counts: ${expansions.join(', ')})` : ''
+  }${tiers.length > 0 ? ` (${tiers.join('; ')})` : ''}`;
+};
+
+// A preference with a range or places is a matter of degree, so the model
+// grades it 1 to 5 like the scoring dimensions: it ranks people and never
+// fails anyone
+const isGradedPreference = ({
+  range,
+  tiers,
+}: Pick<SourcingConstraint, 'range' | 'tiers'>): boolean =>
+  range !== undefined || tiers !== undefined;
+
+// Shares one scale with the scoring dimensions' weights
+const DEFAULT_PREFERENCE_WEIGHT = 10;
+
+const RANGE_UNITS: Partial<Record<SourcingConstraint['field'], string>> = {
+  experience_years: ' years',
+  salary: ' lakh rupees a year',
+  notice_period: ' days',
+  last_active: ' days since last seen',
+};
+
+const preferenceAnchors = ({
+  field,
+  userWords,
+  range = {},
+  tiers,
+}: SourcingConstraint): SourcingScoringDimension['anchors'] => {
+  const { min, max, idealMin, idealMax } = range;
+  const unit = RANGE_UNITS[field] ?? '';
+  const inRange = (bounds: SourcingConstraintRange): string =>
+    bounds.min === undefined && bounds.max === undefined
+      ? ''
+      : `${describeRange(bounds)}${unit}`;
+  const hasIdeal = idealMin !== undefined || idealMax !== undefined;
+  const among = (values: string[] | undefined): string =>
+    (values ?? []).length > 0 ? ` (such as ${values?.join(', ')})` : '';
+  const limits = inRange({ min, max });
+  const best = hasIdeal ? inRange({ min: idealMin, max: idealMax }) : limits;
+
+  return {
+    high: `fully meets the preference "${userWords}"${
+      best === '' ? '' : `, ${best}`
+    }${among(tiers?.direct)}`,
+    mid: `partly meets it${among(tiers?.adjacent)}, or it is not shown`,
+    low: `clearly does not meet it${
+      limits === '' ? '' : `, not ${limits}`
+    }${among(tiers?.notRelevant)}`,
+  };
+};
+
+// What the model grades for a brief: the scoring dimensions, then its graded
+// preferences, named by their field so a stored grade finds its preference
+export const scoringOfSpec = (
+  spec: Pick<SourcingSpec, 'soft' | 'scoring'> | undefined,
+): SourcingScoring => {
+  const chosen = (spec?.scoring?.dimensions ?? []).filter(
+    ({ weight }) => weight > 0,
+  );
+  const dimensions = chosen.length > 0 ? [...chosen] : [OVERALL_FIT_DIMENSION];
+
+  for (const constraint of (spec?.soft ?? []).filter(isGradedPreference)) {
+    let key: string = constraint.field;
+
+    for (let copy = 2; dimensions.some((other) => other.key === key); copy++) {
+      key = `${constraint.field}_${copy}`;
+    }
+
+    dimensions.push({
+      key,
+      weight: constraint.weight ?? DEFAULT_PREFERENCE_WEIGHT,
+      anchors: preferenceAnchors(constraint),
+    });
+  }
+
+  return { dimensions };
 };
 
 // The brief's typed requirement as fitment criteria: hard constraints and
@@ -496,10 +563,9 @@ export const buildSnapshotCriteriaFromSpec = (
       mustHave: true,
       weight: 1,
     })),
-    // A structured soft constraint with a range or tiers is scored by code
-    // (codeScoredPartsOf), so the model is not asked it
+    // A person's graded preferences are asked as grades (scoringOfSpec)
     ...spec.soft.flatMap((constraint, index) =>
-      isCodeScoredConstraint(constraint)
+      entity === 'people' && isGradedPreference(constraint)
         ? []
         : [
             {
@@ -518,73 +584,6 @@ export const buildSnapshotCriteriaFromSpec = (
     })),
   ];
 };
-
-// A structured soft constraint's weight shares one scale with the scoring
-// dimensions (30, 25, 20 by default)
-const DEFAULT_STRUCTURED_WEIGHT = 10;
-
-// Every people project ranks on how recently the person was active, unless
-// the mandate says something about last_active itself
-const DEFAULT_FRESHNESS_PART: CodeScoredParts['parts'][number] = {
-  key: 'default_last_active',
-  constraint: {
-    field: 'last_active',
-    userWords: 'Recently active or profile recently updated',
-    normalized: [],
-  },
-  weight: DEFAULT_STRUCTURED_WEIGHT,
-};
-
-export type CodeScoredParts = {
-  // Hard constraints code decides from the row's fields
-  gates: Array<{ key: string; constraint: SourcingConstraint }>;
-  // Soft constraints code scores for the ranking
-  parts: Array<{ key: string; constraint: SourcingConstraint; weight: number }>;
-};
-
-// Keys match buildSnapshotCriteriaFromSpec, so a gate's verdict lands on the
-// criterion the fingerprint and the score already know
-export const codeScoredPartsOf = (
-  spec: SourcingSpec | undefined,
-  entity: OutreachEntity,
-): CodeScoredParts =>
-  !isDefined(spec) || entity !== 'people'
-    ? { gates: [], parts: [] }
-    : {
-        gates: spec.hard.flatMap((constraint, index) =>
-          isCodeScoredConstraint(constraint)
-            ? [
-                {
-                  key: `${HARD_KEY_PREFIX}${index}_${constraint.field}`,
-                  constraint,
-                },
-              ]
-            : [],
-        ),
-        parts: [
-          ...spec.soft.flatMap((constraint, index) =>
-            isCodeScoredConstraint(constraint)
-              ? [
-                  {
-                    key: `soft_${index}_${constraint.field}`,
-                    constraint,
-                    weight: constraint.weight ?? DEFAULT_STRUCTURED_WEIGHT,
-                  },
-                ]
-              : [],
-          ),
-          ...([...spec.hard, ...spec.soft, ...spec.exclusions].some(
-            (constraint) => constraint.field === 'last_active',
-          )
-            ? []
-            : [DEFAULT_FRESHNESS_PART]),
-        ],
-      };
-
-const emptyInputs = (): ScoringInputs => ({
-  locations: [],
-  preferredLocations: [],
-});
 
 const describeTarget = (target: SourcingJudgeTarget): string =>
   [
@@ -666,7 +665,7 @@ export class SourcingJudgeService {
   // is judged at the profile stage (unknown fails), one without at the
   // snapshot stage (unknown waits for a profile fetch).
   // Everything one judgement decides before a model is called: what is
-  // scored, what the model is asked, what code answers, and the spec sent.
+  // scored, what the model is asked, and the spec sent.
   // judge() runs it; preview() shows it.
   private plan({
     workspaceId,
@@ -698,19 +697,16 @@ export class SourcingJudgeService {
           ]
         : []),
     ];
-    const codeScored = codeScoredPartsOf(spec, entity);
-    const gatedKeys = new Set(codeScored.gates.map(({ key }) => key));
     const withFake = checkFake && entity === 'people';
-    // Code answers the gated criteria, so the model is not asked them
     const asked = [
-      ...scored.filter((criterion) => !gatedKeys.has(criterion.key)),
+      ...scored,
       ...userCriteria.map(userCriterionOf),
       ...(withFake ? [FAKE_CRITERION] : []),
     ];
     const threshold = getFitmentThreshold();
     // A target lookup asks who works there, not who is strongest
     const withScore = entity === 'people' && !isDefined(target);
-    const scoring = withRoleBudget(mergeSourcingScoring(spec?.scoring), spec);
+    const scoring = scoringOfSpec(spec);
     const judgementSpec: JudgementSpec = {
       workspaceId,
       name: isDefined(target) ? 'People at company' : 'Sourcing snapshot',
@@ -740,26 +736,14 @@ export class SourcingJudgeService {
         model: sourcingJudgeModel(),
       }),
     };
-    const gateVerdictsOf = (
-      subject: SourcingJudgeSubject,
-    ): Record<string, string> =>
-      Object.fromEntries(
-        codeScored.gates.map(({ key, constraint }) => [
-          key,
-          gateConstraint(constraint, subject.inputs ?? emptyInputs()),
-        ]),
-      );
-
     return {
       userCriteria,
       scored,
       asked,
-      codeScored,
       threshold,
       withScore,
       scoring,
       judgementSpec,
-      gateVerdictsOf,
     };
   }
 
@@ -775,12 +759,10 @@ export class SourcingJudgeService {
       userCriteria,
       scored,
       asked,
-      codeScored,
       threshold,
       withScore,
       scoring,
       judgementSpec,
-      gateVerdictsOf,
     } = this.plan(args);
 
     if (subjects.length === 0 || scored.length === 0) {
@@ -789,37 +771,12 @@ export class SourcingJudgeService {
 
     try {
       const records = subjects.map(toJudgedRecord);
-      // A row whose structured fields fail a hard limit fails without a model
-      const gateFails = new Map<string, JudgementOutcome>();
-
-      for (const subject of subjects) {
-        const verdicts = gateVerdictsOf(subject);
-
-        if (Object.values(verdicts).includes('fail')) {
-          const fitment = scoreFitment({
-            criteria: scored,
-            verdicts,
-            stage: stage ?? 'snapshot',
-            threshold,
-          });
-
-          gateFails.set(subject.id, {
-            ...fitment,
-            verdicts,
-            reason: describeFitment(fitment, scored),
-          });
-        }
-      }
-
       // A person with nothing to judge is not sent to the model, whose verdict
       // would be a guess from a name
       const tooLittleData = new Map(
         args.entity === 'people'
           ? records
-              .filter(
-                (record) =>
-                  !gateFails.has(record.id) && hasTooLittleData(record),
-              )
+              .filter(hasTooLittleData)
               .map((record) => [
                 record.id,
                 this.tooLittleDataOutcome(judgementSpec, threshold),
@@ -827,7 +784,7 @@ export class SourcingJudgeService {
           : [],
       );
       const remaining = records.filter(
-        (record) => !gateFails.has(record.id) && !tooLittleData.has(record.id),
+        (record) => !tooLittleData.has(record.id),
       );
       const screenedOut =
         withScore &&
@@ -849,7 +806,6 @@ export class SourcingJudgeService {
         this.logJudgeRun(toJudge.length, judged);
       }
       const results = new Map([
-        ...gateFails,
         ...tooLittleData,
         ...screenedOut,
         ...judged.results,
@@ -865,16 +821,13 @@ export class SourcingJudgeService {
         judgements.set(
           subject.id,
           this.toJudgement(
-            {
-              ...result,
-              verdicts: { ...result.verdicts, ...gateVerdictsOf(subject) },
-            },
+            result,
             subject,
             scored,
             userCriteria,
             target,
             stage,
-            withScore ? { scoring, parts: codeScored.parts } : undefined,
+            withScore ? scoring : undefined,
           ),
         );
       }
@@ -887,23 +840,14 @@ export class SourcingJudgeService {
     return judgements;
   }
 
-  // What judge() would send, without calling a model: the criteria and what
-  // answers each, the screen's questions, the judge's system prompt and each
+  // What judge() would send, without calling a model: the criteria, the
+  // grades asked, the screen's questions, the judge's system prompt and each
   // person's record as the model reads it
   preview(args: JudgeArgs): SourcingJudgePreview {
     const { subjects, stage, screen } = args;
-    const {
-      scored,
-      asked,
-      codeScored,
-      threshold,
-      withScore,
-      scoring,
-      judgementSpec,
-      gateVerdictsOf,
-    } = this.plan(args);
+    const { scored, asked, threshold, withScore, scoring, judgementSpec } =
+      this.plan(args);
     const filterSpec = this.judgeService.toFilterSpec(judgementSpec);
-    const askedKeys = new Set(asked.map(({ key }) => key));
     const screenPlan = screenPlanOf(asked);
     const screenOn =
       withScore &&
@@ -921,15 +865,6 @@ export class SourcingJudgeService {
         description: criterion.description,
         mustHave: criterion.mustHave,
         weight: criterion.weight,
-        answeredBy: askedKeys.has(criterion.key) ? 'model' : 'code',
-      })),
-      structured: codeScored.parts.map(({ key, constraint, weight }) => ({
-        key,
-        field: constraint.field,
-        userWords: constraint.userWords,
-        weight,
-        ...(constraint.range !== undefined && { range: constraint.range }),
-        ...(constraint.tiers !== undefined && { tiers: constraint.tiers }),
       })),
       scoring: withScore ? scoring : undefined,
       screen: {
@@ -948,20 +883,11 @@ export class SourcingJudgeService {
       systemPrompt: buildFilterSystemPrompt(filterSpec),
       records: subjects.map((subject) => {
         const record = toJudgedRecord(subject);
-        const gates = gateVerdictsOf(subject);
 
         return {
           id: subject.id,
           name: subject.name,
           text: buildRecordText(record, JUDGED_FIELDS),
-          inputs: subject.inputs ?? emptyInputs(),
-          gates,
-          structured: scoreStructuredParts(
-            codeScored.parts,
-            subject.inputs ?? emptyInputs(),
-          ),
-          // A hard limit it fails is decided by code, with no model call
-          decidedByCode: Object.values(gates).includes('fail'),
         };
       }),
     };
@@ -1236,9 +1162,7 @@ export class SourcingJudgeService {
     userCriteria: string[],
     target: SourcingJudgeTarget | undefined,
     stage: FitmentStage | undefined,
-    ranking:
-      | { scoring: SourcingScoring; parts: CodeScoredParts['parts'] }
-      | undefined,
+    scoring: SourcingScoring | undefined,
   ): SourcingJudgement {
     const fitment = scoreFitment({
       criteria: scored,
@@ -1268,15 +1192,11 @@ export class SourcingJudgeService {
     const answers = result.answers ?? {};
     const answerOf = (key: string): string =>
       String(answers[key] ?? '').toLowerCase();
-    const rank = isDefined(ranking)
+    const rank = isDefined(scoring)
       ? rankFitment({
           result: fitment,
-          subscores: subscoresFromAnswers(answers, ranking.scoring),
-          structured: scoreStructuredParts(
-            ranking.parts,
-            subject.inputs ?? emptyInputs(),
-          ),
-          scoring: ranking.scoring,
+          subscores: subscoresFromAnswers(answers, scoring),
+          scoring,
         })
       : undefined;
     const scoreReason =

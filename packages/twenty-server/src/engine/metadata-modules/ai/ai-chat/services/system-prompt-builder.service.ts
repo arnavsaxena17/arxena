@@ -36,7 +36,7 @@ import { ToolCategory } from 'twenty-shared/ai';
 // but not its skill improvises (it guessed the extension bridge's reply shape
 // for seven steps before loading `computer`).
 const SKILLS_PRELOADED_WITH_TOOL: Readonly<Record<string, string>> = {
-  computer: 'computer',
+  // computer: 'computer',
 };
 
 export const getPreloadedSkillNames = (preloadedTools: string[]): string[] =>
@@ -108,14 +108,6 @@ export class SystemPromptBuilderService {
     );
 
     const skillCatalog = await this.skillService.findAllFlatSkills(workspaceId);
-
-    // this.logger.log(
-    //   `[SYSTEM_PROMPT_BUILDER] toolCatalog\n${JSON.stringify(toolCatalog)}`,
-    // );
-
-    // this.logger.log(
-    //   `[SYSTEM_PROMPT_BUILDER] skillCatalog\n${JSON.stringify(skillCatalog)}`,
-    // );
 
     const sections: SystemPromptSection[] = [];
 
@@ -237,9 +229,7 @@ export class SystemPromptBuilderService {
       skillCatalog,
       preloadedSkillNames,
     );
-    this.logger.log(
-      `[SYSTEM_PROMPT_BUILDER] skillCatalogSection\n${skillCatalogSection}`,
-    );
+
 
     parts.push(toolCatalogSection);
     parts.push(skillCatalogSection);
@@ -291,9 +281,8 @@ export class SystemPromptBuilderService {
     );
 
     const skillCatalog = await this.skillService.findAllFlatSkills(workspaceId);
-    this.logger.log(
-      `[SYSTEM_PROMPT_BUILDER] skillCatalog\n${JSON.stringify(skillCatalog)}`,
-    );
+
+
     const parts: string[] = [
       CHAT_SYSTEM_PROMPTS.CORE,
       CHAT_SYSTEM_PROMPTS.MCP_TRANSPORT,
@@ -590,10 +579,6 @@ export class SystemPromptBuilderService {
       toolUsageFooter,
     ];
     const filteredSections = sections.filter(isNonEmptyString).join('\n');
-
-    this.logger.log(
-      `[SYSTEM_PROMPT_BUILDER] final prompt\n${filteredSections}`,
-    );
 
     return filteredSections;
   }

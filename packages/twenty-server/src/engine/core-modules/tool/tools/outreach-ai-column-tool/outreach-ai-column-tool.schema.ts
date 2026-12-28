@@ -184,9 +184,8 @@ export type GetOutreachTabInput = z.infer<typeof GetOutreachTabInputZodSchema>;
 
 export const ReadProjectPeopleInputZodSchema = z.object(readProjectTabFields);
 
-export const ReadProjectCompaniesInputZodSchema = z.object(
-  readProjectTabFields,
-);
+export const ReadProjectCompaniesInputZodSchema =
+  z.object(readProjectTabFields);
 
 export type ReadProjectTabInput = z.infer<
   typeof ReadProjectPeopleInputZodSchema
@@ -236,7 +235,7 @@ const fitmentCriterionSchema = z.object({
     .string()
     .min(3)
     .describe(
-      'What passing means, in plain words and in the user\'s terms (e.g. "currently heads a manufacturing plant")',
+      'What passing means, in plain words and in the user\'s terms (e.g. "currently leads a team of 20 or more")',
     ),
   mustHave: z
     .boolean()

@@ -22,6 +22,7 @@ import { agentChatMessagesComponentFamilyState } from '@/ai/states/agentChatMess
 import { agentChatStreamLastEventTimestampState } from '@/ai/states/agentChatStreamLastEventTimestampState';
 import { agentChatStreamResubscribeNonceState } from '@/ai/states/agentChatStreamResubscribeNonceState';
 import { agentChatUsageComponentFamilyState } from '@/ai/states/agentChatUsageComponentFamilyState';
+import { shouldRefetchAgentChatOnConnectState } from '@/ai/states/shouldRefetchAgentChatOnConnectState';
 import { currentAiChatThreadTitleComponentFamilyState } from '@/ai/states/currentAiChatThreadTitleComponentFamilyState';
 import { AiChatErrorCode } from '@/ai/utils/aiChatErrorCode';
 import { createAiChatCodedError } from '@/ai/utils/createAiChatCodedError';
@@ -101,7 +102,10 @@ type AgentChatEventPayload = {
   };
 };
 
-export const useAgentChatSubscription = (threadId: string | null) => {
+export const useAgentChatSubscription = (
+  threadId: string | null,
+  isReleased = false,
+) => {
   const store = useStore();
   const sseClient = useAtomStateValue(sseClientState);
   const agentChatStreamResubscribeNonce = useAtomStateValue(
@@ -140,6 +144,12 @@ export const useAgentChatSubscription = (threadId: string | null) => {
   );
 
   useEffect(() => {
+    if (isReleased) {
+      store.set(shouldRefetchAgentChatOnConnectState.atom, true);
+
+      return;
+    }
+
     if (!isDefined(threadId) || !isDefined(sseClient)) {
       return;
     }
@@ -449,6 +459,17 @@ export const useAgentChatSubscription = (threadId: string | null) => {
           }
         },
       },
+      {
+        connected: () => {
+          if (
+            !disposed &&
+            store.get(shouldRefetchAgentChatOnConnectState.atom)
+          ) {
+            store.set(shouldRefetchAgentChatOnConnectState.atom, false);
+            dispatchBrowserEvent(AGENT_CHAT_REFETCH_MESSAGES_EVENT_NAME);
+          }
+        },
+      },
     );
 
     return () => {
@@ -466,6 +487,7 @@ export const useAgentChatSubscription = (threadId: string | null) => {
     };
   }, [
     threadId,
+    isReleased,
     sseClient,
     agentChatStreamResubscribeNonce,
     store,

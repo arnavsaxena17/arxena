@@ -10,9 +10,9 @@
 | Need | Call |
 | --- | --- |
 <!-- search-serp-people-provider-row:start -->
-| Who holds a role at one company | `search_google_list`, people: `site:linkedin.com/in "plant head" "Clariant"` |
+| Who holds a role at one company | `search_google_list`, people: `site:linkedin.com/in "head of nursing" "Apollo Hospitals"` |
 | A person's LinkedIn URL | `google_serp_search`: `"Ashish Kumar" Salesforce linkedin` |
-| A company's LinkedIn page | `google_serp_search`: `clariant.com linkedin` |
+| A company's LinkedIn page | `google_serp_search`: `apollohospitals.com linkedin` |
 <!-- search-serp-people-provider-row:end -->
 | Speakers, award winners, association members, people in the news | `search_web_list`, in plain words |
 
@@ -49,7 +49,7 @@ Google is billed per request of 10 results. Web lists have a small model cost pe
 ```
 search_google_list({
   "entity": "people",
-  "googleQuery": "site:linkedin.com/in \"plant head\" \"Kajaria\" Gailpur",
+  "googleQuery": "site:linkedin.com/in \"regional sales manager\" \"Zoho\" Chennai",
   "maxUsd": 0.02
 })
 ```

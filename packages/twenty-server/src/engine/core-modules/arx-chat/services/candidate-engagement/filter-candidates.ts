@@ -590,6 +590,18 @@ export class FilterCandidates {
 
   async getInterviewByProjectId(projectId: string, apiToken: string) {
     try {
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+      if (
+        !workspaceId ||
+        !(await this.workspaceQueryService.isVideoInterviewInstalled(
+          workspaceId,
+        ))
+      ) {
+        return undefined;
+      }
+
       console.log('projectId::', projectId);
       const response = await this.staticGraphQLService.executeGraphQL(
         graphqlQueryToFindVideoInterviewTemplatesByProjectId,

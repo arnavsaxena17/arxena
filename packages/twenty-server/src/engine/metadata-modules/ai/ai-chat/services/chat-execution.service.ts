@@ -767,8 +767,8 @@ export class ChatExecutionService {
     // );
 
     // Earlier requests' reasoning, superseded or routing-only skill sections,
-    // and schemas of tools never called are dropped once, here, so every step
-    // of this request starts from the smaller history
+    // schemas of tools never called and old catalog descriptions are dropped
+    // once, here, so every step of this request starts from the smaller history
     const compaction = compactHistoryForModel({
       messages: rawModelMessages,
       skillCatalog,
@@ -778,6 +778,7 @@ export class ChatExecutionService {
       `[AI_CHAT] historyCompaction reasoningPartsDropped=${compaction.stats.reasoningPartsDropped} ` +
         `skillSectionsDropped=${compaction.stats.skillSectionsDropped} ` +
         `toolSchemasDropped=${compaction.stats.toolSchemasDropped} ` +
+        `catalogResultsTrimmed=${compaction.stats.catalogResultsTrimmed} ` +
         `chars=${compaction.stats.charsBefore}->${compaction.stats.charsAfter}`,
     );
 

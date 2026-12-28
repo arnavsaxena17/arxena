@@ -132,8 +132,7 @@ export class JudgeSelectedController {
     }
   }
 
-  // Re-ranks the judged rows from their stored grades and structured fields,
-  // with no model call
+  // Re-ranks the judged rows from their stored grades, with no model call
   @Post('rescore')
   @UseGuards(JwtAuthGuard, WorkspaceAuthGuard, NoPermissionGuard)
   async rescore(
@@ -155,7 +154,7 @@ export class JudgeSelectedController {
 
   // Saves an edited mandate (criteria, ranges, scoring) to the project. A
   // change to the must-haves makes the other verdicts on the tab outdated; a
-  // change to ranges or weights only needs a rescore.
+  // change to weights only needs a rescore; changed preferences need grading.
   @Post('mandate')
   @UseGuards(JwtAuthGuard, WorkspaceAuthGuard, NoPermissionGuard)
   async saveMandate(

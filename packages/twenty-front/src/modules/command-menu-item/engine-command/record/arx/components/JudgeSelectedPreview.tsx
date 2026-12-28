@@ -61,22 +61,6 @@ const StyledOptionTitle = styled.div`
   font-weight: ${themeCssVariables.font.weight.medium};
 `;
 
-const describeRange = (range: {
-  min?: number;
-  max?: number;
-  idealMin?: number;
-  idealMax?: number;
-}): string =>
-  [
-    range.min !== undefined ? `min ${range.min}` : '',
-    range.idealMin !== undefined || range.idealMax !== undefined
-      ? `ideal ${range.idealMin ?? '…'}–${range.idealMax ?? '…'}`
-      : '',
-    range.max !== undefined ? `max ${range.max}` : '',
-  ]
-    .filter((part) => part !== '')
-    .join(', ');
-
 type JudgeSelectedPreviewProps = {
   preview: JudgePreview;
   selectedCount: number;
@@ -95,9 +79,6 @@ export const JudgeSelectedPreview = ({
   onSavePassesToCrmChange,
 }: JudgeSelectedPreviewProps) => {
   const judgeable = preview.records.length;
-  const decidedByCode = preview.records.filter(
-    (record) => record.decidedByCode,
-  ).length;
   const leftAsIs = preview.notJudgeable.length;
 
   return (
@@ -105,7 +86,6 @@ export const JudgeSelectedPreview = ({
       <JudgeStatGrid
         stats={[
           { label: 'Will be judged', value: judgeable, isHighlighted: true },
-          { label: 'Fail a hard limit (no model call)', value: decidedByCode },
           { label: 'Already have a verdict, left as is', value: leftAsIs },
         ]}
       />
@@ -157,9 +137,6 @@ export const JudgeSelectedPreview = ({
                   }
                   preventShrink
                 />
-                {criterion.answeredBy === 'code' && (
-                  <Tag color="gray" text="Checked by code" preventShrink />
-                )}
               </StyledCriterionTags>
               <StyledJudgeText>{criterion.description}</StyledJudgeText>
             </StyledCriterion>
@@ -167,27 +144,17 @@ export const JudgeSelectedPreview = ({
         </StyledJudgeCard>
       </StyledJudgeSection>
 
-      {(preview.scoring !== undefined || preview.structured.length > 0) && (
+      {preview.scoring !== undefined && (
         <StyledJudgeSection>
           <StyledJudgeSectionTitle>
             Ranking inside the band
           </StyledJudgeSectionTitle>
           <StyledJudgeCard>
-            {preview.scoring?.dimensions.map((dimension) => (
+            {preview.scoring.dimensions.map((dimension) => (
               <StyledJudgeMuted key={dimension.key}>
                 <strong>{dimension.key}</strong> · weight {dimension.weight},
                 graded 1–5 by the model. 5 = {dimension.anchors.high}; 1 ={' '}
                 {dimension.anchors.low}
-              </StyledJudgeMuted>
-            ))}
-            {preview.structured.map((part) => (
-              <StyledJudgeMuted key={part.key}>
-                <strong>{part.field}</strong> · weight {part.weight}, scored by
-                code.{' '}
-                {part.range !== undefined ? describeRange(part.range) : ''}
-                {part.tiers !== undefined
-                  ? `Direct ${part.tiers.direct.join(', ')}; adjacent ${part.tiers.adjacent.join(', ')}`
-                  : ''}
               </StyledJudgeMuted>
             ))}
           </StyledJudgeCard>
@@ -248,22 +215,10 @@ export const JudgeSelectedPreview = ({
                 summary={
                   <>
                     {record.name} · {record.stage}
-                    {record.decidedByCode ? ' · fails a hard limit' : ''}
                   </>
                 }
               >
                 <StyledJudgePre>{record.text}</StyledJudgePre>
-                {record.structured.length > 0 && (
-                  <StyledJudgeMuted>
-                    {record.structured
-                      .map((part) =>
-                        part.missing
-                          ? `${part.label}: missing`
-                          : `${part.label} ${part.note}: ${part.value.toFixed(2)}`,
-                      )
-                      .join(' · ')}
-                  </StyledJudgeMuted>
-                )}
               </JudgeDisclosure>
             ))}
             {judgeable > PEOPLE_SHOWN && (

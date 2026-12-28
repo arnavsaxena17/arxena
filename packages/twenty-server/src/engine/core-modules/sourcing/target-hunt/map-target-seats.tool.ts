@@ -22,7 +22,7 @@ const MapTargetSeatsInputZodSchema = z.object({
         name: z
           .string()
           .min(1)
-          .describe('Short name as people write it, e.g. "Kajaria"'),
+          .describe('Short name as people write it, e.g. "Apollo Hospitals"'),
         alsoKnownAs: z
           .array(z.string())
           .max(8)
@@ -33,7 +33,10 @@ const MapTargetSeatsInputZodSchema = z.object({
         sites: z
           .array(
             z.object({
-              name: z.string().min(1).describe('Town of the plant or unit'),
+              name: z
+                .string()
+                .min(1)
+                .describe('Town of the site (hospital, hotel, branch, plant)'),
               nearby: z
                 .array(z.string())
                 .max(8)
@@ -44,7 +47,7 @@ const MapTargetSeatsInputZodSchema = z.object({
           .max(12)
           .optional()
           .describe(
-            'The plants or units, one seat each. Without them a company with one holder counts as filled.',
+            'The sites, one seat each. Without them a company with one holder counts as filled.',
           ),
       }),
     )
@@ -55,7 +58,7 @@ const MapTargetSeatsInputZodSchema = z.object({
 @Injectable()
 export class MapTargetSeatsTool implements Tool {
   description = `For a target hunt: show, per named company, who on the project's tab already holds the senior seat the brief is after, and which companies have nobody. Free; searches nothing.
-Per company: seat "filled" or "open" (nobody passes with a head-level title, or a site in sites has no holder near it: sitesWithoutHolder); holders; juniorPasses (passed, but a deputy or manager); nearMisses (senior by title, not passed, with the reason); notYetJudged. A location is where the person lives, so a site match is a guess to confirm, not proof of which plant they run.
+Per company: seat "filled" or "open" (nobody passes with a head-level title, or a site in sites has no holder near it: sitesWithoutHolder); holders; juniorPasses (passed, but a deputy or manager); nearMisses (senior by title, not passed, with the reason); notYetJudged. A location is where the person lives, so a site match is a guess to confirm, not proof of which site they run.
 Call it before a hunt, so nobody already found is searched for again, and after it, to report.`;
   inputSchema = MapTargetSeatsInputZodSchema;
 

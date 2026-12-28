@@ -1,4 +1,4 @@
-import { DEFAULT_SOURCING_SCORING } from 'twenty-shared/arx';
+import { type SourcingScoring } from 'twenty-shared/arx';
 
 import {
   buildScoreModelFields,
@@ -6,6 +6,16 @@ import {
   subscoresFromAnswers,
 } from 'src/engine/core-modules/judge/fitment-ranking.util';
 import { type FitmentResult } from 'src/engine/core-modules/judge/fitment-score.util';
+
+const anchors = { high: 'strong', mid: 'ordinary', low: 'weak' };
+
+const SCORING: SourcingScoring = {
+  dimensions: [
+    { key: 'ward_experience', weight: 40, anchors },
+    { key: 'deal_size', weight: 30, anchors },
+    { key: 'portfolio', weight: 30, anchors },
+  ],
+};
 
 const result = (
   outcome: FitmentResult['outcome'],
@@ -19,52 +29,31 @@ const result = (
 });
 
 describe('rankFitment', () => {
-  it('should place every pass in the pass band, ordered by grades and structured fields', () => {
+  it('should place every pass in the pass band, ordered by grades', () => {
     const strong = rankFitment({
       result: result('pass'),
-      subscores: { role_level: 5, industry_closeness: 5, scale: 4 },
-      structured: [
-        {
-          key: 'e',
-          label: 'Exp',
-          weight: 10,
-          value: 1,
-          missing: false,
-          note: '22 yrs',
-        },
-      ],
-      scoring: DEFAULT_SOURCING_SCORING,
+      subscores: { ward_experience: 5, deal_size: 5, portfolio: 4 },
+      scoring: SCORING,
     });
     const weak = rankFitment({
       result: result('pass'),
-      subscores: { role_level: 2, industry_closeness: 3, scale: 2 },
-      structured: [
-        {
-          key: 'e',
-          label: 'Exp',
-          weight: 10,
-          value: 0.5,
-          missing: false,
-          note: '16 yrs',
-        },
-      ],
-      scoring: DEFAULT_SOURCING_SCORING,
+      subscores: { ward_experience: 2, deal_size: 3, portfolio: 2 },
+      scoring: SCORING,
     });
 
     expect(strong.score).toBeGreaterThan(weak.score);
     expect(weak.score).toBeGreaterThanOrEqual(0.6);
     expect(strong.score).toBeLessThanOrEqual(1);
     expect(strong.breakdown).toBe(
-      'Role 5/5 · Industry 5/5 · Scale 4/5 · Exp 22 yrs',
+      'Ward experience 5/5 · Deal size 5/5 · Portfolio 4/5',
     );
   });
 
   it('should keep undecided rows between the fail and pass bands', () => {
     const rank = rankFitment({
       result: result('unknown'),
-      subscores: { role_level: 5, industry_closeness: 5, scale: 5 },
-      structured: [],
-      scoring: DEFAULT_SOURCING_SCORING,
+      subscores: { ward_experience: 5, deal_size: 5, portfolio: 5 },
+      scoring: SCORING,
     });
 
     expect(rank.score).toBeGreaterThanOrEqual(0.4);
@@ -74,9 +63,8 @@ describe('rankFitment', () => {
   it('should keep a fail below 0.4 by the share of criteria it met', () => {
     const rank = rankFitment({
       result: result('fail', 0.5),
-      subscores: { role_level: 5 },
-      structured: [],
-      scoring: DEFAULT_SOURCING_SCORING,
+      subscores: { ward_experience: 5 },
+      scoring: SCORING,
     });
 
     expect(rank.score).toBeCloseTo(0.195);
@@ -88,26 +76,48 @@ describe('subscoresFromAnswers', () => {
   it('should keep only valid 1-5 grades', () => {
     expect(
       subscoresFromAnswers(
-        { score_role_level: 4, score_industry_closeness: '5', score_scale: 9 },
-        DEFAULT_SOURCING_SCORING,
+        { score_ward_experience: 4, score_deal_size: '5', score_portfolio: 9 },
+        SCORING,
       ),
-    ).toEqual({ role_level: 4, industry_closeness: 5 });
+    ).toEqual({ ward_experience: 4, deal_size: 5 });
   });
 
   it('should ask for optional grades and a longer reason', () => {
-    const fields = buildScoreModelFields(DEFAULT_SOURCING_SCORING);
+    const fields = buildScoreModelFields(SCORING);
 
     expect(fields.map((field) => field.name)).toEqual([
-      'score_role_level',
-      'score_industry_closeness',
-      'score_scale',
-      'score_level_credibility',
-      'score_employer_calibre',
-      'score_career_trajectory',
-      'score_career_stability',
-      'score_education_tier',
+      'score_ward_experience',
+      'score_deal_size',
+      'score_portfolio',
       'score_reason',
     ]);
     expect(fields.every((field) => field.optional === true)).toBe(true);
+  });
+
+  it('should rank on a dimension the agent named and show it in the breakdown', () => {
+    const scoring = {
+      dimensions: [
+        ...SCORING.dimensions,
+        {
+          key: 'relocation_likelihood',
+          weight: 60,
+          anchors: { high: 'said yes', mid: 'open', low: 'said no' },
+        },
+      ],
+    };
+    const rankOf = (grade: number) =>
+      rankFitment({
+        result: result('pass'),
+        subscores: subscoresFromAnswers(
+          { score_ward_experience: 3, score_relocation_likelihood: grade },
+          scoring,
+        ),
+        scoring,
+      });
+
+    expect(rankOf(5).score).toBeGreaterThan(rankOf(1).score);
+    expect(rankOf(5).breakdown).toBe(
+      'Ward experience 3/5 · Relocation likelihood 5/5',
+    );
   });
 });

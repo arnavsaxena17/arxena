@@ -69,6 +69,14 @@ export const useTriggerEventStreamCreation = () => {
 
     let hasReceivedFirstEvent = false;
 
+    // graphql-sse also completes streams we disposed ourselves, after the fact.
+    // Flagging then would block or destroy the stream that replaces them.
+    const destroyIfStillCurrent = () => {
+      if (store.get(sseEventStreamIdState.atom) === newSseEventStreamId) {
+        store.set(shouldDestroyEventStreamState.atom, true);
+      }
+    };
+
     const dispose = sseClient.subscribe(
       {
         query: print(ON_EVENT_SUBSCRIPTION),
@@ -135,11 +143,9 @@ export const useTriggerEventStreamCreation = () => {
         },
         error: (error) => {
           captureException(error);
-          store.set(shouldDestroyEventStreamState.atom, true);
+          destroyIfStillCurrent();
         },
-        complete: () => {
-          store.set(shouldDestroyEventStreamState.atom, true);
-        },
+        complete: destroyIfStillCurrent,
       },
       {
         message: ({ data, event }) => {

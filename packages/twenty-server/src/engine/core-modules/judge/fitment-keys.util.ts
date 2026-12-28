@@ -12,12 +12,12 @@ export const FITMENT_STAGE_KEY = 'fitmentStage';
 export const FITMENT_PREVIOUS_OUTCOME_KEY = 'fitmentPreviousOutcome';
 // Fingerprint of the must-haves the verdict was given under
 export const FITMENT_CRITERIA_KEY = 'fitmentCriteria';
-// What the score is made of ("Role 4/5 · Industry 5/5 · Exp 22 yrs"). A pass
+// What the score is made of ("Role 4/5 · Industry 5/5 · Salary 3/5"). A pass
 // or undecided row without it was scored before the hybrid ranking and is
 // judged again.
 export const FITMENT_BREAKDOWN_KEY = 'fitmentBreakdown';
-// The model's 1-5 grades per scoring dimension, so a change to the weights or
-// the structured ranges re-ranks without judging again
+// The model's 1-5 grades per scoring dimension, so a change to the weights
+// re-ranks without judging again
 export const FITMENT_SUBSCORES_KEY = 'fitmentSubscores';
 
 // The one shape every fitment writer stamps on a row: snapshot, profile, CV,

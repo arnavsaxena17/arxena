@@ -3,6 +3,7 @@ import { currentUserState } from '@/auth/states/currentUserState';
 import { objectMetadataItemsSelector } from '@/object-metadata/states/objectMetadataItemsSelector';
 import { useTriggerEventStreamCreation } from '@/sse-db-event/hooks/useTriggerEventStreamCreation';
 import { useTriggerEventStreamDestroy } from '@/sse-db-event/hooks/useTriggerEventStreamDestroy';
+import { areSseStreamsPausedState } from '@/sse-db-event/states/areSseStreamsPausedState';
 import { isCreatingSseEventStreamState } from '@/sse-db-event/states/isCreatingSseEventStreamState';
 import { isDestroyingEventStreamState } from '@/sse-db-event/states/isDestroyingEventStreamState';
 import { shouldDestroyEventStreamState } from '@/sse-db-event/states/shouldDestroyEventStreamState';
@@ -27,6 +28,8 @@ export const SSEEventStreamEffect = () => {
     isDestroyingEventStreamState,
   );
 
+  const areSseStreamsPaused = useAtomStateValue(areSseStreamsPausedState);
+
   const hasAccessTokenPair = useHasAccessTokenPair();
   const currentUser = useAtomStateValue(currentUserState);
 
@@ -43,13 +46,14 @@ export const SSEEventStreamEffect = () => {
       isDefined(currentUser) &&
       currentUser.onboardingStatus === OnboardingStatus.COMPLETED &&
       !shouldDestroyEventStream &&
+      !areSseStreamsPaused &&
       !isNonEmptyString(sseEventStreamId) &&
       isNonEmptyArray(objectMetadataItems);
 
     const willDestroyEventStream =
       isSseClientAvailable &&
       isNonEmptyString(sseEventStreamId) &&
-      shouldDestroyEventStream;
+      (shouldDestroyEventStream || areSseStreamsPaused);
 
     if (willDestroyEventStream) {
       triggerEventStreamDestroy();
@@ -64,6 +68,7 @@ export const SSEEventStreamEffect = () => {
     isDestroyingEventStream,
     triggerEventStreamDestroy,
     shouldDestroyEventStream,
+    areSseStreamsPaused,
     sseEventStreamId,
     objectMetadataItems,
   ]);

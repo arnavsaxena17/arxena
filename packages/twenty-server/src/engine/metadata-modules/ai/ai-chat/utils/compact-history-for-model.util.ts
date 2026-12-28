@@ -29,6 +29,7 @@ export type HistoryCompactionStats = {
   reasoningPartsDropped: number;
   skillSectionsDropped: number;
   toolSchemasDropped: number;
+  catalogResultsTrimmed: number;
   charsBefore: number;
   charsAfter: number;
 };
@@ -71,6 +72,29 @@ const firstSentence = (text: unknown): string => {
   const match = text.match(/^[\s\S]*?[.!?](\s|$)/);
 
   return (match?.[0] ?? text).trim().slice(0, 240);
+};
+
+// Tool names by category without their descriptions, or undefined when the
+// catalog lists no tools (an empty result, or the index of counts)
+const keepCatalogToolNames = (
+  catalog: object,
+): Record<string, unknown> | undefined => {
+  let trimmed = false;
+  const categories = Object.entries(catalog).map(([category, tools]) => {
+    if (
+      !Array.isArray(tools) ||
+      tools.length === 0 ||
+      !tools.every((tool) => isObject(tool) && 'name' in tool)
+    ) {
+      return [category, tools];
+    }
+
+    trimmed = true;
+
+    return [category, tools.map((tool) => tool.name)];
+  });
+
+  return trimmed ? Object.fromEntries(categories) : undefined;
 };
 
 // Every tool the history actually ran, by its real name: a direct call, or
@@ -219,6 +243,8 @@ const piecesInCopy = (
 //   routing-only section is dropped once a tool ran after it.
 // - learn_tools: a tool never called keeps its name and one line; its schema
 //   is a learn_tools call away.
+// - get_tool_catalog: results from before the latest user message keep the
+//   tool names, which learn_tools needs, and lose the descriptions.
 export const compactHistoryForModel = ({
   messages,
   skillCatalog,
@@ -230,6 +256,7 @@ export const compactHistoryForModel = ({
     reasoningPartsDropped: 0,
     skillSectionsDropped: 0,
     toolSchemasDropped: 0,
+    catalogResultsTrimmed: 0,
     charsBefore: JSON.stringify(messages).length,
     charsAfter: 0,
   };
@@ -240,6 +267,11 @@ export const compactHistoryForModel = ({
   const lastWorkIndex = lastWorkingCallIndex(messages);
   const lastAssistantIndex = messages.reduce(
     (last, message, index) => (message.role === 'assistant' ? index : last),
+    -1,
+  );
+
+  const lastUserIndex = messages.reduce(
+    (last, message, index) => (message.role === 'user' ? index : last),
     -1,
   );
 
@@ -356,7 +388,8 @@ export const compactHistoryForModel = ({
           if (
             !isNonEmptyString(tool.name) ||
             calledToolNames.has(tool.name) ||
-            tool.inputSchema === undefined
+            // learn_tools returns inputShape; older threads stored inputSchema
+            (tool.inputShape === undefined && tool.inputSchema === undefined)
           ) {
             return tool;
           }
@@ -381,6 +414,37 @@ export const compactHistoryForModel = ({
         return {
           ...part,
           output: writeOutputValue(part.output, { ...value, tools }),
+        } as typeof part;
+      }
+
+      if (
+        part.toolName === GET_TOOL_CATALOG_TOOL_NAME &&
+        messageIndex < lastUserIndex
+      ) {
+        const value = readOutputValue(part.output);
+        const catalog = isObject(value)
+          ? (value as { catalog?: unknown }).catalog
+          : undefined;
+
+        if (!isObject(catalog)) {
+          return part;
+        }
+
+        const trimmedCatalog = keepCatalogToolNames(catalog);
+
+        if (trimmedCatalog === undefined) {
+          return part;
+        }
+
+        changed = true;
+        stats.catalogResultsTrimmed += 1;
+
+        return {
+          ...part,
+          output: writeOutputValue(part.output, {
+            ...(value as object),
+            catalog: trimmedCatalog,
+          }),
         } as typeof part;
       }
 

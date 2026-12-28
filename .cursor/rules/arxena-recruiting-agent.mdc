@@ -135,7 +135,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 - `candidateConversationStatus.ts`: statuses with `isTerminal`, `attention: 'none' | 'note' | 'turn'`.
 - `candidateFlags.ts`: `stopChat`, `wakeUps`, `awaitingHuman`, `interviewRound`, `bookedSlot`, `screeningAnswers`, `screeningPlan`, `laneTurns`, `statusSource`.
-- `screeningPlan.ts`: `ScreeningPlan`, `parseScreeningPlan`, `scoreScreeningAnswers`, `buildScreeningPlanPrompt`, `buildScreeningPlanGenerationPrompt`, `screeningPlanToChatQuestions`.
+- `screeningPlan.ts`: `ScreeningPlan`, `parseScreeningPlan`, `buildScreeningVerdictPrompt`, `buildScreeningPlanPrompt`, `buildScreeningPlanGenerationPrompt`, `screeningPlanToChatQuestions`.
 - `fitmentRubric.ts`: `FITMENT_STAGES = ['snapshot','profile','cv','conversation','client_feedback']`, `FitmentVerdict`, `normalizeFitmentScore`, `toFitmentPercent`, `parseFitmentRubric`.
 - `outreachConfig.ts`: `OutreachConfig` (`hiringPlan`, `screeningPlan`, `screeningPlanMode`, `fitmentRubric`, `stageTransitions`, `icpSpec`, `experimentConfig`, `personaGuidance`, `sendTimeZone`, `sendWindowDays`).
 - `hiringPlan.ts`, `ArxChatTypes.ts`.
@@ -159,7 +159,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 - `snapshot`: `SourcingJudgeService` → `JudgeService.judgeStage` → `stampRow` writes `otherFields.fitmentOutcome/fitmentScore/fitmentReason/fitmentStage/fitmentScoredAt`.
 - `profile`: `fetch_linkedin_profiles` / `run_ai_column` with `fitment.stage: 'profile'`.
 - `cv`: the main agent hears of the CV and calls `rescore_candidates_from_screening` with stage `cv`.
-- `conversation`: `CandidateScreeningService.recordAnswer` → `rescoreCandidate({ stage: 'conversation' })` → deterministic `scoreScreeningAnswers`.
+- `conversation`: `CandidateScreeningService.recordAnswer` → `rescoreCandidate({ stage: 'conversation' })` → `ScreeningPlanService.judgeAnswers` (a model reads the answers against the plan).
 - A closing status leaves the score alone; the reason is on `rejectionReason`.
 - `rescore_candidate_fitment` tool.
 
@@ -351,7 +351,7 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `/reset` archives the thread, creates a fresh one, cancels the stream, closes a pending question; handled before any model call.
 - `statusSource: 'candidate_chat' | 'system' | 'recruiter'` — shown to the candidate chat, whose prompt keeps a recruiter-set status until the candidate says something new. No code enforces it.
 - `LaneEvent` is `{ id, text, isQuiet }`: plain text for the main agent, deduped for 24h.
-- `screeningPlan` — `scoreScreeningAnswers` is deterministic 0–2 per answer; `ScreeningOutcome = 'pass' | 'fail' | 'incomplete'`.
+- `screeningPlan` — the chat scores each answer 0–2; `ScreeningPlanService.judgeAnswers` has a model decide pass / fail / unknown from all of them.
 - `fitmentRubric` — `FITMENT_STAGES = ['snapshot','profile','cv','conversation','client_feedback']`; `normalizeFitmentScore` 0..1→0..100; `toFitmentPercent`.
 - `CandidateEngagementDataUpdateService` is constructed with `new` (not DI); use `candidate-lane-registry.util.ts` for lane→service calls.
 - `RecruiterAgentModule` is `@Global()`; `AiModelsModule` is `@Global()`.

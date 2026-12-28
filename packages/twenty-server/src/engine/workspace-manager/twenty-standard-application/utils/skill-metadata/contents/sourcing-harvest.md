@@ -44,7 +44,7 @@ $0.004 per record returned, so 250 records are about $1. Say the cost before a b
 
 ```
 search_harvest_leads({
-  "currentJobTitles": ["Plant Head", "Factory Manager"],
+  "currentJobTitles": ["Financial Controller", "Finance Controller"],
   "locations": ["Pune"],
   "seniority": ["director", "experienced_manager"],
   "companyHeadcount": ["201-500", "501-1000", "1001-5000"],

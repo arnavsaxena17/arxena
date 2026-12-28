@@ -52,6 +52,7 @@ import {
 import { OutreachTableEmptyState } from '@/outreach-home/components/record-table/OutreachTableEmptyState';
 import { OutreachAssignMemberSelect } from '@/outreach-home/components/OutreachAssignMemberSelect';
 import { OutreachCopyPeopleSelect } from '@/outreach-home/components/OutreachCopyPeopleSelect';
+import { OutreachProjectActionsDropdown } from '@/outreach-home/components/OutreachProjectActionsDropdown';
 import { useOutreachAssignment } from '@/outreach-home/hooks/useOutreachAssignment';
 import { useOutreachTablePresentation } from '@/outreach-home/hooks/useOutreachTablePresentation';
 import { useOutreachEnroll } from '@/outreach-home/hooks/useOutreachEnroll';
@@ -109,6 +110,8 @@ type OutreachPeoplePanelProps = {
   people: OutreachPersonRow[];
   companies: OutreachCompanyRow[];
   projectId: string | null | undefined;
+  projectName: string;
+  onProjectDeleted: () => void | Promise<void>;
   selectedCompanyId: string | null;
   onClearSelectedCompany?: () => void;
   selectedPersonId: string | null;
@@ -132,6 +135,8 @@ export const OutreachPeoplePanel = ({
   people,
   companies,
   projectId,
+  projectName,
+  onProjectDeleted,
   selectedCompanyId,
   onClearSelectedCompany,
   selectedPersonId,
@@ -776,6 +781,13 @@ export const OutreachPeoplePanel = ({
           title="Promote deferred"
           Icon={IconArrowUp}
           onClick={() => promoteDeferredCandidate(deferredCandidateId)}
+        />
+      )}
+      {isDefined(projectId) && (
+        <OutreachProjectActionsDropdown
+          projectId={projectId}
+          projectName={projectName}
+          onDeleted={onProjectDeleted}
         />
       )}
     </>

@@ -5,12 +5,17 @@ import {
   type CandidateScreeningAnswer,
   mergeCandidateFlags,
   parseCandidateFlags,
-  scoreScreeningAnswers,
+  type FitmentVerdict,
+  isFitmentVerdict,
   type ScreeningPlan,
-  type ScreeningResult,
 } from 'twenty-shared/arx';
+import { normalizeOtherFields, toOtherFieldsKey } from 'twenty-shared/utils';
 import { DataSource } from 'typeorm';
 
+import {
+  FITMENT_OUTCOME_KEY,
+  FITMENT_STAGE_KEY,
+} from 'src/engine/core-modules/judge/fitment-keys.util';
 import { ScreeningPlanService } from 'src/engine/core-modules/recruiter-agent/services/screening-plan.service';
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
@@ -29,7 +34,28 @@ type CandidateRecord = {
 export type CandidateScreeningState = {
   plan: ScreeningPlan | null;
   answers: CandidateScreeningAnswer[];
-  result: ScreeningResult | null;
+  // The model's last verdict on the answers, or null before there is one
+  outcome: FitmentVerdict | null;
+};
+
+// The question was in the plan and its answer is saved. verdict is missing when
+// the model gave none; the answer still stands.
+export type RecordedScreeningAnswer = {
+  verdict?: { outcome: FitmentVerdict; reason: string };
+};
+
+// Every fitment writer shares these keys, so the outcome is the screening's
+// only while the conversation was the last thing judged
+const conversationOutcomeOf = (
+  otherFields: Record<string, unknown> | null | undefined,
+): FitmentVerdict | null => {
+  const fields = normalizeOtherFields(otherFields);
+  const outcome = fields[toOtherFieldsKey(FITMENT_OUTCOME_KEY)];
+
+  return fields[toOtherFieldsKey(FITMENT_STAGE_KEY)] === 'conversation' &&
+    isFitmentVerdict(outcome)
+    ? outcome
+    : null;
 };
 
 // The screening plan as it applies to one candidate. static and per_project
@@ -112,14 +138,15 @@ export class CandidateScreeningService {
     return {
       plan,
       answers,
-      result: plan ? scoreScreeningAnswers({ plan, answers }) : null,
+      outcome: conversationOutcomeOf(candidate?.otherFields),
     };
   }
 
   // Records one answer: the text goes into otherFields under the question id
   // (so the existing question/answer pairing keeps working) and the score goes
-  // into candidateFlags. What the score means for the conversation is the
-  // agent's call, so the status never moves here.
+  // into candidateFlags. A model then reads every answer so far. What its
+  // verdict means for the conversation is the agent's call, so the status never
+  // moves here.
   async recordAnswer({
     workspaceId,
     candidateId,
@@ -132,7 +159,7 @@ export class CandidateScreeningService {
     questionId: string;
     answer: string;
     score: number;
-  }): Promise<ScreeningResult | null> {
+  }): Promise<RecordedScreeningAnswer | null> {
     const candidate = await this.findCandidate(workspaceId, candidateId);
 
     if (!candidate) {
@@ -141,7 +168,7 @@ export class CandidateScreeningService {
 
     const plan = await this.getPlanForCandidate({ workspaceId, candidateId });
 
-    if (!plan) {
+    if (!plan || !candidate.projectId) {
       return null;
     }
 
@@ -163,7 +190,6 @@ export class CandidateScreeningService {
       ),
       { questionId, score, answer, recordedAt },
     ];
-    const result = scoreScreeningAnswers({ plan, answers });
 
     await this.updateFlags(
       workspaceId,
@@ -172,24 +198,29 @@ export class CandidateScreeningService {
       { [questionId]: answer },
     );
 
-    // Every answer re-scores fitment. The screening plan already scored it, so
-    // this is deterministic and free: no model call, no interval guard.
-    if (candidate.projectId) {
-      await this.candidateFitmentService
-        .rescoreCandidate({
-          workspaceId,
-          projectId: candidate.projectId,
-          candidateId,
-          stage: 'conversation',
-        })
-        .catch((error: unknown) => {
-          this.logger.warn(
-            `Fitment re-score after screening answer failed for ${candidateId}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        });
-    }
+    const fitment = await this.candidateFitmentService
+      .rescoreCandidate({
+        workspaceId,
+        projectId: candidate.projectId,
+        candidateId,
+        stage: 'conversation',
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `Fitment re-score after screening answer failed for ${candidateId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
 
-    return result;
+        return undefined;
+      });
+
+    return fitment?.next
+      ? {
+          verdict: {
+            outcome: fitment.next.outcome,
+            reason: fitment.next.reason,
+          },
+        }
+      : {};
   }
 
   // The CV summary the per_candidate plan personalises from. The candidate

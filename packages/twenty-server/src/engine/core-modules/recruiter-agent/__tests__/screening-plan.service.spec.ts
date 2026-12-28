@@ -29,7 +29,6 @@ const generated = {
   ],
   rubric: {
     scale: '0 = none, 1 = partial, 2 = specific',
-    passScore: 99,
     disqualifiers: ['will not relocate'],
   },
 };
@@ -56,13 +55,6 @@ describe('ScreeningPlanService.buildPlan', () => {
     expect(plan.questions[1].disqualifyingAnswer).toBeNull();
   });
 
-  it('should cap the pass score at the maximum', () => {
-    const plan = service.buildPlan({ generated, mode: 'per_project' });
-
-    // 3 × 2 + 2 × 2 = 10
-    expect(plan.rubric.passScore).toBe(10);
-  });
-
   it('should keep the mode it was generated for', () => {
     const plan: ScreeningPlan = service.buildPlan({
       generated,
@@ -80,5 +72,50 @@ describe('ScreeningPlanService.buildPlan', () => {
         mode: 'per_project',
       }),
     ).toThrow('no questions');
+  });
+});
+
+describe('ScreeningPlanService.judgeAnswers', () => {
+  const judge = (content: string) => {
+    const openAiChatCompletion = jest
+      .fn()
+      .mockResolvedValue({ choices: [{ message: { content } }] });
+    const service = new ScreeningPlanService(
+      {} as never,
+      { openAiChatCompletion } as never,
+      {} as never,
+    );
+    const plan = service.buildPlan({ generated, mode: 'per_project' });
+
+    return service.judgeAnswers({
+      workspaceId: 'workspace-1',
+      plan,
+      answers: [
+        { questionId: plan.questions[0].id, score: 2, answer: 'double my pay' },
+      ],
+    });
+  };
+
+  it('should return the verdict, naming only questions in the plan', async () => {
+    await expect(
+      judge(
+        JSON.stringify({
+          outcome: 'fail',
+          score: 80,
+          disqualifiedBy: ['what_is_your_current_ctc_and_expectation', 'x'],
+          reason: 'Wants twice the pay',
+        }),
+      ),
+    ).resolves.toEqual({
+      outcome: 'fail',
+      // Kept in the fail band
+      score: 39,
+      disqualifiedBy: ['what_is_your_current_ctc_and_expectation'],
+      reason: 'Wants twice the pay',
+    });
+  });
+
+  it('should throw when the model gives no verdict', async () => {
+    await expect(judge('{}')).rejects.toThrow();
   });
 });

@@ -19,6 +19,7 @@ import { agentChatMessagesLoadingState } from '@/ai/states/agentChatMessagesLoad
 import { agentChatThreadsLoadingState } from '@/ai/states/agentChatThreadsLoadingState';
 import { currentAiChatThreadState } from '@/ai/states/currentAiChatThreadState';
 import { useListenToBrowserEvent } from '@/browser-event/hooks/useListenToBrowserEvent';
+import { areSseStreamsPausedState } from '@/sse-db-event/states/areSseStreamsPausedState';
 import { useAtomComponentFamilyStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyStateValue';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { useSetAtomComponentFamilyState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentFamilyState';
@@ -47,8 +48,6 @@ export const AgentChatStreamSubscriptionEffect = () => {
       ? currentAiChatThread
       : null;
 
-  useAgentChatSubscription(subscriptionThreadId);
-
   const agentChatFetchedMessages = useAtomComponentFamilyStateValue(
     agentChatFetchedMessagesComponentFamilyState,
     { threadId: currentAiChatThread },
@@ -73,6 +72,16 @@ export const AgentChatStreamSubscriptionEffect = () => {
     agentChatIsAwaitingFirstChunkComponentFamilyState,
     { threadId: currentAiChatThread },
   );
+
+  const areSseStreamsPaused = useAtomStateValue(areSseStreamsPausedState);
+
+  // A hidden tab keeps its chat stream until the turn in flight has finished
+  const isSubscriptionReleased =
+    areSseStreamsPaused &&
+    !agentChatIsStreaming &&
+    !agentChatIsAwaitingFirstChunk;
+
+  useAgentChatSubscription(subscriptionThreadId, isSubscriptionReleased);
 
   const agentChatDisplayedThread = useAtomStateValue(
     agentChatDisplayedThreadState,

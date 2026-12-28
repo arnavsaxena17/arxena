@@ -112,7 +112,7 @@ export type RunSourcingQueryInput = {
   maxUsd?: number;
   // Why the agent ran this query; kept with the search for the report
   rationale?: string;
-  // Which part of the search this is ("Insulators"), kept on every row found
+  // Which part of the search this is ("Hospitals"), kept on every row found
   tier?: string;
   context: SourcingSearchContext & {
     workspaceMemberId?: string;

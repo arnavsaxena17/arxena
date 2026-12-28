@@ -231,7 +231,15 @@ This fork adds a recruiting agent stack on top of Twenty. Before touching it, re
 [`.cursor/rules/arxena-recruiting-agent.mdc`](.cursor/rules/arxena-recruiting-agent.mdc) —
 it has the verified module map, flows, and gotchas.
 
-Quick orientation:
+### Agent behaviour: the model decides, code enables
+
+- Fix failures in this order: missing data or tool output, project brief, skill, then code.
+- Code is for data access, actions, safety, permissions, spend and duplicates. Never use it to judge, rank, interpret messages or choose the next step.
+- Before adding a field, tool, constant, regex or formula for agent behaviour, stop and get approval for that item by name.
+- Nothing from a live mandate goes into code or skills. Every change must make sense for three unrelated roles.
+- Prefer deleting or rewriting skill text to adding more.
+
+### Orientation
 
 - **`core-modules/arx-chat/`** — candidate chat lane, WhatsApp/LinkedIn transports, Meta Graph API, templates, candidate engagement worker.
 - **`core-modules/whatsapp-agent/`** — recruiter-facing WhatsApp lane (Ask AI over WhatsApp), routing cascade, media, `/reset`, signup binding.

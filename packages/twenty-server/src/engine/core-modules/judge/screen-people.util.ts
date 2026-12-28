@@ -247,9 +247,12 @@ export const screenPeople = async ({
       }),
     );
 
-    return Object.keys(facts).length > 0
-      ? { person, employerFacts: facts }
-      : { person };
+    return {
+      // "Last active on 12 December" means nothing without it
+      today: new Date().toISOString().slice(0, 10),
+      person,
+      ...(Object.keys(facts).length > 0 && { employerFacts: facts }),
+    };
   };
 
   const screenOne = async ({ id, name: _name, ...person }: ScreenedRecord) => {

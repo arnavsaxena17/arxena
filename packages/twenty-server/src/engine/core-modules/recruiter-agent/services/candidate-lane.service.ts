@@ -25,7 +25,6 @@ import {
   type MessagingChannel,
   parseCandidateFlags,
   type ScreeningPlan,
-  type ScreeningResult,
 } from 'twenty-shared/arx';
 import { DataSource, In, type ObjectLiteral } from 'typeorm';
 import { type QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
@@ -48,7 +47,10 @@ import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queu
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { CANDIDATE_WAKE_JOB_NAME } from 'src/engine/core-modules/recruiter-agent/constants/recruiter-agent-job-names.constant';
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
-import { CandidateScreeningService } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
+import {
+  CandidateScreeningService,
+  type RecordedScreeningAnswer,
+} from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
 import {
   type CandidateJobStatus,
   CandidateJobStatusService,
@@ -755,7 +757,7 @@ export class CandidateLaneService
             hasPlan: true,
             answered: screening.answers.length,
             total: screening.plan.questions.length,
-            outcome: screening.result?.outcome ?? null,
+            outcome: screening.outcome,
           }
         : null,
     };
@@ -801,7 +803,7 @@ export class CandidateLaneService
     questionId: string;
     answer: string;
     score: number;
-  }): Promise<ScreeningResult | null> {
+  }): Promise<RecordedScreeningAnswer | null> {
     return this.candidateScreeningService.recordAnswer({
       workspaceId,
       candidateId,
@@ -1180,11 +1182,11 @@ export class CandidateLaneService
         const rows = await records.query<
           Array<{ id: string; candidateFlags: unknown }>
         >(
-            `SELECT id, "candidateFlags" FROM "${schema}"."_candidate"
+          `SELECT id, "candidateFlags" FROM "${schema}"."_candidate"
              WHERE "projectId" = $1 AND "deletedAt" IS NULL AND id <> $2
                AND "candidateFlags" ? 'bookedSlot'`,
-            [projectId, candidateId],
-          );
+          [projectId, candidateId],
+        );
         const takenSlots = rows
           .map((row) => parseCandidateFlags(row.candidateFlags)?.bookedSlot)
           .filter((slot): slot is NonNullable<typeof slot> => !!slot);
@@ -1220,7 +1222,9 @@ export class CandidateLaneService
             bookedSlot: {
               ...offered,
               roundId: round.roundId,
-              ...(round.interviewWith && { interviewWith: round.interviewWith }),
+              ...(round.interviewWith && {
+                interviewWith: round.interviewWith,
+              }),
               bookedAt: new Date().toISOString(),
             },
           },

@@ -99,8 +99,8 @@ Only for filters `search_naukri_resdex` does not take. Open `https://resdex.nauk
 - **Use `NOT` to cut noise.**  Resdex takes `NOT` in the string and also has `+ Add Exclude Keywords`. `NOT (...)` works; `AND NOT (...)` is a validation error. Operators are case-insensitive (`and`/`or`/`not` = uppercase).
 - **Always fill Designation for a role search.** Keywords match anywhere in the resume, so a title in Keywords alone returns the sales, HR, finance and purchase managers of the same companies. Put the title boolean in `input[name="designation"]` (turn on `#booleanDesignationsSearch`, `Search in` = `Current designation`) and leave Keywords for the industry terms only. Factor the titles in Designation too, never a flat OR list of full title phrases: `(((function alternatives) AND (seniority alternatives)) OR (standalone title alternatives))`, every group in parentheses. The industry terms in Keywords take the place of the `AND (required industry alternatives)` fence. If the first batch passes under 5% of its rows, do not page on: read the failing titles, tighten Designation, and search again.
 - **Contact details are not a judged criterion.** Resdex previews never show a phone or email. Do not put "contactable" in the brief's criteria; report contact counts from `open_passed_profiles` instead. The Company field (`employeesInclude`) has no boolean toggle and ignores a boolean expression; use one company name per chip.
-- **Experience band: the minimum is fixed.** Set the range the mandate implies and record the minimum years as a must-have in the brief. For a leadership role (head of function, plant head, GM, VP, CXO) never lower the minimum to find more people, on any source: maturity in the role is part of the requirement. Raising the maximum is fine. Only the recruiter can lower the minimum.
-- **Narrow to people worth judging before you page.** Every row read is judged and costs money. For a leadership role fill Experience (the brief's minimum to about 30) and Annual salary (`minCtc`, the floor the recruiter gave; without one propose a floor and say what it leaves out) on every tier. Tick `#include-candidate-ctc` only when the pool is thin. Leave `Active in` at `6 months` first: people who opened Naukri lately are the ones who answer. **More than 1,000 matches is a waste to read:** most of them will not fit. Do not start paging; look at which filter is missing, swap generic keywords (`manager`, `ceramic`) for specific ones, tighten Designation to head-of-plant titles, or slice by employer (`employeesInclude`). 2,000 is the hard limit for one search. The salary floor and the activity window choose whom to read; they are not must-haves unless the recruiter says so.
+- **Experience band: the minimum is fixed.** Set the range the mandate implies and record the minimum years as a must-have in the brief. For a leadership role (head of function, GM, VP, CXO) never lower the minimum to find more people, on any source: maturity in the role is part of the requirement. Raising the maximum is fine. Only the recruiter can lower the minimum.
+- **Narrow to people worth judging before you page.** Every row read is judged and costs money. For a leadership role fill Experience (the brief's minimum to about 30) and Annual salary (`minCtc`, the floor the recruiter gave; without one propose a floor and say what it leaves out) on every tier. Tick `#include-candidate-ctc` only when the pool is thin. Leave `Active in` at `6 months` first: people who opened Naukri lately are the ones who answer. **More than 1,000 matches is a waste to read:** most of them will not fit. Do not start paging; look at which filter is missing, swap generic keywords (`manager`, `software`) for specific ones, tighten Designation to titles at the level asked for, or slice by employer (`employeesInclude`). 2,000 is the hard limit for one search. The salary floor and the activity window choose whom to read; they are not must-haves unless the recruiter says so.
 - **The hiring company's own people never count.** Put "currently works at <hiring company>" in the brief's `exclusions`, and add the company with `Add Exclude Company` in Employment Details on every search.
 - **When a pool runs dry, widen in this order:** 1. geography (neighbouring states, then all of India: clear the location chips), 2. peer company names, 3. adjacent industries the brief allows, 4. title synonyms at the same level, 5. `Active in` up to `All resumes`. If it is still short, report the shortfall; do not lower the experience minimum or the seniority.
 - **Run the tiers in order and report counts per tier.** Start with the most relevant industry (smallest pool), then the adjacent ones. A tier with thousands of profiles is a broad net — read the first pages, score, and only page deeper if the shortlist is short.
@@ -113,17 +113,17 @@ Only for filters `search_naukri_resdex` does not take. Open `https://resdex.nauk
 
 ### Worked example
 
-A plant head for a tile maker in Gujarat, 15+ years, 40 lakh and up:
+A sales head for a payroll software company in Karnataka, 15+ years, 40 lakh and up:
 
 ```
 search_naukri_resdex({
-  "designation": "(((plant OR factory OR works OR unit) AND (head OR manager OR director OR gm)) OR (\"general manager operations\"))",
-  "keywords": "tiles OR ceramic OR ceramics OR vitrified",
+  "designation": "(((sales OR \"business development\") AND (head OR director OR vp OR gm)) OR (\"chief revenue officer\"))",
+  "keywords": "payroll OR hrms OR \"hr software\"",
   "minExperience": 15, "maxExperience": 30,
   "minSalaryLacs": 40,
-  "locations": ["Morbi", "Ahmedabad"],
+  "locations": ["Bengaluru", "Mysuru"],
   "excludeCompanies": ["<hiring company>"],
-  "tier": "Tiles",
+  "tier": "HR software",
   "countOnly": true
 })
 ```

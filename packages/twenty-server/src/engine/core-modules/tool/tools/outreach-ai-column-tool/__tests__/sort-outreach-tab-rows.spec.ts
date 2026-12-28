@@ -89,4 +89,17 @@ describe('sortOutreachTabRows', () => {
 
     expect(rows).toEqual(original);
   });
+
+  it('should sort dates by day, not by year alone', () => {
+    const sorted = sortOutreachTabRows(
+      [
+        otherRow('march', { lastActive: '2026-03-01' }),
+        otherRow('december', { lastActive: '2026-12-20' }),
+        otherRow('june', { lastActive: '2026-06-10' }),
+      ],
+      [{ columnId: 'last_active', direction: 'desc' }],
+    );
+
+    expect(sorted.map(({ id }) => id)).toEqual(['december', 'june', 'march']);
+  });
 });

@@ -53,16 +53,16 @@ Work back from the hires to how many candidates each stage needs. The plan sets 
 
 Apply each that fits, and write it as an assumption.
 
-- **Location.** Metro or home region: baseline. Tier-2 city: interested −5 to −10 points. Small town or remote plant site: interested **20–30%** at best, joins −10 points. Location is usually the biggest filter.
+- **Location.** Metro or home region: baseline. Tier-2 city: interested −5 to −10 points. Small town or remote site: interested **20–30%** at best, joins −10 points. Location is usually the biggest filter.
 - **Relocation needed** for most of the pool: interested −5 points; joins 65–70%.
-- **Seniority.** Head-of-function / plant head / CXO: approached 60–65%, shortlisted 30–40%, final rounds 30–40%.
-- **Niche industry or process** (kiln-based ceramics, specific chemistry, a regulated plant): approached 60–65%; map from adjacent industries too and say which.
+- **Seniority.** Head-of-function / GM / CXO: approached 60–65%, shortlisted 30–40%, final rounds 30–40%.
+- **Niche field or skill** (a rare clinical specialty, a specific chemistry, a licensed activity): approached 60–65%; map from adjacent industries too and say which.
 - **Wide reporting span**: shortlisted −5 points.
 - **Strong employer brand, or a clear step up**: interested +5 points.
 - **Below-market salary or a tight band**: shortlisted −10 points.
 - **Very junior or high-volume role**: interested 40–50%, shortlisted 45–55%. A headcount of 10 or more is one population, not N single hires.
 
-A senior plant role in a small town lands near: approached ~65%, interested ~25–30%, shortlisted ~35–40%, presented ~65–70%, final rounds ~35–40%, offers ~50%, joins ~70%. For one hire `plan_hiring_funnel` gives roughly 130–220 mapped, 86–144 approached, 26–36 interested, 11–13 shortlisted, 8–9 presented, 3 in final rounds and 2 offers. Plan towards the middle.
+A senior role in a small town lands near: approached ~65%, interested ~25–30%, shortlisted ~35–40%, presented ~65–70%, final rounds ~35–40%, offers ~50%, joins ~70%. For one hire `plan_hiring_funnel` gives roughly 130–220 mapped, 86–144 approached, 26–36 interested, 11–13 shortlisted, 8–9 presented, 3 in final rounds and 2 offers. Plan towards the middle.
 
 ## Sourcing in waves
 

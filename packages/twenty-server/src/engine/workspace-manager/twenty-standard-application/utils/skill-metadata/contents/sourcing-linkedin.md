@@ -30,9 +30,9 @@ Current title and employer matter, the role is outside India or senior, or the u
 
 - Write places, industries, companies and schools as names. The server turns them into LinkedIn's ids and `resolvedNames` shows what each became. **Read it:** "Raymond" may become the wrong company. A name with no match is refused and nothing runs; `search_linkedin_parameters` lists the real ones.
 - Titles by mode:
-  - Sales Navigator: `role: { include: ["Plant Head", "Factory Manager"] }`, one plain title per entry, any one matches.
-  - Recruiter: `role: [{ keywords: "\"plant head\" OR \"factory manager\"", priority: "MUST_HAVE", scope: "CURRENT" }]`.
-  - Classic: `advanced_keywords: { title: "Plant Head" }`, one title per search and never OR: a title with OR finds nobody. Always add `keywords` for the product or industry (`"ceramics OR sanitaryware OR insulators"`; OR works here) and `location`. A title alone brings every plant head there is.
+  - Sales Navigator: `role: { include: ["Head of Product", "Product Director"] }`, one plain title per entry, any one matches.
+  - Recruiter: `role: [{ keywords: "\"head of product\" OR \"product director\"", priority: "MUST_HAVE", scope: "CURRENT" }]`.
+  - Classic: `advanced_keywords: { title: "Head of Product" }`, one title per search and never OR: a title with OR finds nobody. Always add `keywords` for the product or industry (`"payments OR lending OR banking"`; OR works here) and `location`. A title alone brings every head of product there is.
 - Keep `keywords` for what titles and filters cannot say (a product, a process). It matches anywhere on the profile, so a title in `keywords` brings people who only mention it.
 - Exclude the hiring company: `company: { exclude: [...] }` in Sales Navigator, `priority: "DOESNT_HAVE"` in Recruiter.
 - Functions are ids: get them from `search_linkedin_parameters` with `DEPARTMENT`.
@@ -55,14 +55,14 @@ Free, but rate-limited per account. On a rate limit, note it in the ledger, move
 
 ### Worked example
 
-Plant heads in Pune at auto component makers of 200 to 5,000 people:
+Heads of product in Pune at software companies of 200 to 5,000 people:
 
 ```
 search_linkedin_sales_navigator_people({
-  "role": { "include": ["Plant Head", "Factory Manager", "Works Manager"], "exclude": ["Assistant Manager"] },
+  "role": { "include": ["Head of Product", "Product Director", "VP Product"], "exclude": ["Product Marketing"] },
   "location": { "include": ["Pune"] },
-  "industry": { "include": ["Motor Vehicle Manufacturing"] },
+  "industry": { "include": ["Software Development"] },
   "company_headcount": [{ "min": 201, "max": 500 }, { "min": 501, "max": 1000 }, { "min": 1001, "max": 5000 }],
-  "tier": "Auto components"
+  "tier": "Software"
 })
 ```

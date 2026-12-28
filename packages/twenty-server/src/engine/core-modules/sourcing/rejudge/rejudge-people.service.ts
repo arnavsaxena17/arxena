@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
 import {
-  mergeSourcingScoring,
   SOURCING_SCORE_BANDS,
   toFitmentPercent,
   type SourcingMandate,
@@ -26,17 +25,15 @@ import {
 } from 'src/engine/core-modules/judge/fitment-ranking.util';
 import { type FitmentCriterion } from 'src/engine/core-modules/judge/fitment-score.util';
 import { getFitmentThreshold } from 'src/engine/core-modules/judge/fitment-threshold.util';
-import { extractScoringInputs } from 'src/engine/core-modules/judge/scoring-inputs.util';
 import {
   buildSnapshotCriteriaFromSpec,
-  codeScoredPartsOf,
+  scoringOfSpec,
   SourcingJudgeService,
   toSourcingJudgeSubject,
   type SourcingJudgement,
   type SourcingJudgePreview,
   type SourcingJudgeSubject,
 } from 'src/engine/core-modules/judge/sourcing-judge.service';
-import { scoreStructuredParts } from 'src/engine/core-modules/judge/structured-score.util';
 import { type OutreachRow } from 'src/engine/core-modules/outreach-command/rows/outreach-rows.types';
 import {
   OutreachPeopleCacheService,
@@ -67,10 +64,7 @@ import {
   watchForShutdown,
 } from 'src/engine/core-modules/sourcing/utils/worker-shutdown.util';
 import { personNamesRoughlyMatch } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/person-name-matching.util';
-import {
-  describePay,
-  isNaukriRowFields,
-} from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
+import { isNaukriRowFields } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
 
 export type RejudgeScope =
   | 'passes'
@@ -246,7 +240,6 @@ const SCOPES: Record<RejudgeScope, Outcome[]> = {
 };
 
 const toSubject = (row: OutreachEphemeralPerson): SourcingJudgeSubject => {
-  const years = row.otherFields?.inferredYearsExperience;
   const subject = toSourcingJudgeSubject({
     key: row.id,
     name: row.name,
@@ -266,19 +259,7 @@ const toSubject = (row: OutreachEphemeralPerson): SourcingJudgeSubject => {
 
   return {
     ...subject,
-    evidence: [
-      typeof years === 'number' ? `Total experience: ${years} years.` : '',
-      describePublicProfile(row.otherFields),
-      // Rows read before the listing text carried these
-      ...[
-        describePay(row.otherFields?.inferredSalary),
-        text(row.otherFields?.noticePeriod) &&
-          `notice period ${text(row.otherFields?.noticePeriod)}`,
-        text(row.otherFields?.lastActive) &&
-          `last active ${text(row.otherFields?.lastActive)}`,
-      ].filter((fact) => fact !== '' && !row.summary?.includes(fact)),
-      subject.evidence ?? '',
-    ]
+    evidence: [describePublicProfile(row.otherFields), subject.evidence ?? '']
       .filter((part) => part !== '')
       .join(' '),
   };
@@ -727,8 +708,7 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
   }
 
   // What judging these rows would send, without calling a model: the
-  // requirement, what code and what the model answers, the scoring, the
-  // screen's questions, the judge's prompt per stage and each person's record
+  // requirement, the scoring, the screen's questions, the judge's prompt per stage and each person's record
   async preview({
     workspaceId,
     projectId,
@@ -792,7 +772,6 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
       threshold: base.threshold,
       scoreBands: base.scoreBands,
       criteria: base.criteria,
-      structured: base.structured,
       ...(base.scoring !== undefined && { scoring: base.scoring }),
       screen: base.screen,
       prompts: previews.map(({ stage, preview }) => ({
@@ -810,24 +789,23 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
   }
 
   // Re-ranks the rows already judged under the current must-haves from their
-  // stored grades and structured fields, with no model call: for a change to
-  // the scoring weights or the ranges of years, pay, notice, last active or
-  // location
+  // stored grades, with no model call: for a change to the scoring weights.
+  // ungraded counts the rows with no grade for something now ranked on
   async rescore(
     workspaceId: string,
     projectId: string,
     threadId?: string,
-  ): Promise<{ rescored: number } | undefined> {
+  ): Promise<{ rescored: number; ungraded: number } | undefined> {
     const criteria = await this.criteriaOf(workspaceId, projectId, threadId);
 
     if (!isDefined(criteria)) {
       return undefined;
     }
 
-    const scoring = mergeSourcingScoring(criteria.spec.scoring);
-    const { parts } = codeScoredPartsOf(criteria.spec, 'people');
+    const scoring = scoringOfSpec(criteria.spec);
     const threshold = getFitmentThreshold();
     let rescored = 0;
+    let ungraded = 0;
 
     await this.outreachPeopleCacheService.update(
       workspaceId,
@@ -845,6 +823,9 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
             return row;
           }
 
+          const subscores = parseSubscores(
+            row.otherFields?.[FITMENT_SUBSCORES_KEY],
+          );
           const rank = rankFitment({
             result: {
               outcome,
@@ -853,13 +834,7 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
               failedMustHaves: [],
               unknownKeys: [],
             },
-            subscores: parseSubscores(row.otherFields?.[FITMENT_SUBSCORES_KEY]),
-            structured: scoreStructuredParts(
-              parts,
-              extractScoringInputs(row.otherFields, {
-                location: text(row.otherFields?.locationName),
-              }),
-            ),
+            subscores,
             scoring,
           });
           const after = {
@@ -872,6 +847,11 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
           };
 
           rescored += 1;
+          ungraded += scoring.dimensions.some(
+            ({ key }) => subscores[key] === undefined,
+          )
+            ? 1
+            : 0;
           written.push(after);
 
           return after;
@@ -881,7 +861,7 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
       },
     );
 
-    return { rescored };
+    return { rescored, ungraded };
   }
 
   // An AI column rewrites a verdict without a mark, and a profile can be read

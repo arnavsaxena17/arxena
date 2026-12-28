@@ -763,6 +763,15 @@ export class WorkspaceQueryService {
     }
   }
 
+  // The Video Interview app is optional and uninstalled by default; its
+  // objects only exist while the app is installed.
+  async isVideoInterviewInstalled(workspaceId: string): Promise<boolean> {
+    return this.checkIfTableExists(
+      this.getDataSourceSchema(workspaceId),
+      '_videoInterviewTemplate',
+    );
+  }
+
   // Helper function to check if column exists in table
   async checkIfColumnExists(
     schema: string,

@@ -63,7 +63,7 @@ export const SearchBrightDataBusinessToolInputZodSchema = z.object({
     .max(8)
     .optional()
     .describe(
-      'Company only. Exact LinkedIn industry labels from the industry-labels section, e.g. ["Glass, Ceramics and Concrete Manufacturing"]. When set, the planner must use them instead of guessing a broader label. Do not pass made-up categories such as Fintech.',
+      'Company only. Exact LinkedIn industry labels from the industry-labels section, e.g. ["Hospitals and Health Care"]. When set, the planner must use them instead of guessing a broader label. Do not pass made-up categories such as Fintech.',
     ),
 });
 

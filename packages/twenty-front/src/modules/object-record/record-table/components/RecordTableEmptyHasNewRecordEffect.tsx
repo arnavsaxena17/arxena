@@ -1,3 +1,4 @@
+import { useListenToBrowserEvent } from '@/browser-event/hooks/useListenToBrowserEvent';
 import { useListenToObjectRecordOperationBrowserEvent } from '@/browser-event/hooks/useListenToObjectRecordOperationBrowserEvent';
 import { type ObjectRecordOperationBrowserEventDetail } from '@/browser-event/types/ObjectRecordOperationBrowserEventDetail';
 import { flattenedFieldMetadataItemsSelector } from '@/object-metadata/states/flattenedFieldMetadataItemsSelector';
@@ -10,6 +11,7 @@ import { recordIndexHasRecordsComponentSelector } from '@/object-record/record-i
 import { currentRecordSortsComponentState } from '@/object-record/record-sort/states/currentRecordSortsComponentState';
 import { isRecordTableInitialLoadingComponentState } from '@/object-record/record-table/states/isRecordTableInitialLoadingComponentState';
 import { recordTableWentFromEmptyToNotEmptyComponentState } from '@/object-record/record-table/states/recordTableWentFromEmptyToNotEmptyComponentState';
+import { SSE_CATCH_UP_AFTER_PAUSE_EVENT_NAME } from '@/sse-db-event/constants/SseCatchUpAfterPauseEventName';
 import { useListenToEventsForQuery } from '@/sse-db-event/hooks/useListenToEventsForQuery';
 import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
 import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
@@ -112,6 +114,22 @@ export const RecordTableEmptyHasNewRecordEffect = () => {
   useListenToObjectRecordOperationBrowserEvent({
     onObjectRecordOperationBrowserEvent: handleObjectRecordOperation,
     objectMetadataItemId: objectMetadataItem.id,
+  });
+
+  const handleCatchUpAfterPause = useCallback(() => {
+    if (!isRecordTableInitialLoading && !recordTableHasRecords) {
+      store.set(recordTableWentFromEmptyToNotEmptyCallbackState, true);
+    }
+  }, [
+    recordTableHasRecords,
+    isRecordTableInitialLoading,
+    store,
+    recordTableWentFromEmptyToNotEmptyCallbackState,
+  ]);
+
+  useListenToBrowserEvent({
+    eventName: SSE_CATCH_UP_AFTER_PAUSE_EVENT_NAME,
+    onBrowserEvent: handleCatchUpAfterPause,
   });
 
   return null;

@@ -168,7 +168,7 @@ describe('compactHistoryForModel', () => {
                     {
                       name: 'google_serp_search',
                       description: 'Search Google. Returns organic results.',
-                      inputSchema: { type: 'object' },
+                      inputShape: 'query: string',
                     },
                   ],
                 },
@@ -195,6 +195,53 @@ describe('compactHistoryForModel', () => {
         'Not called yet; call learn_tools for this tool before using it.',
     });
     expect(stats.toolSchemasDropped).toBe(1);
+  });
+
+  it('should keep only tool names in catalog results from earlier requests', () => {
+    const catalogResult = (id: string): ModelMessage => ({
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: id,
+          toolName: 'get_tool_catalog',
+          output: {
+            type: 'json',
+            value: {
+              catalog: {
+                RECRUITER: [
+                  { name: 'message_client', description: 'Write to a client.' },
+                ],
+              },
+              message: 'Showing 1 of 1 matching tool(s).',
+            },
+          },
+        },
+      ],
+    });
+    const { messages, stats } = compactHistoryForModel({
+      messages: [
+        { role: 'user', content: 'message the client' },
+        catalogResult('old'),
+        { role: 'user', content: 'and the other one' },
+        catalogResult('current'),
+      ],
+      skillCatalog,
+    });
+
+    expect(messages[1].content).toEqual([
+      expect.objectContaining({
+        output: {
+          type: 'json',
+          value: {
+            catalog: { RECRUITER: ['message_client'] },
+            message: 'Showing 1 of 1 matching tool(s).',
+          },
+        },
+      }),
+    ]);
+    expect(messages[3]).toEqual(catalogResult('current'));
+    expect(stats.catalogResultsTrimmed).toBe(1);
   });
 
   it('should leave a history with nothing to drop unchanged', () => {

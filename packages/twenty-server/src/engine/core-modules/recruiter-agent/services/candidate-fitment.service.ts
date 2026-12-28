@@ -5,10 +5,9 @@ import {
   type CandidateScreeningAnswer,
   type FitmentCriterion,
   type FitmentStage,
-  type FitmentVerdict,
   normalizeFitmentScore,
   parseCandidateFlags,
-  scoreScreeningAnswers,
+  SOURCING_SCORE_BANDS,
   type ScreeningPlan,
   type ScreeningResult,
 } from 'twenty-shared/arx';
@@ -42,7 +41,7 @@ export type FitmentRescoreResult = {
   // Why nothing was scored, when scored is false
   reason?: string;
   previous?: FitmentResult;
-  next?: FitmentResult;
+  next?: ScoredFitment;
   // The stage the new score was taken at
   stage?: FitmentStage;
 };
@@ -50,9 +49,8 @@ export type FitmentRescoreResult = {
 // One place that turns the evidence we already hold into the fitment keys.
 //
 // Two paths, because the evidence differs:
-// - conversation: the screening plan already scores every answer 0-2
-//   (scoreScreeningAnswers), so this is deterministic and free. It is the path
-//   that makes screening answers move fitment.
+// - conversation: a model reads the screening answers against the plan. It is
+//   the path that makes screening answers move fitment.
 // - cv / profile: the judge reads the evidence against the project rubric.
 //
 // A re-score is an enrichment, never a gate: a failed model call leaves the
@@ -119,9 +117,7 @@ export class CandidateFitmentService {
     return { scored: true, previous, next, stage };
   }
 
-  // The screening plan already scored every answer, so the conversation stage
-  // needs no model call. An incomplete plan is unknown, not a fail: the chat
-  // can carry on.
+  // A model reads the answers against the screening plan and decides
   private async scoreConversation({
     workspaceId,
     projectId,
@@ -148,26 +144,37 @@ export class CandidateFitmentService {
       return null;
     }
 
-    const screening = scoreScreeningAnswers({ plan, answers });
-    const outcome: FitmentVerdict =
-      screening.outcome === 'pass'
-        ? 'pass'
-        : screening.outcome === 'fail'
-          ? 'fail'
-          : 'unknown';
+    let screening: ScreeningResult;
+
+    try {
+      screening = await this.screeningPlanService.judgeAnswers({
+        workspaceId,
+        plan,
+        answers,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Screening verdict failed for candidate ${candidate.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+
+      return null;
+    }
+
+    const answered = new Set(answers.map(({ questionId }) => questionId));
 
     return {
-      score: screening.maxScore > 0 ? screening.total / screening.maxScore : 0,
-      outcome,
-      threshold:
-        screening.maxScore > 0 ? screening.passScore / screening.maxScore : 0.5,
+      score: screening.score / 100,
+      outcome: screening.outcome,
+      threshold: SOURCING_SCORE_BANDS.pass.min / 100,
       failedMustHaves: screening.disqualifiedBy.map(
         (questionId) =>
           plan.questions.find((question) => question.id === questionId)
-            ?.tests ?? questionId,
+            ?.tests || questionId,
       ),
-      unknownKeys: screening.unanswered,
-      reason: this.describeScreening(screening, plan),
+      unknownKeys: plan.questions
+        .map(({ id }) => id)
+        .filter((id) => !answered.has(id)),
+      reason: screening.reason,
     };
   }
 
@@ -189,31 +196,6 @@ export class CandidateFitmentService {
     }
 
     return this.screeningPlanService.getPlan(workspaceId, projectId);
-  }
-
-  private describeScreening(
-    screening: ScreeningResult,
-    plan: ScreeningPlan,
-  ): string {
-    const percent = `${screening.total} of ${screening.maxScore}`;
-
-    if (screening.disqualifiedBy.length > 0) {
-      const labels = screening.disqualifiedBy.map(
-        (questionId) =>
-          plan.questions.find((question) => question.id === questionId)
-            ?.tests ?? questionId,
-      );
-
-      return `Disqualified at screening: ${labels.join('; ')} (${percent})`;
-    }
-
-    if (screening.unanswered.length > 0) {
-      return `Screening incomplete: ${screening.unanswered.length} question(s) unanswered (${percent})`;
-    }
-
-    return screening.outcome === 'pass'
-      ? `Passed screening (${percent}, pass mark ${screening.passScore})`
-      : `Below the screening pass mark (${percent}, pass mark ${screening.passScore})`;
   }
 
   // The CV and profile stages read the project rubric and ask the judge. A

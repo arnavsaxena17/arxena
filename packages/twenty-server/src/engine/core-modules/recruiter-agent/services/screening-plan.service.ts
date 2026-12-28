@@ -4,18 +4,24 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import OpenAI from 'openai';
 import {
   buildScreeningPlanGenerationPrompt,
-  computeScreeningMaxScore,
+  buildScreeningVerdictPrompt,
   parseOutreachConfig,
   parseScreeningPlan,
   resolveScreeningPlanMode,
   screeningPlanToChatQuestions,
+  SOURCING_SCORE_BANDS,
+  type ScreeningAnswerScore,
   type ScreeningPlan,
   type ScreeningPlanMode,
+  type ScreeningResult,
 } from 'twenty-shared/arx';
 import { DataSource } from 'typeorm';
 import { z } from 'zod';
 
-import { createOpenRouterClient, OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
+import {
+  createOpenRouterClient,
+  OPENROUTER_CHAT_MODEL,
+} from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { toOpenAiJsonSchemaResponseFormat } from 'src/engine/core-modules/llm-chat-model/utils/to-openai-json-schema-format.util';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
@@ -48,7 +54,9 @@ const screeningPlanSchema = z.object({
         redFlags: z.array(z.string()).describe('What a weak answer looks like'),
         weight: z
           .number()
-          .describe('1–3. Knockouts are usually 3, capability 1–2'),
+          .describe(
+            '1–3, how much it matters. Knockouts are usually 3, capability 1–2',
+          ),
         disqualifyingAnswer: z
           .string()
           .describe(
@@ -61,13 +69,17 @@ const screeningPlanSchema = z.object({
     ),
   rubric: z.object({
     scale: z.string().describe('How to score one answer from 0 to 2'),
-    passScore: z
-      .number()
-      .describe('Total score needed to move the candidate to a call'),
     disqualifiers: z
       .array(z.string())
-      .describe('Answers that disqualify whatever the total'),
+      .describe('Answers that disqualify whatever else was said'),
   }),
+});
+
+const screeningVerdictSchema = z.object({
+  outcome: z.enum(['pass', 'fail', 'unknown']),
+  score: z.number(),
+  disqualifiedBy: z.array(z.string()),
+  reason: z.string(),
 });
 
 type ProjectRow = {
@@ -290,8 +302,58 @@ export class ScreeningPlanService {
     return plan;
   }
 
+  // The model decides what the answers so far mean. Throws when it gives no
+  // verdict, so the caller keeps the one before.
+  async judgeAnswers({
+    workspaceId,
+    plan,
+    answers,
+  }: {
+    workspaceId: string;
+    plan: ScreeningPlan;
+    answers: ScreeningAnswerScore[];
+  }): Promise<ScreeningResult> {
+    const completion = await this.meteredLlmService.openAiChatCompletion(
+      { workspaceId, feature: 'AI_BACKGROUND', keySource: 'platform' },
+      this.openai,
+      {
+        model: OPENROUTER_CHAT_MODEL,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You screen candidates for recruiters. Return only the JSON object the schema describes.',
+          },
+          {
+            role: 'user',
+            content: buildScreeningVerdictPrompt({ plan, answers }),
+          },
+        ],
+        response_format: toOpenAiJsonSchemaResponseFormat(
+          screeningVerdictSchema,
+          'screeningVerdict',
+        ),
+      },
+    );
+    const verdict = screeningVerdictSchema.parse(
+      JSON.parse(completion.choices[0]?.message?.content ?? 'null'),
+    );
+    const questionIds = new Set(plan.questions.map(({ id }) => id));
+
+    // A pass always outranks an undecided candidate, who outranks a fail
+    const band = SOURCING_SCORE_BANDS[verdict.outcome];
+
+    return {
+      ...verdict,
+      score: Math.round(Math.min(band.max, Math.max(band.min, verdict.score))),
+      disqualifiedBy: verdict.disqualifiedBy.filter((id) =>
+        questionIds.has(id),
+      ),
+    };
+  }
+
   // Turns the model's answer into a stored plan: stable ids from the question
-  // text, weights clamped, and a pass score that is never above the maximum.
+  // text and weights clamped.
   buildPlan({
     generated,
     mode,
@@ -319,15 +381,7 @@ export class ScreeningPlanService {
       throw new Error('The model returned a screening plan with no questions');
     }
 
-    const maxScore = computeScreeningMaxScore(plan);
-
-    return {
-      ...plan,
-      rubric: {
-        ...plan.rubric,
-        passScore: Math.min(plan.rubric.passScore, maxScore),
-      },
-    };
+    return plan;
   }
 
   private async loadProject(

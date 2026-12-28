@@ -36,7 +36,6 @@ const plan: ScreeningPlan = {
   ],
   rubric: {
     scale: '0-2',
-    passScore: 6,
     disqualifiers: [],
   },
   generatedAt: '2026-01-01T00:00:00.000Z',
@@ -58,6 +57,12 @@ const build = ({
   plan: projectPlan = plan,
   rubric = null as null | { criteria: unknown[]; threshold: number },
   judgeResult = undefined as unknown,
+  judgeAnswers = jest.fn().mockResolvedValue({
+    outcome: 'pass',
+    score: 88,
+    disqualifiedBy: [],
+    reason: 'Ran a full plant',
+  }),
 } = {}) => {
   const writeOtherFields = jest.fn().mockResolvedValue(undefined);
   const judgeStage = jest.fn().mockResolvedValue({
@@ -71,6 +76,7 @@ const build = ({
     } as never,
     {
       getPlan: jest.fn().mockResolvedValue(projectPlan),
+      judgeAnswers,
     } as never,
     { writeOtherFields } as never,
     { getToken: jest.fn().mockResolvedValue('token') } as never,
@@ -88,8 +94,8 @@ const written = (writeOtherFields: jest.Mock) =>
   writeOtherFields.mock.calls[0][0].valuesByRowId.get('c1');
 
 describe('CandidateFitmentService.rescoreCandidate', () => {
-  it('should score the conversation from the screening answers with no model call', async () => {
-    const { service, writeOtherFields, judgeStage } = build({
+  it('should take the verdict on the screening answers from the model', async () => {
+    const { service, writeOtherFields } = build({
       candidate: candidateRow({
         candidateFlags: {
           screeningAnswers: [
@@ -119,48 +125,15 @@ describe('CandidateFitmentService.rescoreCandidate', () => {
 
     expect(result.scored).toBe(true);
     expect(result.next?.outcome).toBe('pass');
-    expect(judgeStage).not.toHaveBeenCalled();
     expect(written(writeOtherFields)).toMatchObject({
       fitmentOutcome: 'pass',
-      fitmentScore: 100,
+      fitmentScore: 88,
+      fitmentReason: 'Ran a full plant',
       fitmentStage: 'conversation',
     });
   });
 
-  it('should fail a candidate disqualified by their own answer', async () => {
-    const { service, writeOtherFields } = build({
-      candidate: candidateRow({
-        candidateFlags: {
-          screeningAnswers: [
-            {
-              questionId: 'notice',
-              score: 2,
-              answer: 'more than 90 days',
-              recordedAt: RECORDED_AT,
-            },
-            {
-              questionId: 'plant',
-              score: 2,
-              answer: 'Ran the Pune plant',
-              recordedAt: RECORDED_AT,
-            },
-          ],
-        },
-      }),
-    });
-
-    const result = await service.rescoreCandidate({
-      workspaceId: WORKSPACE_ID,
-      projectId: 'p1',
-      candidateId: 'c1',
-      stage: 'conversation',
-    });
-
-    expect(result.next?.outcome).toBe('fail');
-    expect(written(writeOtherFields).fitmentReason).toContain('notice period');
-  });
-
-  it('should read an incomplete screening as unknown, not a fail', async () => {
+  it('should keep the previous score when the model gives no verdict', async () => {
     const { service, writeOtherFields } = build({
       candidate: candidateRow({
         candidateFlags: {
@@ -174,6 +147,7 @@ describe('CandidateFitmentService.rescoreCandidate', () => {
           ],
         },
       }),
+      judgeAnswers: jest.fn().mockRejectedValue(new Error('model down')),
     });
 
     const result = await service.rescoreCandidate({
@@ -183,8 +157,8 @@ describe('CandidateFitmentService.rescoreCandidate', () => {
       stage: 'conversation',
     });
 
-    expect(result.next?.outcome).toBe('unknown');
-    expect(written(writeOtherFields).fitmentOutcome).toBe('unknown');
+    expect(result.scored).toBe(false);
+    expect(writeOtherFields).not.toHaveBeenCalled();
   });
 
   it('should skip a candidate with no answers rather than fail them', async () => {

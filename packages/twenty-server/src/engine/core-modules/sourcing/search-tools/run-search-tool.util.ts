@@ -53,7 +53,7 @@ export const SEARCH_RUN_FIELDS = {
     .max(60)
     .optional()
     .describe(
-      'Short name of the tier this search belongs to ("Insulators"), kept on every row it finds. Pass it on every call of that tier.',
+      'Short name of the tier this search belongs to ("Hospitals"), kept on every row it finds. Pass it on every call of that tier.',
     ),
   rationale: z
     .string()

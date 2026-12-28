@@ -34,6 +34,12 @@ import {
   resolveVisibleColumns,
   showColumnInLayout,
 } from '@/outreach-home/utils/outreach-table-layout.util';
+import { type OutreachColumnValueType } from '@/outreach-home/utils/outreachColumnFilter';
+import {
+  type OutreachSortLevel,
+  applyOutreachSortLevel,
+  sortOutreachRows,
+} from '@/outreach-home/utils/outreachTableSort';
 import {
   type OutreachRecordCard,
   OutreachRecordCardList,
@@ -69,12 +75,11 @@ export type OutreachRecordTableColumn<TRow> = {
   };
   sortValue?: (row: TRow) => string | number | null | undefined;
   // number: sorted numerically and filtered with comparison operators
-  valueType?: 'text' | 'number';
+  // date: ISO text, filtered by day
+  valueType?: OutreachColumnValueType;
   // Off until the user adds it from Hidden fields
   isHiddenByDefault?: boolean;
 };
-
-type SortState = { columnId: string; direction: 'asc' | 'desc' } | null;
 
 const StyledScrollContainer = styled.div`
   flex: 1;
@@ -274,28 +279,6 @@ const StyledFillerHeaderCell = styled.th`
   z-index: 2;
 `;
 
-const compareSortValues = (
-  left: string | number | null | undefined,
-  right: string | number | null | undefined,
-): number => {
-  const isLeftEmpty = !isDefined(left) || left === '';
-  const isRightEmpty = !isDefined(right) || right === '';
-
-  // Empty values always sink to the bottom regardless of direction
-  if (isLeftEmpty || isRightEmpty) {
-    return isLeftEmpty === isRightEmpty ? 0 : isLeftEmpty ? 1 : -1;
-  }
-
-  if (typeof left === 'number' && typeof right === 'number') {
-    return left - right;
-  }
-
-  return String(left).localeCompare(String(right), undefined, {
-    numeric: true,
-    sensitivity: 'base',
-  });
-};
-
 type OutreachRecordTableProps<TRow> = {
   rows: TRow[];
   columns: OutreachRecordTableColumn<TRow>[];
@@ -335,20 +318,22 @@ export const OutreachRecordTable = <TRow,>({
   externalSort = null,
 }: OutreachRecordTableProps<TRow>) => {
   const isMobile = useIsMobile();
-  const [sortState, setSortState] = useState<SortState>(null);
+  const [sortLevels, setSortLevels] = useState<OutreachSortLevel[]>([]);
 
   useEffect(() => {
     if (!externalSort) {
       return;
     }
 
-    setSortState(
+    setSortLevels(
       externalSort.columnId === ''
-        ? null
-        : {
-            columnId: externalSort.columnId,
-            direction: externalSort.direction,
-          },
+        ? []
+        : [
+            {
+              columnId: externalSort.columnId,
+              direction: externalSort.direction,
+            },
+          ],
     );
   }, [externalSort]);
   const [openMenuColumnId, setOpenMenuColumnId] = useState<string | null>(null);
@@ -429,31 +414,27 @@ export const OutreachRecordTable = <TRow,>({
     return () => observer.disconnect();
   }, [hasScrollContainer]);
 
-  const sortedRows = useMemo(() => {
-    const sortColumn = visibleColumns.find(
-      (column) => column.id === sortState?.columnId,
-    );
+  const sortedRows = useMemo(
+    () => sortOutreachRows(filteredRows, visibleColumns, sortLevels),
+    [filteredRows, sortLevels, visibleColumns],
+  );
 
-    if (!isDefined(sortState) || !isDefined(sortColumn?.sortValue)) {
-      return filteredRows;
+  const openMenuColumn = visibleColumns.find(
+    (column) => column.id === openMenuColumnId,
+  );
+
+  // Like Excel, the menu offers only what the other columns' filters leave
+  const openMenuCellTexts = useMemo(() => {
+    if (!isDefined(openMenuColumn)) {
+      return [];
     }
 
-    const getSortValue = sortColumn.sortValue;
-    const directionMultiplier = sortState.direction === 'asc' ? 1 : -1;
-
-    return [...filteredRows].sort((leftRow, rightRow) => {
-      const leftValue = getSortValue(leftRow);
-      const rightValue = getSortValue(rightRow);
-      const isEitherEmpty =
-        !isDefined(leftValue) ||
-        leftValue === '' ||
-        !isDefined(rightValue) ||
-        rightValue === '';
-      const comparison = compareSortValues(leftValue, rightValue);
-
-      return isEitherEmpty ? comparison : comparison * directionMultiplier;
-    });
-  }, [filteredRows, sortState, visibleColumns]);
+    return filterOutreachRows(
+      rows,
+      columns,
+      columnFilters.filter((filter) => filter.columnId !== openMenuColumn.id),
+    ).map((row) => getOutreachCellText(openMenuColumn, row));
+  }, [columnFilters, columns, openMenuColumn, rows]);
 
   const selectedRowIdSet = useMemo(
     () => new Set(selectedRowIds),
@@ -488,14 +469,17 @@ export const OutreachRecordTable = <TRow,>({
       return;
     }
 
-    setSortState((previous) => {
-      if (previous?.columnId !== column.id) {
-        return { columnId: column.id, direction: 'asc' };
+    setSortLevels((previous) => {
+      const isOnlyLevel =
+        previous.length === 1 && previous[0].columnId === column.id;
+
+      if (!isOnlyLevel) {
+        return [{ columnId: column.id, direction: 'asc' }];
       }
 
-      return previous.direction === 'asc'
-        ? { columnId: column.id, direction: 'desc' }
-        : null;
+      return previous[0].direction === 'asc'
+        ? [{ columnId: column.id, direction: 'desc' }]
+        : [];
     });
   };
 
@@ -569,6 +553,9 @@ export const OutreachRecordTable = <TRow,>({
               const ColumnIcon = column.Icon;
               const columnFilter = columnFilters.find(
                 (filter) => filter.columnId === column.id,
+              );
+              const sortLevelIndex = sortLevels.findIndex(
+                (level) => level.columnId === column.id,
               );
 
               return (
@@ -657,13 +644,14 @@ export const OutreachRecordTable = <TRow,>({
                         <ColumnIcon size={16} stroke={1.6} />
                       )}
                       <StyledHeaderLabel>{column.label}</StyledHeaderLabel>
-                      {sortState?.columnId === column.id && (
+                      {sortLevelIndex >= 0 && (
                         <StyledSortIcon>
-                          {sortState.direction === 'asc' ? (
+                          {sortLevels[sortLevelIndex].direction === 'asc' ? (
                             <IconArrowUp size={14} />
                           ) : (
                             <IconArrowDown size={14} />
                           )}
+                          {sortLevels.length > 1 && sortLevelIndex + 1}
                         </StyledSortIcon>
                       )}
                     </StyledHeaderButton>
@@ -690,38 +678,6 @@ export const OutreachRecordTable = <TRow,>({
                       <IconFilter size={14} />
                     </StyledIconButton>
                   </StyledHeaderContent>
-                  {openMenuColumnId === column.id && (
-                    <OutreachRecordTableColumnMenu
-                      columnId={column.id}
-                      rows={rows}
-                      getCellText={(row) => getOutreachCellText(column, row)}
-                      filter={columnFilter}
-                      canHide={column.id !== 'name'}
-                      valueType={column.valueType}
-                      top={menuPosition.top}
-                      left={menuPosition.left}
-                      onHide={() => {
-                        onColumnLayoutChange?.(
-                          hideColumnInLayout(columns, columnLayout, column.id),
-                        );
-                        setOpenMenuColumnId(null);
-                      }}
-                      onFilterChange={(nextFilter) => {
-                        onColumnFiltersChange?.(
-                          nextFilter
-                            ? [
-                                ...columnFilters.filter(
-                                  (filter) => filter.columnId !== column.id,
-                                ),
-                                nextFilter,
-                              ]
-                            : columnFilters.filter(
-                                (filter) => filter.columnId !== column.id,
-                              ),
-                        );
-                      }}
-                    />
-                  )}
                 </StyledHeaderCell>
               );
             })}
@@ -875,6 +831,52 @@ export const OutreachRecordTable = <TRow,>({
           )}
         </tbody>
       </StyledTable>
+      {isDefined(openMenuColumn) && (
+        <OutreachRecordTableColumnMenu
+          key={openMenuColumn.id}
+          columnId={openMenuColumn.id}
+          columnLabel={openMenuColumn.label}
+          cellTexts={openMenuCellTexts}
+          valueType={openMenuColumn.valueType}
+          filter={columnFilters.find(
+            (filter) => filter.columnId === openMenuColumn.id,
+          )}
+          sortLevels={sortLevels}
+          canHide={openMenuColumn.id !== 'name'}
+          top={menuPosition.top}
+          left={menuPosition.left}
+          onSort={(direction, options) =>
+            setSortLevels((previous) =>
+              applyOutreachSortLevel(
+                previous,
+                { columnId: openMenuColumn.id, direction },
+                options,
+              ),
+            )
+          }
+          onClearSort={() =>
+            setSortLevels((previous) =>
+              previous.filter((level) => level.columnId !== openMenuColumn.id),
+            )
+          }
+          onHide={() => {
+            onColumnLayoutChange?.(
+              hideColumnInLayout(columns, columnLayout, openMenuColumn.id),
+            );
+            setOpenMenuColumnId(null);
+          }}
+          onFilterChange={(nextFilter) => {
+            const otherFilters = columnFilters.filter(
+              (filter) => filter.columnId !== openMenuColumn.id,
+            );
+
+            onColumnFiltersChange?.(
+              nextFilter ? [...otherFilters, nextFilter] : otherFilters,
+            );
+          }}
+          onClose={() => setOpenMenuColumnId(null)}
+        />
+      )}
     </StyledScrollContainer>
   );
 };

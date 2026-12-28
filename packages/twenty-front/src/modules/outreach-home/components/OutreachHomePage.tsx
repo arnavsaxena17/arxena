@@ -3,12 +3,13 @@ import { styled } from '@linaria/react';
 import { isNonEmptyString } from '@sniptt/guards';
 import { useStore } from 'jotai';
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   buildProjectConfigUpdate,
   resolveOutreachConfigPersonaGuidance,
 } from 'twenty-shared/arx';
-import { isDefined } from 'twenty-shared/utils';
+import { AppPath } from 'twenty-shared/types';
+import { getAppPath, isDefined } from 'twenty-shared/utils';
 import { Loader } from 'twenty-ui/feedback';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 
@@ -19,12 +20,15 @@ import { tokenPairState } from '@/auth/states/tokenPairState';
 import { CreditHistoryModal } from '@/billing/components/CreditHistoryModal';
 import { WORKSPACE_CREDITS } from '@/billing/graphql/workspaceCredits';
 import { ArxDownloadModal } from '@/candidate-table/components/ArxDownloadModal';
+import { projectsState } from '@/candidate-table/states/states';
 import { CandidateTableProjectsPageMenuDropdown } from '@/candidate-table/components/CandidateTableProjectsPageMenuDropdown';
 import { useChromeExtensionDetection } from '@/candidate-table/hooks/useChromeExtensionDetection';
 import { useUpdateOneRecord } from '@/object-record/hooks/useUpdateOneRecord';
 import { OutreachCompaniesPanel } from '@/outreach-home/components/OutreachCompaniesPanel';
 import { OutreachMainTabs } from '@/outreach-home/components/OutreachMainTabs';
+import { OutreachPageTitle } from '@/outreach-home/components/OutreachPageTitle';
 import { OutreachPeoplePanel } from '@/outreach-home/components/OutreachPeoplePanel';
+import { OutreachProjectNavigationButtons } from '@/outreach-home/components/OutreachProjectNavigationButtons';
 import { OutreachRunProgressHeader } from '@/outreach-home/components/OutreachRunProgressHeader';
 import { OutreachSetupPanel } from '@/outreach-home/components/OutreachSetupPanel';
 import { OutreachStatusBanners } from '@/outreach-home/components/OutreachStatusBanners';
@@ -150,6 +154,14 @@ const OutreachHomePageContent = () => {
     undoSoftDeletePeople,
     undoableDeletedPersonCount,
   } = useOutreachLiveTab();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const projects = useAtomStateValue(projectsState);
+  // projectSettings only knows the 50 most recently updated projects
+  const projectName =
+    projectSettings.projectName ??
+    projects.find((project) => project.id === activeProjectId)?.name ??
+    null;
   const isSetupTab = activeTab === 'setup';
   const { openAskAiPageWithPreprompt } = useOpenAskAiPageWithPreprompt();
   const { updateOneRecord } = useUpdateOneRecord();
@@ -520,6 +532,22 @@ const OutreachHomePageContent = () => {
     void updateOutreachStatus('resume');
   };
 
+  const handleProjectDeleted = async () => {
+    // Drop the deleted project from the cached list, otherwise /outreach-home
+    // could resolve to it as the newest unused project
+    await refetchProjects().catch(() => undefined);
+    navigate(`/${getAppPath(AppPath.Projects)}`);
+  };
+
+  const handleNavigateToProject = (projectId: string) => {
+    const nextSearchParams = new URLSearchParams(searchParams);
+
+    nextSearchParams.set(OUTREACH_PROJECT_ID_QUERY_PARAM, projectId);
+    // The page remounts per project; carry the open tab over
+    nextSearchParams.set('tab', activeTab);
+    setSearchParams(nextSearchParams);
+  };
+
   const handleViewCompanyPeople = (companyId: string) => {
     setSelectedCompanyId(companyId);
     setActiveTab('people');
@@ -527,7 +555,7 @@ const OutreachHomePageContent = () => {
 
   return (
     <PageContainer>
-      <PageHeader title="Outreach">
+      <PageHeader title={<OutreachPageTitle projectName={projectName} />}>
         <OutreachRunProgressHeader
           projectId={projectSettings.projectId}
           projectOptions={projectOptions}
@@ -537,6 +565,10 @@ const OutreachHomePageContent = () => {
           onPauseOutreach={handlePauseOutreach}
           onResumeOutreach={handleResumeOutreach}
           isUpdatingOutreachStatus={isUpdatingOutreachStatus}
+        />
+        <OutreachProjectNavigationButtons
+          projectId={activeProjectId}
+          onNavigate={handleNavigateToProject}
         />
         <CandidateTableProjectsPageMenuDropdown
           onAddJob={handleCreateProject}
@@ -591,6 +623,8 @@ const OutreachHomePageContent = () => {
                   people={people}
                   companies={companies}
                   projectId={activeProjectId}
+                  projectName={projectName ?? 'this project'}
+                  onProjectDeleted={handleProjectDeleted}
                   selectedCompanyId={selectedCompanyId}
                   onClearSelectedCompany={() => setSelectedCompanyId(null)}
                   selectedPersonId={selectedPersonId}

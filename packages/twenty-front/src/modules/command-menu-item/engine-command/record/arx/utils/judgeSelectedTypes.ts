@@ -8,16 +8,6 @@ export type JudgeCriterionPreview = {
   description: string;
   mustHave: boolean;
   weight: number;
-  answeredBy: 'model' | 'code';
-};
-
-export type JudgeStructuredPreview = {
-  key: string;
-  field: string;
-  userWords: string;
-  weight: number;
-  range?: { min?: number; max?: number; idealMin?: number; idealMax?: number };
-  tiers?: { direct: string[]; adjacent: string[]; notRelevant: string[] };
 };
 
 export type JudgeScoringDimension = {
@@ -26,23 +16,11 @@ export type JudgeScoringDimension = {
   anchors: { high: string; mid: string; low: string };
 };
 
-export type JudgeStructuredPart = {
-  key: string;
-  label: string;
-  weight: number;
-  value: number;
-  missing: boolean;
-  note: string;
-};
-
 export type JudgeRecordPreview = {
   id: string;
   name: string;
   stage: 'snapshot' | 'profile';
   text: string;
-  gates: Record<string, string>;
-  structured: JudgeStructuredPart[];
-  decidedByCode: boolean;
 };
 
 export type JudgePreview = {
@@ -57,7 +35,6 @@ export type JudgePreview = {
   threshold: number;
   scoreBands: Record<'fail' | 'unknown' | 'pass', JudgeScoreBand>;
   criteria: JudgeCriterionPreview[];
-  structured: JudgeStructuredPreview[];
   scoring?: { dimensions: JudgeScoringDimension[] };
   screen: {
     on: boolean;

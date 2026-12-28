@@ -303,4 +303,57 @@ describe('OutreachTableViewService', () => {
       expect.objectContaining({ tab: 'people' }),
     );
   });
+
+  it('should apply a sort on a plain row field, under the id the table uses', async () => {
+    const { service } = buildService({});
+    const applied = await service.apply({
+      workspaceId: 'ws',
+      projectId: 'project',
+      tab: 'people',
+      filters: [],
+      sort: { columnId: 'employees', direction: 'desc' },
+    });
+
+    expect(applied.view.sort?.columnId).toBe('otherFields.employees');
+    expect(applied.warnings).toEqual([]);
+  });
+
+  it('should fail and keep the current view when nothing asked for exists', async () => {
+    const { service, set } = buildService({});
+
+    await expect(
+      service.apply({
+        workspaceId: 'ws',
+        projectId: 'project',
+        tab: 'people',
+        filters: [],
+        sort: { columnId: 'ghost', direction: 'desc' },
+      }),
+    ).rejects.toThrow('Nothing was applied');
+    expect(set).not.toHaveBeenCalled();
+  });
+});
+
+describe('dates', () => {
+  const after = {
+    columnId: 'otherFields.last_active',
+    kind: 'condition' as const,
+    operator: 'greaterThanOrEqual' as const,
+    value: '2026-06-28',
+  };
+
+  it('should compare ISO dates in order', () => {
+    expect(matchesTableFilter('2026-12-20', after)).toBe(true);
+    expect(matchesTableFilter('2026-01-20', after)).toBe(false);
+    expect(matchesTableFilter('Modified in 2024', after)).toBe(false);
+  });
+
+  it('should read a tab field by its saved spelling', () => {
+    expect(
+      readCellText(
+        row('x', 'CEO', { lastActive: '2026-12-20' }),
+        'otherFields.last_active',
+      ),
+    ).toBe('2026-12-20');
+  });
 });

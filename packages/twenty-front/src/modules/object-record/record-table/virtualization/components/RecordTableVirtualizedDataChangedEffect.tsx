@@ -1,3 +1,4 @@
+import { useListenToBrowserEvent } from '@/browser-event/hooks/useListenToBrowserEvent';
 import { useListenToObjectRecordOperationBrowserEvent } from '@/browser-event/hooks/useListenToObjectRecordOperationBrowserEvent';
 import { useRecordIndexContextOrThrow } from '@/object-record/record-index/contexts/RecordIndexContext';
 import { useRecordTableContextOrThrow } from '@/object-record/record-table/contexts/RecordTableContext';
@@ -5,6 +6,7 @@ import { SSE_TABLE_DEBOUNCE_TIME_IN_MS_TO_AVOID_SSE_OWN_EVENTS_RACE_CONDITION } 
 import { useGetShouldResetTableVirtualizationForUpdateInputs } from '@/object-record/record-table/virtualization/hooks/useGetShouldResetTableVirtualizationForUpdateInputs';
 import { useResetVirtualizationBecauseDataChanged } from '@/object-record/record-table/virtualization/hooks/useResetVirtualizationBecauseDataChanged';
 import { type ObjectRecordOperationBrowserEventDetail } from '@/browser-event/types/ObjectRecordOperationBrowserEventDetail';
+import { SSE_CATCH_UP_AFTER_PAUSE_EVENT_NAME } from '@/sse-db-event/constants/SseCatchUpAfterPauseEventName';
 import { useDebouncedCallback } from 'use-debounce';
 
 export const RecordTableVirtualizedDataChangedEffect = () => {
@@ -54,6 +56,11 @@ export const RecordTableVirtualizedDataChangedEffect = () => {
   useListenToObjectRecordOperationBrowserEvent({
     onObjectRecordOperationBrowserEvent: handleObjectRecordOperation,
     objectMetadataItemId: objectMetadataItem.id,
+  });
+
+  useListenToBrowserEvent({
+    eventName: SSE_CATCH_UP_AFTER_PAUSE_EVENT_NAME,
+    onBrowserEvent: debouncedResertVirtualizationBecauseDataChanged,
   });
 
   return <></>;

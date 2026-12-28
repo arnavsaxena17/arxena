@@ -1,5 +1,6 @@
 import { useStore } from 'jotai';
 
+import { useListenToBrowserEvent } from '@/browser-event/hooks/useListenToBrowserEvent';
 import { useListenToObjectRecordOperationBrowserEvent } from '@/browser-event/hooks/useListenToObjectRecordOperationBrowserEvent';
 import { type ObjectRecordOperationBrowserEventDetail } from '@/browser-event/types/ObjectRecordOperationBrowserEventDetail';
 import { useGetRecordBoardEffectsForUpdateInputs } from '@/object-record/record-board/hooks/useGetRecordBoardEffectsForUpdateInputs';
@@ -12,6 +13,7 @@ import { useRecordIndexContextOrThrow } from '@/object-record/record-index/conte
 import { recordIndexGroupFieldMetadataItemComponentState } from '@/object-record/record-index/states/recordIndexGroupFieldMetadataComponentState';
 import { recordIndexRecordIdsByGroupComponentFamilyState } from '@/object-record/record-index/states/recordIndexRecordIdsByGroupComponentFamilyState';
 import { recordStoreFamilyState } from '@/object-record/record-store/states/recordStoreFamilyState';
+import { SSE_CATCH_UP_AFTER_PAUSE_EVENT_NAME } from '@/sse-db-event/constants/SseCatchUpAfterPauseEventName';
 import { useAtomComponentFamilySelectorCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilySelectorCallbackState';
 import { useAtomComponentFamilyStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentFamilyStateCallbackState';
 import { useAtomComponentStateCallbackState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateCallbackState';
@@ -190,6 +192,15 @@ export const RecordBoardDataChangedEffect = () => {
   useListenToObjectRecordOperationBrowserEvent({
     onObjectRecordOperationBrowserEvent: handleObjectRecordOperation,
     objectMetadataItemId: objectMetadataItem.id,
+  });
+
+  const handleCatchUpAfterPause = useCallback(() => {
+    triggerRecordBoardInitialQuery({ shouldResetScroll: false });
+  }, [triggerRecordBoardInitialQuery]);
+
+  useListenToBrowserEvent({
+    eventName: SSE_CATCH_UP_AFTER_PAUSE_EVENT_NAME,
+    onBrowserEvent: handleCatchUpAfterPause,
   });
 
   return null;

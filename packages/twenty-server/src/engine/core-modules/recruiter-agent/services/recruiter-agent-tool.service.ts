@@ -4,7 +4,6 @@ import { type ToolSet } from 'ai';
 import {
   buildCandidateConversationStatusGlossary,
   CANDIDATE_CONVERSATION_STATUS_VALUES,
-  computeScreeningMaxScore,
   HIRING_PLAN_STAGE_LABELS,
   MESSAGING_CHANNEL_SELECT_VALUES,
   SCREENING_PLAN_MODES,
@@ -841,7 +840,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       generate_screening_plan: {
         description:
-          'Write the screening questions for a role: the research (what success looks like, the capabilities that predict it, where candidates usually fail), 6–8 questions with what each tests, a strong answer, red flags and a weight, and a 0–2 scoring rubric with the total needed to move to a call. Saves the plan on the project and makes it the list the candidate chat asks. Ask the recruiter which mode they want when the role is unusual: per_candidate for senior or niche roles, per_project for volume roles.',
+          'Write the screening questions for a role: the research (what success looks like, the capabilities that predict it, where candidates usually fail), 6–8 questions with what each tests, a strong answer, red flags and a weight, and a 0–2 scoring rubric with the answers that rule someone out. A model reads the answers against it. Saves the plan on the project and makes it the list the candidate chat asks. Ask the recruiter which mode they want when the role is unusual: per_candidate for senior or niche roles, per_project for volume roles.',
         inputSchema: generateScreeningPlanSchema,
         execute: async (input: z.infer<typeof generateScreeningPlanSchema>) => {
           try {
@@ -854,7 +853,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             return {
               success: true,
-              message: `Screening plan saved: ${plan.questions.length} questions, pass at ${plan.rubric.passScore} of ${computeScreeningMaxScore(plan)}. The candidate chat now asks these in order.`,
+              message: `Screening plan saved: ${plan.questions.length} questions. The candidate chat now asks these in order.`,
               result: {
                 mode: plan.mode,
                 successDefinition: plan.successDefinition,
@@ -876,7 +875,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       rescore_candidates_from_screening: {
         description:
-          'Re-score candidates on the evidence we now hold and write it back as their fitment. The score the shortlist ranks on is taken from the sourcing profile at enrollment; this replaces it with the conversation score once the candidate has answered the screening questions, or with a fresh CV/profile score. Use it after a requirement change, when screening completes, when a CV arrives, or when a candidate reschedules or declines. A re-score can move either way: a candidate who was unknown can pass, and one who passed can fail. A candidate with no evidence is skipped, not failed, and keeps the score they had. The score, outcome and reason are computed in code; never state a score yourself.',
+          'Re-score candidates on the evidence we now hold and write it back as their fitment. The score the shortlist ranks on is taken from the sourcing profile at enrollment; this replaces it with the conversation score once the candidate has answered the screening questions, or with a fresh CV/profile score. Use it after a requirement change, when screening completes, when a CV arrives, or when a candidate reschedules or declines. A re-score can move either way: a candidate who was unknown can pass, and one who passed can fail. A candidate with no evidence is skipped, not failed, and keeps the score they had. The score, outcome and reason come from a model that reads the evidence; report them as returned, never a score of your own.',
         inputSchema: rescoreCandidatesSchema,
         execute: async (input: z.infer<typeof rescoreCandidatesSchema>) => {
           try {

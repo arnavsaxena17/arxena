@@ -1,11 +1,17 @@
 import { isDefined, toCanonicalOtherFieldsKey } from 'twenty-shared/utils';
 
+import {
+  type OutreachColumnFilter,
+  type OutreachColumnValueType,
+  createOutreachFilterMatcher,
+} from '@/outreach-home/utils/outreachColumnFilter';
+
 type LayoutColumn<TRow> = {
   id: string;
   width: number;
   // Off until the user adds it from Hidden fields
   isHiddenByDefault?: boolean;
-  valueType?: 'text' | 'number';
+  valueType?: OutreachColumnValueType;
   sortValue?: (row: TRow) => string | number | null | undefined;
 };
 
@@ -36,30 +42,7 @@ export type OutreachTableLayoutDocument = {
   companies: OutreachTableColumnLayout[];
 };
 
-export type OutreachColumnFilter =
-  | {
-      columnId: string;
-      kind: 'values';
-      values: string[];
-    }
-  | {
-      columnId: string;
-      kind: 'condition';
-      operator:
-        | 'contains'
-        | 'notContains'
-        | 'equals'
-        | 'empty'
-        | 'notEmpty'
-        | 'greaterThan'
-        | 'greaterThanOrEqual'
-        | 'lessThan'
-        | 'lessThanOrEqual'
-        | 'between';
-      value: string;
-      // Upper bound for 'between' (inclusive); value is the lower bound
-      valueTo?: string;
-    };
+export type { OutreachColumnFilter };
 
 const EMPTY_LAYOUT: OutreachTableLayoutDocument = {
   people: [],
@@ -730,61 +713,6 @@ export const reorderColumnInLayout = <TRow>(
   }));
 };
 
-const matchesFilter = (
-  cellText: string,
-  filter: OutreachColumnFilter,
-): boolean => {
-  if (filter.kind === 'values') {
-    return filter.values.includes(cellText);
-  }
-
-  const haystack = cellText.toLowerCase();
-  const needle = filter.value.trim().toLowerCase();
-  const cellNumber = Number(cellText.replace(/,/g, ''));
-  const needleNumber = Number(needle.replace(/,/g, ''));
-  const isComparable =
-    cellText !== '' &&
-    needle !== '' &&
-    Number.isFinite(cellNumber) &&
-    Number.isFinite(needleNumber);
-
-  switch (filter.operator) {
-    case 'between': {
-      const upperText = (filter.valueTo ?? '').trim().replace(/,/g, '');
-      const upperNumber = Number(upperText);
-
-      if (!isComparable || upperText === '' || !Number.isFinite(upperNumber)) {
-        return false;
-      }
-
-      const lowerBound = Math.min(needleNumber, upperNumber);
-      const upperBound = Math.max(needleNumber, upperNumber);
-
-      return cellNumber >= lowerBound && cellNumber <= upperBound;
-    }
-    case 'greaterThan':
-      return isComparable && cellNumber > needleNumber;
-    case 'greaterThanOrEqual':
-      return isComparable && cellNumber >= needleNumber;
-    case 'lessThan':
-      return isComparable && cellNumber < needleNumber;
-    case 'lessThanOrEqual':
-      return isComparable && cellNumber <= needleNumber;
-    case 'contains':
-      return haystack.includes(needle);
-    case 'notContains':
-      return !haystack.includes(needle);
-    case 'equals':
-      return isComparable ? cellNumber === needleNumber : haystack === needle;
-    case 'empty':
-      return cellText === '';
-    case 'notEmpty':
-      return cellText !== '';
-    default:
-      return true;
-  }
-};
-
 export const filterOutreachRows = <TRow>(
   rows: TRow[],
   columns: Array<LayoutColumn<TRow>>,
@@ -795,16 +723,20 @@ export const filterOutreachRows = <TRow>(
   }
 
   const columnsById = new Map(columns.map((column) => [column.id, column]));
+  const rowMatchers = filters.flatMap((filter) => {
+    const column = columnsById.get(filter.columnId);
 
-  return rows.filter((row) =>
-    filters.every((filter) => {
-      const column = columnsById.get(filter.columnId);
+    if (!column) {
+      return [];
+    }
 
-      if (!column) {
-        return true;
-      }
+    const matches = createOutreachFilterMatcher(
+      filter,
+      rows.map((row) => getOutreachCellText(column, row)),
+    );
 
-      return matchesFilter(getOutreachCellText(column, row), filter);
-    }),
-  );
+    return [(row: TRow) => matches(getOutreachCellText(column, row))];
+  });
+
+  return rows.filter((row) => rowMatchers.every((matchesRow) => matchesRow(row)));
 };

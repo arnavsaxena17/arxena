@@ -489,7 +489,7 @@ export class ToolCallingAgents {
   }
 
   // The plan's answer path: the score goes into candidateFlags and the text
-  // into otherFields, so the recruiter sees both the answer and the total.
+  // into otherFields; a model then says how the screening stands.
   async recordScreeningAnswer(
     inputs: { questionId: string; answer: string; score: number },
     candidate: CandidateNode,
@@ -527,14 +527,9 @@ export class ToolCallingAgents {
       return 'Could not record the answer: that question is not in the plan.';
     }
 
-    return [
-      `Recorded. Total ${result.total} of ${result.maxScore}, screening ${result.outcome}.`,
-      result.disqualifiedBy.length > 0
-        ? `This matches a disqualifying answer (${result.disqualifiedBy.join(', ')}).`
-        : '',
-    ]
-      .filter((line) => line.length > 0)
-      .join(' ');
+    return result.verdict
+      ? `Recorded. Screening so far: ${result.verdict.outcome}. For you, not the candidate: ${result.verdict.reason}`
+      : 'Recorded. No screening verdict this time; carry on with the next question.';
   }
 
   async scheduleMeeting(
