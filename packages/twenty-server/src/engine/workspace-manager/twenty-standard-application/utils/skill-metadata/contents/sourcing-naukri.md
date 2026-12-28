@@ -86,7 +86,7 @@ Only for filters `search_naukri_resdex` does not take. Open `https://resdex.nauk
 - Two tabs running the same search get different `sid`s; the search's identity is `sidGroupId` (and the same `totalResumes`).
 - Pagination: `Page 1 of N` in `.top-filters` / `.bottom-filters`; `Show` sets `resPerPage` (40 default, 160 max). Click the next-page control or change `pageNo` in the URL.
 - A profile preview link is `/v3/preview?tabKey=profile&...&uniqId=...`; the raw object carries `dynamicEncryptedUniqueId` and `jsUserName`.
-- **Listing rows are snapshots, not full profiles.** The listing JSON has no phone, email or CV; they are judged at the snapshot stage. Open the ones worth it with `open_passed_profiles` (one credit each, up to `naukriProfileCredits`): their phone, email and CV land on the Candidate. Ask the user before raising the cap. Re-score at `stage: "profile"` once full profiles are in.
+- **Listing rows are snapshots.** Use `open_passed_profiles` for passing rows, within the approved `naukriProfileCredits`. After each paid view, verify the phone and email on Person and the CV on Candidate. Re-score at `stage: "profile"` once the full profile is saved.
 - **Do not get into the reset subuser paths.** That is a dead end. go to resdex.naukri.com or hiring.naukri.com as required
 
 
@@ -134,6 +134,8 @@ Under 1,000 matches: send it again without `countOnly`. Over: add the missing fi
 
 A preview link works for about 20 minutes. To open a pass whose link expired:
 
+**One named person:** Check the CRM attachments and the tabs in the same account first. An already-open full profile is enough for recovery. If a fresh link is needed, run one narrow **free** `search_naukri_resdex` with `countOnly: true`, the known employer as a quoted keyword and a tight experience band. If the pool is broad, add a distinctive former employer or role phrase to the keywords. Use the company chip only when Resdex offers the exact suggestion. Inspect the open result list for the name and verify employer and title before choosing the link. Skip paging and judging a whole pool to recover one profile.
+
 1. Check the criteria first (`rejudge_project_people`, `action: "check"`): do not spend a credit on someone who no longer passes.
 2. Rerun the search that found them, when you know it: one rerun brings back many links.
 3. For the rest, call `open_passed_profiles` with `action: "find_again"`. Run each one with `search_naukri_resdex`: its `keywords`, `designation`, `minExperience`, `maxExperience`, `activeIn: "All resumes"`, no location. Never type a person's name: Resdex does not allow a search by name.
@@ -143,7 +145,7 @@ A preview link works for about 20 minutes. To open a pass whose link expired:
 
 Opening costs a credit each: once the links are back, open them with `open_passed_profiles`.
 
-**To get a missing phone or CV of people already paid for, and open nobody new:** follow the steps above with `find_again` and `paidOnly: true`, then `open_passed_profiles` with `action: "open"`, `paidOnly: true`. **Reopening costs one Naukri CV view each, the same as a new profile.** Say how many it will use and do it only when the recruiter has agreed to that number. Start with one person (the default). Naukri's own count is the `Quota usage` block on the recruiter's home page (`https://recruit.naukri.com`): report used and left from there, before and after. `resdexCreditsUsed` is only our count of opens. Wait about 30 seconds, then read `action: "status"` once.
+For missing details, first reuse the already-open profile as described below. If a paid profile needs reopening, use `paidOnly: true` with `find_again` and `action: "open"` after the recruiter approves the extra views. Start with one. Check Naukri's `Quota usage` on `https://recruit.naukri.com` before and after. `resdexCreditsUsed` only counts opens tracked by Arxena.
 
 ### Hiring Naukri (active applicants)
 
@@ -159,14 +161,12 @@ When reporting totals, count from `get_sourcing_ledger` and `read_project_people
 
 Do not stop at the first page or the first job, and do not try to read contact details off the UI — they are not there. Read Hiring before Resdex: applicants cost nothing, Resdex profiles cost credits. Before moving to Resdex — including when you resume someone else's run — list the posted jobs again and check `get_sourcing_ledger`: every matching job must have an Apply Inbox search and an Others search that ended `exhausted`. Jobs often repeat under the same title (two "Operations Head" postings); each has its own applicants.
 
-### Open waiting passes and missing contacts
+### Open waiting passes and save full profiles
 
-**Opening waiting passes and missing contacts** ("open the remaining passes", "get their phones", "fetch the CVs"):
-
-1. If the user raised the credit cap, record it first: `get_sourcing_ledger` with `brief: { naukriProfileCredits: <new total> }`.
-2. `open_passed_profiles` with `action: "open"` (add `reopenMissingContacts: true` for missing phones or CVs).
-3. If it reports `needFreshSearch`, those Resdex links have expired: run the Resdex search that found them again, then open them.
-4. Opening takes about 12 seconds a profile. Wait with `computer` `wait`, read `status` until `opening` is false, then report the counts. If a profile stays without a phone, say so; do not open profiles by hand.
+1. Record any approved credit increase with `get_sourcing_ledger`. Use `open_passed_profiles` with `action: "open"` and People-tab row IDs for `rowIds`. If it queues nothing, correct the IDs, link freshness or extension connection before retrying. For a CRM-only candidate, use the single-person path. Wait until `action: "status"` reports `opening: false` before starting a fallback. After any paid open, finish steps 2–4 before reporting completion or moving to the next person.
+2. If data is missing, use `computer` in the same Naukri account and switch to the existing profile tab without reloading. If there is no open tab, open only the exact profile with a fresh link and an approved view available. Verify identity and read the phone and email from the profile's contact section. If the CV is missing, click **Download CV** or **Download Resume**, use `exec` to find the new, completed PDF or Word file in `~/Downloads`, then run `printf 'ARX_OUTPUT_FILE:%s\n' '/absolute/path/to/the/download.doc'` in a separate `exec` call. Reuse the returned AgentChat `fileId` across projects.
+3. Find matching Candidate records across projects and follow their `peopleId` links. Verify a duplicate Person's identity before updating it. Save the verified Resdex phone and email with `update_one_person`, preserving other valid contact details. If another matching Person already has the address as its primary email, save it as an additional email on the duplicate.
+4. Use `list_documents` for each matching Candidate. For each one missing the CV, call `share_document` with the downloaded `fileId`, the filename including its extension, `fileCategory: "TEXT_DOCUMENT"` and `sendTo: "none"`. Read the attachments and Person fields back before reporting that the CV and contacts were saved. Report any missing field or attachment explicitly.
 
 ### Save and score
 
@@ -181,6 +181,6 @@ Searches go through the two tools above. `save_naukri_profile` is only for a raw
 - `hiring_naukri` Excel rows and `profile_data_naukri` full-profile rows arrive at the profile evidence level, never re-fetch them with `fetch_linkedin_profiles`. `resdex_naukri` listing rows are snapshots.
 - Report `newRows` and `judgedPassTotal`, never the tab total.
 - Report passes as people, not rows (`possibleDuplicates` from `rejudge_project_people` shows likely repeats). Name separately the passes who work at the hiring company now, and ask whether to leave them out; do not drop them yourself.
-- Counts of phones, emails and CVs come from one `open_passed_profiles` call with `action: "status"`. Do not look for them with `read_project_people`: the tab does not hold them.
+- Use `open_passed_profiles` with `action: "status"` for aggregate counts and the CRM records to verify an individual.
 - **The tab is ephemeral; the CRM is the shortlist.** Every row read lands on the People tab (Redis), unfiltered; only the people you save reach the CRM. A profile counts toward the target only when it passes the judge and is contactable (phone, email or LinkedIn URL).
-- The extension tools (`resdex_crawl`, `hiring_naukri_crawl`, …) act in the recruiter's own Chrome, not the sandbox. The sandbox's copy of the extension runs in agent mode: it never uploads on its own and only opens the profiles the server sends it. Never drive it by hand.
+- Extension tools such as `resdex_crawl` act in the recruiter's Chrome. The sandbox extension handles opens sent by the server. Use the Resdex page's download control for the fallback above.

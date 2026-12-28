@@ -1,5 +1,6 @@
 import { Sandbox, SandboxNotFoundError } from '@e2b/desktop';
 import { Logger } from '@nestjs/common';
+import { posix } from 'node:path';
 
 import { isDefined } from 'twenty-shared/utils';
 
@@ -15,6 +16,7 @@ import {
   type ComputerDriver,
   type ComputerExecutionContext,
   type ComputerExecutionResult,
+  type ComputerOutputFile,
 } from 'src/engine/core-modules/computer/drivers/interfaces/computer-driver.interface';
 import { ComputerSessionConnections } from 'src/engine/core-modules/computer/drivers/utils/computer-session-connections.util';
 import {
@@ -39,6 +41,7 @@ import {
 } from 'src/engine/core-modules/computer/drivers/utils/run-agent-browser.util';
 import { startComputerStream } from 'src/engine/core-modules/computer/drivers/utils/start-computer-stream.util';
 import { sweepExpiredComputerSandboxes } from 'src/engine/core-modules/computer/drivers/utils/sweep-expired-computer-sandboxes.util';
+import { extractFileInfoOrThrow } from 'src/engine/core-modules/file/utils/extract-file-info-or-throw.utils';
 
 export type E2BComputerDriverOptions = {
   apiKey: string;
@@ -383,6 +386,31 @@ for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview
         const stdout = (execution.stdout ?? '').trim();
         const stderr = (execution.stderr ?? '').trim();
         const exitCode = execution.exitCode ?? -1;
+        const outputPaths = stdout
+          .split('\n')
+          .filter((line) => line.startsWith('ARX_OUTPUT_FILE:'))
+          .map((line) => line.slice('ARX_OUTPUT_FILE:'.length));
+        const files: ComputerOutputFile[] = [];
+
+        if (
+          exitCode === 0 &&
+          request.command.includes('ARX_OUTPUT_FILE:') &&
+          outputPaths.length > 0
+        ) {
+          try {
+            if (outputPaths.length !== 1) {
+              throw new Error('Export one download per command');
+            }
+
+            files.push(await this.exportDownload(sandbox, outputPaths[0]));
+          } catch (error) {
+            return {
+              summary: 'Could not export the browser download',
+              files: [],
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
+        }
 
         // Output is capped so one noisy command cannot flood the context
         const output = [
@@ -396,7 +424,7 @@ for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview
         return {
           summary: `Ran command (exit ${exitCode})`,
           text: output,
-          files: [],
+          files,
           error: exitCode === 0 ? undefined : `command exited ${exitCode}`,
         };
       }
@@ -639,6 +667,71 @@ connection.close()
         };
       }
     }
+  }
+
+  private async exportDownload(
+    sandbox: Sandbox,
+    requestedPath: string,
+  ): Promise<ComputerOutputFile> {
+    const encodedPath = Buffer.from(requestedPath).toString('base64');
+    const { stdout } = await sandbox.commands
+      .run(
+        `requested=$(printf '%s' '${encodedPath}' | base64 -d)
+directory=$(realpath -e -- "$HOME/Downloads") || exit 1
+file=$(realpath -e -- "$requested") || exit 1
+case "$file" in "$directory"/*) ;; *) exit 1 ;; esac
+test -f "$file" || exit 1
+printf '%s\\n' "$file"
+stat -c '%s' -- "$file"`,
+        { timeoutMs: this.options.timeoutMs },
+      )
+      .catch(() => {
+        throw new Error(
+          'Choose a completed file in the sandbox Downloads folder',
+        );
+      });
+    const [path, size] = stdout.trim().split('\n');
+    const byteLength = Number(size);
+
+    if (
+      !Number.isSafeInteger(byteLength) ||
+      byteLength <= 0 ||
+      byteLength > 50 * 1024 * 1024
+    ) {
+      throw new Error('The download must be between 1 byte and 50 MB');
+    }
+
+    const content = Buffer.from(
+      await sandbox.files.read(path, { format: 'bytes' }),
+    );
+
+    if (content.length !== byteLength) {
+      throw new Error('The download changed while it was being exported');
+    }
+
+    const filename = posix.basename(path);
+    const extension = posix.extname(filename).toLowerCase();
+    const { mimeType } = await extractFileInfoOrThrow({
+      file: content,
+      filename,
+    });
+
+    if (
+      !(extension === '.pdf' && mimeType === 'application/pdf') &&
+      !(
+        extension === '.doc' &&
+        ['application/msword', 'application/x-cfb'].includes(mimeType)
+      ) &&
+      !(
+        extension === '.docx' &&
+        mimeType ===
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      )
+    ) {
+      throw new Error('The download must be a PDF or Word document');
+    }
+
+    return { filename, content, mimeType };
   }
 
   private async ensureLauncherRunning(sandbox: Sandbox): Promise<void> {

@@ -23,6 +23,20 @@ describe('extractOutreachSenderCollateralText', () => {
     expect(text).toBe('We help factories book demos.');
   });
 
+  it('should reject a malformed legacy Word file instead of returning its bytes as text', async () => {
+    expect(isOutreachSenderCollateralExtensionSupported('resume.doc')).toBe(
+      true,
+    );
+    await expect(
+      extractOutreachSenderCollateralText({
+        fileName: 'resume.doc',
+        fileBuffer: Buffer.from([
+          0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1,
+        ]),
+      }),
+    ).rejects.toThrow('Could not extract text from the Word .doc file');
+  });
+
   it('should reject PowerPoint with a clear message', async () => {
     await expect(
       extractOutreachSenderCollateralText({

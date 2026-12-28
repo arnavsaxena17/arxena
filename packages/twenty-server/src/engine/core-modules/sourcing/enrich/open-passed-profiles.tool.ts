@@ -28,7 +28,7 @@ const OpenPassedProfilesInputZodSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      'Only these People-tab rows, whatever their verdict. Leave out for every pass.',
+      'Only these People-tab row IDs, whatever their verdict. CRM Candidate and Person IDs do not select tab rows. Omit only when opening or inspecting every pass is intended.',
     ),
   peoplePerSearch: z
     .number()
@@ -63,7 +63,7 @@ const OpenPassedProfilesInputZodSchema = z.object({
 @Injectable()
 export class OpenPassedProfilesTool implements Tool {
   description = `Open the full Naukri profiles of candidates the judge passed, to get their phone, email and CV, and report who has them. A search opens nobody unless it was sent savePasses: use this to count contacts (action "status"), to open the people you chose (action "open", with rowIds, or every pass without them), or to fetch missing phones and CVs (reopenMissingContacts). With no naukriProfileCredits agreed on the brief, no Resdex profile is opened. To retry the phone or CV of people already paid for, without opening anyone new, use paidOnly; Naukri charges a CV view for each reopen too.
-Returns counts of passes: savedToCrm, withPhone, withEmail, withCv, withPhoneEmailAndCv, neverOpened, openedButMissingPhoneOrCv, needFreshSearch, opening, and resdexCreditsUsed against resdexCreditCap (naukriProfileCredits on the brief). Opening runs in the background, about 12 seconds a profile: wait, then read status again.
+Returns counts of passes: savedToCrm, withPhone, withEmail, withCv, withPhoneEmailAndCv, neverOpened, openedButMissingPhoneOrCv, needFreshSearch, opening, and resdexCreditsUsed against resdexCreditCap (naukriProfileCredits on the brief). Opening runs in the background, about 12 seconds a profile: wait, then read status again. A queued or opened profile still needs verification. If the extension does not save its CV, use the Naukri skill's Download Resume flow on the existing tab and verify the CRM attachment before calling the profile complete.
 Resdex links expire about 20 minutes after the search page was read. needFreshSearch counts the ones that need their Resdex search run again first; then open them. For those a rerun does not bring back, action "find_again" returns filled search forms (keywords, designation, experience) built from the saved profiles, without names: Resdex does not allow a search by name. Run each, read it with search_naukri_resdex, and the same name and employer is matched to the saved person. Hiring profiles cost no credits.`;
   inputSchema = OpenPassedProfilesInputZodSchema;
 
@@ -106,6 +106,17 @@ Resdex links expire about 20 minutes after the search page was read. needFreshSe
       parsed.data.rowIds,
     );
     const isPaidOnly = parsed.data.paidOnly === true;
+
+    if (parsed.data.rowIds && status.passes === 0) {
+      return {
+        success: false,
+        message:
+          'None of the supplied IDs match a People-tab row. No profiles were queued.',
+        error:
+          'Use the People-tab row ID from read_project_people. For a CRM-only candidate, use the single-profile recovery steps in the Naukri skill.',
+        result: { ...status, queued: 0 },
+      };
+    }
 
     if (parsed.data.action === 'find_again') {
       const rows = isPaidOnly ? needFreshPaidRows : needFreshRows;

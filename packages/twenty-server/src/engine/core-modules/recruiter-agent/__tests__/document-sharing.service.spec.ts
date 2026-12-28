@@ -30,6 +30,7 @@ const buildService = () => {
   const clientOutboundService = {
     sendClientFile: jest.fn().mockResolvedValue({ sent: true, threadId: 't' }),
   };
+  const findRecordsService = { execute: jest.fn() };
 
   return {
     service: new DocumentSharingService(
@@ -38,10 +39,13 @@ const buildService = () => {
       recruiterApiTokenService as never,
       candidateLaneService as never,
       clientOutboundService as never,
+      findRecordsService as never,
     ),
     staticGraphQLService,
     candidateLaneService,
     clientOutboundService,
+    fileService,
+    findRecordsService,
   };
 };
 
@@ -126,8 +130,54 @@ describe('DocumentSharingService', () => {
       workspaceId: WORKSPACE_ID,
       fileId: 'file-1',
       fileName: 'JD.txt',
+      rolePermissionConfig: { unionOf: ['role'] },
     });
 
     expect(result).toEqual({ text: 'pdf', fileName: 'JD.txt' });
   });
+
+  it('reads a CRM file only when its Attachment is accessible to the caller', async () => {
+    const { service, fileService, findRecordsService } = buildService();
+    const authContext = { workspace: { id: WORKSPACE_ID } } as never;
+    const rolePermissionConfig = { unionOf: ['role'] };
+    const input = {
+      workspaceId: WORKSPACE_ID,
+      fileId: 'file-1',
+      authContext,
+      rolePermissionConfig,
+    };
+
+    fileService.getFileContentById.mockResolvedValueOnce(null);
+    findRecordsService.execute.mockResolvedValueOnce({
+      success: true,
+      result: { records: [{ file: [{ fileId: 'file-1', label: 'CV.txt' }] }] },
+    });
+
+    await expect(service.readAttachmentText(input)).resolves.toEqual({
+      text: 'pdf',
+      fileName: 'CV.txt',
+    });
+    expect(findRecordsService.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authContext,
+        rolePermissionConfig,
+        objectName: 'attachment',
+      }),
+    );
+    expect(fileService.getFileContentById).toHaveBeenLastCalledWith({
+      workspaceId: WORKSPACE_ID,
+      fileId: 'file-1',
+      fileFolder: FileFolder.FilesField,
+    });
+
+    fileService.getFileContentById.mockClear().mockResolvedValueOnce(null);
+    findRecordsService.execute.mockResolvedValueOnce({
+      success: true,
+      result: { records: [{ file: [{ fileId: 'file-10', label: 'CV.txt' }] }] },
+    });
+
+    await expect(service.readAttachmentText(input)).resolves.toBeNull();
+    expect(fileService.getFileContentById).toHaveBeenCalledTimes(1);
+  });
 });
+import { FileFolder } from 'twenty-shared/types';

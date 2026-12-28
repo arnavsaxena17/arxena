@@ -11,6 +11,7 @@ import { GraphQLExecutionModule } from 'src/engine/core-modules/graphql/graphql-
 import { JudgeModule } from 'src/engine/core-modules/judge/judge.module';
 import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { OutreachCommandModule } from 'src/engine/core-modules/outreach-command/outreach-command.module';
+import { RecordCrudModule } from 'src/engine/core-modules/record-crud/record-crud.module';
 import { ScreeningPlanController } from 'src/engine/core-modules/recruiter-agent/controllers/screening-plan.controller';
 import { AgentTaskWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/agent-task-wake.job';
 import { CandidateWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/candidate-wake.job';
@@ -81,6 +82,7 @@ import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
     FileEmailAttachmentModule,
     ToolModule,
     GraphQLExecutionModule,
+    RecordCrudModule,
     PersonLinkModule,
     TypeOrmModule.forFeature([UserWorkspaceEntity, WorkspaceEntity]),
   ],

@@ -135,12 +135,14 @@ const readAttachmentTextSchema = z.object({
     .string()
     .min(1)
     .describe(
-      'The AgentChat fileId from the "[Attached file: ... fileId=...]" line',
+      'The fileId from an AgentChat upload or from file[].fileId on a CRM attachment. Use the fileId, not the attachment record id.',
     ),
   fileName: z
     .string()
     .optional()
-    .describe('The file name, used to pick the extractor (pdf, docx, txt, md)'),
+    .describe(
+      'The file name, including its extension (PDF, DOC, DOCX, TXT, MD)',
+    ),
 });
 
 const closePositionSchema = z.object({
@@ -1272,20 +1274,28 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       read_attachment_text: {
         description:
-          'Extract the text of a file the recruiter sent (PDF, DOCX, TXT, MD). Use it instead of hunting for a JD parser or a browser.',
+          'Extract text from a candidate CV, other CRM attachment, or a file uploaded to the chat (PDF, DOC, DOCX, TXT, Markdown). For a candidate CV, use list_documents to find its file ID.',
         inputSchema: readAttachmentTextSchema,
         execute: async (input: z.infer<typeof readAttachmentTextSchema>) => {
           try {
             const result = await this.documentSharingService.readAttachmentText(
               {
                 workspaceId: context.workspaceId,
+                authContext: context.authContext,
+                rolePermissionConfig: context.rolePermissionConfig,
                 fileId: input.fileId,
                 fileName: input.fileName,
               },
             );
 
             if (!result) {
-              return failure('File not found');
+              return failure('File not found or inaccessible');
+            }
+
+            if (result.text === '') {
+              return failure(
+                `No text could be extracted from ${result.fileName}.`,
+              );
             }
 
             return {

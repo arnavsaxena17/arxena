@@ -17,6 +17,7 @@ Every document the recruiter agent handles is an attachment row tagged to a cand
 ## Flow
 
 1. **Check what is already tagged** with `list_documents` (`candidateId`, `projectId` or `clientContactId`). Do not re-tag or re-send a document that is already there.
+   To read a saved CV, call `read_attachment_text` with the document's `file[].fileId` and filename. The tool can read PDF, Word, plain text and Markdown files.
 2. **Tag and send** with `share_document`:
    - `fileId` — the AgentChat file id from the `[Attached file: ... fileId=...]` line, or the file you generated with `code_interpreter`.
    - `name` — e.g. `"CV"`, `"Offer Letter"`, `"Salary Slip"`, `"Joining Letter"`.

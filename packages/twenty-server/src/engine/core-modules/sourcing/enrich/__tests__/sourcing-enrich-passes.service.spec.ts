@@ -132,6 +132,24 @@ const openedEvent = (id: string) => ({
 });
 
 describe('SourcingEnrichPassesService', () => {
+  it('tells the agent when a selected ID cannot be opened from the People tab', async () => {
+    const { service, emitToSandbox } = setup({
+      people: [resdexRow('tab-row', 1)],
+      credits: 1,
+    });
+    const enqueue = jest.spyOn(service, 'enqueue');
+
+    const result = await new OpenPassedProfilesTool(service).execute(
+      { action: 'open', projectId: job.projectId, rowIds: ['crm-candidate'] },
+      job as never,
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('People-tab row ID');
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(emitToSandbox).not.toHaveBeenCalled();
+  });
+
   it('should not spend a credit on a Resdex link that has expired', async () => {
     const { service, append, emitToSandbox } = setup({
       people: [resdexRow('fresh', 1), resdexRow('stale', 60)],
@@ -263,3 +281,4 @@ describe('SourcingEnrichPassesService', () => {
     });
   });
 });
+import { OpenPassedProfilesTool } from 'src/engine/core-modules/sourcing/enrich/open-passed-profiles.tool';

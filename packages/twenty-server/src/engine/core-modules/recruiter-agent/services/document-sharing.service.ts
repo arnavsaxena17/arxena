@@ -9,7 +9,9 @@ import { FileService } from 'src/engine/core-modules/file/services/file.service'
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { extractOutreachSenderCollateralText } from 'src/engine/core-modules/outreach-command/utils/extract-outreach-sender-collateral-text.util';
+import { FindRecordsService } from 'src/engine/core-modules/record-crud/services/find-records.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
+import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
 
 export type DocumentTarget = {
   candidateId?: string;
@@ -37,6 +39,7 @@ export class DocumentSharingService {
     private readonly recruiterApiTokenService: RecruiterApiTokenService,
     private readonly candidateLaneService: CandidateLaneService,
     private readonly clientOutboundService: ClientOutboundService,
+    private readonly findRecordsService: FindRecordsService,
   ) {}
 
   private async getToken(workspaceId: string, userId?: string | null) {
@@ -206,28 +209,59 @@ export class DocumentSharingService {
     });
   }
 
-  // The recruiter agent has no other way to read a file's text: the attachment
-  // is an AgentChat file, and the extractor handles PDF, DOCX, TXT and MD.
   async readAttachmentText({
     workspaceId,
     fileId,
     fileName,
+    authContext,
+    rolePermissionConfig,
   }: {
-    workspaceId: string;
     fileId: string;
     fileName?: string;
-  }): Promise<{ text: string; fileName: string } | null> {
-    const file = await this.fileService.getFileContentById({
+  } & Pick<
+    ToolProviderContext,
+    'workspaceId' | 'authContext' | 'rolePermissionConfig'
+  >): Promise<{ text: string; fileName: string } | null> {
+    let file = await this.fileService.getFileContentById({
       fileId,
       workspaceId,
       fileFolder: FileFolder.AgentChat,
     });
+    let attachmentLabel: string | undefined;
+
+    if (!file && authContext?.workspace.id === workspaceId) {
+      const attachments = await this.findRecordsService.execute({
+        authContext,
+        rolePermissionConfig,
+        objectName: 'attachment',
+        filter: { file: { like: `%${fileId}%` } },
+        select: ['file'],
+        shouldBuildEffectiveSelectFields: true,
+      });
+      const entry = attachments.result?.records
+        .flatMap(({ file }) =>
+          Array.isArray(file)
+            ? (file as Array<{ fileId?: string; label?: string }>)
+            : [],
+        )
+        .find((entry) => entry?.fileId === fileId);
+
+      if (entry) {
+        attachmentLabel = entry.label;
+        file = await this.fileService.getFileContentById({
+          fileId,
+          workspaceId,
+          fileFolder: FileFolder.FilesField,
+        });
+      }
+    }
 
     if (!file) {
       return null;
     }
 
-    const name = fileName?.trim() || `attachment-${fileId}`;
+    const name =
+      attachmentLabel?.trim() || fileName?.trim() || `attachment-${fileId}`;
     const text = await extractOutreachSenderCollateralText({
       fileName: name,
       fileBuffer: file.buffer,

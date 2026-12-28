@@ -9,6 +9,7 @@ import * as pdfParse from 'pdf-parse';
 
 import { createOpenRouterClient, OPENROUTER_CHAT_MODEL } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import { extractOutreachSenderCollateralText } from 'src/engine/core-modules/outreach-command/utils/extract-outreach-sender-collateral-text.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { ProcessCandidatesService } from '../jobs/process-candidates.service';
 import { DataProcessingUtils } from 'src/engine/core-modules/candidate-data-sources/utils/data-processing.utils';
@@ -110,13 +111,10 @@ export class ResumeReadParseUploadService {
   }
 
   private async readDocFile(filePath: string): Promise<string> {
-    try {
-      const result = await mammoth.extractRawText({ path: filePath });
-      return result.value;
-    } catch (error) {
-      this.logger.warn(`Failed to read DOC file with mammoth: ${error.message}`);
-      throw new Error('DOC file reading not fully supported. Please convert to DOCX or PDF format.');
-    }
+    return extractOutreachSenderCollateralText({
+      fileName: filePath,
+      fileBuffer: fs.readFileSync(filePath),
+    });
   }
 
   /**
@@ -139,8 +137,13 @@ export class ResumeReadParseUploadService {
         text = await this.readPdfBuffer(dataBuffer);
         break;
       case '.docx':
-      case '.doc':
         text = await this.readDocxBuffer(dataBuffer);
+        break;
+      case '.doc':
+        text = await extractOutreachSenderCollateralText({
+          fileName,
+          fileBuffer: dataBuffer,
+        });
         break;
       default:
         throw new Error(`Unsupported file type: ${fileExtension}`);

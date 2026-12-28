@@ -17,6 +17,7 @@ const resolveSandbox = jest.mocked(getOrCreateComputerSandbox);
 const buildSandbox = () => ({
   setTimeout: jest.fn().mockResolvedValue(undefined),
   commands: { run: jest.fn().mockResolvedValue({ exitCode: 0, stdout: 'hi' }) },
+  files: { read: jest.fn() },
   stream: { start: jest.fn().mockResolvedValue(undefined) },
   getHost: () => 'desktop.e2b.app',
 });
@@ -44,6 +45,52 @@ describe('E2BComputerDriver session connections', () => {
   });
 
   afterEach(() => jest.useRealTimers());
+
+  it('should return an explicitly exported download as a file', async () => {
+    const sandbox = buildSandbox();
+    const path = '/home/user/Downloads/CV.doc';
+    const content = Buffer.alloc(512);
+    Buffer.from('d0cf11e0a1b11ae1', 'hex').copy(content);
+
+    useSandbox(sandbox);
+    sandbox.commands.run
+      .mockResolvedValueOnce({ exitCode: 0, stdout: `ARX_OUTPUT_FILE:${path}` })
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: `${path}\n${content.length}`,
+      });
+    sandbox.files.read.mockResolvedValueOnce(content);
+
+    const result = await buildDriver().execute(
+      { action: 'exec', command: `printf 'ARX_OUTPUT_FILE:%s\\n' '${path}'` },
+      { sessionId: 'session-1' },
+    );
+
+    expect(sandbox.files.read).toHaveBeenCalledWith(path, { format: 'bytes' });
+    expect(result.files).toEqual([
+      { filename: 'CV.doc', content, mimeType: 'application/x-cfb' },
+    ]);
+  });
+
+  it('should reject a file outside Downloads before reading any bytes', async () => {
+    const sandbox = buildSandbox();
+
+    useSandbox(sandbox);
+    sandbox.commands.run
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: 'ARX_OUTPUT_FILE:/etc/passwd',
+      })
+      .mockRejectedValueOnce(new Error('path check failed'));
+
+    const result = await buildDriver().execute(
+      { action: 'exec', command: "printf 'ARX_OUTPUT_FILE:%s\\n' /etc/passwd" },
+      { sessionId: 'session-1' },
+    );
+
+    expect(result.error).toContain('sandbox Downloads folder');
+    expect(sandbox.files.read).not.toHaveBeenCalled();
+  });
 
   it('should look the desktop up once and keep refreshing its timeout', async () => {
     const sandbox = buildSandbox();
