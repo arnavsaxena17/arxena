@@ -17,6 +17,12 @@ import {
   buildClientAgreementTools,
   runAgreementTool,
 } from 'src/engine/core-modules/service-agreement/utils/build-client-agreement-tools.util';
+import { ReplyCheckService } from 'src/engine/core-modules/reply-check/reply-check.service';
+import { type ReplyCheckLane } from 'src/engine/core-modules/reply-check/types/reply-check.type';
+import {
+  buildReplyCheckConversation,
+  buildRewriteRequest,
+} from 'src/engine/core-modules/reply-check/utils/build-reply-check-conversation.util';
 import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AiSdkExecutionService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-sdk-execution.service';
@@ -103,6 +109,7 @@ export class WhatsappLeadAgentService {
     private readonly companyDetailsLookupService: CompanyDetailsLookupService,
     @InjectRepository(WorkspaceEntity)
     private readonly workspaceRepository: Repository<WorkspaceEntity>,
+    private readonly replyCheckService: ReplyCheckService,
   ) {}
 
   async runTurn(turn: LeadTurn): Promise<string> {
@@ -125,7 +132,8 @@ export class WhatsappLeadAgentService {
         : []),
     ].join('\n');
 
-    return this.generate({
+    return this.generateChecked({
+      lane: lead.lane === 'candidate' ? 'candidate' : 'client',
       workspaceId,
       context,
       messages,
@@ -152,7 +160,9 @@ export class WhatsappLeadAgentService {
     instruction: string;
     isInsideTemplate: boolean;
   }): Promise<string | null> {
-    const text = await this.generate({
+    const text = await this.generateChecked({
+      lane: 'client',
+      instruction,
       workspaceId,
       context: [
         '## This conversation',
@@ -177,6 +187,53 @@ export class WhatsappLeadAgentService {
     return result;
   }
 
+  // Later attempts get no tools: the first one may have saved a role or sent
+  // the agreement, and must not do it twice
+  private async generateChecked({
+    lane,
+    instruction,
+    ...request
+  }: {
+    lane: ReplyCheckLane;
+    instruction?: string;
+    workspaceId: string;
+    context: string;
+    messages: ModelMessage[];
+    tools?: ToolSet;
+  }): Promise<string> {
+    const { workspaceId, context, messages } = request;
+    const { text, toolResults } = await this.generate(request);
+
+    return this.replyCheckService.improve({
+      workspaceId,
+      lane,
+      draft: text,
+      getConversation: () => [
+        ...buildReplyCheckConversation(
+          // An outbound turn ends with our own cue to write
+          instruction ? messages.slice(0, -1) : messages,
+        ),
+        ...(instruction
+          ? [{ from: 'recruiter_instruction' as const, text: instruction }]
+          : []),
+      ],
+      write: async (attempt) =>
+        (
+          await this.generate({
+            workspaceId,
+            context,
+            messages: [
+              ...messages,
+              {
+                role: 'user',
+                content: buildRewriteRequest(attempt, toolResults),
+              },
+            ],
+          })
+        ).text,
+    });
+  }
+
   private async generate({
     workspaceId,
     context,
@@ -187,7 +244,7 @@ export class WhatsappLeadAgentService {
     context: string;
     messages: ModelMessage[];
     tools?: ToolSet;
-  }): Promise<string> {
+  }): Promise<{ text: string; toolResults: string[] }> {
     const workspace = await this.workspaceRepository.findOneByOrFail({
       id: workspaceId,
     });
@@ -198,7 +255,7 @@ export class WhatsappLeadAgentService {
       );
       this.logger.debug(`Resolved model ${modelId} for workspace ${workspaceId} in WhatsappLeadAgentService`);
       this.logger.debug(`Messages: ${JSON.stringify(messages, null, 2)}`);
-    const { text } = await this.aiSdkExecutionService.generateText({
+    const { text, steps } = await this.aiSdkExecutionService.generateText({
       workspaceId,
       modelId,
       operationType: UsageOperationType.AI_CHAT_TOKEN,
@@ -216,7 +273,14 @@ export class WhatsappLeadAgentService {
       throw new Error('The WhatsApp intake agent returned no reply');
     }
 
-    return text.trim();
+    return {
+      text: text.trim(),
+      toolResults: steps.flatMap((step) =>
+        step.toolResults.map(
+          ({ toolName, output }) => `${toolName}: ${JSON.stringify(output)}`,
+        ),
+      ),
+    };
   }
 
   private buildTools({

@@ -312,15 +312,27 @@ export class ArxenaStandardApplicationService {
              stash.status::"${schemaName}"."${statusType}"
            ),
            "rejectionReason" = CASE
-             WHEN COALESCE(candidate."candConversationStatus"::text, stash.status) = 'CONVERSATION_CLOSED'
+             WHEN COALESCE(candidate."candConversationStatus"::text, stash.status) = 'CLOSED'
                THEN COALESCE(candidate."rejectionReason", stash.reason)
              ELSE candidate."rejectionReason"
+           END,
+           "candidateFlags" = CASE
+             WHEN stash.note IS NOT NULL
+               AND candidate."candConversationStatus" IS NULL
+               AND candidate."candidateFlags" ->> 'statusNote' IS NULL
+               THEN jsonb_set(
+                 COALESCE(candidate."candidateFlags", '{}'::jsonb),
+                 '{statusNote}',
+                 to_jsonb(stash.note)
+               )
+             ELSE candidate."candidateFlags"
            END,
            "otherFields" = candidate."otherFields" - 'previousConversationStatus'
        FROM (
          SELECT id,
                 COALESCE($1::jsonb -> previous ->> 'status', previous) AS status,
-                $1::jsonb -> previous ->> 'rejectionReason' AS reason
+                $1::jsonb -> previous ->> 'rejectionReason' AS reason,
+                $1::jsonb -> previous ->> 'note' AS note
          FROM (
            SELECT id, "otherFields" ->> 'previousConversationStatus' AS previous
            FROM "${schemaName}"."_candidate"

@@ -6,6 +6,7 @@ import { CacheLockModule } from 'src/engine/core-modules/cache-lock/cache-lock.m
 import { WorkspaceDomainsModule } from 'src/engine/core-modules/domain/workspace-domains/workspace-domains.module';
 import { FileModule } from 'src/engine/core-modules/file/file.module';
 import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
+import { ReplyCheckModule } from 'src/engine/core-modules/reply-check/reply-check.module';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
@@ -45,6 +46,7 @@ import { WhatsappLaneIdentityService } from './whatsapp-lane-identity.service';
     TokenModule,
     WorkspaceCacheStorageModule,
     PersonLinkModule,
+    ReplyCheckModule,
     UserRoleModule,
     TypeOrmModule.forFeature([
       UserWorkspaceEntity,

@@ -152,7 +152,6 @@ export const computeFitmentColumns = ({
     criteria: setup.criteria,
     verdicts,
     stage: setup.stage,
-    threshold: setup.threshold,
   });
   const evidence =
     typeof answers[FITMENT_EVIDENCE_KEY] === 'string'

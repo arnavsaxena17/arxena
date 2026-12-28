@@ -8,7 +8,8 @@ import {
 import {
   buildWakeUpPrompt,
   findBookedSlotConflict,
-  getStageStartRefusal,
+  getChatStartRefusal,
+  INTERVIEW_REMINDER_1H_PROMPT,
   isSlotOffered,
   validateInterviewSlots,
 } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
@@ -62,13 +63,13 @@ describe('buildWakeUpPrompt', () => {
     scheduledAt: '2026-12-11T10:00:00.000Z',
   };
 
-  it('should keep the reminder keywords the project prompts already handle', () => {
+  it('should say in words which interview reminder is due', () => {
     expect(
       buildWakeUpPrompt({ ...wakeUp, kind: 'interview_reminder_night_before' }),
-    ).toBe('firstInterviewReminder');
+    ).toContain('interview is tomorrow');
     expect(
       buildWakeUpPrompt({ ...wakeUp, kind: 'interview_reminder_1h' }),
-    ).toBe('secondInterviewReminder');
+    ).toContain(INTERVIEW_REMINDER_1H_PROMPT);
   });
 
   it('should hand the chat its own follow-up note back', () => {
@@ -124,11 +125,11 @@ describe('isWakeableAgentTask', () => {
   });
 });
 
-describe('getStageStartRefusal', () => {
+describe('getChatStartRefusal', () => {
   it('should allow an open conversation', () => {
     expect(
-      getStageStartRefusal({
-        candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT',
+      getChatStartRefusal({
+        candConversationStatus: 'TALKING',
         candidateFlags: { stopChat: false },
       }),
     ).toBeNull();
@@ -136,8 +137,8 @@ describe('getStageStartRefusal', () => {
 
   it('should refuse a stopped chat', () => {
     expect(
-      getStageStartRefusal({
-        candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT',
+      getChatStartRefusal({
+        candConversationStatus: 'TALKING',
         candidateFlags: { stopChat: true },
       }),
     ).toBe('stopped');
@@ -145,7 +146,7 @@ describe('getStageStartRefusal', () => {
 
   it('should refuse a closed conversation even when the chat is not stopped', () => {
     expect(
-      getStageStartRefusal({
+      getChatStartRefusal({
         candConversationStatus: 'CANDIDATE_OPTED_OUT',
         candidateFlags: { stopChat: false },
       }),

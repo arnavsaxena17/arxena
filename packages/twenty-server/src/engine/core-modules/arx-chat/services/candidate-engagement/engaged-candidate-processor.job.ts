@@ -17,17 +17,14 @@ import {
   resolveCandidateTimeZone,
 } from 'src/engine/core-modules/arx-chat/utils/candidate-send-window.util';
 import {
+  CANDIDATE_CHAT_START_CONTROL_FIELDS,
   type CandidateNode,
   ChatControlsObjType,
   getCandidateChatControlValue,
   isCandidateFlagTrue,
+  parseCandidateFlags,
 } from 'twenty-shared';
-import {
-  DEFAULT_CHAT_FLOW_ORDER,
-  determineActiveChatControl,
-  normalizeChatControlType,
-  resolveInterimChatControl,
-} from 'src/engine/core-modules/arx-chat/services/candidate-engagement/resolve-interim-chat-control.util';
+import { determineActiveChatControl } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/resolve-interim-chat-control.util';
 import { Process } from '../../../message-queue/decorators/process.decorator';
 import { Processor } from '../../../message-queue/decorators/processor.decorator';
 import { InjectMessageQueue } from '../../../message-queue/decorators/message-queue.decorator';
@@ -44,7 +41,6 @@ export interface EngagedCandidateJobData {
   messageId?: string;
   interimChat?: string;
   apiToken?: string;
-  chatControlType?: string;
   isIncomingMessage?: boolean; // Flag to distinguish incoming vs outgoing messages
   /** Delay in minutes after last message before processing. From job.engagementProcessingDelayMinutes; default 2. */
   slidingWindowDelayMinutes?: number;
@@ -90,7 +86,6 @@ export class EngagedCandidateProcessor {
       messageId,
       interimChat,
       apiToken,
-      chatControlType,
       isIncomingMessage,
       laneTurnId,
     } = jobData;
@@ -118,7 +113,8 @@ export class EngagedCandidateProcessor {
         );
       }
 
-      const simulation = jobData.simulation === true || isChatSimulationEnabled();
+      const simulation =
+        jobData.simulation === true || isChatSimulationEnabled();
       const run = (callback: () => Promise<void>) =>
         simulation
           ? runInChatSimulation(callback, { phone: jobData.phone ?? null })
@@ -135,7 +131,6 @@ export class EngagedCandidateProcessor {
             workspaceId,
             interimChat,
             apiToken,
-            chatControlType,
             laneTurnId,
             jobData,
           ),
@@ -168,12 +163,11 @@ export class EngagedCandidateProcessor {
     workspaceId: string,
     interimChat: string,
     requestApiToken: string,
-    chatControlType: string = 'startChat',
     laneTurnId: string | undefined,
     jobData: EngagedCandidateJobData,
   ): Promise<void> {
     this.logger.log(
-      `Handling interim chat queue for candidate ${candidateId} with message: ${interimChat} and chat control: ${chatControlType}`,
+      `Handling interim chat queue for candidate ${candidateId} with message: ${interimChat}`,
     );
 
     try {
@@ -213,41 +207,45 @@ export class EngagedCandidateProcessor {
         this.calendarEmailService,
       );
 
-      // The night run switched the stage on. Off now means the recruiter
-      // cancelled it overnight, and the next step would switch it back on.
-      if (jobData.wasHeldOvernight) {
+      // Between queueing and now the main agent may have called the message off.
+      // For one held overnight, the chat being off means the same: the night
+      // run had switched it on, and the next step would switch it back on.
+      if (jobData.wasHeldOvernight || laneTurnId) {
         const heldCandidate = await new FilterCandidates(
           this.workspaceQueryService,
           this.staticGraphQLService,
         ).getCandidateDetailsById(candidateId, apiToken);
 
+        const isCalledOff =
+          parseCandidateFlags(heldCandidate?.candidateFlags)?.laneTurns?.some(
+            ({ turnId, state }) => turnId === laneTurnId && state === 'failed',
+          ) === true;
+
         if (
-          !getCandidateChatControlValue(
-            heldCandidate,
-            normalizeChatControlType(chatControlType),
-          )
+          isCalledOff ||
+          (jobData.wasHeldOvernight &&
+            !getCandidateChatControlValue(heldCandidate, 'startChat'))
         ) {
           this.logger.log(
-            `Stage ${chatControlType} was cancelled overnight for candidate ${candidateId}, dropping the held message`,
+            `The message for candidate ${candidateId} was called off, dropping it`,
           );
-          await this.settleLaneTurn(
-            actualWorkspaceId,
-            candidateId,
-            laneTurnId,
-            'failed',
-            'The stage was cancelled before the message went out.',
-          );
+
+          if (!isCalledOff) {
+            await this.settleLaneTurn(
+              actualWorkspaceId,
+              candidateId,
+              laneTurnId,
+              'failed',
+              'The chat was switched off before the message went out.',
+            );
+          }
+
           return;
         }
       }
 
-      const chatControl = {
-        chatControlType: chatControlType as any,
-      };
+      const chatControl: ChatControlsObjType = { chatControlType: 'startChat' };
 
-      this.logger.log(
-        `Creating chat control for candidate ${candidateId} with type: ${chatControlType}`,
-      );
       const chatControlResponse = await candidateEngagement.createChatControl(
         candidateId,
         chatControl,
@@ -346,18 +344,31 @@ export class EngagedCandidateProcessor {
 
       // Use the candidate we already fetched by ID (not by phone number search)
       const candidateProfileData = candidate;
-      const isDuplicate = await queueService.checkMessageDuplicateForCandidate(
-        candidateProfileData,
-        candidateJob,
-        chatReply,
-        messageFrom,
-        messageTo,
-        apiToken,
-      );
+      // The opening message goes out once. Any other instruction may be repeated.
+      const isOpening = (
+        CANDIDATE_CHAT_START_CONTROL_FIELDS as readonly string[]
+      ).includes(chatReply);
+      const isDuplicate =
+        isOpening &&
+        (await queueService.checkMessageDuplicateForCandidate(
+          candidateProfileData,
+          candidateJob,
+          chatReply,
+          messageFrom,
+          messageTo,
+          apiToken,
+        ));
 
       if (isDuplicate) {
         this.logger.log(
           `Message '${chatReply}' already exists for candidate ${candidateId} (job ${candidateJob.id}), skipping processing`,
+        );
+        await this.settleLaneTurn(
+          actualWorkspaceId,
+          candidateId,
+          laneTurnId,
+          'failed',
+          'The opening message was already asked for in this chat, so it was not sent again.',
         );
         return;
       } else {
@@ -374,7 +385,9 @@ export class EngagedCandidateProcessor {
 
       const replyObject = {
         chatReply: chatReply,
-        whatsappDeliveryStatus: 'receivedFromCandidate',
+        // Ours, not the candidate's: it must not count as a reply
+        whatsappDeliveryStatus: 'agentInstruction',
+        messageType: 'agentInstruction',
         phoneNumberFrom: messageFrom,
         externalMessageId: 'NA',
       };
@@ -398,55 +411,20 @@ export class EngagedCandidateProcessor {
         `Processing candidate ${candidateId} for engagement after interim chat`,
       );
 
-      const processCandidateNow = async () => {
-        const chatFlowOrder =
-          candidateJob.chatFlowOrder ||
-          DEFAULT_CHAT_FLOW_ORDER;
-        const activeChatControl = this.resolveInterimChatControl(
-          candidateProfileData,
-          chatFlowOrder,
-          chatControlType,
-        );
+      const outcome = await candidateEngagement.processCandidate(
+        candidateProfileData,
+        candidateJob,
+        chatControl,
+        apiToken,
+      );
 
-        if (activeChatControl) {
-          this.logger.log(
-            `Processing candidate ${candidateId} with chat control: ${activeChatControl.chatControlType}`,
-          );
-
-          const outcome = await candidateEngagement.processCandidate(
-            candidateProfileData,
-            candidateJob,
-            activeChatControl,
-            apiToken,
-          );
-
-          await this.settleLaneTurn(
-            actualWorkspaceId,
-            candidateId,
-            laneTurnId,
-            outcome.sent ? 'sent' : 'failed',
-            outcome.reason,
-          );
-
-          this.logger.log(
-            `Successfully processed candidate ${candidateId} for engagement`,
-          );
-        } else {
-          this.logger.log(
-            `No active chat control found for candidate ${candidateId}, skipping engagement`,
-          );
-
-          await this.settleLaneTurn(
-            actualWorkspaceId,
-            candidateId,
-            laneTurnId,
-            'failed',
-            'No active chat stage was found for this candidate.',
-          );
-        }
-      };
-
-      await processCandidateNow();
+      await this.settleLaneTurn(
+        actualWorkspaceId,
+        candidateId,
+        laneTurnId,
+        outcome.sent ? 'sent' : 'failed',
+        outcome.reason,
+      );
     } catch (error) {
       this.logger.error(
         `Error handling interim chat queue for candidate ${candidateId}:`,
@@ -475,7 +453,7 @@ export class EngagedCandidateProcessor {
     // reminder that waits can arrive after it.
     if (
       isChatSimulationEnabled() ||
-      jobData.interimChat === INTERVIEW_REMINDER_1H_PROMPT
+      jobData.interimChat?.startsWith(INTERVIEW_REMINDER_1H_PROMPT)
     ) {
       return false;
     }
@@ -490,8 +468,7 @@ export class EngagedCandidateProcessor {
       return false;
     }
 
-    const sendDelayMs =
-      delayMs + Math.floor(Math.random() * MORNING_SPREAD_MS);
+    const sendDelayMs = delayMs + Math.floor(Math.random() * MORNING_SPREAD_MS);
     const sendAfter = new Date(Date.now() + sendDelayMs).toISOString();
 
     await this.messageQueueService.add<EngagedCandidateJobData>(
@@ -670,15 +647,7 @@ export class EngagedCandidateProcessor {
           return;
         }
 
-        const chatFlowOrder =
-          job.chatFlowOrder ||
-          DEFAULT_CHAT_FLOW_ORDER;
-
-        // Find appropriate chat control based on candidate's current state
-        const activeChatControl = this.determineActiveChatControl(
-          candidate,
-          chatFlowOrder,
-        );
+        const activeChatControl = determineActiveChatControl(candidate);
 
         if (!activeChatControl) {
           this.logger.log(
@@ -719,28 +688,5 @@ export class EngagedCandidateProcessor {
       );
       throw error;
     }
-  }
-
-  // An interim prompt names the stage it belongs to. Honouring it is what makes
-  // a meeting-scheduling turn run the scheduling prompt instead of falling back
-  // to the first open stage (startChat), which is what a candidate who has
-  // already been screened would otherwise get.
-  private resolveInterimChatControl(
-    candidate: any,
-    chatFlowOrder: string[],
-    requestedChatControlType?: string,
-  ): ChatControlsObjType | null {
-    return resolveInterimChatControl(
-      candidate,
-      chatFlowOrder,
-      requestedChatControlType,
-    );
-  }
-
-  private determineActiveChatControl(
-    candidate: any,
-    chatFlowOrder: string[],
-  ): ChatControlsObjType | null {
-    return determineActiveChatControl(candidate, chatFlowOrder);
   }
 }

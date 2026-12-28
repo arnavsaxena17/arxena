@@ -57,6 +57,52 @@ describe('sourcing pool fields', () => {
     expect(merged?.[SOURCING_REJECTED_BY_KEY]).toEqual(first);
   });
 
+  describe('a rejection judged again', () => {
+    const rejected = (by: string, fitmentStage = 'snapshot') => ({
+      [SOURCING_STAGE_KEY]: 'rejected',
+      [SOURCING_REJECTED_BY_KEY]: { by, flags: [], at: 'a' },
+      fitmentStage,
+    });
+    const judgedAgain = (
+      fitmentOutcome: string,
+      fitmentStage = 'snapshot',
+    ) => ({
+      fitmentOutcome,
+      fitmentStage,
+    });
+
+    it.each(['pass', 'unknown'])(
+      "should lift the judge's own rejection on %s",
+      (outcome) => {
+        const merged = mergeOutreachOtherFields(
+          rejected('judge'),
+          judgedAgain(outcome),
+        );
+
+        expect(merged?.[SOURCING_STAGE_KEY]).toBeUndefined();
+        expect(merged?.[SOURCING_REJECTED_BY_KEY]).toBeUndefined();
+      },
+    );
+
+    it("should keep a person's rejection", () => {
+      const merged = mergeOutreachOtherFields(
+        rejected('user'),
+        judgedAgain('unknown'),
+      );
+
+      expect(merged?.[SOURCING_STAGE_KEY]).toBe('rejected');
+    });
+
+    it('should keep a rejection from a full profile when a snapshot cannot tell', () => {
+      const merged = mergeOutreachOtherFields(
+        rejected('judge', 'profile'),
+        judgedAgain('unknown'),
+      );
+
+      expect(merged?.[SOURCING_STAGE_KEY]).toBe('rejected');
+    });
+  });
+
   it('should leave rows without pool fields as they were', () => {
     expect(mergeOutreachOtherFields({ a: 1 }, { b: 2 })).toEqual({
       a: 1,

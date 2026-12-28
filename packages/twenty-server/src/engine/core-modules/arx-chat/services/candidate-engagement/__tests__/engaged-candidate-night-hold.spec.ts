@@ -61,6 +61,7 @@ jest.mock(
   () => ({ getCandidateLane: () => lane }),
 );
 
+import { INTERVIEW_REMINDER_1H_PROMPT } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
 import { EngagedCandidateProcessor } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/engaged-candidate-processor.job';
 
 // 02:00 and 11:00 in India, where candidates are assumed to be by default
@@ -82,7 +83,6 @@ const stageStart = {
   timestamp: 0,
   interimChat: 'startChat',
   apiToken: 'recruiter-token',
-  chatControlType: 'startChat',
   isIncomingMessage: true,
   laneTurnId: 'turn-1',
 };
@@ -173,6 +173,45 @@ describe('EngagedCandidateProcessor at night', () => {
     expect(lane.markLaneTurnFailed).toHaveBeenCalled();
   });
 
+  it('should drop a message the main agent called off before it went out', async () => {
+    jest.setSystemTime(DAY);
+    candidateDetails.mockResolvedValue(
+      buildCandidate({
+        startChat: true,
+        laneTurns: [
+          {
+            turnId: 'turn-1',
+            stage: 'startChat',
+            reason: 'stage_start',
+            requestedAt: DAY.toISOString(),
+            updatedAt: DAY.toISOString(),
+            state: 'failed',
+          },
+        ],
+      }),
+    );
+
+    await processor.handle(stageStart);
+
+    expect(processCandidate).not.toHaveBeenCalled();
+    expect(lane.markLaneTurnFailed).not.toHaveBeenCalled();
+  });
+
+  it('should save an instruction as our own, not as a candidate message', async () => {
+    jest.setSystemTime(DAY);
+
+    await processor.handle({
+      ...stageStart,
+      interimChat: '[Arxena] Ask again',
+    });
+
+    expect(processEngagementOperations.mock.calls[0]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ messageType: 'agentInstruction' }),
+      ]),
+    );
+  });
+
   it('should drop, not hold, a message for a stopped chat', async () => {
     candidateDetails.mockResolvedValue(
       buildCandidate({ startChat: true, stopChat: true }),
@@ -199,7 +238,7 @@ describe('EngagedCandidateProcessor at night', () => {
   it('should send the one-hour interview reminder at night', async () => {
     await processor.handle({
       ...stageStart,
-      interimChat: 'secondInterviewReminder',
+      interimChat: `${INTERVIEW_REMINDER_1H_PROMPT} Remind them.`,
     });
 
     expect(add).not.toHaveBeenCalled();

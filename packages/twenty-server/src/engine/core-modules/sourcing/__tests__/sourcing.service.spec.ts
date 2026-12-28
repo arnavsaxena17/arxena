@@ -70,7 +70,6 @@ const outcome = (
 ): JudgementOutcome => ({
   outcome: value,
   score: value === 'pass' ? 1 : 0,
-  threshold: 0.6,
   failedMustHaves: failed,
   unknownKeys: [],
   verdicts: {},
@@ -231,18 +230,17 @@ describe('SourcingService.runQuery', () => {
     expect(result.judged).toEqual({ pass: 3, unknown: 0, fail: 2 });
     // Rows 1 and 2 passed and were new; row 0 passed but was already there
     expect(result.qualifiedNew).toBe(2);
-    expect(result.precision).toBeCloseTo(0.6);
     expect(result.progress).toEqual({
       target: 2,
       qualified: 2,
       remainingToTarget: 0,
     });
-    expect(result.topFailReasons).toEqual(['title: CEO (2 rows)']);
+    expect(result.failReasons).toEqual(['title: CEO (2 rows)']);
     expect(result).toMatchObject({
       pagesFetched: 1,
       fetchedTotal: 5,
       judgedPassTotal: 3,
-      stopReason: 'target_met',
+      stopReason: 'page_cap',
     });
     expect(JSON.stringify(result)).not.toContain('linkedin.com/in');
   });
@@ -417,23 +415,23 @@ describe('SourcingService.runQuery', () => {
     expect(result.variant).toBe('classic');
   });
 
-  it('should keep paging while a page has a pass and stop on the first page without one', async () => {
+  it('should read as many pages as it was asked for, whatever the verdicts', async () => {
     const { service, fetchPage } = buildService([brief]);
 
-    const result = await run(service);
+    const result = await run(service, { maxPages: 2 });
 
     expect(fetchPage).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({
       pagesFetched: 2,
       fetchedTotal: 10,
       judgedPassTotal: 3,
-      stopReason: 'no_pass_on_page',
+      stopReason: 'page_cap',
     });
     expect(typeof result.cursor).toBe('string');
     expect(result.pagesLeft).toBeGreaterThan(0);
   });
 
-  it('should report rows without a verdict instead of calling the page a dead end', async () => {
+  it('should report rows the judge gave no verdict on', async () => {
     const { service, judge } = buildService([brief]);
     const judgeRows = judge.judgeRows.getMockImplementation();
 
@@ -449,9 +447,9 @@ describe('SourcingService.runQuery', () => {
       return verdicts;
     });
 
-    const result = await run(service);
+    const result = await run(service, { maxPages: 2 });
 
-    expect(result).toMatchObject({ stopReason: 'unjudged', unjudged: 1 });
+    expect(result).toMatchObject({ unjudged: 1 });
     expect(String(result.unjudgedNote)).toContain('rejudge_project_people');
   });
 
@@ -461,7 +459,7 @@ describe('SourcingService.runQuery', () => {
       lastPage: 2,
     });
 
-    const result = await run(service);
+    const result = await run(service, { maxPages: 9 });
 
     expect(result.stopReason).toBe('exhausted');
     expect(result.pagesFetched).toBe(2);
@@ -479,72 +477,24 @@ describe('SourcingService.runQuery', () => {
     expect(result.cursor).toBeDefined();
   });
 
-  describe('pages of undecided people', () => {
-    const undecidedExceptPage = (passingPage?: number) => {
-      const built = buildService([withTarget(900)], { lastPage: 8 });
-      let page = 0;
-
-      built.judge.judgeRows.mockImplementation(async ({ rows }) => {
-        page += 1;
-
-        return new Map(
-          rows.map((row) => [
-            row.key,
-            outcome(page === passingPage ? 'pass' : 'unknown'),
-          ]),
-        );
-      });
-
-      return built;
-    };
-
-    it('should stop after three in a row without a pass and stay resumable', async () => {
-      const { service } = undecidedExceptPage();
-
-      const result = await run(service);
-
-      expect(result).toMatchObject({
-        stopReason: 'only_undecided',
-        pagesFetched: 3,
-        advice: { next: 'refine' },
-      });
-      expect(result.cursor).toBeDefined();
+  it('should read one page and give no advice when no number is asked', async () => {
+    const { service, fetchPage } = buildService([withTarget(900)], {
+      passOnPage: () => true,
     });
 
-    it('should start counting again after a page with a pass', async () => {
-      const { service } = undecidedExceptPage(3);
+    const result = await run(service);
 
-      const result = await run(service);
-
-      expect(result).toMatchObject({
-        stopReason: 'only_undecided',
-        pagesFetched: 6,
-      });
-    });
-
-    it('should read every page the caller asked for', async () => {
-      const { service } = undecidedExceptPage();
-
-      const result = await run(service, { maxPages: 5 });
-
-      expect(result).toMatchObject({ stopReason: 'page_cap', pagesFetched: 5 });
-    });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ stopReason: 'page_cap', pagesFetched: 1 });
+    expect(result.advice).toBeUndefined();
+    expect(result.cursor).toBeDefined();
   });
 
   describe('saving passes to the CRM', () => {
-    it('should queue passes for saving by default', async () => {
-      const { service, enrichQueue } = buildService();
-
-      const result = await run(service);
-
-      expect(enrichQueue.add).toHaveBeenCalledTimes(1);
-      expect(result.passesNotSaved).toBeUndefined();
-    });
-
-    it('should leave passes on the tab when savePasses is false', async () => {
+    it('should leave passes on the tab by default and say so', async () => {
       const { service, enrichQueue, writeService } = buildService();
 
-      const result = await run(service, { savePasses: false });
+      const result = await run(service);
 
       expect(writeService.write).toHaveBeenCalledTimes(1);
       expect(result.judged).toMatchObject({ pass: 3 });
@@ -552,27 +502,36 @@ describe('SourcingService.runQuery', () => {
       expect(String(result.passesNotSaved)).toContain('save_people_to_crm');
     });
 
+    it('should queue passes for saving when savePasses is true', async () => {
+      const { service, enrichQueue } = buildService();
+
+      const result = await run(service, { savePasses: true });
+
+      expect(enrichQueue.add).toHaveBeenCalledTimes(1);
+      expect(result.passesNotSaved).toBeUndefined();
+    });
+
     it('should keep the setting when the query is resumed', async () => {
       const { service, enrichQueue } = buildService([smallBrief], {
         passOnPage: () => true,
       });
-      const first = await run(service, { savePasses: false });
+      const first = await run(service, { savePasses: true });
 
       await run(service, {
         query: undefined,
         resumeQueryId: first.queryId as string,
       });
 
-      expect(enrichQueue.add).not.toHaveBeenCalled();
+      expect(enrichQueue.add).toHaveBeenCalledTimes(2);
     });
   });
 
-  it('should read on without a time or page limit up to the row cap', async () => {
+  it('should stop at the row cap however many pages were asked for', async () => {
     const { service } = buildService([withTarget(900)], {
       passOnPage: () => true,
     });
 
-    const result = await run(service);
+    const result = await run(service, { maxPages: 1000 });
 
     expect(result.stopReason).toBe('row_cap');
     expect(result.fetchedTotal).toBe(1000);
@@ -584,7 +543,7 @@ describe('SourcingService.runQuery', () => {
     });
     jest.mocked(isShuttingDown).mockReturnValueOnce(true);
 
-    const result = await run(service);
+    const result = await run(service, { maxPages: 5 });
 
     expect(result).toMatchObject({
       stopReason: 'interrupted',
@@ -611,7 +570,7 @@ describe('SourcingService.runQuery', () => {
     it('should read on past a page without a pass', async () => {
       const { service } = openPage({ passOnPage: () => false, lastPage: 3 });
 
-      expect(await run(service)).toMatchObject({
+      expect(await run(service, { maxPages: 9 })).toMatchObject({
         stopReason: 'exhausted',
         pagesFetched: 3,
       });
@@ -632,7 +591,7 @@ describe('SourcingService.runQuery', () => {
 
     it('should stop on a search that was already read, and not on a new one', async () => {
       const { service, writeService } = openPage({ lastPage: 2 });
-      const first = await run(service);
+      const first = await run(service, { maxPages: 9 });
 
       writeService.write.mockImplementation(async ({ rows }) => ({
         resultSetId: 'result-set-2',
@@ -644,7 +603,7 @@ describe('SourcingService.runQuery', () => {
         createdRowIds: [],
         summary: 'written',
       }));
-      const again = await run(service);
+      const again = await run(service, { maxPages: 9 });
 
       expect(first.stopReason).toBe('exhausted');
       expect(again).toMatchObject({ stopReason: 'repeat', pagesFetched: 1 });

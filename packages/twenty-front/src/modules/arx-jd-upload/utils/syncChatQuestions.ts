@@ -20,8 +20,8 @@ export const syncChatQuestionsToDatabase = async ({
     return;
   }
 
-  // The plan is the source of truth when there is one: it carries the order,
-  // the rubric and the scoring, and the server syncs chatQuestions from it.
+  // The plan is the source of truth when there is one: it carries what each
+  // question tests, and the server syncs chatQuestions from it.
   if (parsedJD.screeningPlan) {
     await axios.post(
       `${REACT_APP_SERVER_BASE_URL}/candidate-sourcing/screening-plan/save`,

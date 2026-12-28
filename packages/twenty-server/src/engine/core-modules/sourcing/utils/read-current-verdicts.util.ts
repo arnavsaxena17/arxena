@@ -6,7 +6,6 @@ import {
   FITMENT_SCORE_KEY,
   FITMENT_STAGE_KEY,
 } from 'src/engine/core-modules/judge/fitment-keys.util';
-import { getFitmentThreshold } from 'src/engine/core-modules/judge/fitment-threshold.util';
 import { type JudgementOutcome } from 'src/engine/core-modules/judge/judge.service';
 import { type OutreachEphemeralPerson } from 'src/engine/core-modules/outreach-command/services/outreach-people-cache.service';
 
@@ -50,7 +49,6 @@ export const readCurrentVerdicts = ({
     verdicts.set(id, {
       outcome,
       score: Number(otherFields[FITMENT_SCORE_KEY] ?? 0) / 100,
-      threshold: getFitmentThreshold(),
       failedMustHaves: outcome === 'fail' ? (flags ?? []) : [],
       unknownKeys: [],
       verdicts: {},

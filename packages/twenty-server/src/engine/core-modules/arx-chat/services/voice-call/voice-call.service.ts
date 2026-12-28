@@ -107,12 +107,6 @@ export class VoiceCallService {
       };
     }
 
-    // The video interview is a tool inside startChat now, so a follow-up call
-    // about it runs the startChat prompt
-    const chatControlType =
-      callPurpose === 'interview_scheduling'
-        ? 'startMeetingSchedulingChat'
-        : 'startChat';
     const candidateEngagement = CandidateEngagementArx.create(
       this.workspaceQueryService,
       this.staticGraphQLService,
@@ -121,7 +115,6 @@ export class VoiceCallService {
     const systemPrompt = await candidateEngagement.getSystemPrompt(
       candidateNode as CandidateNode,
       candidateJob,
-      { chatControlType },
       apiToken,
     );
     const firstMessage =
@@ -200,12 +193,6 @@ export class VoiceCallService {
       candidateNode.peopleId ?? (candidateNode as any).people?.id;
     const phoneNumber = getWhatsappRecipient(candidateNode.people?.phones);
 
-    // The video interview is a tool inside startChat now, so a follow-up call
-    // about it runs the startChat prompt
-    const chatControlType =
-      callPurpose === 'interview_scheduling'
-        ? 'startMeetingSchedulingChat'
-        : 'startChat';
     const candidateEngagement = CandidateEngagementArx.create(
       this.workspaceQueryService,
       this.staticGraphQLService,
@@ -214,7 +201,6 @@ export class VoiceCallService {
     const systemPrompt = await candidateEngagement.getSystemPrompt(
       candidateNode as CandidateNode,
       candidateJob,
-      { chatControlType },
       apiToken,
     );
     const firstMessage =
@@ -316,7 +302,6 @@ export class VoiceCallService {
         const prompt = await candidateEngagement.getSystemPrompt(
           candidateNode,
           job,
-          { chatControlType },
           apiToken,
         );
         if (prompt) systemPrompt = prompt;

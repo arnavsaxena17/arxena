@@ -134,7 +134,22 @@ const buildService = ({
     }),
   };
 
+  const clientReplyService = {
+    read: jest.fn().mockResolvedValue({
+      messageId: 'assistant-1',
+      text: reply?.text ?? '',
+      files: reply?.files ?? [],
+      textPartIds: ['part-1'],
+      toolResults: [],
+    }),
+    claim: jest.fn().mockResolvedValue(true),
+    improve: jest.fn(
+      async ({ reply }: { reply: { text: string } }) => reply.text,
+    ),
+  };
+
   return {
+    clientReplyService,
     whatsappLeadIntakeService,
     agentMessageLogService,
     fileService,
@@ -153,6 +168,7 @@ const buildService = ({
       clientAccessService as never,
       whatsappLeadIntakeService as never,
       globalWorkspaceOrmManager as never,
+      clientReplyService as never,
     ),
     lockedUpdate,
     repository,
@@ -252,6 +268,34 @@ describe('ClientOutboundService', () => {
       expect.stringContaining('Hello from the client lane'),
     );
   });
+
+  it.each([
+    ['directly', new Date(), 'sendText'],
+    ['inside the template', null, 'sendTemplate'],
+  ] as const)(
+    'should send the checked text %s',
+    async (_, lastInboundAt, method) => {
+      const { service, clientReplyService, whatsappCloudSenderService } =
+        buildService({ lastInboundAt });
+
+      clientReplyService.improve.mockResolvedValue('Checked reply');
+
+      const result = await service.messageClient({
+        workspaceId: WORKSPACE_ID,
+        projectId: PROJECT_ID,
+        clientContactId: CLIENT_CONTACT_ID,
+        instruction: 'Ask for the JD',
+      });
+
+      expect(clientReplyService.improve).toHaveBeenCalledWith(
+        expect.objectContaining({ systemPrompt: 'PROMPT' }),
+      );
+      expect(
+        JSON.stringify(whatsappCloudSenderService[method].mock.calls[0]),
+      ).toContain('Checked reply');
+      expect(result.sent && result.text).toContain('Checked reply');
+    },
+  );
 
   it('shares nothing when the contact may not view shortlists', async () => {
     const { service, dataSource, agentChatStreamingService } = buildService({

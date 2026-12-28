@@ -4,6 +4,7 @@ import {
   parseCandidateFlags,
 } from 'twenty-shared/arx';
 
+import { LANE_TURN_CANCELLED } from 'src/engine/core-modules/recruiter-agent/constants/lane-turn-cancelled.constant';
 import { type LaneEvent } from 'src/engine/core-modules/recruiter-agent/types/lane-event.type';
 
 export type CandidateSnapshot = {
@@ -40,7 +41,10 @@ const findNewlyFailedTurn = (
   );
 
   return afterTurns.find(
-    (turn) => turn.state === 'failed' && !alreadyFailed.has(turn.turnId),
+    (turn) =>
+      turn.state === 'failed' &&
+      turn.error !== LANE_TURN_CANCELLED &&
+      !alreadyFailed.has(turn.turnId),
   );
 };
 
@@ -64,18 +68,28 @@ export const describeCandidateChange = (
   // The recruiter or the agent asked for this change, it is our own first
   // message going out, or it came with a booking, which is reported with its time
   const isOwnStatusChange =
-    (status === 'INTERVIEW_SCHEDULED' &&
+    (status === 'INTERVIEW' &&
       afterFlags.bookedSlot !== undefined &&
       afterFlags.bookedSlot?.bookedAt !== beforeFlags.bookedSlot?.bookedAt) ||
-    status === 'CONVERSATION_STARTED_HAS_NOT_RESPONDED' ||
+    status === 'WAITING' ||
     (afterFlags.statusSource === 'recruiter' &&
       afterFlags.statusSetAt !== beforeFlags.statusSetAt);
 
-  if (status && status !== previousStatus && !isOwnStatusChange) {
+  const note = afterFlags.statusNote ?? after.rejectionReason;
+  const hasNewStatus = status !== previousStatus;
+  const hasNewNote =
+    !!afterFlags.statusNote && afterFlags.statusNote !== beforeFlags.statusNote;
+
+  if (status && (hasNewStatus || hasNewNote) && !isOwnStatusChange) {
     facts.push(
-      `Status is now ${status}${previousStatus ? ` (was ${previousStatus})` : ''}${after.rejectionReason ? `: ${after.rejectionReason}` : ''}.`,
+      `Status is now ${status}${hasNewStatus && previousStatus ? ` (was ${previousStatus})` : ''}${note ? `: ${note}` : ''}.`,
     );
-    isQuiet = false;
+    // A new note alone is only worth a turn when it is a hard fact or the
+    // recruiter is waited on
+    isQuiet =
+      !hasNewStatus &&
+      status !== 'NEEDS_RECRUITER' &&
+      afterFlags.statusSource !== 'system';
   }
 
   const question = afterFlags.awaitingHuman;

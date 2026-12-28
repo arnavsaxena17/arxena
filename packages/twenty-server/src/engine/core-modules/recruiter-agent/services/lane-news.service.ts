@@ -148,7 +148,9 @@ export class LaneNewsService {
     const userId = rows[0]?.userId;
 
     if (!userId) {
-      this.logger.log(`Project ${projectId} is deleted or has no recruiter; news not posted`);
+      this.logger.log(
+        `Project ${projectId} is deleted or has no recruiter; news not posted`,
+      );
 
       return null;
     }

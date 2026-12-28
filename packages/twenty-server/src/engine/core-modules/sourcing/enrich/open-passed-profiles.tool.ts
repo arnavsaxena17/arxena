@@ -23,6 +23,13 @@ const OpenPassedProfilesInputZodSchema = z.object({
     .describe(
       'status: counts only, spends nothing. open: queue the passes whose profile was never opened. find_again: Resdex searches that bring back the passes whose link expired; spends nothing.',
     ),
+  rowIds: z
+    .array(z.string())
+    .min(1)
+    .optional()
+    .describe(
+      'Only these People-tab rows, whatever their verdict. Leave out for every pass.',
+    ),
   peoplePerSearch: z
     .number()
     .int()
@@ -55,9 +62,9 @@ const OpenPassedProfilesInputZodSchema = z.object({
 
 @Injectable()
 export class OpenPassedProfilesTool implements Tool {
-  description = `Open the full Naukri profiles of candidates the judge passed, to get their phone, email and CV, and report who has them. The Naukri search tools already queue new passes by itself: use this to count contacts (action "status"), to open passes left waiting after the credit cap was raised, or to fetch missing phones and CVs (action "open", reopenMissingContacts). To retry the phone or CV of people already paid for, without opening anyone new, use paidOnly; Naukri charges a CV view for each reopen too.
+  description = `Open the full Naukri profiles of candidates the judge passed, to get their phone, email and CV, and report who has them. A search opens nobody unless it was sent savePasses: use this to count contacts (action "status"), to open the people you chose (action "open", with rowIds, or every pass without them), or to fetch missing phones and CVs (reopenMissingContacts). With no naukriProfileCredits agreed on the brief, no Resdex profile is opened. To retry the phone or CV of people already paid for, without opening anyone new, use paidOnly; Naukri charges a CV view for each reopen too.
 Returns counts of passes: savedToCrm, withPhone, withEmail, withCv, withPhoneEmailAndCv, neverOpened, openedButMissingPhoneOrCv, needFreshSearch, opening, and resdexCreditsUsed against resdexCreditCap (naukriProfileCredits on the brief). Opening runs in the background, about 12 seconds a profile: wait, then read status again.
-Resdex links expire about 20 minutes after the search page was read. needFreshSearch counts the ones that need their Resdex search run again first; the new links are then opened by themselves. For those a rerun does not bring back, action "find_again" returns filled search forms (keywords, designation, experience) built from the saved profiles, without names: Resdex does not allow a search by name. Run each, read it with search_naukri_resdex, and the same name and employer is matched to the saved person. Hiring profiles cost no credits.`;
+Resdex links expire about 20 minutes after the search page was read. needFreshSearch counts the ones that need their Resdex search run again first; then open them. For those a rerun does not bring back, action "find_again" returns filled search forms (keywords, designation, experience) built from the saved profiles, without names: Resdex does not allow a search by name. Run each, read it with search_naukri_resdex, and the same name and employer is matched to the saved person. Hiring profiles cost no credits.`;
   inputSchema = OpenPassedProfilesInputZodSchema;
 
   constructor(
@@ -96,6 +103,7 @@ Resdex links expire about 20 minutes after the search page was read. needFreshSe
       workspaceId,
       projectId,
       threadId,
+      parsed.data.rowIds,
     );
     const isPaidOnly = parsed.data.paidOnly === true;
 

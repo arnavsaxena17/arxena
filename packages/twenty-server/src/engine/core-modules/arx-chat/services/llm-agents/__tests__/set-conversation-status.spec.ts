@@ -20,7 +20,7 @@ describe('set_conversation_status', () => {
   it('should save the status as set by the candidate chat', async () => {
     await expect(
       build().setConversationStatus(
-        { status: 'SCREENING_COMPLETE', reason: 'answered everything' },
+        { status: 'NEEDS_RECRUITER', reason: 'answered everything' },
         candidate,
         'token',
       ),
@@ -28,7 +28,7 @@ describe('set_conversation_status', () => {
     expect(setConversationStatus).toHaveBeenCalledWith(
       expect.objectContaining({
         candidateIds: ['c1'],
-        status: 'SCREENING_COMPLETE',
+        status: 'NEEDS_RECRUITER',
         source: 'candidate_chat',
       }),
     );
@@ -36,7 +36,7 @@ describe('set_conversation_status', () => {
 
   it.each([
     ['an unknown status', { status: 'HAPPY', reason: 'x' }],
-    ['a closing status with no reason', { status: 'CONVERSATION_CLOSED' }],
+    ['a closing status with no reason', { status: 'CLOSED' }],
   ])('should not save %s', async (_label, inputs) => {
     await build().setConversationStatus(inputs, candidate, 'token');
 

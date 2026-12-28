@@ -102,12 +102,10 @@ const buildTool = ({
   organic: Array<{ title: string; link: string; description?: string }>;
   upsertSucceeds?: boolean;
 }) => {
-  const searchNaturalLanguage = jest
-    .fn()
-    .mockResolvedValue({
-      documents: brightDataDocuments,
-      spentUsd: brightDataSpentUsd,
-    });
+  const searchNaturalLanguage = jest.fn().mockResolvedValue({
+    documents: brightDataDocuments,
+    spentUsd: brightDataSpentUsd,
+  });
   const requestSerpGoogleJson = jest.fn().mockResolvedValue({ organic });
   // The instant engine answers two different questions: the people search
   // (a natural phrase) and the per-profile enrichment lookup (a LinkedIn URL).
@@ -220,9 +218,9 @@ const buildTool = ({
     .fn()
     .mockImplementation(
       async ({
-        candidates,
+        subjects,
       }: {
-        candidates: Array<{ id: string; name: string }>;
+        subjects: Array<{ id: string; name: string }>;
       }) => {
         if (judge === 'unavailable') {
           throw new Error('judge unavailable');
@@ -230,7 +228,7 @@ const buildTool = ({
 
         return new Map(
           isDefined(judge)
-            ? candidates.map((candidate) => [
+            ? subjects.map((candidate) => [
                 candidate.id,
                 { companyNote: '', roleNote: '', ...judge(candidate) },
               ])
@@ -318,6 +316,12 @@ const buildTool = ({
       append: jest.fn(),
     } as never,
   );
+
+  // Most cases here are about what both sources return together
+  const execute = tool.execute.bind(tool);
+
+  tool.execute = (parameters, toolContext) =>
+    execute({ sources: ['bright_data', 'google'], ...parameters }, toolContext);
 
   return {
     tool,
@@ -439,7 +443,7 @@ describe('FindPeopleByCompanyTool', () => {
     expect(serpSourcesFetch).not.toHaveBeenCalled();
   });
 
-  it('should not ask Google when Bright Data already holds a confident match', async () => {
+  it('should ask only the source named in the call', async () => {
     const { tool, requestSerpGoogleJson } = buildTool({
       brightDataDocuments: [
         buildBrightDataDocument({
@@ -458,7 +462,11 @@ describe('FindPeopleByCompanyTool', () => {
     });
 
     const output = await tool.execute(
-      { companies: [{ name: 'Monginis' }], roles: ['MD'] },
+      {
+        companies: [{ name: 'Monginis' }],
+        roles: ['MD'],
+        sources: ['bright_data'],
+      },
       context,
     );
     const company = (output.result as { companies: Array<Record<string, any>> })
@@ -495,36 +503,6 @@ describe('FindPeopleByCompanyTool', () => {
     expect(requestSerpGoogleJson).not.toHaveBeenCalled();
     expect(company.terminalState).toBe('none_found');
     expect(company.reason).toBe('budget');
-  });
-
-  it('should keep a related role out when the plan allows only rung 2', async () => {
-    const { tool, upsert } = buildTool({
-      brightDataDocuments: [
-        buildBrightDataDocument({
-          name: 'Deputy Person',
-          current_title: 'Deputy Managing Director',
-          current_company_name: 'Monginis Foods Pvt. Ltd.',
-          url: 'https://in.linkedin.com/in/deputy-person',
-        }),
-      ],
-      organic: [],
-    });
-
-    const output = await tool.execute(
-      {
-        companies: [{ name: 'Monginis' }],
-        roles: ['MD'],
-        projectId: 'project-id',
-        maxRung: 2,
-      },
-      context,
-    );
-    const company = (output.result as { companies: Array<Record<string, any>> })
-      .companies[0];
-
-    expect(company.people).toHaveLength(0);
-    expect(company.terminalState).toBe('none_found');
-    expect(upsert).not.toHaveBeenCalled();
   });
 
   it('should link found people to the company row and record Found on it', async () => {

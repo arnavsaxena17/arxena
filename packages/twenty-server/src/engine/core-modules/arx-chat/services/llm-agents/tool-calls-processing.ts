@@ -1,14 +1,9 @@
-import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import { MessagingControls } from 'src/engine/core-modules/arx-chat/services/messaging-controls';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
-import {
-    CandidateNode,
-    ChatControlsObjType,
-    Project,
-} from 'twenty-shared';
+import { CandidateNode, ChatControlsObjType, Project } from 'twenty-shared';
 export class ToolCallsProcessing {
   constructor(
     private readonly workspaceQueryService: WorkspaceQueryService,
@@ -27,10 +22,7 @@ export class ToolCallsProcessing {
     );
     const candidateId = candidate?.id;
 
-    console.log(
-      'Filtered candidate:',
-      candidate,
-    );
+    console.log('Filtered candidate:', candidate);
 
     console.log(
       'This is the candidateID for which we are trying to send the JD:',
@@ -44,10 +36,9 @@ export class ToolCallsProcessing {
     );
 
     const jobAttachments =
-      (await new AttachmentProcessingService(this.staticGraphQLService).fetchJdAttachmentByProjectId(
-        projectId,
-        apiToken,
-      )) ?? [];
+      (await new AttachmentProcessingService(
+        this.staticGraphQLService,
+      ).fetchJdAttachmentByProjectId(projectId, apiToken)) ?? [];
 
     // console.log('Project Attachments:', jobAttachments);
     const attachment = jobAttachments?.node;
@@ -130,27 +121,5 @@ export class ToolCallsProcessing {
     );
 
     return `Sent the document "${attachment.name ?? 'document'}" to the candidate.`;
-  }
-
-  async updateAnswerInDatabase(
-    candidate: CandidateNode,
-    AnswerMessageObj: any,
-    candidateJob: Project,
-    apiToken: string,
-  ) {
-    console.log('Updating the candidate answer in database');
-    const candidateId = candidate?.id;
-
-    console.log(
-      'This is the candidateID for which we are trying to update the status:',
-      candidateId,
-    );
-    const candidateProfileObj = candidate;
-    const updateCandidateStatusObj = await new UpdateChat(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    ).updateCandidateAnswer(candidateProfileObj, AnswerMessageObj, apiToken);
-
-    return 'Updated the candidate answer in the database.';
   }
 }

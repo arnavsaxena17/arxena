@@ -44,11 +44,12 @@ const input = (plan: Partial<ResolvedInput['plan']> = {}): ResolvedInput =>
     roles: ['Head of Procurement'],
     sources: ['bright_data', 'google'],
     plan: {
-      maxRung: 4,
       minConfidence: 'medium',
       freshnessDays: 365,
       perPairUsd: 0.1,
       confidential: false,
+      canReadProfiles: true,
+      otherSources: [],
       ...plan,
     },
   }) as unknown as ResolvedInput;
@@ -167,96 +168,43 @@ describe('FindPeopleCascadeService.lookupPair', () => {
     expect(cache.set).not.toHaveBeenCalled();
   });
 
-  it('should try the owner of a small company when the role is not there', async () => {
-    const { service, lookup, resolveRoles } = build();
-
-    lookup.mockResolvedValueOnce(outcome()).mockResolvedValueOnce(
-      outcome({
-        terminalState: 'found',
-        status: 'matched',
-        people: [
-          {
-            ...person,
-            rawProfile: {
-              about: 'Founder at Acme; runs procurement and supply chain',
-            },
-          },
-        ],
-        rungUsed: 4,
-        spentUsd: 0.01,
-        sourcesUsed: ['bright_data'],
-        titlesTried: ['Owner', 'Founder'],
-      }),
-    );
-
-    const result = await service.lookupPair(
-      { name: 'Acme', employees: 40 },
-      input(),
-      roles,
-      'w',
-    );
-
-    expect(resolveRoles).toHaveBeenCalledWith([
-      'Owner',
-      'Founder',
-      'Managing Director',
-      'Promoter',
-    ]);
-    expect(lookup.mock.calls[1][1].plan.perPairUsd).toBeCloseTo(0.08);
-    expect(result.terminalState).toBe('found');
-    expect(result.rungUsed).toBe(4);
-    expect(result.spentUsd).toBeCloseTo(0.03);
-  });
-
-  it('should not count a small company founder who does not run the function', async () => {
+  it('should ask again when another source is named', async () => {
     const { service, lookup } = build();
 
-    lookup.mockResolvedValueOnce(outcome()).mockResolvedValueOnce(
-      outcome({
-        terminalState: 'found',
-        status: 'matched',
-        // A founder with nothing about procurement on the profile
-        people: [
-          { ...person, rawProfile: { about: 'Founder at a design studio' } },
-        ],
-        rungUsed: 4,
-        spentUsd: 0.01,
-        sourcesUsed: ['bright_data'],
-        titlesTried: ['Owner', 'Founder'],
-      }),
+    lookup.mockResolvedValue(
+      outcome({ terminalState: 'found', people: [{ ...person, rungUsed: 1 }] }),
     );
-
-    const result = await service.lookupPair(
-      { name: 'Acme', employees: 40 },
-      input(),
-      roles,
-      'w',
-    );
-
-    expect(result.terminalState).toBe('none_found');
-    // the owner pass was still paid for
-    expect(result.spentUsd).toBeCloseTo(0.03);
-  });
-
-  it('should not try the owner when the plan stops at rung 2 or the company is large', async () => {
-    const { service, lookup } = build();
-
-    lookup.mockResolvedValue(outcome());
 
     await service.lookupPair(
-      { name: 'Acme', employees: 40 },
-      input({ maxRung: 2 }),
+      { name: 'Acme' },
+      { ...input(), sources: ['bright_data'] },
       roles,
       'w',
     );
     await service.lookupPair(
-      { name: 'Big Co', employees: 5000 },
-      input(),
+      { name: 'Acme' },
+      { ...input(), sources: ['google'] },
       roles,
       'w',
     );
 
     expect(lookup).toHaveBeenCalledTimes(2);
+  });
+
+  it('should leave the next step to the caller when nobody is found', async () => {
+    const { service, lookup } = build();
+
+    lookup.mockResolvedValue(outcome());
+
+    const result = await service.lookupPair(
+      { name: 'Acme', employees: 40 },
+      input(),
+      roles,
+      'w',
+    );
+
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(result.terminalState).toBe('none_found');
   });
 });
 
@@ -538,7 +486,7 @@ describe('selectPeoplePerRole', () => {
   });
 });
 
-describe('FindPeopleCascadeService source order on a redo', () => {
+describe('FindPeopleCascadeService sources', () => {
   const confidentHead: Candidate = {
     id: 'bd-1',
     name: 'Maheswaran K',
@@ -606,32 +554,34 @@ describe('FindPeopleCascadeService source order on a redo', () => {
     return { service, searchCompany, searchHarvest };
   };
 
-  const lookup = (service: FindPeopleCascadeService, rerunFound: boolean) =>
+  const lookup = (
+    service: FindPeopleCascadeService,
+    sources: ResolvedInput['sources'],
+  ) =>
     service.lookupCompanyWithRetries(
       { name: 'Milky Mist', domain: 'milkymist.com' },
       {
         ...input(),
         roles: ['Head of Supply Chain'],
-        sources: ['bright_data', 'google', 'harvest'],
-        rerunFound,
+        sources,
       },
       roles as never,
       'w',
     );
 
-  it('should stop at Bright Data when it already holds a confident match', async () => {
+  it('should ask only the source that was named', async () => {
     const { service, searchCompany, searchHarvest } = buildCascade();
 
-    await lookup(service, false);
+    await lookup(service, ['bright_data']);
 
     expect(searchCompany).not.toHaveBeenCalled();
     expect(searchHarvest).not.toHaveBeenCalled();
   });
 
-  it('should ask Google and Harvest too on a redo', async () => {
+  it('should ask every source that was named, whatever the first one finds', async () => {
     const { service, searchCompany, searchHarvest } = buildCascade();
 
-    const result = await lookup(service, true);
+    const result = await lookup(service, ['bright_data', 'google', 'harvest']);
 
     expect(searchCompany).toHaveBeenCalledTimes(1);
     expect(searchHarvest).toHaveBeenCalledTimes(1);
@@ -797,5 +747,74 @@ describe('FindPeopleCascadeService Harvest company resolution', () => {
 
     expect(resolved).toBeNull();
     expect(findCompanyLinkedinUrl).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('FindPeopleCascadeService paid profile lookups', () => {
+  const candidate = (id: string, title: string, companyName = 'Acme') => ({
+    id,
+    name: id,
+    title,
+    companyName,
+    linkedinUrl: `https://www.linkedin.com/in/${id}`,
+    evidenceText: '',
+    source: 'google' as const,
+  });
+
+  const select = async (evaluate: jest.Mock, candidates: Candidate[]) => {
+    const service = new FindPeopleCascadeService(
+      ...(Array.from({ length: 11 }) as never as [
+        never,
+        never,
+        never,
+        never,
+        never,
+        never,
+      ]),
+    );
+
+    Object.assign(service, {
+      decisionsService: { isConfigured: () => true, evaluate },
+    });
+
+    const worth = await (
+      service as unknown as {
+        selectWorthLookingUp: (input: unknown) => Promise<Set<string>>;
+      }
+    ).selectWorthLookingUp({
+      candidates,
+      variants: ['Acme'],
+      roles: ['Head Nurse'],
+    });
+
+    return [...worth];
+  };
+
+  it('should skip only the titles the decision model is sure about', async () => {
+    const evaluate = jest.fn().mockResolvedValue({
+      answers: {
+        person_0: { type: 'boolean', probability: 0.9 },
+        person_1: { type: 'boolean', probability: 0.02 },
+        person_2: { type: 'boolean', probability: 0.4 },
+      },
+    });
+
+    expect(
+      await select(evaluate, [
+        candidate('matron', 'Matron'),
+        candidate('driver', 'Driver'),
+        candidate('unsure', 'Ward In-charge'),
+        candidate('untitled', ''),
+        candidate('elsewhere', 'Head Nurse', 'Globex'),
+      ]),
+    ).toEqual(['matron', 'unsure', 'untitled']);
+  });
+
+  it('should look everyone up when the decision fails', async () => {
+    const evaluate = jest.fn().mockRejectedValue(new Error('down'));
+
+    expect(await select(evaluate, [candidate('driver', 'Driver')])).toEqual([
+      'driver',
+    ]);
   });
 });

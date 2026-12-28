@@ -8,6 +8,7 @@ import {
   type FitmentVerdict,
   isFitmentVerdict,
   type ScreeningPlan,
+  screeningQuestionKey,
 } from 'twenty-shared/arx';
 import { normalizeOtherFields, toOtherFieldsKey } from 'twenty-shared/utils';
 import { DataSource } from 'typeorm';
@@ -38,11 +39,8 @@ export type CandidateScreeningState = {
   outcome: FitmentVerdict | null;
 };
 
-// The question was in the plan and its answer is saved. verdict is missing when
-// the model gave none; the answer still stands.
-export type RecordedScreeningAnswer = {
-  verdict?: { outcome: FitmentVerdict; reason: string };
-};
+// What is still open on the list, so the chat knows whether to carry on
+export type SavedScreeningAnswer = { openQuestions: string[] };
 
 // Every fitment writer shares these keys, so the outcome is the screening's
 // only while the conversation was the last thing judged
@@ -58,9 +56,8 @@ const conversationOutcomeOf = (
     : null;
 };
 
-// The screening plan as it applies to one candidate. static and per_project
-// plans are the project's; per_candidate plans are generated once from the
-// project plan plus the candidate's CV and then stored on the candidate.
+// The screening list as it applies to one candidate: their own questions when
+// the main agent wrote some, else the role's.
 @Injectable()
 export class CandidateScreeningService {
   private readonly logger = new Logger(CandidateScreeningService.name);
@@ -86,41 +83,31 @@ export class CandidateScreeningService {
       return null;
     }
 
-    const projectPlan = await this.screeningPlanService.getPlan(
-      workspaceId,
-      candidate.projectId,
+    return (
+      parseCandidateFlags(candidate.candidateFlags)?.screeningPlan ??
+      (await this.screeningPlanService.getPlan(
+        workspaceId,
+        candidate.projectId,
+      ))
     );
+  }
 
-    if (!projectPlan) {
-      return null;
+  async setPlanForCandidate({
+    workspaceId,
+    candidateId,
+    plan,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    plan: ScreeningPlan;
+  }): Promise<void> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      throw new Error(`Candidate ${candidateId} not found`);
     }
 
-    if (projectPlan.mode !== 'per_candidate') {
-      return projectPlan;
-    }
-
-    const stored = parseCandidateFlags(candidate.candidateFlags)?.screeningPlan;
-
-    if (stored) {
-      return stored;
-    }
-
-    // Generated once per candidate; a retry reads the stored plan instead of
-    // paying for another generation. It is not saved on the project, so the
-    // role's own plan and chatQuestions stay as they were.
-    const generated = await this.screeningPlanService.generatePlan({
-      workspaceId,
-      projectId: candidate.projectId,
-      mode: 'per_candidate',
-      cvSummary: this.buildCvSummary(candidate),
-      persist: false,
-    });
-
-    await this.updateFlags(workspaceId, candidate, {
-      screeningPlan: generated,
-    });
-
-    return generated;
+    await this.updateFlags(workspaceId, candidate, { screeningPlan: plan });
   }
 
   async getState({
@@ -142,53 +129,38 @@ export class CandidateScreeningService {
     };
   }
 
-  // Records one answer: the text goes into otherFields under the question id
-  // (so the existing question/answer pairing keeps working) and the score goes
-  // into candidateFlags. A model then reads every answer so far. What its
-  // verdict means for the conversation is the agent's call, so the status never
-  // moves here.
-  async recordAnswer({
+  // Saves one answer under its question. An answer to something that is not on
+  // the list is kept under the question as asked. Nothing is judged until the
+  // whole list is answered; then one judgement reads everything we hold.
+  async saveAnswer({
     workspaceId,
     candidateId,
-    questionId,
+    question,
     answer,
-    score,
   }: {
     workspaceId: string;
     candidateId: string;
-    questionId: string;
+    question: string;
     answer: string;
-    score: number;
-  }): Promise<RecordedScreeningAnswer | null> {
+  }): Promise<SavedScreeningAnswer | null> {
     const candidate = await this.findCandidate(workspaceId, candidateId);
+    const key = screeningQuestionKey(question);
 
-    if (!candidate) {
+    if (!candidate || !key) {
       return null;
     }
 
     const plan = await this.getPlanForCandidate({ workspaceId, candidateId });
-
-    if (!plan || !candidate.projectId) {
-      return null;
-    }
-
-    const question = plan.questions.find((item) => item.id === questionId);
-
-    if (!question) {
-      this.logger.warn(
-        `Candidate ${candidateId}: no screening question ${questionId} in the plan`,
-      );
-
-      return null;
-    }
-
-    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
-    const recordedAt = new Date().toISOString();
+    const questionId =
+      plan?.questions.find(
+        ({ id, text }) =>
+          id === question.trim() || screeningQuestionKey(text) === key,
+      )?.id ?? key;
+    const saved =
+      parseCandidateFlags(candidate.candidateFlags)?.screeningAnswers ?? [];
     const answers: CandidateScreeningAnswer[] = [
-      ...(flags.screeningAnswers ?? []).filter(
-        (item) => item.questionId !== questionId,
-      ),
-      { questionId, score, answer, recordedAt },
+      ...saved.filter((item) => item.questionId !== questionId),
+      { questionId, answer, recordedAt: new Date().toISOString() },
     ];
 
     await this.updateFlags(
@@ -198,59 +170,26 @@ export class CandidateScreeningService {
       { [questionId]: answer },
     );
 
-    const fitment = await this.candidateFitmentService
-      .rescoreCandidate({
-        workspaceId,
-        projectId: candidate.projectId,
-        candidateId,
-        stage: 'conversation',
-      })
-      .catch((error: unknown) => {
-        this.logger.warn(
-          `Fitment re-score after screening answer failed for ${candidateId}: ${error instanceof Error ? error.message : String(error)}`,
+    const answeredIds = new Set(answers.map((item) => item.questionId));
+    const openQuestions = (plan?.questions ?? [])
+      .filter(({ id }) => !answeredIds.has(id))
+      .map(({ text }) => text);
+
+    if (plan && openQuestions.length === 0 && candidate.projectId) {
+      await this.candidateFitmentService
+        .rescoreCandidate({
+          workspaceId,
+          projectId: candidate.projectId,
+          candidateId,
+        })
+        .catch((error: unknown) =>
+          this.logger.warn(
+            `Judging after screening failed for ${candidateId}: ${error instanceof Error ? error.message : String(error)}`,
+          ),
         );
-
-        return undefined;
-      });
-
-    return fitment?.next
-      ? {
-          verdict: {
-            outcome: fitment.next.outcome,
-            reason: fitment.next.reason,
-          },
-        }
-      : {};
-  }
-
-  // The CV summary the per_candidate plan personalises from. The candidate
-  // data processor writes the extracted CV under otherFields.cv; the raw CV
-  // text is the fallback when it is empty.
-  private buildCvSummary(candidate: CandidateRecord): string | null {
-    const cv = candidate.otherFields?.cv;
-
-    if (cv && typeof cv === 'object') {
-      const record = cv as Record<string, unknown>;
-      const parts = [
-        record.currentJobTitle,
-        record.currentCompany,
-        record.yearsOfExperience ? `${record.yearsOfExperience} years` : null,
-        record.currentRoleDescription,
-        record.functionsReportingTo,
-        record.educationalQualifications,
-      ]
-        .filter(
-          (part): part is string =>
-            typeof part === 'string' && part.trim().length > 0,
-        )
-        .map((part) => part.trim());
-
-      if (parts.length > 0) {
-        return parts.join(' · ');
-      }
     }
 
-    return null;
+    return { openQuestions };
   }
 
   private async findCandidate(

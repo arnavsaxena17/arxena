@@ -2,12 +2,11 @@ import { PromptingAgents } from 'src/engine/core-modules/arx-chat/services/llm-a
 import {
   CANDIDATE_CHAT_GUARDRAILS,
   CANDIDATE_CHAT_PROMPT,
+  CANDIDATE_CHAT_STAGE,
   DEFAULT_PROJECT_PROMPTS,
-  MEETING_SCHEDULING_STAGE,
   PROJECT_PROMPTS_VERSION,
   resolveCandidateChatPrompt,
   resolveProjectPrompt,
-  START_CHAT_STAGE,
 } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 
 describe('project prompts', () => {
@@ -63,19 +62,6 @@ describe('project prompts', () => {
     }
   });
 
-  it('should give each stage its own objective and first message', () => {
-    expect(START_CHAT_STAGE.objective).not.toBe(
-      MEETING_SCHEDULING_STAGE.objective,
-    );
-    expect(START_CHAT_STAGE.firstMessage).not.toBe(
-      MEETING_SCHEDULING_STAGE.firstMessage,
-    );
-    expect(START_CHAT_STAGE.promptName).toBe('startChat');
-    expect(MEETING_SCHEDULING_STAGE.promptName).toBe(
-      'startMeetingSchedulingChat',
-    );
-  });
-
   it('should resolve the recruiting template through the override map', () => {
     expect(resolveCandidateChatPrompt({})).toBe(CANDIDATE_CHAT_PROMPT);
     expect(
@@ -85,7 +71,7 @@ describe('project prompts', () => {
 
   it('should not order the candidate chat to sound neutral or firm', () => {
     expect(CANDIDATE_CHAT_GUARDRAILS).not.toContain('Be direct, firm');
-    expect(START_CHAT_STAGE.instructions).not.toContain('direct, firm');
+    expect(CANDIDATE_CHAT_STAGE.instructions).not.toContain('direct, firm');
   });
 
   it('should never let the candidate chat claim to be human', () => {
@@ -101,7 +87,7 @@ describe('rendering the merged prompt', () => {
   const agents = new PromptingAgents({} as never, {} as never);
 
   const render = (
-    stage: typeof START_CHAT_STAGE,
+    stage: typeof CANDIDATE_CHAT_STAGE,
     variables: Record<string, unknown>,
   ) => {
     const stageValues = {
@@ -141,37 +127,18 @@ describe('rendering the merged prompt', () => {
       company: { name: 'Acme' },
     },
     candidate_conversation_summary: 'Asha said she is interested.',
-    formattedQuestions: '1. Notice period?',
-    mannerOfAskingQuestions: 'Ask one at a time.',
-    screeningPlan: '',
+    screeningPlan: '- Notice period?',
     dayText: 'today',
-    meeting_type: 'Online meeting',
     primary_available_slots: '2026-12-15T11:00:00+05:30',
-    videoInterviewNextDayInstruction: '',
+    videoInterview: '',
   };
 
-  it('should render the startChat stage with its own objective and first message', () => {
-    const rendered = render(START_CHAT_STAGE, variables);
+  it('should render the goal, the questions and the first message', () => {
+    const rendered = render(CANDIDATE_CHAT_STAGE, variables);
 
-    expect(rendered).toContain(
-      'assess the candidates for interest and fitment',
-    );
+    expect(rendered).toContain('interested and a good fit');
     expect(rendered).toContain('Hey Asha,');
-    expect(rendered).toContain('1. Notice period?');
+    expect(rendered).toContain('- Notice period?');
     expect(rendered).not.toContain('${');
-  });
-
-  it('should render the scheduling stage with the offered slots', () => {
-    const rendered = render(MEETING_SCHEDULING_STAGE, variables);
-
-    expect(rendered).toContain('set up a Online meeting');
-    expect(rendered).toContain('2026-12-15T11:00:00+05:30');
-    expect(rendered).not.toContain('${');
-  });
-
-  it('should not leak the startChat first message into the scheduling stage', () => {
-    const rendered = render(MEETING_SCHEDULING_STAGE, variables);
-
-    expect(rendered).not.toContain('got your application on my job posting');
   });
 });

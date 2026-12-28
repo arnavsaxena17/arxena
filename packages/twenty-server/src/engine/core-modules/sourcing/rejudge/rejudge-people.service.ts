@@ -191,7 +191,7 @@ const text = (value: unknown): string =>
 // A stored reason opens with the full wording of each missed must-have, which
 // is the same on every row
 const withoutRuleText = (reason: string): string =>
-  reason.split(/\(\d+% against \d+%\)\.\s*/).at(-1) || reason;
+  reason.split(/\(\d+%(?: against \d+%)?\)\.\s*/).at(-1) || reason;
 
 const describeRow = (row: OutreachEphemeralPerson): string =>
   [row.name, row.title, row.companyName ?? '']
@@ -803,7 +803,6 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
     }
 
     const scoring = scoringOfSpec(criteria.spec);
-    const threshold = getFitmentThreshold();
     let rescored = 0;
     let ungraded = 0;
 
@@ -830,7 +829,6 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
             result: {
               outcome,
               score: 0,
-              threshold,
               failedMustHaves: [],
               unknownKeys: [],
             },

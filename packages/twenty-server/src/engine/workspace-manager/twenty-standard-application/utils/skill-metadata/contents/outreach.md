@@ -208,7 +208,7 @@ Rules:
 
 ## Direct candidate messaging (pack `outreach`)
 
-**Human-initiated only.** `send_chat`, `send_bulk_chats_by_candidate_ids` and `share_jd_to_candidate` are not in your catalog: the candidate chat lane is the only writer to a candidate transcript, so it sees every reply and can stop on a disqualifier. Do not try to learn or call them. When the recruiter wants a candidate messaged, use the lane: `start_candidate_stage` for a stage, `answer_candidate_question` for a question, `request_candidate_info` for one more fact.
+**Human-initiated only.** `send_chat`, `send_bulk_chats_by_candidate_ids` and `share_jd_to_candidate` are not in your catalog: the candidate chat lane is the only writer to a candidate transcript, so it sees every reply and can stop on a disqualifier. Do not try to learn or call them. When the recruiter wants a candidate messaged, use the lane: `start_candidate_stage` to give a chat a goal, `message_candidate_chat` for anything to say or do now: an answer, one more fact, a document.
 
 Reading a thread is fine and needs no send tool:
 

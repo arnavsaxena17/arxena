@@ -93,7 +93,7 @@ describe('table view cell text and matching', () => {
       source: 'crm',
       name: 'Rahul',
       rejectionReason: 'Expects 60L against a budget of 40L.',
-      candConversationStatus: 'SCREENING_COMPLETE',
+      candConversationStatus: 'NEEDS_RECRUITER',
       bookedSlot: {
         start: '2026-12-20T15:00:00.000Z',
         end: '2026-12-20T15:30:00.000Z',
@@ -105,9 +105,11 @@ describe('table view cell text and matching', () => {
       otherFields: {},
     };
 
-    expect(readCellText(candidate, 'rejectionReason')).toBe('Expects 60L against a budget of 40L.');
+    expect(readCellText(candidate, 'rejectionReason')).toBe(
+      'Expects 60L against a budget of 40L.',
+    );
     expect(readCellText(candidate, 'candConversationStatus')).toBe(
-      'SCREENING_COMPLETE',
+      'NEEDS_RECRUITER',
     );
     expect(readCellText(candidate, 'bookedSlot')).toBe(
       '2026-12-20T15:00:00.000Z',

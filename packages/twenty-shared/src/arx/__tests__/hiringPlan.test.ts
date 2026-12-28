@@ -49,11 +49,11 @@ describe('computeHiringPlanStages', () => {
 describe('countHiringFunnelActuals', () => {
   it('should count a later stage in every earlier one', () => {
     const actuals = countHiringFunnelActuals([
-      { candConversationStatus: 'ONLY_ADDED_NO_CONVERSATION' },
-      { candConversationStatus: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED' },
-      { candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT' },
-      { candConversationStatus: 'SCREENING_COMPLETE' },
-      { candConversationStatus: 'CONVERSATION_CLOSED' },
+      { candConversationStatus: 'NOT_CONTACTED' },
+      { candConversationStatus: 'WAITING' },
+      { candConversationStatus: 'TALKING' },
+      { candConversationStatus: 'NEEDS_RECRUITER', hasPassedScreening: true },
+      { candConversationStatus: 'CLOSED' },
       { sharedAt: '2026-12-01T00:00:00.000Z', clientDecision: 'REJECTED' },
       { clientDecision: 'INTERVIEW' },
       { clientDecision: 'OFFER' },

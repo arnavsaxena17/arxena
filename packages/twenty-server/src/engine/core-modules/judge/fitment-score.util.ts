@@ -1,9 +1,8 @@
 // How well a person or company fits the user's criteria.
 //
-// Each criterion is scored pass, fail or unknown. A snapshot is a partial
-// profile, so at that stage a criterion it cannot answer is unknown, never
-// fail: the row goes on to a profile fetch. On any later stage there is nothing
-// left to fetch, so an unknown must-have fails the row.
+// Each criterion is scored pass, fail or unknown. A must-have the evidence does
+// not show leaves the person unknown at every stage: a CV without a salary says
+// nothing about the salary.
 //
 // The stage, verdict and criterion shapes live in twenty-shared/arx so the
 // project config parser and this scorer agree on one definition; the scoring
@@ -25,7 +24,6 @@ export type FitmentResult = {
   // of all weight that passed (unknown counts against the row).
   score: number;
   outcome: FitmentVerdict;
-  threshold: number;
   failedMustHaves: string[];
   unknownKeys: string[];
 };
@@ -66,12 +64,10 @@ export const scoreFitment = ({
   criteria,
   verdicts,
   stage,
-  threshold,
 }: {
   criteria: FitmentCriterion[];
   verdicts: Record<string, unknown>;
   stage: FitmentStage;
-  threshold: number;
 }): FitmentResult => {
   let passWeight = 0;
   let failWeight = 0;
@@ -109,47 +105,23 @@ export const scoreFitment = ({
   const judged = passWeight + failWeight;
   const denominator = stage === 'snapshot' ? judged : total;
   const score = denominator > 0 ? passWeight / denominator : 0;
-  const result = (outcome: FitmentVerdict): FitmentResult => ({
-    score,
-    outcome,
-    threshold,
-    failedMustHaves,
-    unknownKeys,
-  });
+  // Only must-haves decide. A fact nobody has seen is a question to ask, not a
+  // reason to reject; nice-to-haves move the score and never the outcome.
+  const outcome: FitmentVerdict =
+    failedMustHaves.length > 0
+      ? 'fail'
+      : judged === 0 || unknownMustHaves.length > 0
+        ? 'unknown'
+        : 'pass';
 
-  if (failedMustHaves.length > 0 || total === 0) {
-    return result('fail');
-  }
-
-  if (stage !== 'snapshot') {
-    return result(
-      unknownMustHaves.length === 0 && score >= threshold ? 'pass' : 'fail',
-    );
-  }
-
-  // Snapshot: fail only when even answering every unknown in the row's favour
-  // would not reach the threshold
-  if ((passWeight + unknownWeight) / total < threshold) {
-    return result('fail');
-  }
-
-  // Snapshot: pass when every must-have passed and the row clears the
-  // threshold even with every unknown nice-to-have counted against it; a
-  // profile fetch could not change the verdict
-  if (unknownMustHaves.length === 0 && passWeight / total >= threshold) {
-    return result('pass');
-  }
-
-  return result(
-    unknownWeight > 0 ? 'unknown' : score >= threshold ? 'pass' : 'fail',
-  );
+  return { score, outcome, failedMustHaves, unknownKeys };
 };
 
 export const describeFitment = (
   result: FitmentResult,
   criteria: FitmentCriterion[],
 ): string => {
-  const percent = `${Math.round(result.score * 100)}% against ${Math.round(result.threshold * 100)}%`;
+  const percent = `${Math.round(result.score * 100)}%`;
   const label = (key: string): string =>
     criteria.find((criterion) => criterion.key === key)?.description ?? key;
 
@@ -158,10 +130,10 @@ export const describeFitment = (
   }
 
   if (result.unknownKeys.length > 0) {
-    return `${result.outcome === 'unknown' ? 'Needs the full profile' : 'Not shown'}: ${result.unknownKeys.map(label).join('; ')} (${percent})`;
+    return `Not shown: ${result.unknownKeys.map(label).join('; ')} (${percent})`;
   }
 
   return result.outcome === 'pass'
-    ? `Meets the criteria (${percent})`
-    : `Below the bar (${percent})`;
+    ? `Meets the must-haves (${percent})`
+    : `Too little data to judge (${percent})`;
 };

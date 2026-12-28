@@ -332,13 +332,14 @@ export class ProjectFactsService {
            SELECT DISTINCT ON (m."candidateId") m."candidateId", m."createdAt", m."whatsappDeliveryStatus"
            FROM "${schema}"."_chatMessage" m
            WHERE m."deletedAt" IS NULL AND m."projectId" = $1 AND m."candidateId" IS NOT NULL
+             AND m.name IS DISTINCT FROM 'agentInstruction'
            ORDER BY m."candidateId", m."createdAt" DESC
          ) last
          JOIN "${schema}"."_candidate" c ON c.id = last."candidateId" AND c."deletedAt" IS NULL
          WHERE last."whatsappDeliveryStatus" IS DISTINCT FROM 'receivedFromCandidate'
            AND COALESCE(c."candidateFlags" ->> 'stopChat', 'false') <> 'true'
            AND COALESCE(c."candConversationStatus"::text, '')
-               NOT IN ('CONVERSATION_CLOSED', 'CANDIDATE_OPTED_OUT', 'WRONG_CONTACT')`,
+               NOT IN ('CLOSED', 'CANDIDATE_OPTED_OUT', 'WRONG_CONTACT')`,
         [projectId],
       ),
     ]);

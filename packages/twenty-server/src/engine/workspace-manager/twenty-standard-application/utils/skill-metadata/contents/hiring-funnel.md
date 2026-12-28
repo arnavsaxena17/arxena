@@ -14,7 +14,7 @@ routes:
   - when: |-
       The recruiter asks for the shortlist, "who is ready", "who can I send", or the names behind the shortlisted count
     hint: |-
-      . Read the pool with read_project_people filtered to candConversationStatus SCREENING_COMPLETE, sorted by fitmentScore, and post the ranked list in chat.
+      . Read the pool with read_project_people, sorted by fitmentScore, and post the ranked list in chat.
 ---
 # Hiring Funnel
 
@@ -98,8 +98,8 @@ The deliverable is a ranked list posted in chat: no shortlist object, no shortli
 **When:** the recruiter asks for the shortlist, "who is ready", "who can I send", or the names behind the shortlisted count; or progress shows shortlisted at target.
 
 1. `learn_tools({ toolNames: ["read_project_people", "rescore_candidates_from_screening"] })` once.
-2. Read the pool, not the tab: `read_project_people({ projectId, filter: [{ columnId: "candConversationStatus", kind: "condition", operator: "equals", value: "SCREENING_COMPLETE" }, { columnId: "stopChat", kind: "condition", operator: "equals", value: false }], sort: { field: "fitmentScore", order: "desc" }, limit: 50 })`. That status is the threshold. `stopChat` is a boolean, so filter it as `false`.
-3. Rank by `fitmentScore` (already sorted). No score sorts last; never invent one. Drop `fitmentOutcome` `fail` even if the status says otherwise.
+2. Read the pool, not the tab: `read_project_people({ projectId, filter: [{ columnId: "fitmentOutcome", kind: "condition", operator: "equals", value: "pass" }, { columnId: "stopChat", kind: "condition", operator: "equals", value: false }], sort: { field: "fitmentScore", order: "desc" }, limit: 50 })`. `stopChat` is a boolean, so filter it as `false`. Leave out anyone closed or whose screening answers are still missing.
+3. Rank by `fitmentScore` (already sorted). No score sorts last; never invent one.
 4. One line each: `1. <name> — <title> at <company> · fitment <score> · <fitmentReason> · <channel>`. Channel is phone if present, else LinkedIn. Shorten the reason; do not overclaim.
 5. Close with the count and the gap: "N shortlisted against a target of M." Below target, name the short stage and the next wave. At or above, say it is ready to present.
 6. Never page the tab to build the list. One filtered read is the list; if the pool is larger, say how many and post the top 50.
@@ -112,9 +112,9 @@ The pool is not static. A screening answer re-scores the candidate at the `conve
 
 **What to do with a fitment change:**
 
-- **Promoted** (`unknown` → `pass`, or a score that crossed the threshold): they are now shortlist material. Say so, and name them if the shortlist is what the recruiter is waiting on.
+- **Promoted** (`unknown` → `pass`, or a clearly higher score): they are now shortlist material. Say so, and name them if the shortlist is what the recruiter is waiting on.
 - **Demoted** (`pass` → `fail`): drop them from the shortlist and say why in one line, quoting `fitmentReason`. Do not quietly leave them in the ranked list.
-- **Closed** (a terminal status): they are out of the funnel. Do not re-score them back in, and do not count them towards the shortlist target.
+- **Closed** (or wrong contact, or opted out): they are out of the funnel. Do not re-score them back in, and do not count them towards the shortlist target.
 - **Went quiet** (no reply after the follow-ups): not a fitment change, a reach problem. That is a sourcing wave question, not a scoring one.
 
 **Re-plan when the movement is large.** If several candidates move the same way, the plan's rates were wrong, not the candidates. Re-plan with the real rates (`plan_hiring_funnel`, `agreed: false`) and tell the recruiter which rate you changed. A wave of demotions at screening usually means the brief is off-market on salary or location; a wave of promotions means the snapshot rubric was too tight.

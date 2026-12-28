@@ -8,12 +8,13 @@ import {
 } from 'twenty-shared/arx';
 
 // Also read by the candidate chat worker, which sends this one at any hour
-export const INTERVIEW_REMINDER_1H_PROMPT = 'secondInterviewReminder';
+export const INTERVIEW_REMINDER_1H_PROMPT =
+  "[Arxena] The candidate's interview is in about an hour.";
 
-// A stage may only start on a chat that is still open. A stopped chat or a
-// closed conversation is refused rather than queued, so a stage start can
-// never message someone who opted out.
-export const getStageStartRefusal = (candidate: {
+// A chat may only be given a goal while it is still open. A stopped chat or a
+// closed conversation is refused rather than queued, so a start can never
+// message someone who opted out.
+export const getChatStartRefusal = (candidate: {
   candConversationStatus?: string | null;
   candidateFlags?: unknown;
 }): 'stopped' | 'closed' | null => {
@@ -61,7 +62,7 @@ export const validateInterviewSlots = (
   now: Date = new Date(),
 ): string | null => {
   if (slots.length === 0) {
-    return 'startMeetingSchedulingChat needs at least one interview slot.';
+    return 'Give at least one interview slot.';
   }
 
   const intervals: Array<{ start: number; end: number }> = [];
@@ -100,24 +101,26 @@ export const validateInterviewSlots = (
   return null;
 };
 
-// The interim prompt a wake-up hands the candidate chat model. The built-in
-// reminder keywords keep the behaviour the project prompts already describe.
+const describeInterview = (note: string | null | undefined): string =>
+  note ? ` ${note}.` : '';
+
+// The instruction a follow-up hands the candidate chat when it is due
 export const buildWakeUpPrompt = (wakeUp: CandidateWakeUp): string => {
+  const today = wakeUp.at.slice(0, 10);
+
   switch (wakeUp.kind) {
     case 'interview_reminder_night_before':
-      return 'firstInterviewReminder';
+      return `[Arxena] ${today}: The candidate's interview is tomorrow.${describeInterview(wakeUp.note)} Remind them in one or two lines.`;
     case 'interview_reminder_1h':
-      return INTERVIEW_REMINDER_1H_PROMPT;
+      return `${INTERVIEW_REMINDER_1H_PROMPT}${describeInterview(wakeUp.note)} Remind them in one line.`;
     case 'chat_follow_up':
-      return `[Arxena] ${wakeUp.at.slice(0, 10)}: This is the follow-up you scheduled${wakeUp.note ? `: ${wakeUp.note}` : '.'} Read what has been said since. If the candidate already replied or it no longer makes sense, reply with "#DONTRESPOND#".`;
+      return `[Arxena] ${today}: This is the follow-up you scheduled${wakeUp.note ? `: ${wakeUp.note}` : '.'} Read what has been said since. If the candidate already replied or it no longer makes sense, reply with "#DONTRESPOND#".`;
     case 'scheduled_action':
-      return `[Arxena] ${wakeUp.at.slice(0, 10)}: ${wakeUp.note ?? 'Carry out the follow-up you scheduled for this candidate.'}`;
+      return `[Arxena] ${today}: ${wakeUp.note ?? 'Carry out the follow-up you scheduled for this candidate.'}`;
   }
 };
 
-// The screening section of the candidate chat prompt. The plan decides the
-// questions, their order and the scoring; the WhatsApp rules keep each one
-// short enough to answer on a phone.
+// What the candidate chat still has to find out
 export const buildScreeningPrompt = ({
   plan,
   answeredQuestionIds = [],
@@ -126,14 +129,6 @@ export const buildScreeningPrompt = ({
   answeredQuestionIds?: string[];
 }): string =>
   [
-    '## Screening',
     buildScreeningPlanPrompt({ plan, answeredQuestionIds }),
-    '',
-    'WhatsApp rules for these questions:',
-    '- One question per message, in 1–3 short lines. Wait for the answer before the next.',
-    '- Conversational and respectful. These are often senior people, so no interrogation.',
-    '- Answerable by text in under two minutes. No "walk me through your career".',
-    '- Do not ask anything the CV already answers; confirm it in one line if it needs checking.',
-    '- Never ask about age, marital status, religion, caste, health or family plans.',
-    '- If the answer is vague, ask once for the number, team size or scope. Do not repeat the whole question.',
+    'Never ask about age, marital status, religion, caste, health or family plans.',
   ].join('\n');

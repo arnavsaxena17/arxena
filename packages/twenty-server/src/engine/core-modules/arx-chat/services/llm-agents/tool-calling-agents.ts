@@ -1,11 +1,9 @@
-import fuzzy from 'fuzzy';
 import { ChatCompletionTool } from 'openai/resources';
 import {
   allStatusesArray,
   CandidateNode,
   ChatControlsObjType,
   Project,
-  questionTextToKey,
   workspaceMemberDisplayName,
   workspaceMemberEmail,
 } from 'twenty-shared';
@@ -27,17 +25,14 @@ import {
 import { CalendarEventType } from 'src/engine/core-modules/calendar-events/services/calendar-data-objects-types';
 import { GmailMessageData } from 'src/engine/core-modules/gmail-sender/services/gmail-sender-objects-types';
 import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
+import { formatInterviewSlot } from 'src/engine/core-modules/recruiter-agent/utils/format-interview-slot.util';
 import {
   type ReminderTimeInput,
   resolveReminderTime,
 } from 'src/engine/core-modules/recruiter-agent/utils/reminder-time.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
-import {
-  LANE_STAGE_TOOLS,
-  LANE_TOOL_DEFINITIONS,
-  type LaneToolName,
-} from 'src/engine/core-modules/arx-chat/services/llm-agents/lane-tool-definitions';
+import { LANE_TOOL_DEFINITIONS } from 'src/engine/core-modules/arx-chat/services/llm-agents/lane-tool-definitions';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { ToolCallsProcessing } from './tool-calls-processing';
 
@@ -51,10 +46,6 @@ export class ToolCallingAgents {
   currentConversationStage = z.object({
     stageOfTheConversation: z.enum(allStatusesArray),
   });
-
-  // Candidates this instance has already deferred a follow-up for. A tool
-  // instance lives for one turn, so this is the "one reminder per turn" guard.
-  private readonly remindedThisTurn = new Set<string>();
 
   getAvailableFunctions(candidateJob: Project, apiToken: string) {
     return {
@@ -97,21 +88,13 @@ export class ToolCallingAgents {
           apiToken,
         ),
 
-      update_answer: (
-        inputs: { question: string; answer: string },
+      save_answer: (
+        inputs: { question?: string; answer?: string },
         candidate: CandidateNode,
-        candidateJob: Project,
-        chatControl: ChatControlsObjType,
+        _candidateJob: Project,
+        _chatControl: ChatControlsObjType,
         apiToken: string,
-      ) => this.updateAnswer(inputs, candidate, candidateJob, apiToken),
-
-      record_screening_answer: (
-        inputs: { questionId: string; answer: string; score: number },
-        candidate: CandidateNode,
-        candidateJob: Project,
-        chatControl: ChatControlsObjType,
-        apiToken: string,
-      ) => this.recordScreeningAnswer(inputs, candidate, apiToken),
+      ) => this.saveAnswer(inputs, candidate, apiToken),
 
       schedule_meeting: (
         inputs: any,
@@ -146,7 +129,11 @@ export class ToolCallingAgents {
       ) => this.escalateToRecruiter(inputs, candidate, apiToken),
 
       set_reminder: (
-        inputs: ReminderTimeInput & { note?: string },
+        inputs: ReminderTimeInput & {
+          note?: string;
+          reminderId?: string;
+          isDone?: boolean;
+        },
         candidate: CandidateNode,
         candidateJob: Project,
         chatControl: ChatControlsObjType,
@@ -200,15 +187,35 @@ export class ToolCallingAgents {
   // A durable wake-up of this same chat, not a paused turn. The candidate model
   // can defer its follow-up without the main agent having to schedule it.
   async setReminder(
-    inputs: ReminderTimeInput & { note?: string },
+    inputs: ReminderTimeInput & {
+      note?: string;
+      reminderId?: string;
+      isDone?: boolean;
+    },
     candidate: CandidateNode,
     apiToken: string,
   ): Promise<string> {
     const note = inputs?.note?.trim();
+    const reminderId = inputs?.reminderId;
     const candidateLane = getCandidateLane();
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
 
-    if (!note || !candidateLane || !candidate?.id) {
+    if (!candidateLane || !candidate?.id || !workspaceId) {
       return 'Could not set the reminder. Reply to the candidate now instead.';
+    }
+
+    const target = { workspaceId, candidateId: candidate.id };
+
+    if (inputs?.isDone) {
+      return reminderId &&
+        (await candidateLane.changeWakeUp({ ...target, reminderId }))
+        ? 'Follow-up closed.'
+        : 'No such follow-up is pending.';
+    }
+
+    if (!note && !reminderId) {
+      return 'Reminder not set: it needs a note.';
     }
 
     const time = resolveReminderTime(inputs);
@@ -217,24 +224,19 @@ export class ToolCallingAgents {
       return `Reminder not set: ${time.error}`;
     }
 
-    // A second call would replace the first, silently dropping the follow-up
-    // the model already committed to
-    if (this.remindedThisTurn.has(candidate.id)) {
-      return 'A reminder is already set for this turn. Reply to the candidate now instead.';
+    if (reminderId) {
+      return (await candidateLane.changeWakeUp({
+        ...target,
+        reminderId,
+        at: time.at,
+        note,
+      }))
+        ? `Follow-up moved to ${time.at.toISOString()}.`
+        : 'No such follow-up is pending.';
     }
-
-    const workspaceId =
-      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
-
-    if (!workspaceId) {
-      return 'Could not set the reminder. Reply to the candidate now instead.';
-    }
-
-    this.remindedThisTurn.add(candidate.id);
 
     await candidateLane.scheduleWakeUp({
-      workspaceId,
-      candidateId: candidate.id,
+      ...target,
       kind: 'chat_follow_up',
       at: time.at,
       note,
@@ -312,7 +314,8 @@ export class ToolCallingAgents {
       await candidateLane.setConversationStatus({
         workspaceId,
         candidateIds: [candidate.id],
-        status: 'VIDEO_INTERVIEW_SHARED',
+        status: 'INTERVIEW',
+        rejectionReason: 'Video interview link sent.',
         source: 'candidate_chat',
       });
     }
@@ -435,101 +438,38 @@ export class ToolCallingAgents {
     }
   }
 
-  async updateAnswer(
-    inputs: { question: string; answer: string },
-    candidate: CandidateNode,
-    candidateJob: Project,
-    apiToken: string,
-  ) {
-    // const newQuestionArray = this.questionArray
-    const projectId = candidate?.project?.id;
-
-    const { questionIdArray, questionArray } = await new FilterCandidates(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    ).fetchQuestionsByProjectId(projectId, apiToken);
-    const results = fuzzy.filter(inputs.question, questionArray);
-    const matches = results.map(function (el) {
-      return el.string;
-    });
-
-    console.log('The matches are:', matches);
-    const mostSimilarQuestion = questionIdArray?.filter(
-      (questionObj) => questionObj.question == matches[0],
-    );
-
-    const AnswerMessageObj = {
-      question: matches[0] || inputs.question,
-      questionKey: questionTextToKey(matches[0] || inputs.question),
-      name: inputs.answer,
-      candidateId: candidate?.id,
-    };
-
-    await new ToolCallsProcessing(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-      this.workspaceMemberUnipileService,
-    ).updateAnswerInDatabase(
-      candidate,
-      AnswerMessageObj,
-      candidateJob,
-      apiToken,
-    );
-    try {
-      console.log(
-        'Function Called:  candidateProfileDataNodeObj:any',
-        candidate,
-      );
-      console.log('Function Called: updateAnswer');
-    } catch {
-      console.log('Update Answer in Database working');
-    }
-
-    return 'Updated the candidate updateAnswer.';
-  }
-
-  // The plan's answer path: the score goes into candidateFlags and the text
-  // into otherFields; a model then says how the screening stands.
-  async recordScreeningAnswer(
-    inputs: { questionId: string; answer: string; score: number },
+  async saveAnswer(
+    inputs: { question?: string; answer?: string },
     candidate: CandidateNode,
     apiToken: string,
   ): Promise<string> {
     const candidateLane = getCandidateLane();
-    const questionId = inputs?.questionId?.trim();
+    const question = inputs?.question?.trim();
     const answer = inputs?.answer?.trim();
-    const score = Number(inputs?.score);
 
-    if (!candidateLane || !candidate?.id || !questionId || !answer) {
-      return 'Could not record the answer. Ask the candidate again, briefly.';
-    }
-
-    if (!Number.isFinite(score)) {
-      return 'Could not record the answer: the score must be 0, 1 or 2.';
+    if (!question || !answer) {
+      return 'Not saved: give both the question and the answer.';
     }
 
     const workspaceId =
       await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+    const saved =
+      candidateLane && candidate?.id && workspaceId
+        ? await candidateLane.saveScreeningAnswer({
+            workspaceId,
+            candidateId: candidate.id,
+            question,
+            answer,
+          })
+        : null;
 
-    if (!workspaceId) {
-      return 'Could not record the answer. Ask the candidate again, briefly.';
+    if (!saved) {
+      return 'The answer could not be saved. Carry on with the conversation.';
     }
 
-    const result = await candidateLane.recordScreeningAnswer({
-      workspaceId,
-      candidateId: candidate.id,
-      questionId,
-      answer,
-      score,
-    });
-
-    if (!result) {
-      return 'Could not record the answer: that question is not in the plan.';
-    }
-
-    return result.verdict
-      ? `Recorded. Screening so far: ${result.verdict.outcome}. For you, not the candidate: ${result.verdict.reason}`
-      : 'Recorded. No screening verdict this time; carry on with the next question.';
+    return saved.openQuestions.length > 0
+      ? `Saved. Still to find out: ${saved.openQuestions.join(' | ')}`
+      : 'Saved. Nothing is left to find out.';
   }
 
   async scheduleMeeting(
@@ -661,9 +601,7 @@ export class ToolCallingAgents {
       return null;
     }
 
-    const freeSlots = booking.freeSlots
-      .map((slot) => `${slot.start} (${slot.timeZone})`)
-      .join(', ');
+    const freeSlots = booking.freeSlots.map(formatInterviewSlot).join('; ');
 
     return `Not booked: ${booking.reason}. ${freeSlots ? `Offer one of these free slots instead: ${freeSlots}.` : 'No offered slots are free; tell the candidate the recruiter will share new times.'}`;
   }
@@ -747,37 +685,7 @@ export class ToolCallingAgents {
     }
   }
 
-  // The tools a stage may call, as data. Adding a tool to a stage used to mean
-  // editing one of three hardcoded arrays; it is now one line here.
-  async getToolsForStage(
-    candidateJob: Project,
-    stage: string,
-  ): Promise<ChatCompletionTool[]> {
-    const allowed: LaneToolName[] =
-      LANE_STAGE_TOOLS[stage] ?? LANE_STAGE_TOOLS.startChat;
-
-    return allowed.map(
-      (name) => LANE_TOOL_DEFINITIONS[name] as ChatCompletionTool,
-    );
-  }
-
-  async getVideoInterviewTools(
-    candidateJob: Project,
-  ): Promise<ChatCompletionTool[]> {
-    // Kept for callers that still name the old stage; the video interview is
-    // now a tool inside startChat
-    return this.getToolsForStage(candidateJob, 'startChat');
-  }
-
-  async getStartChatTools(
-    candidateJob: Project,
-  ): Promise<ChatCompletionTool[]> {
-    return this.getToolsForStage(candidateJob, 'startChat');
-  }
-
-  async getStartMeetingSchedulingTools(
-    candidateJob: Project,
-  ): Promise<ChatCompletionTool[]> {
-    return this.getToolsForStage(candidateJob, 'startMeetingSchedulingChat');
+  getTools(): ChatCompletionTool[] {
+    return Object.values(LANE_TOOL_DEFINITIONS);
   }
 }

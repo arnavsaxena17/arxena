@@ -43,4 +43,6 @@ export const CHAT_SYSTEM_PROMPTS = {
   WHATSAPP_CLIENT: loadPromptSection('whatsapp-client.md'),
   // The whole prompt for WhatsApp numbers that have no login yet
   WHATSAPP_INTAKE: loadPromptSection('whatsapp-intake.md'),
+  // Not a chat prompt: what is asked about a reply before it is sent
+  REPLY_CHECK: loadPromptSection('reply-check.md'),
 };

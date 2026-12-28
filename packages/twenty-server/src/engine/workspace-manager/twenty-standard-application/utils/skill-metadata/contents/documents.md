@@ -21,6 +21,11 @@ Share with `share_document` using the returned `fileId`, or return it with `send
 1. Collect candidate name, role, company, fixed and variable salary, joining date, location, reporting line, and notice period from the brief and recruiter. Ask for missing terms; never invent them.
 2. Generate one PDF per candidate with `code_interpreter` and ReportLab. Save it to `/home/user/output/offer-letter-<candidate-name>.pdf`.
 3. Before sending, ask the recruiter to approve the letter and repeat its terms. Then share via `share_document` with the file `fileId`, `candidateId`, `projectId`, `sendTo` (`candidate` or `client`), and caption. On retry, check `list_documents` before generating another copy.
-4. Record terms with `record_candidate_stage` (`stage: "offer"`). When the signed letter returns, record `stage: "joining"`, `joined: true`. After joining, close the project with `update_one_project` (`projectStatus: "FILLED"`, `outreachStatus: "PAUSED"`) and notify the client through the client lane.
+4. Keep the record with `record_candidate_stage`. It replaces what was saved for that stage, so send the earlier values again with the new ones:
+   - Letter sent: `stage: "offer"` with `offerLetter` (the file name), the terms and `joiningDate`.
+   - Signed copy back: the same, plus `signedReceivedAt`. This is acceptance, **not** joining.
+   - Joining date agreed or moved: `stage: "joining"` with `joiningDate` and `joined: false`.
+   - Started work, confirmed on or after the day: `stage: "joining"` with `joiningDate`, `joinedAt` and `joined: true`.
+5. Do not close the role on a signature. `recruiting-lifecycle` covers the weeks until they join and when to close.
 
 The main agent never messages candidates or clients directly. A signed offer is offer acceptance, not a CV.

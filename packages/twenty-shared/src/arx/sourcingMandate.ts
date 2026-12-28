@@ -10,36 +10,14 @@
 // dimensions and the preferences here (pay, years, location) 1 to 5. Code only
 // adds up the grades by weight.
 
-export const SOURCING_CONSTRAINT_FIELDS = [
-  'title',
-  'seniority',
-  'function',
-  'industry',
-  'company',
-  'company_type',
-  'location',
-  'skill',
-  'certification',
-  'experience_years',
-  'salary',
-  'notice_period',
-  'last_active',
-  'age',
-  'keyword',
-  'other',
-] as const;
-
-export type SourcingConstraintField =
-  (typeof SOURCING_CONSTRAINT_FIELDS)[number];
-
-// Units: experience_years in years, salary in lakh a year, notice_period in
-// days, last_active in days since the person was last seen
 export type SourcingConstraintRange = {
   min?: number;
   max?: number;
   // The best fit inside the limits
   idealMin?: number;
   idealMax?: number;
+  // What the numbers count, as the agent states it: "years", "USD a month"
+  unit?: string;
 };
 
 // For industry, location and company: which values fit fully, which partly
@@ -50,7 +28,8 @@ export type SourcingConstraintTiers = {
 };
 
 export type SourcingConstraint = {
-  field: SourcingConstraintField;
+  // A short name for what it is about, in the agent's own words
+  field: string;
   // As the user wrote it, so the confirm step and the report can quote it
   userWords: string;
   // Comparable forms: lowercased terms, expansions
@@ -148,12 +127,6 @@ export const uniqueSourcingTerms = (terms: string[]): string[] => [
   ),
 ];
 
-export const isSourcingConstraintField = (
-  value: unknown,
-): value is SourcingConstraintField =>
-  typeof value === 'string' &&
-  (SOURCING_CONSTRAINT_FIELDS as readonly string[]).includes(value);
-
 const parseRange = (value: unknown): SourcingConstraintRange | undefined => {
   if (!isRecord(value)) {
     return undefined;
@@ -169,7 +142,13 @@ const parseRange = (value: unknown): SourcingConstraintRange | undefined => {
     }
   }
 
-  return Object.keys(range).length > 0 ? range : undefined;
+  if (Object.keys(range).length === 0) {
+    return undefined;
+  }
+
+  const unit = readText(value.unit);
+
+  return unit.length > 0 ? { ...range, unit } : range;
 };
 
 const parseTiers = (value: unknown): SourcingConstraintTiers | undefined => {
@@ -192,10 +171,10 @@ const parseTiers = (value: unknown): SourcingConstraintTiers | undefined => {
 };
 
 // Accepts what a model writes: a bare string per constraint, description or
-// text in place of userWords, an unknown field
+// text in place of userWords, no field
 export const parseSourcingConstraint = (
   value: unknown,
-  fallbackField: SourcingConstraintField = 'other',
+  fallbackField = 'other',
 ): SourcingSoftConstraint | undefined => {
   if (typeof value === 'string') {
     const userWords = value.trim();
@@ -227,7 +206,7 @@ export const parseSourcingConstraint = (
   const weight = asFiniteNumber(value.weight);
 
   return {
-    field: isSourcingConstraintField(value.field) ? value.field : fallbackField,
+    field: readText(value.field) || fallbackField,
     userWords,
     normalized:
       normalized.length > 0
@@ -241,7 +220,7 @@ export const parseSourcingConstraint = (
 
 export const parseSourcingConstraints = (
   value: unknown,
-  fallbackField: SourcingConstraintField = 'other',
+  fallbackField = 'other',
 ): SourcingSoftConstraint[] | undefined => {
   if (value === undefined || value === null) {
     return undefined;

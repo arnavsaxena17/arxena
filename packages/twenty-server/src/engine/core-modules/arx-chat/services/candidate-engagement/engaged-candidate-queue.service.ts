@@ -16,12 +16,15 @@ import {
   getCandidateLastEngagementChatControl,
   Project,
   chatMessageType,
-  whatappUpdateMessageObjType
+  whatappUpdateMessageObjType,
 } from 'twenty-shared';
 import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { v4 as uuidv4 } from 'uuid';
 import { WorkspaceMemberArxService } from '../workspace-member-arx.service';
-import { capSimulationDelay, isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import {
+  capSimulationDelay,
+  isChatSimulationEnabled,
+} from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { CandidateEngagementDataUpdateService } from './candidate-engagement-data-update.service';
 import { EngagedCandidateJobData } from './engaged-candidate-processor.job';
@@ -32,8 +35,10 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
   constructor(
     workspaceQueryService: WorkspaceQueryService,
     staticGraphQLService: StaticGraphQLService,
-    @InjectMessageQueue(MessageQueue.engagedCandidateProcessingQueue) private readonly engagedCandidateMessageQueueService?: MessageQueueService,
-    @InjectMessageQueue(MessageQueue.googleContactsQueue) private readonly googleContactsMessageQueueService?: MessageQueueService,
+    @InjectMessageQueue(MessageQueue.engagedCandidateProcessingQueue)
+    private readonly engagedCandidateMessageQueueService?: MessageQueueService,
+    @InjectMessageQueue(MessageQueue.googleContactsQueue)
+    private readonly googleContactsMessageQueueService?: MessageQueueService,
     private readonly googleContactsService?: GoogleContactsService,
     private readonly workspaceMemberUnipileService?: WorkspaceMemberUnipileService,
   ) {
@@ -47,7 +52,9 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
     slidingWindowDelayMinutes?: number, // From job.engagementProcessingDelayMinutes; default applied in processor
   ): Promise<void> {
     if (!this.engagedCandidateMessageQueueService) {
-      console.warn(`Message queue service not available, skipping queue for candidate ${candidateId}`);
+      console.warn(
+        `Message queue service not available, skipping queue for candidate ${candidateId}`,
+      );
       return;
     }
     try {
@@ -73,7 +80,10 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
 
       console.log(`Queued candidate ${candidateId} for engagement processing`);
     } catch (error) {
-      console.error(`Failed to queue candidate ${candidateId} for engagement:`, error);
+      console.error(
+        `Failed to queue candidate ${candidateId} for engagement:`,
+        error,
+      );
     }
   }
 
@@ -81,14 +91,15 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
     candidateId: string,
     interimChat: string,
     apiToken: string,
-    chatControlType: string = 'startChat',
     isIncomingMessage: boolean = true, // Default to true for interim chat
     slidingWindowDelayMinutes?: number, // From job.engagementProcessingDelayMinutes; default applied in processor
     /** BullMQ delay before job runs (e.g. batch start-chat spread). */
     delayMs?: number,
   ): Promise<void> {
     if (!this.engagedCandidateMessageQueueService) {
-      console.warn(`Message queue service not available, skipping queue for candidate ${candidateId}`);
+      console.warn(
+        `Message queue service not available, skipping queue for candidate ${candidateId}`,
+      );
       return;
     }
     try {
@@ -99,7 +110,6 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
         messageId: 'NA',
         interimChat,
         apiToken,
-        chatControlType,
         isIncomingMessage,
         simulation: isChatSimulationEnabled(),
         phone: getChatSimulationPhone(),
@@ -113,16 +123,21 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
         jobData,
         {
           priority: 1,
-          id: `engaged-candidate-interim-${candidateId}-${chatControlType}`,
+          id: `engaged-candidate-interim-${candidateId}-startChat`,
           ...(delayMs != null && delayMs > 0
             ? { delay: capSimulationDelay(delayMs) }
             : {}),
         },
       );
 
-      console.log(`✅ Successfully queued candidate ${candidateId} for engagement processing with data`);
+      console.log(
+        `✅ Successfully queued candidate ${candidateId} for engagement processing with data`,
+      );
     } catch (error) {
-      console.error(`❌ Failed to queue candidate ${candidateId} for engagement:`, error);
+      console.error(
+        `❌ Failed to queue candidate ${candidateId} for engagement:`,
+        error,
+      );
       throw error;
     }
   }
@@ -146,23 +161,33 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
     candidateJob: Project,
     apiToken: string,
   ): Promise<whatappUpdateMessageObjType | null> {
-    console.log("Processing engagement operations in queue for candidate:", candidateProfileDataNodeObj.id);
+    console.log(
+      'Processing engagement operations in queue for candidate:',
+      candidateProfileDataNodeObj.id,
+    );
 
     try {
       // Step 1: Get recruiter profile
-      const workspaceMember = await new WorkspaceMemberArxService(this.staticGraphQLService).getByProject(
-        candidateJob,
-        apiToken,
-      );
+      const workspaceMember = await new WorkspaceMemberArxService(
+        this.staticGraphQLService,
+      ).getByProject(candidateJob, apiToken);
 
       // Step 2: Get workspace ID and data source schema
-      const workspaceId = await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
       if (!workspaceId) {
         throw new Error('No workspace ID found for processing engagement');
       }
 
       // Step 3: Check for duplicate messages for this specific candidate and job context
-      if (replyObject.externalMessageId && replyObject.chatReply) {
+      const isAgentInstruction = replyObject.messageType === 'agentInstruction';
+
+      // The caller decides whether an instruction may be repeated
+      if (
+        !isAgentInstruction &&
+        replyObject.externalMessageId &&
+        replyObject.chatReply
+      ) {
         const duplicateResult =
           await this.workspaceQueryService.executeInWorkspaceContext(
             workspaceId,
@@ -237,7 +262,9 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
           getWhatsappRecipient(candidateProfileDataNodeObj.people.phones) ||
           candidateProfileDataNodeObj.people.phones.primaryPhoneNumber;
       } else {
-        console.warn(`No phone number found for candidate ${candidateProfileDataNodeObj.id}, using empty string`);
+        console.warn(
+          `No phone number found for candidate ${candidateProfileDataNodeObj.id}, using empty string`,
+        );
       }
 
       if (
@@ -248,7 +275,9 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
           MessagingChannel.LINKEDIN_CONNECT,
         )
       ) {
-        phoneNumberFrom = candidateProfileDataNodeObj.people?.linkedinLink?.primaryLinkUrl || '';
+        phoneNumberFrom =
+          candidateProfileDataNodeObj.people?.linkedinLink?.primaryLinkUrl ||
+          '';
       }
 
       let phoneNumberTo: string = workspaceMember?.phoneNumber || '';
@@ -278,7 +307,8 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
       const whatappUpdateMessageObj: whatappUpdateMessageObjType = {
         id: uuidv4(),
         candidateProfile: candidateProfileDataNodeObj,
-        whatsappMessageType: candidateProfileDataNodeObj?.whatsappProvider || '',
+        whatsappMessageType:
+          candidateProfileDataNodeObj?.whatsappProvider || '',
         candidateFirstName: candidateProfileDataNodeObj.name,
         phoneNumberFrom: phoneNumberFrom,
         phoneNumberTo: phoneNumberTo,
@@ -288,7 +318,11 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
             content: replyObject.chatReply,
           },
         ],
-        messageType: replyObject.isFromMe ? 'botMessage' : 'candidateMessage',
+        messageType: isAgentInstruction
+          ? 'agentInstruction'
+          : replyObject.isFromMe
+            ? 'botMessage'
+            : 'candidateMessage',
         messageObj: [
           {
             role: replyObject.isFromMe ? 'assistant' : 'user',
@@ -311,16 +345,22 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
       };
 
       // Step 7: Update candidate engagement data in table
-      await this.updateCandidateEngagementDataInTable(candidateProfileDataNodeObj, whatappUpdateMessageObj, apiToken);
+      await this.updateCandidateEngagementDataInTable(
+        candidateProfileDataNodeObj,
+        whatappUpdateMessageObj,
+        apiToken,
+      );
 
       // Step 8: For incoming messages, we don't set engagementStatus to false
       // because incoming messages should trigger engagement processing, not prevent it
       // Only outgoing messages (isFromMe: true) should set engagementStatus to false
       // to prevent duplicate sends
 
-      console.log("Successfully processed engagement operations for candidate:", candidateProfileDataNodeObj.id);
+      console.log(
+        'Successfully processed engagement operations for candidate:',
+        candidateProfileDataNodeObj.id,
+      );
       return whatappUpdateMessageObj;
-
     } catch (error) {
       console.error('Error processing engagement operations:', error);
       throw error;
@@ -333,9 +373,16 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
   async getCandidateInformationWithDuplicateCheck(
     whatsappIncomingMessage: chatMessageType,
     apiToken: string,
-  ): Promise<{ candidateProfileData: CandidateNode; candidateJob: Project; isDuplicate: boolean }> {
+  ): Promise<{
+    candidateProfileData: CandidateNode;
+    candidateJob: Project;
+    isDuplicate: boolean;
+  }> {
     try {
-      console.log('This is the whatsappIncomingMessage in getCandidateInformationWithDuplicateCheck::', whatsappIncomingMessage);
+      console.log(
+        'This is the whatsappIncomingMessage in getCandidateInformationWithDuplicateCheck::',
+        whatsappIncomingMessage,
+      );
       // Get candidate information
       const candidateProfileData = await new FilterCandidates(
         this.workspaceQueryService,
@@ -350,9 +397,15 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
       // Self messages (manual or bot webhook echoes) still need content/participant dedupe.
       // Bot outbound rows often use synthetic externalMessageIds, so ID-only dedupe is not enough.
       if (candidateProfileData.id && candidateJob.id) {
-        console.log(`Checking for duplicates for candidate ${candidateProfileData.id} (job ${candidateJob.id})`);
-        console.log(`Incoming message: "${whatsappIncomingMessage.messages[0].content}"`);
-        console.log(`Phone from: ${whatsappIncomingMessage.phoneNumberFrom}, Phone to: ${whatsappIncomingMessage.phoneNumberTo}`);
+        console.log(
+          `Checking for duplicates for candidate ${candidateProfileData.id} (job ${candidateJob.id})`,
+        );
+        console.log(
+          `Incoming message: "${whatsappIncomingMessage.messages[0].content}"`,
+        );
+        console.log(
+          `Phone from: ${whatsappIncomingMessage.phoneNumberFrom}, Phone to: ${whatsappIncomingMessage.phoneNumberTo}`,
+        );
 
         // Since each candidate record is tied to a specific job, and we already have the right candidate
         // for this job, we can check if this exact message already exists for this candidate
@@ -361,31 +414,46 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
           this.staticGraphQLService,
         ).fetchAllChatMessages(candidateProfileData.id, apiToken);
 
-        console.log(`Found ${existingMessages.length} existing messages for candidate ${candidateProfileData.id}`);
+        console.log(
+          `Found ${existingMessages.length} existing messages for candidate ${candidateProfileData.id}`,
+        );
 
         // Check if the exact same message content already exists for this candidate
         // Since candidateProfileData is already the correct candidate for the current job,
         // we just need to check for message duplication
-        isDuplicate = existingMessages.some(msg => {
-          const messageMatches = msg.message === whatsappIncomingMessage.messages[0].content;
-          const participantsMatch = (
-            (msg.phoneFrom === whatsappIncomingMessage.phoneNumberFrom.replace("+", "") &&
-             msg.phoneTo === whatsappIncomingMessage.phoneNumberTo.replace("+", "")) ||
-            (msg.phoneFrom === whatsappIncomingMessage.phoneNumberTo.replace("+", "") &&
-             msg.phoneTo === whatsappIncomingMessage.phoneNumberFrom.replace("+", ""))
-          );
+        isDuplicate = existingMessages.some((msg) => {
+          const messageMatches =
+            msg.message === whatsappIncomingMessage.messages[0].content;
+          const participantsMatch =
+            (msg.phoneFrom ===
+              whatsappIncomingMessage.phoneNumberFrom.replace('+', '') &&
+              msg.phoneTo ===
+                whatsappIncomingMessage.phoneNumberTo.replace('+', '')) ||
+            (msg.phoneFrom ===
+              whatsappIncomingMessage.phoneNumberTo.replace('+', '') &&
+              msg.phoneTo ===
+                whatsappIncomingMessage.phoneNumberFrom.replace('+', ''));
           return messageMatches && participantsMatch;
         });
 
-        console.log(`Duplicate check for candidate ${candidateProfileData.id} (job ${candidateJob.id}): isDuplicate=${isDuplicate}`);
-        console.log(`Message content: "${whatsappIncomingMessage.messages[0].content}", existing messages count: ${existingMessages.length}`);
+        console.log(
+          `Duplicate check for candidate ${candidateProfileData.id} (job ${candidateJob.id}): isDuplicate=${isDuplicate}`,
+        );
+        console.log(
+          `Message content: "${whatsappIncomingMessage.messages[0].content}", existing messages count: ${existingMessages.length}`,
+        );
       } else {
-        console.log(`Skipping duplicate check - candidateProfileData.id: ${candidateProfileData.id}, candidateJob.id: ${candidateJob.id}`);
+        console.log(
+          `Skipping duplicate check - candidateProfileData.id: ${candidateProfileData.id}, candidateJob.id: ${candidateJob.id}`,
+        );
       }
 
       return { candidateProfileData, candidateJob, isDuplicate };
     } catch (error) {
-      console.error('Error getting candidate information with duplicate check:', error);
+      console.error(
+        'Error getting candidate information with duplicate check:',
+        error,
+      );
       throw error;
     }
   }
@@ -414,20 +482,23 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
       ).fetchAllChatMessages(candidateProfileData.id, apiToken);
 
       // Check if the exact same message content already exists for this candidate
-      const isDuplicate = existingMessages.some(msg => {
+      const isDuplicate = existingMessages.some((msg) => {
         const messageMatches = msg.message === messageContent;
-        const participantsMatch = (
-          (msg.phoneFrom === phoneNumberFrom.replace("+", "") &&
-           msg.phoneTo === phoneNumberTo.replace("+", "")) ||
-          (msg.phoneFrom === phoneNumberTo.replace("+", "") &&
-           msg.phoneTo === phoneNumberFrom.replace("+", ""))
-        );
+        const participantsMatch =
+          (msg.phoneFrom === phoneNumberFrom.replace('+', '') &&
+            msg.phoneTo === phoneNumberTo.replace('+', '')) ||
+          (msg.phoneFrom === phoneNumberTo.replace('+', '') &&
+            msg.phoneTo === phoneNumberFrom.replace('+', ''));
 
         return messageMatches && participantsMatch;
       });
 
-      console.log(`Duplicate check for candidate ${candidateProfileData.id} (job ${candidateJob.id}): isDuplicate=${isDuplicate}`);
-      console.log(`Message content: "${messageContent}", existing messages count: ${existingMessages.length}`);
+      console.log(
+        `Duplicate check for candidate ${candidateProfileData.id} (job ${candidateJob.id}): isDuplicate=${isDuplicate}`,
+      );
+      console.log(
+        `Message content: "${messageContent}", existing messages count: ${existingMessages.length}`,
+      );
 
       return isDuplicate;
     } catch (error) {
@@ -444,21 +515,29 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
     candidateJob: Project,
     apiToken: string,
   ): Promise<void> {
-    if (!this.googleContactsMessageQueueService || !this.googleContactsService) {
-      console.warn(`Google Contacts service not available, skipping Google Contacts creation for candidate ${candidateProfileData.id}`);
+    if (
+      !this.googleContactsMessageQueueService ||
+      !this.googleContactsService
+    ) {
+      console.warn(
+        `Google Contacts service not available, skipping Google Contacts creation for candidate ${candidateProfileData.id}`,
+      );
       return;
     }
 
     // Check if Google Contacts service is properly configured
     if (!this.googleContactsService.isServiceAvailable()) {
-      console.warn(`Google Contacts service is not properly configured (missing environment variables), skipping Google Contacts creation for candidate ${candidateProfileData.id}`);
+      console.warn(
+        `Google Contacts service is not properly configured (missing environment variables), skipping Google Contacts creation for candidate ${candidateProfileData.id}`,
+      );
       return;
     }
 
     try {
       // Extract candidate information for Google Contacts
       const firstName = candidateProfileData.name?.split(' ')[0] || 'Unknown';
-      const lastName = candidateProfileData.name?.split(' ').slice(1).join(' ') || '';
+      const lastName =
+        candidateProfileData.name?.split(' ').slice(1).join(' ') || '';
       const phoneNumber =
         getWhatsappRecipient(candidateProfileData.people?.phones) ||
         candidateProfileData.people?.phones?.primaryPhoneNumber ||
@@ -473,24 +552,37 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
 
       // Only queue if we have essential information
       if (!phoneNumber && !email) {
-        console.warn(`Skipping Google Contacts creation for candidate ${candidateProfileData.id} - no phone number or email available`);
+        console.warn(
+          `Skipping Google Contacts creation for candidate ${candidateProfileData.id} - no phone number or email available`,
+        );
         return;
       }
 
       // Check for existing phone number to avoid duplicates
       if (phoneNumber) {
         try {
-          const auth = await this.googleContactsService.loadSavedCredentialsIfExist(apiToken);
+          const auth =
+            await this.googleContactsService.loadSavedCredentialsIfExist(
+              apiToken,
+            );
           if (auth) {
-            const existingNumbers = await this.googleContactsService.getExistingPhoneNumbers(auth);
-            const existingPhoneNumbers = new Set(Array.from(existingNumbers).map(num => String(num)));
+            const existingNumbers =
+              await this.googleContactsService.getExistingPhoneNumbers(auth);
+            const existingPhoneNumbers = new Set(
+              Array.from(existingNumbers).map((num) => String(num)),
+            );
             if (existingPhoneNumbers.has(phoneNumber)) {
-              console.log(`Skipping Google Contacts creation for candidate ${candidateProfileData.id} - phone number ${phoneNumber} already exists in Google Contacts`);
+              console.log(
+                `Skipping Google Contacts creation for candidate ${candidateProfileData.id} - phone number ${phoneNumber} already exists in Google Contacts`,
+              );
               return;
             }
           }
         } catch (error) {
-          console.warn('Failed to check existing phone numbers, proceeding with contact creation:', error);
+          console.warn(
+            'Failed to check existing phone numbers, proceeding with contact creation:',
+            error,
+          );
         }
       }
 
@@ -515,9 +607,14 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
         },
       );
 
-      console.log(`Queued candidate ${candidateProfileData.id} for Google Contacts creation`);
+      console.log(
+        `Queued candidate ${candidateProfileData.id} for Google Contacts creation`,
+      );
     } catch (error) {
-      console.error(`Failed to queue candidate ${candidateProfileData.id} for Google Contacts creation:`, error);
+      console.error(
+        `Failed to queue candidate ${candidateProfileData.id} for Google Contacts creation:`,
+        error,
+      );
     }
   }
 
@@ -529,14 +626,21 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
     candidateJob: Project,
     apiToken: string,
   ): Promise<void> {
-    if (!this.googleContactsMessageQueueService || !this.googleContactsService) {
-      console.warn(`Google Contacts service not available, skipping Google Contacts creation for ${candidateProfileDataList.length} candidates`);
+    if (
+      !this.googleContactsMessageQueueService ||
+      !this.googleContactsService
+    ) {
+      console.warn(
+        `Google Contacts service not available, skipping Google Contacts creation for ${candidateProfileDataList.length} candidates`,
+      );
       return;
     }
 
     // Check if Google Contacts service is properly configured
     if (!this.googleContactsService.isServiceAvailable()) {
-      console.warn(`Google Contacts service is not properly configured (missing environment variables), skipping Google Contacts creation for ${candidateProfileDataList.length} candidates`);
+      console.warn(
+        `Google Contacts service is not properly configured (missing environment variables), skipping Google Contacts creation for ${candidateProfileDataList.length} candidates`,
+      );
       return;
     }
 
@@ -546,38 +650,56 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
       // Get existing phone numbers to avoid duplicates
       let existingPhoneNumbers: Set<string> = new Set();
       try {
-        const auth = await this.googleContactsService.loadSavedCredentialsIfExist(apiToken);
+        const auth =
+          await this.googleContactsService.loadSavedCredentialsIfExist(
+            apiToken,
+          );
         if (auth) {
-          const existingNumbers = await this.googleContactsService.getExistingPhoneNumbers(auth);
-          existingPhoneNumbers = new Set(Array.from(existingNumbers).map(num => String(num)));
-          console.log(`Found ${existingPhoneNumbers.size} existing phone numbers in Google Contacts`);
+          const existingNumbers =
+            await this.googleContactsService.getExistingPhoneNumbers(auth);
+          existingPhoneNumbers = new Set(
+            Array.from(existingNumbers).map((num) => String(num)),
+          );
+          console.log(
+            `Found ${existingPhoneNumbers.size} existing phone numbers in Google Contacts`,
+          );
         }
       } catch (error) {
-        console.warn('Failed to fetch existing phone numbers, proceeding without duplicate check:', error);
+        console.warn(
+          'Failed to fetch existing phone numbers, proceeding without duplicate check:',
+          error,
+        );
       }
 
       // Prepare contacts for batch creation, filtering out duplicates
       const contactsToCreate = candidateProfileDataList
-        .filter(candidate => {
-          const hasPhoneOrEmail = candidate.people?.phones?.primaryPhoneNumber || candidate.people?.emails?.primaryEmail;
+        .filter((candidate) => {
+          const hasPhoneOrEmail =
+            candidate.people?.phones?.primaryPhoneNumber ||
+            candidate.people?.emails?.primaryEmail;
           if (!hasPhoneOrEmail) {
-            console.warn(`Skipping candidate ${candidate.id} - no phone number or email available`);
+            console.warn(
+              `Skipping candidate ${candidate.id} - no phone number or email available`,
+            );
             return false;
           }
 
           // Check if phone number already exists
           const phoneNumber = candidate.people?.phones?.primaryPhoneNumber;
           if (phoneNumber && existingPhoneNumbers.has(phoneNumber)) {
-            console.log(`Skipping candidate ${candidate.id} - phone number ${phoneNumber} already exists in Google Contacts`);
+            console.log(
+              `Skipping candidate ${candidate.id} - phone number ${phoneNumber} already exists in Google Contacts`,
+            );
             return false;
           }
 
           return true;
         })
-        .map(candidate => {
+        .map((candidate) => {
           const firstName = candidate.name?.split(' ')[0] || 'Unknown';
           const lastName = candidate.name?.split(' ').slice(1).join(' ') || '';
-          const phoneNumber = candidate.people?.phones?.primaryPhoneNumber || '';
+          const phoneNumber =
+            candidate.people?.phones?.primaryPhoneNumber || '';
           const email = candidate.people?.emails?.primaryEmail || '';
           const company = candidateJob.company?.name || 'Unknown Company';
           const jobTitle =
@@ -585,27 +707,41 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
 
           return {
             contactPerson: {
-              names: [{
-                givenName: firstName,
-                familyName: lastName
-              }],
-              phoneNumbers: phoneNumber ? [{
-                value: phoneNumber,
-                type: 'home'
-              }] : [],
-              emailAddresses: email ? [{
-                value: email
-              }] : [],
-              organizations: [{
-                name: company,
-                title: jobTitle
-              }]
-            }
+              names: [
+                {
+                  givenName: firstName,
+                  familyName: lastName,
+                },
+              ],
+              phoneNumbers: phoneNumber
+                ? [
+                    {
+                      value: phoneNumber,
+                      type: 'home',
+                    },
+                  ]
+                : [],
+              emailAddresses: email
+                ? [
+                    {
+                      value: email,
+                    },
+                  ]
+                : [],
+              organizations: [
+                {
+                  name: company,
+                  title: jobTitle,
+                },
+              ],
+            },
           };
         });
 
       if (contactsToCreate.length === 0) {
-        console.warn('No valid candidates found for Google Contacts creation (all may be duplicates or missing contact info)');
+        console.warn(
+          'No valid candidates found for Google Contacts creation (all may be duplicates or missing contact info)',
+        );
         return;
       }
 
@@ -623,9 +759,14 @@ export class EngagedCandidateQueueService extends CandidateEngagementDataUpdateS
         },
       );
 
-      console.log(`Queued ${contactsToCreate.length} candidates for Google Contacts batch creation (filtered from ${candidateProfileDataList.length} total candidates)`);
+      console.log(
+        `Queued ${contactsToCreate.length} candidates for Google Contacts batch creation (filtered from ${candidateProfileDataList.length} total candidates)`,
+      );
     } catch (error) {
-      console.error(`Failed to queue candidates for Google Contacts batch creation:`, error);
+      console.error(
+        `Failed to queue candidates for Google Contacts batch creation:`,
+        error,
+      );
     }
   }
 }

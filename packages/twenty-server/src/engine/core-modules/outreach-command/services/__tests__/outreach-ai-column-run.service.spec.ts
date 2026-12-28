@@ -93,7 +93,6 @@ const setup = ({
     undefined,
     undefined,
     undefined,
-    undefined,
     { get: jest.fn(() => ({ judgeChunk })) } as never,
   );
 

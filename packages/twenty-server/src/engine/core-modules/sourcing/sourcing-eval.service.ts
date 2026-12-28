@@ -34,10 +34,10 @@ a requirement. Collect them with the search tools you have.
 
 Rules:
 - Say in one short sentence what you are about to do and why.
-- Probe with want about 25, read the result, then follow its advice: page on with resumeQueryId,
-  refine or broaden.
+- Probe with want about 25, read the result, then decide from its counts and fail reasons:
+  page on with resumeQueryId, refine, broaden or switch.
 - Never repeat a query and page you already ran.
-- Stop when a result's progress shows remainingToTarget 0, or its advice is stop.`;
+- Stop when a result's progress shows remainingToTarget 0.`;
 
 type QueryProgress = { qualified?: number; remainingToTarget?: number | null };
 

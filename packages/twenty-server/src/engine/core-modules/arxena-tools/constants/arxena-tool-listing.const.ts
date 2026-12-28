@@ -1,6 +1,6 @@
 // Library tools that are deliberately not offered to the model through the
-// catalog: top-level MCP tools, the query-generation pipeline's internal
-// steps, and Unipile account administration used by the UI and the extension.
+// catalog: top-level MCP tools and Unipile account administration used by the
+// UI and the extension.
 // A new library tool must be added to the catalog (by omitting it here) or to
 // this list.
 export const UNLISTED_LIBRARY_TOOLS = new Set([
@@ -17,10 +17,6 @@ export const UNLISTED_LIBRARY_TOOLS = new Set([
   // so the model has one obvious read tool.
   'list_candidates_for_project',
   'get_candidates_by_project_id',
-  'generate_linkedin_query_agent1',
-  'generate_linkedin_query_agent2',
-  'generate_linkedin_query_agent3',
-  'generate_linkedin_query_agent4',
   'resolve_parameters',
   'linkedin_unipile_checkpoint',
   'linkedin_unipile_connect_cookie',
@@ -54,10 +50,4 @@ export const UNLISTED_LIBRARY_TOOLS = new Set([
 
 // Subset of unlisted tools that learn_tools / catalog must also refuse even if
 // somehow listed.
-export const ARXENA_INTERNAL_TOOL_NAMES = new Set([
-  'generate_linkedin_query_agent1',
-  'generate_linkedin_query_agent2',
-  'generate_linkedin_query_agent3',
-  'generate_linkedin_query_agent4',
-  'resolve_parameters',
-]);
+export const ARXENA_INTERNAL_TOOL_NAMES = new Set(['resolve_parameters']);

@@ -107,9 +107,15 @@ export const mergeSourcingPoolFields = (
   const rejectedBy = (
     previous[SOURCING_REJECTED_BY_KEY] as SourcingRejection | undefined
   )?.by;
-  // The judge may take back its own no; a person's no stands
+  // The judge may take back its own no, for a yes or for "not known"; a
+  // person's no stands. A snapshot that cannot tell does not undo a no that
+  // rests on fuller evidence.
   const isTakenBack =
-    rejectedBy === 'judge' && incoming.fitmentOutcome === 'pass';
+    rejectedBy === 'judge' &&
+    (incoming.fitmentOutcome === 'pass' ||
+      (incoming.fitmentOutcome === 'unknown' &&
+        (incoming.fitmentStage !== 'snapshot' ||
+          (previous.fitmentStage ?? 'snapshot') === 'snapshot')));
 
   if (isTakenBack) {
     fields[SOURCING_STAGE_KEY] = undefined;

@@ -7,16 +7,11 @@ import {
   graphqlToFetchAllCandidateData,
   graphqlToFetchAllCandidateDataWithFieldValues,
   graphQltoUpdateOneCandidate,
-  matchesCandidateFlagFilter,
   Project,
   MessageNode,
   PageInfo,
 } from 'twenty-shared';
 
-import {
-  MEETING_SCHEDULING_STAGE,
-  START_CHAT_STAGE,
-} from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { OpenAIArxMultiStepClient } from 'src/engine/core-modules/arx-chat/services/llm-agents/arx-multi-step-client';
 import { PromptingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/prompting-agents';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
@@ -63,37 +58,18 @@ export class CandidateEngagementArx {
   async getSystemPrompt(
     candidate: CandidateNode,
     candidateJob: Project,
-    chatControl: ChatControlsObjType,
     apiToken: string,
   ) {
-    console.log('This is the chatControl:', chatControl);
     const promptingAgents = new PromptingAgents(
       this.workspaceQueryService,
       this.staticGraphQLService,
     );
 
-    switch (chatControl.chatControlType) {
-      case 'startChat':
-        return promptingAgents.getCandidateChatPrompt(
-          candidate,
-          candidateJob,
-          START_CHAT_STAGE,
-          apiToken,
-        );
-      case 'startMeetingSchedulingChat':
-        return promptingAgents.getCandidateChatPrompt(
-          candidate,
-          candidateJob,
-          MEETING_SCHEDULING_STAGE,
-          apiToken,
-        );
-      default:
-        // Falling back to startChat silently ran the wrong prompt for a stage
-        // the lane did not know; the turn is better failed than mis-scripted
-        throw new Error(
-          `No system prompt for chat control "${chatControl.chatControlType}"`,
-        );
-    }
+    return promptingAgents.getCandidateChatPrompt(
+      candidate,
+      candidateJob,
+      apiToken,
+    );
   }
 
   async processCandidate(

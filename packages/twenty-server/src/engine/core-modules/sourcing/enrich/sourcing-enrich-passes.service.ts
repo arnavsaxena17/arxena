@@ -39,7 +39,6 @@ import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twent
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 
-export const NAUKRI_PROFILE_CREDITS_DEFAULT = 50;
 // The CRM save is queued: wait for it, a minute at a time
 const MAX_ATTEMPTS = 10;
 const RETRY_DELAY_MS = 60_000;
@@ -429,8 +428,7 @@ export class SourcingEnrichPassesService {
       .map((row) => row.id);
 
     const brief = latestBriefForThread(events, data.threadId);
-    const creditCap =
-      brief?.naukriProfileCredits ?? NAUKRI_PROFILE_CREDITS_DEFAULT;
+    const creditCap = brief?.naukriProfileCredits ?? 0;
     let creditsLeft =
       data.paidLimit ??
       creditCap -
@@ -451,7 +449,9 @@ export class SourcingEnrichPassesService {
 
     const note = [
       overCap.length > 0 && data.paidLimit === undefined
-        ? `Resdex credit cap (${creditCap}) reached; raise naukriProfileCredits on the brief, then call open_passed_profiles to open the rest`
+        ? creditCap === 0
+          ? `${overCap.length} Resdex profile(s) not opened: no number of Naukri credits is agreed. Ask the recruiter, record naukriProfileCredits on the brief, then call open_passed_profiles`
+          : `Resdex credit cap (${creditCap}) reached; raise naukriProfileCredits on the brief, then call open_passed_profiles to open the rest`
         : '',
       expired.length > 0
         ? `${expired.length} Resdex link(s) expired unopened; run their search again for fresh links`
@@ -635,6 +635,8 @@ export class SourcingEnrichPassesService {
     workspaceId: string,
     projectId: string,
     threadId?: string,
+    // Only these rows, whatever their verdict; absent, every pass
+    rowIds?: string[],
   ): Promise<{
     status: PassedProfilesStatus;
     neverOpenedKeys: string[];
@@ -654,7 +656,10 @@ export class SourcingEnrichPassesService {
     const openedUrls = new Set(
       enrichEvents.flatMap((event) => event.naukriOpenedUrls ?? []),
     );
-    const passes = (tab?.people ?? []).filter(isPassRow);
+    const chosen = rowIds === undefined ? undefined : new Set(rowIds);
+    const passes = (tab?.people ?? []).filter((row) =>
+      chosen === undefined ? isPassRow(row) : chosen.has(row.id),
+    );
     const contacts = await this.contactsOf(workspaceId, passes);
     const known = [...contacts.values()];
     const openable = passes.filter(
@@ -693,8 +698,7 @@ export class SourcingEnrichPassesService {
           0,
         ),
         resdexCreditCap:
-          latestBriefForThread(events, threadId)?.naukriProfileCredits ??
-          NAUKRI_PROFILE_CREDITS_DEFAULT,
+          latestBriefForThread(events, threadId)?.naukriProfileCredits ?? 0,
         ...(lastNote !== undefined && { lastNote }),
       },
       neverOpenedKeys: neverOpened.filter(hasFreshLink).map((row) => row.id),

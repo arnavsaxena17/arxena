@@ -93,8 +93,6 @@ export class JudgeService {
     rows: Array<{ id: string } & Record<string, unknown>>,
     spec: JudgementSpec,
   ): Promise<JudgementRun> {
-    const threshold = resolveFitmentThreshold(spec.threshold);
-
     if (rows.length === 0 || spec.criteria.length === 0) {
       return {
         results: new Map(),
@@ -138,7 +136,6 @@ export class JudgeService {
         criteria: spec.criteria,
         verdicts: criterionVerdicts,
         stage: spec.stage,
-        threshold,
       });
 
       const evidence =

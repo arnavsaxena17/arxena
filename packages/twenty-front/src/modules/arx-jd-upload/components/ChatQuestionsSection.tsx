@@ -5,13 +5,7 @@ import { styled } from '@linaria/react';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 import axios from 'axios';
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  DEFAULT_SCREENING_PLAN_MODE,
-  parseScreeningPlan,
-  SCREENING_PLAN_MODES,
-  SCREENING_PLAN_MODE_LABELS,
-  type ScreeningPlanMode,
-} from 'twenty-shared/arx';
+import { parseScreeningPlan } from 'twenty-shared/arx';
 import { FindOneProject } from 'twenty-shared/graphql';
 
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
@@ -62,27 +56,6 @@ const DEFAULT_CHAT_QUESTIONS = [
   'Who do you report to, which functions report to you?',
 ];
 
-const StyledModeRow = styled.div`
-  align-items: center;
-  display: flex;
-  gap: ${themeCssVariables.spacing[2]};
-  margin-bottom: ${themeCssVariables.spacing[2]};
-`;
-
-const StyledModeLabel = styled.span`
-  color: ${themeCssVariables.font.color.secondary};
-  font-size: ${themeCssVariables.font.size.sm};
-`;
-
-const StyledSelect = styled.select`
-  background: ${themeCssVariables.background.primary};
-  border: 1px solid ${themeCssVariables.border.color.medium};
-  border-radius: ${themeCssVariables.border.radius.sm};
-  color: ${themeCssVariables.font.color.primary};
-  font-size: ${themeCssVariables.font.size.sm};
-  padding: ${themeCssVariables.spacing[1]} ${themeCssVariables.spacing[2]};
-`;
-
 const StyledPlanSummary = styled.div`
   background: ${themeCssVariables.background.transparent.lighter};
   border-radius: ${themeCssVariables.border.radius.sm};
@@ -103,12 +76,6 @@ const StyledQuestionCard = styled.div`
   gap: ${themeCssVariables.spacing[1]};
   margin-bottom: ${themeCssVariables.spacing[2]};
   padding: ${themeCssVariables.spacing[2]};
-`;
-
-const StyledQuestionHead = styled.div`
-  color: ${themeCssVariables.font.color.secondary};
-  font-size: ${themeCssVariables.font.size.xs};
-  text-transform: uppercase;
 `;
 
 const StyledQuestionMeta = styled.div`
@@ -139,12 +106,6 @@ export const ChatQuestionsSection: React.FC<FormComponentProps> = ({
 }) => {
   const tokenPair = useAtomStateValue(tokenPairState);
   const [isLoading, setIsLoading] = useState(true);
-  const [isGenerating, setIsGenerating] = useState(false);
-  // The mode chosen before a plan exists, so the choice survives until the
-  // first generation
-  const [pendingMode, setPendingMode] = useState<ScreeningPlanMode>(
-    DEFAULT_SCREENING_PLAN_MODE,
-  );
   const parsedJDRef = useRef(parsedJD);
   const fetchedProjectIdRef = useRef<string | null>(null);
 
@@ -288,60 +249,6 @@ export const ChatQuestionsSection: React.FC<FormComponentProps> = ({
   };
 
   const screeningPlan = parsedJD.screeningPlan ?? null;
-  const screeningPlanMode: ScreeningPlanMode =
-    screeningPlan?.mode ?? pendingMode;
-
-  const handleModeChange = (mode: ScreeningPlanMode) => {
-    setPendingMode(mode);
-
-    if (screeningPlan) {
-      setParsedJD({
-        ...parsedJD,
-        screeningPlan: { ...screeningPlan, mode },
-      });
-    }
-  };
-
-  const handleGeneratePlan = async () => {
-    const projectId = parsedJD.id;
-
-    if (!projectId) {
-      return;
-    }
-
-    setIsGenerating(true);
-
-    try {
-      const response = await axios.post(
-        `${REACT_APP_SERVER_BASE_URL}/candidate-sourcing/screening-plan/generate`,
-        { projectId, mode: screeningPlanMode },
-        {
-          headers: {
-            Authorization: `Bearer ${tokenPair?.accessOrWorkspaceAgnosticToken?.token}`,
-          },
-        },
-      );
-      const plan = parseScreeningPlan(response.data?.plan);
-
-      if (!plan) {
-        return;
-      }
-
-      setParsedJD({
-        ...parsedJD,
-        screeningPlan: plan,
-        existingChatQuestions: plan.questions.map((question) => question.text),
-        chatFlow: {
-          ...parsedJD.chatFlow,
-          questions: plan.questions.map((question) => question.text),
-        },
-      });
-    } catch (error) {
-      console.error('Error generating the screening plan:', error);
-    } finally {
-      setIsGenerating(false);
-    }
-  };
 
   if (isLoading) {
     return <div>Loading questions...</div>;
@@ -356,48 +263,18 @@ export const ChatQuestionsSection: React.FC<FormComponentProps> = ({
         </StyledIconContainer>
       </StyledHeaderContainer>
       <StyledSectionContent>
-        <StyledModeRow>
-          <StyledModeLabel>Questions</StyledModeLabel>
-          <StyledSelect
-            value={screeningPlanMode}
-            onChange={(event) =>
-              handleModeChange(event.target.value as ScreeningPlanMode)
-            }
-          >
-            {SCREENING_PLAN_MODES.map((mode) => (
-              <option key={mode} value={mode}>
-                {SCREENING_PLAN_MODE_LABELS[mode]}
-              </option>
-            ))}
-          </StyledSelect>
-          <Button
-            variant="secondary"
-            title={isGenerating ? 'Generating…' : 'Generate with AI'}
-            disabled={isGenerating || !parsedJD.id}
-            onClick={handleGeneratePlan}
-          />
-        </StyledModeRow>
-
         {screeningPlan ? (
           <StyledPlanSummary>
             <div>{screeningPlan.successDefinition}</div>
-            <div>{screeningPlan.rubric.scale}</div>
-            {screeningPlan.assumptions.length > 0 ? (
-              <div>Assumed: {screeningPlan.assumptions.join('; ')}</div>
+            {screeningPlan.disqualifiers.length > 0 ? (
+              <div>Rules out: {screeningPlan.disqualifiers.join('; ')}</div>
             ) : null}
           </StyledPlanSummary>
         ) : null}
 
         {screeningPlan
-          ? screeningPlan.questions.map((question, index) => (
+          ? screeningPlan.questions.map((question) => (
               <StyledQuestionCard key={question.id}>
-                <StyledQuestionHead>
-                  <span>
-                    {index + 1}.{' '}
-                    {question.kind === 'knockout' ? 'Knockout' : 'Capability'} ·
-                    weight {question.weight}
-                  </span>
-                </StyledQuestionHead>
                 <StyledInput
                   value={question.text}
                   onChange={(event) => {
@@ -420,11 +297,7 @@ export const ChatQuestionsSection: React.FC<FormComponentProps> = ({
                   onKeyDown={handleKeyDown}
                 />
                 <StyledQuestionMeta>
-                  <div>Tests: {question.tests}</div>
-                  <div>Strong answer: {question.strongAnswer}</div>
-                  {question.redFlags.length > 0 ? (
-                    <div>Red flags: {question.redFlags.join('; ')}</div>
-                  ) : null}
+                  {question.tests ? <div>Tests: {question.tests}</div> : null}
                   {question.disqualifyingAnswer ? (
                     <div>Disqualifies: {question.disqualifyingAnswer}</div>
                   ) : null}

@@ -42,6 +42,12 @@ const RejudgeProjectPeopleInputZodSchema = z.object({
     .describe(
       "With run. true judges every row in the scope again, including rows already judged under the current must-haves: use after the rows' evidence changed (headline, skills, last active filled in), or the brief's scoring dimensions, anchors or preferences did, not the must-haves. Costs a model call per row; check first and tell the recruiter how many rows it covers.",
     ),
+  savePasses: z
+    .boolean()
+    .optional()
+    .describe(
+      'With run. true: people who newly pass are saved to the CRM and their profiles opened, Resdex ones within naukriProfileCredits. Default false: they stay on the tab.',
+    ),
 });
 
 const describeJudgeRun = (run: RunSummary): string => {
@@ -122,6 +128,7 @@ Uses the evidence already on the tab: no search, no Naukri credits. currentPasse
         projectId,
         scope: parsed.data.scope ?? 'passes',
         force: parsed.data.force === true,
+        savePasses: parsed.data.savePasses === true,
         threadId,
         workspaceMemberId,
         userId,
@@ -197,6 +204,7 @@ Uses the evidence already on the tab: no search, no Naukri credits. currentPasse
     projectId,
     scope,
     force,
+    savePasses,
     threadId,
     workspaceMemberId,
     userId,
@@ -205,6 +213,7 @@ Uses the evidence already on the tab: no search, no Naukri credits. currentPasse
     projectId: string;
     scope: RejudgeScope;
     force: boolean;
+    savePasses: boolean;
     threadId?: string;
     workspaceMemberId?: string;
     userId?: string;
@@ -262,7 +271,7 @@ Uses the evidence already on the tab: no search, no Naukri credits. currentPasse
             workspaceId,
             projectId,
             rowIds,
-            savePassesToCrm: true,
+            savePassesToCrm: savePasses,
             ...(threadId !== undefined && { threadId }),
             ...(workspaceMemberId !== undefined && { workspaceMemberId }),
             ...(userId !== undefined && { userId }),

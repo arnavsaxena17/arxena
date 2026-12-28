@@ -1,7 +1,6 @@
 import { isNonEmptyString } from '@sniptt/guards';
 
 import { type TitleClass } from 'src/engine/core-modules/title-taxonomy/title-class.type';
-import { expandRoleWithFamilyFallback } from 'src/engine/core-modules/title-taxonomy/title-family-fallback.util';
 
 // A title with one of these does not hold the role itself
 const DISQUALIFYING_PREFIX =
@@ -59,20 +58,11 @@ const titleHasEveryWordOf = (title: string, form: string): boolean => {
   );
 };
 
-const titleHoldsRole = (
-  title: string,
-  role: string,
-  { useFamilyFallback }: { useFamilyFallback: boolean },
-): boolean =>
-  [
-    ...expandRole(role),
-    ...(useFamilyFallback ? expandRoleWithFamilyFallback(role) : []),
-  ]
-    .filter((form, index, forms) => forms.indexOf(form) === index)
-    .some(
-      (form) =>
-        titleContainsWord(title, form) || titleHasEveryWordOf(title, form),
-    );
+const titleHoldsRole = (title: string, role: string): boolean =>
+  expandRole(role).some(
+    (form) =>
+      titleContainsWord(title, form) || titleHasEveryWordOf(title, form),
+  );
 
 // Grade words are shared by every role, so they cannot tell two roles apart
 const GRADE_WORDS = new Set([
@@ -133,6 +123,8 @@ export const titleContainsWord = (title: string, word: string): boolean =>
     `(^|[^a-z0-9])${escapeRegex(word.trim().toLowerCase())}($|[^a-z0-9])`,
   ).test(title.toLowerCase());
 
+// Files a person under the requested roles, and stands in for the model's
+// reading only when the judge could not be reached.
 // 2 = holds the role, 1 = a related version of it (a deputy / vice / acting
 // holder, or a sibling function under the same root), 0 = no.
 // The taxonomy decides what counts as the same role. A title it cannot
@@ -185,13 +177,7 @@ export const scoreRoleMatch = ({
         requested.functionRoot === candidateClass.functionRoot &&
         requested.functionId !== candidateClass.functionId,
     );
-  // Role scope uses the curated equivalents even when the taxonomy answered:
-  // manufacturing -> operations head is a business equivalence the truth tree
-  // cannot infer, and the table no longer carries supply chain -> logistics.
-  const useFamilyFallback = scope === 'role' || requestedClasses.length === 0;
-  const containsTypedRole = roles.some((role) =>
-    titleHoldsRole(title, role, { useFamilyFallback }),
-  );
+  const containsTypedRole = roles.some((role) => titleHoldsRole(title, role));
 
   if (!sameClass && !sameRootSibling && !containsTypedRole) {
     return 0;
@@ -210,29 +196,7 @@ export const getRequestedRoleOrder = (
   title: string,
   roles: string[],
 ): number => {
-  const index = roles.findIndex((role) =>
-    titleHoldsRole(title, role, { useFamilyFallback: false }),
-  );
+  const index = roles.findIndex((role) => titleHoldsRole(title, role));
 
   return index === -1 ? roles.length : index;
-};
-
-const LEADERSHIP_TITLE =
-  /\b(head|chief|cxo|ceo|cfo|coo|cto|cmo|cpo|chro|cso|vp|svp|evp|avp|vice president|president|director|gm|general manager|md|managing director|founder|owner|partner|leader|lead)\b/i;
-const JUNIOR_TITLE =
-  /\b(assistant|associate|junior|jr|trainee|intern|executive|analyst|coordinator|specialist|officer|manager|engineer|supervisor|consultant)\b/i;
-const SENIOR_MANAGER = /\bsenior\s+manager\b/i;
-
-// Worth a paid lookup only when the title could be the role holder. A plain
-// manager, executive or analyst is never the head of a function, and each one
-// used to cost a name search on two sources before the judge rejected it.
-// An empty title is not known to be junior, so it still gets looked up.
-export const isLeadershipCandidateTitle = (title: string): boolean => {
-  const trimmed = title.trim();
-
-  if (trimmed === '' || LEADERSHIP_TITLE.test(trimmed)) {
-    return true;
-  }
-
-  return SENIOR_MANAGER.test(trimmed) || !JUNIOR_TITLE.test(trimmed);
 };

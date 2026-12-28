@@ -1,4 +1,5 @@
-// The candidate chat's view of where a conversation stands. One list drives
+// Where a conversation stands. What exactly is going on goes in the note next to
+// it (candidateFlags.statusNote), not in more statuses. One list drives
 // the field options, the status tools, the UI labels and what the recruiter
 // agent is told. The list runs from the start of a conversation to its end, and
 // that order is only for display. The field's select options are keyed by value, so a value that
@@ -26,130 +27,58 @@ export type CandidateConversationStatusDefinition = {
 
 export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
   {
-    value: 'ONLY_ADDED_NO_CONVERSATION',
-    label: 'No Conversation',
+    value: 'NOT_CONTACTED',
+    label: 'Not Contacted',
     color: 'gray',
     group: 'not_started',
     isTerminal: false,
     description:
-      'No messages yet, or only greetings with nothing asked or answered.',
+      'No message has gone to them yet.',
   },
   {
-    value: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-    label: 'No Response',
+    value: 'WAITING',
+    label: 'Waiting for Reply',
     color: 'yellow',
     group: 'awaiting_reply',
     isTerminal: false,
     description:
-      'We sent the opening message or the JD; the candidate has not replied since.',
+      'We wrote last and they have not replied, or they asked to be contacted later.',
   },
   {
-    value: 'CANDIDATE_ASKED_TO_CONNECT_LATER',
-    label: 'Asked to Connect Later',
-    color: 'sky',
-    group: 'awaiting_reply',
-    isTerminal: false,
-    description:
-      'The candidate is busy or travelling and asked to be contacted later ("call me next week"), without saying no.',
-  },
-  {
-    value: 'CANDIDATE_IS_KEEN_TO_CHAT',
-    label: 'Interested Screening Pending',
+    value: 'TALKING',
+    label: 'Talking',
     color: 'green',
     group: 'in_progress',
     isTerminal: false,
     description:
-      'The candidate said they are interested, but the screening questions (CTC, notice period, experience…) are not yet asked or not yet all answered. Also use it when they answer the rest but will not share salary in chat (e.g. "can discuss on a call").',
+      'They replied and are interested or still deciding.',
   },
   {
-    value: 'STOPPED_RESPONDING_ON_QUESTIONS',
-    label: 'Stopped Responding Mid-Screening',
-    color: 'orange',
-    group: 'awaiting_reply',
-    isTerminal: false,
-    description:
-      'The candidate answered some screening questions, then went quiet.',
-  },
-  {
-    value: 'CANDIDATE_HAS_QUESTION_FOR_RECRUITER',
-    label: 'Question for Recruiter',
+    value: 'NEEDS_RECRUITER',
+    label: 'Needs Recruiter',
     color: 'purple',
     group: 'needs_recruiter',
     isTerminal: false,
     description:
-      'The candidate asked something only the recruiter or the client can answer (salary approval, client policy, buyout…) and is waiting for that answer.',
+      'The recruiter has to act next: answer a question, call them, or decide now that the questions are answered.',
   },
   {
-    value: 'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT',
-    label: 'Wants to Talk',
-    color: 'turquoise',
-    group: 'needs_recruiter',
-    isTerminal: false,
-    description:
-      'The candidate asked for a call, next steps or a meeting time, or chased us for an update.',
-  },
-  {
-    value: 'SCREENING_COMPLETE',
-    label: 'Screening Complete',
+    value: 'INTERVIEW',
+    label: 'Interview',
     color: 'blue',
-    group: 'needs_recruiter',
-    isTerminal: false,
-    description:
-      'Screening questions were asked AND answered (salary included) and the candidate fits the brief. The recruiter decides the next step: CV to client, interview, or reject. Never use it when only interest was expressed.',
-  },
-  {
-    value: 'VIDEO_INTERVIEW_SHARED',
-    label: 'Video Interview Sent',
-    color: 'sky',
     group: 'interview',
     isTerminal: false,
     description:
-      'The video interview link was sent; the candidate has not completed it yet.',
+      'An interview or video interview is being arranged, is booked or is done. The note says which.',
   },
   {
-    value: 'VIDEO_INTERVIEW_COMPLETED',
-    label: 'Video Interview Done',
-    color: 'green',
-    group: 'interview',
-    isTerminal: false,
-    description:
-      'The candidate submitted the video interview. Set by the system on submission.',
-  },
-  {
-    value: 'INTERVIEW_SLOTS_SHARED',
-    label: 'Interview Slots Shared',
-    color: 'sky',
-    group: 'interview',
-    isTerminal: false,
-    description:
-      'Interview times were offered; the candidate has not picked one yet.',
-  },
-  {
-    value: 'INTERVIEW_RESCHEDULE_REQUESTED',
-    label: 'Reschedule Requested',
-    color: 'orange',
-    group: 'interview',
-    isTerminal: false,
-    description:
-      'The candidate cannot make the booked or offered time and asked for another.',
-  },
-  {
-    value: 'INTERVIEW_SCHEDULED',
-    label: 'Interview Time Confirmed',
-    color: 'green',
-    group: 'interview',
-    isTerminal: false,
-    description:
-      'The candidate confirmed an interview time, with the recruiter or the client. The booked slot says which when it is known.',
-  },
-  {
-    value: 'CONVERSATION_CLOSED',
+    value: 'CLOSED',
     label: 'Closed',
     color: 'red',
     group: 'closed',
     isTerminal: true,
     description:
-      "The conversation is over for this role: the candidate said no, clearly will not move to the job location, or their salary is outside the project's range (see the project's instructions). rejectionReason says why in detail.",
+      'The conversation is over for this role, by their choice or because something ruled it out.',
   },
   {
     value: 'WRONG_CONTACT',
@@ -158,7 +87,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
     group: 'closed',
     isTerminal: true,
     description:
-      'The person says they are not the candidate, or the number belongs to someone else.',
+      'They say they are not the candidate, or the number belongs to someone else. All messages stop.',
   },
   {
     value: 'CANDIDATE_OPTED_OUT',
@@ -167,7 +96,7 @@ export const CANDIDATE_CONVERSATION_STATUS_DEFINITIONS = [
     group: 'closed',
     isTerminal: true,
     description:
-      'The candidate asked us to stop messaging them (not just this role). The chat is stopped.',
+      'They asked us to stop messaging them, not just about this role. All messages stop.',
   },
 ] as const satisfies readonly CandidateConversationStatusDefinition[];
 
@@ -180,7 +109,7 @@ export const CANDIDATE_CONVERSATION_STATUS_VALUES =
   ) as [CandidateConversationStatus, ...CandidateConversationStatus[]];
 
 export const DEFAULT_CANDIDATE_CONVERSATION_STATUS: CandidateConversationStatus =
-  'ONLY_ADDED_NO_CONVERSATION';
+  'NOT_CONTACTED';
 
 export const CANDIDATE_CONVERSATION_STATUS_LABELS: Record<string, string> =
   Object.fromEntries(

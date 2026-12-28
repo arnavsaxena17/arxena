@@ -149,7 +149,7 @@ export class DocumentSharingService {
       ? ` Send it with the caption: "${caption.trim()}".`
       : '';
 
-    return this.candidateLaneService.sendInstruction({
+    return this.candidateLaneService.messageCandidateChat({
       workspaceId,
       userId,
       candidateId,

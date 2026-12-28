@@ -4,9 +4,7 @@ import {
   CANDIDATE_CONVERSATION_STATUS_VALUES,
 } from 'twenty-shared/arx';
 
-// The candidate lane's tools, defined once and selected per stage. Before this
-// the same tool was declared in two or three arrays, so a change to one copy
-// left the others behind.
+// The candidate lane's tools, all of them available on every turn.
 export const LANE_TOOL_DEFINITIONS = {
   get_job_status: {
     type: 'function',
@@ -25,9 +23,8 @@ export const LANE_TOOL_DEFINITIONS = {
 Statuses:
 ${buildCandidateConversationStatusGlossary()}
 
-If several fit, use the one that matters most to the recruiter: asked to stop, then wrong person, then conversation over, then an interview to move, then interview booked, then a question waiting for the recruiter, then the candidate chasing us for a call, then screening finished, then the rest.
-Judge salary, location and experience only against what this role asks for. A signed offer document is an acceptance, not a CV.
-A status that ends the conversation needs a fact the candidate gave: "the salary is too low, wants 60 against 45" is one, "not interested" on its own is not, so ask why once unless they want to stop. CANDIDATE_OPTED_OUT and WRONG_CONTACT stop all messages at once, so send nothing more after them.`,
+Use the one that tells the recruiter what matters most now, and put the detail in the note. Judge salary, location and experience only against what this role asks for.
+Closing needs a fact the candidate gave: "the salary is too low, wants 60 against 45" is one, "not interested" on its own is not, so ask why once unless they want to stop. After CANDIDATE_OPTED_OUT or WRONG_CONTACT send nothing more.`,
       parameters: {
         type: 'object',
         properties: {
@@ -38,7 +35,7 @@ A status that ends the conversation needs a fact the candidate gave: "the salary
           reason: {
             type: 'string',
             description:
-              'Why, from this conversation only. For a status that ends it: every reason, the key words they used, figures and places, how that compares with the role, and what could change their mind.',
+              'The note: what is going on, from this conversation only, e.g. "asked to be called next week", "all questions answered". When it closes: every reason, the key words they used, figures and places, how that compares with the role, and what could change their mind. Only what has already happened: a tool you call in the same step may still fail.',
           },
         },
         required: ['status', 'reason'],
@@ -79,53 +76,27 @@ A status that ends the conversation needs a fact the candidate gave: "the salary
       },
     },
   },
-  update_answer: {
+  save_answer: {
     type: 'function',
     function: {
-      name: 'update_answer',
-      description: "Update the candidate's answer based on the question asked",
+      name: 'save_answer',
+      description:
+        'Save what the candidate told you about something you needed to find out. Call it once per question, as soon as the answer is clear, including answers they gave without being asked.',
       parameters: {
         type: 'object',
         properties: {
           question: {
             type: 'string',
-            description: 'The question asked',
+            description:
+              'The question as it is written in your notes, or your own words when it is not there',
           },
           answer: {
             type: 'string',
-            description: 'The answer provided by the candidate',
+            description:
+              "The candidate's answer in their own words, trimmed to the facts",
           },
         },
         required: ['question', 'answer'],
-      },
-    },
-  },
-  record_screening_answer: {
-    type: 'function',
-    function: {
-      name: 'record_screening_answer',
-      description:
-        'Record one screening answer from the plan, with its 0–2 score. Use this instead of update_answer when a screening plan is given. Call it once per question, right after the candidate answers.',
-      parameters: {
-        type: 'object',
-        properties: {
-          questionId: {
-            type: 'string',
-            description:
-              'The id of the plan question this answers, exactly as given',
-          },
-          answer: {
-            type: 'string',
-            description:
-              "The candidate's answer, in their own words, trimmed to the facts",
-          },
-          score: {
-            type: 'number',
-            description:
-              '0 = no evidence or wrong, 1 = partial or vague, 2 = specific with numbers, scope and outcome',
-          },
-        },
-        required: ['questionId', 'answer', 'score'],
       },
     },
   },
@@ -152,7 +123,7 @@ A status that ends the conversation needs a fact the candidate gave: "the salary
     function: {
       name: 'share_interview_link',
       description:
-        'Send the candidate their video interview link by email and mark the interview as shared. Creates the link if the candidate has none. Use it once the candidate agrees to record the video interview.',
+        'Send the candidate their video interview link by email and mark the interview as shared. Creates the link if the candidate has none. Use it when they agree to record it, or when the goal asks for it.',
     },
   },
   schedule_meeting: {
@@ -226,7 +197,7 @@ A status that ends the conversation needs a fact the candidate gave: "the salary
     function: {
       name: 'set_reminder',
       description:
-        'Set your own follow-up: you are woken later with the note. Use it when the candidate asked for time, when a step should happen after a delay (e.g. send the video interview link tomorrow), or to check back if they stay silent. It sends nothing by itself: whatever the candidate should read now, you still write as your reply. Only one is kept: a new one replaces it.',
+        'Set your own follow-up: you are woken later with the note. Use it when the candidate asked for time, when a step should happen after a delay (e.g. send the video interview link tomorrow), or to check back if they stay silent. It sends nothing by itself: whatever the candidate should read now, you still write as your reply. Your pending follow-ups, interview reminders included, are in the current context; pass a reminderId to move one or close it.',
       parameters: {
         type: 'object',
         properties: {
@@ -244,38 +215,18 @@ A status that ends the conversation needs a fact the candidate gave: "the salary
             description:
               'ISO 8601 time with offset, e.g. 2027-01-05T10:00:00+05:30',
           },
+          reminderId: {
+            type: 'string',
+            description: 'A pending follow-up, to move or close it',
+          },
+          isDone: {
+            type: 'boolean',
+            description: 'True closes the follow-up given in reminderId',
+          },
         },
-        required: ['note'],
       },
     },
   },
 } as const satisfies Record<string, ChatCompletionTool>;
 
 export type LaneToolName = keyof typeof LANE_TOOL_DEFINITIONS;
-
-// Which tools each stage may call. The video interview is a tool inside
-// startChat, not a stage, so it is listed there.
-export const LANE_STAGE_TOOLS: Record<string, LaneToolName[]> = {
-  startChat: [
-    'get_job_status',
-    'set_conversation_status',
-    'share_jd',
-    'send_document',
-    'update_answer',
-    'record_screening_answer',
-    'escalate_to_recruiter',
-    'share_interview_link',
-    'schedule_meeting',
-    'set_reminder',
-  ],
-  startMeetingSchedulingChat: [
-    'get_job_status',
-    'set_conversation_status',
-    'schedule_meeting',
-    'send_document',
-    'update_answer',
-    'escalate_to_recruiter',
-    'share_interview_link',
-    'set_reminder',
-  ],
-};

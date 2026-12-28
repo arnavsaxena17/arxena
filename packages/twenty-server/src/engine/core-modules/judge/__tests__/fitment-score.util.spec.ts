@@ -28,8 +28,7 @@ const criteria: FitmentCriterion[] = [
 const score = (
   verdicts: Record<string, string>,
   stage: 'snapshot' | 'profile',
-  threshold = 0.5,
-) => scoreFitment({ criteria, verdicts, stage, threshold });
+) => scoreFitment({ criteria, verdicts, stage });
 
 describe('scoreFitment', () => {
   it('should pass a row that clears every criterion', () => {
@@ -61,14 +60,13 @@ describe('scoreFitment', () => {
     expect(result.outcome).toBe('pass');
   });
 
-  it('should fail a row below the threshold', () => {
+  it('should pass a row that misses every nice-to-have', () => {
     const result = score(
       { isPlantHead: 'pass', inChemicals: 'pass', inIndia: 'fail' },
       'profile',
-      0.8,
     );
 
-    expect(result.outcome).toBe('fail');
+    expect(result.outcome).toBe('pass');
   });
 
   describe('on a snapshot', () => {
@@ -91,16 +89,6 @@ describe('scoreFitment', () => {
       expect(result.score).toBe(1);
     });
 
-    it('should fail a row that cannot reach the threshold even if every unknown passed', () => {
-      const result = score(
-        { isPlantHead: 'pass', inChemicals: 'unknown', inIndia: 'fail' },
-        'snapshot',
-        0.9,
-      );
-
-      expect(result.outcome).toBe('fail');
-    });
-
     it('should pass a row whose only unknowns are nice-to-haves it clears the bar without', () => {
       const result = score(
         { isPlantHead: 'pass', inChemicals: 'pass', inIndia: 'unknown' },
@@ -108,16 +96,6 @@ describe('scoreFitment', () => {
       );
 
       expect(result.outcome).toBe('pass');
-    });
-
-    it('should wait for the profile when an unknown nice-to-have decides the bar', () => {
-      const result = score(
-        { isPlantHead: 'pass', inChemicals: 'pass', inIndia: 'unknown' },
-        'snapshot',
-        0.9,
-      );
-
-      expect(result.outcome).toBe('unknown');
     });
 
     it('should pass a fully judged row that clears the bar', () => {
@@ -131,13 +109,13 @@ describe('scoreFitment', () => {
   });
 
   describe('on the full profile', () => {
-    it('should fail a row whose must-have is still unknown', () => {
+    it('should leave a row unknown when a must-have is not shown', () => {
       const result = score(
         { isPlantHead: 'pass', inChemicals: 'unknown', inIndia: 'pass' },
         'profile',
       );
 
-      expect(result.outcome).toBe('fail');
+      expect(result.outcome).toBe('unknown');
     });
 
     it('should count an unknown nice-to-have against the score', () => {
@@ -161,15 +139,14 @@ describe('scoreFitment', () => {
     expect(result.failedMustHaves).toEqual([]);
   });
 
-  it('should fail when there are no criteria', () => {
+  it('should not decide when there are no criteria', () => {
     expect(
       scoreFitment({
         criteria: [],
         verdicts: {},
         stage: 'profile',
-        threshold: 0.5,
       }).outcome,
-    ).toBe('fail');
+    ).toBe('unknown');
   });
 });
 
@@ -183,14 +160,14 @@ describe('describeFitment', () => {
     expect(describeFitment(result, criteria)).toContain('heads a plant');
   });
 
-  it('should say a snapshot row needs the full profile', () => {
+  it('should name the must-have that is not shown', () => {
     const result = score(
       { isPlantHead: 'pass', inChemicals: 'unknown', inIndia: 'pass' },
       'snapshot',
     );
 
     expect(describeFitment(result, criteria)).toContain(
-      'Needs the full profile',
+      'Not shown: works in chemicals',
     );
   });
 });

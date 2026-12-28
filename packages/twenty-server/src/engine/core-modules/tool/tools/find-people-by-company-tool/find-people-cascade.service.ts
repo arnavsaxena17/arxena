@@ -64,7 +64,6 @@ import { packLinkedinUrlLookupQueries } from 'src/engine/core-modules/tool/tools
 import {
   getRequestedRoleOrder,
   closestRequestedRole,
-  isLeadershipCandidateTitle,
   scoreRoleMatch,
   titleContainsWord,
 } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/role-title-matching.util';
@@ -75,7 +74,6 @@ import {
   TitleExpansionService,
   type ResolvedRoles,
 } from 'src/engine/core-modules/title-taxonomy/title-expansion.service';
-import { expandRoleWithFamilyFallback } from 'src/engine/core-modules/title-taxonomy/title-family-fallback.util';
 import {
   buildRoleSearches,
   cellStage,
@@ -111,6 +109,8 @@ import { brightDataRecordToPersonOtherFields } from 'src/engine/core-modules/can
 
 import { type RowProfile } from 'src/engine/core-modules/candidate-sourcing/services/profile-fetch/profile-row-fields.util';
 import { type DeprioritisationReason } from 'src/engine/core-modules/outreach-command/utils/outreach-people-deprioritisation.util';
+import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
+import { type DecisionAnswers } from 'src/engine/metadata-modules/ai/ai-decisions/types/decision.type';
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
@@ -123,7 +123,6 @@ import {
 import {
   confidenceOf,
   freshnessOf,
-  meetsConfidence,
   rungOf,
   terminalStateOf,
 } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/find-people-confidence.util';
@@ -178,10 +177,6 @@ const MAX_EVIDENCE_PER_PERSON = 5;
 // A found answer is reused across the workspace's projects for the freshness
 // window the plan uses by default
 const CACHE_TTL_MS = 365 * 24 * 60 * 60 * 1000;
-// Up to this many employees a functional head is often the founder: the
-// owner / MD pass (rung 4) runs only at or below it
-const SMALL_COMPANY_EMPLOYEES = 200;
-const OWNER_ROLES = ['Owner', 'Founder', 'Managing Director', 'Promoter'];
 
 const isSource = (value: string): value is Source =>
   value === 'bright_data' ||
@@ -223,74 +218,8 @@ export const selectPeoplePerRole = <
   return ranked.filter((person) => kept.has(person));
 };
 
-// The function words a role is about, e.g. "engineering" from "VP Engineering",
-// widened with the role's curated family ("technology", "cto", "works", "unit")
-const functionWordsOf = (roles: string[]): string[] => [
-  ...new Set(
-    roles
-      .flatMap((role) => expandRoleWithFamilyFallback(role))
-      .flatMap((title) => title.toLowerCase().split(/[^a-z]+/))
-      .filter((word) => word.length >= 4 && !ROLE_FILLER_WORDS.has(word))
-      .map((word) => word.slice(0, Math.max(4, word.length - 2))),
-  ),
-];
-
-// True when the title or the profile says the person runs the function asked
-// for. The owner of a small company counts only when they do.
-const leadsRequestedFunction = (
-  person: { title: string; rawProfile?: unknown },
-  roles: string[],
-  { includeAbout = false }: { includeAbout?: boolean } = {},
-): boolean => {
-  const words = functionWordsOf(roles);
-
-  if (words.length === 0) {
-    return true;
-  }
-
-  // Titles and the about line only: a degree in "engineering" is not a job
-  const profile = isDefined(person.rawProfile)
-    ? (person.rawProfile as Record<string, unknown>)
-    : {};
-  const experience = Array.isArray(profile.experience)
-    ? profile.experience.map((entry) =>
-        typeof entry === 'object' && entry !== null
-          ? `${String((entry as Record<string, unknown>).title ?? '')} ${String((entry as Record<string, unknown>).company ?? '')}`
-          : '',
-      )
-    : [];
-  const text = [
-    person.title,
-    ...(includeAbout && typeof profile.about === 'string'
-      ? [profile.about.slice(0, 400)]
-      : []),
-    ...experience.slice(0, 6),
-  ]
-    .join(' ')
-    .toLowerCase();
-
-  return words.some((word) => text.includes(word));
-};
-// Words that say nothing about the function a role covers
-const ROLE_FILLER_WORDS = new Set([
-  'vice',
-  'president',
-  'head',
-  'director',
-  'chief',
-  'officer',
-  'senior',
-  'lead',
-  'leader',
-  'manager',
-  'managing',
-  'general',
-  'gm',
-  'the',
-  'and',
-  'for',
-  'all',
-]);
+// Below this the decision model is sure the title is not the role
+const CLEARLY_NOT_THE_ROLE = 0.2;
 const MAX_EVIDENCE_SNIPPET_LENGTH = 300;
 
 export const getCompanyConcurrency = (): number => {
@@ -440,18 +369,26 @@ export class FindPeopleCascadeService {
     // are used, which is what every source did before.
     @Optional()
     private readonly companyNameResolverService?: CompanyNameResolverService,
+    // Optional: without it every title at the company is looked up
+    @Optional()
+    private readonly decisionsService?: DecisionsService,
   ) {}
 
-  // The whole pair: a found answer from an earlier run is reused inside the
-  // freshness window, then the cascade, then (for a small company whose role
-  // is not there) the owner / MD pass when the plan allows rung 4
+  // One lookup of a company in the sources the caller named. A found answer
+  // from the same sources is reused inside the freshness window. Whether to try
+  // another source or another role next is the caller's decision.
   async lookupPair(
     company: FindPeopleByCompanyTarget,
     input: ResolvedInput,
     resolvedRoles: ResolvedRoles,
     workspaceId: string,
   ): Promise<CompanyOutcome> {
-    const cacheKey = this.cacheKeyOf(workspaceId, company, input.roles);
+    const cacheKey = this.cacheKeyOf(
+      workspaceId,
+      company,
+      input.roles,
+      input.sources,
+    );
     // rerunFound is the "redo the search" switch: answering it from the cache
     // handed back the previous run's rows, so a re-run with new code, a new
     // source or a new title list could never surface anybody new
@@ -473,61 +410,12 @@ export class FindPeopleCascadeService {
       }
     }
 
-    let outcome = await this.lookupCompanyWithRetries(
+    const outcome = await this.lookupCompanyWithRetries(
       company,
       input,
       resolvedRoles,
       workspaceId,
     );
-    const budgetLeft = input.plan.perPairUsd - outcome.spentUsd;
-
-    if (
-      outcome.terminalState === 'none_found' &&
-      outcome.reason !== 'source_error' &&
-      input.plan.maxRung >= 4 &&
-      isDefined(company.employees) &&
-      company.employees <= SMALL_COMPANY_EMPLOYEES &&
-      budgetLeft > 0
-    ) {
-      const ownerRoles =
-        await this.titleExpansionService.resolveRoles(OWNER_ROLES);
-      const owners = await this.lookupCompanyWithRetries(
-        company,
-        {
-          ...input,
-          roles: OWNER_ROLES,
-          plan: { ...input.plan, perPairUsd: budgetLeft },
-        },
-        ownerRoles,
-        workspaceId,
-        { ownerPass: true },
-      );
-      const spentUsd = outcome.spentUsd + owners.spentUsd;
-      // A small company's owner only stands in for the role when they run that
-      // function: a founder CEO at a fintech is not the VP of Engineering
-      const ownersLeadsFunction = owners.people.filter((person) =>
-        leadsRequestedFunction(person, input.roles, { includeAbout: true }),
-      );
-
-      outcome =
-        ownersLeadsFunction.length > 0
-          ? {
-              ...owners,
-              people: ownersLeadsFunction,
-              spentUsd,
-              sourcesUsed: [
-                ...new Set([...outcome.sourcesUsed, ...owners.sourcesUsed]),
-              ],
-              sourcesAttempted: [
-                ...new Set([
-                  ...(outcome.sourcesAttempted ?? []),
-                  ...(owners.sourcesAttempted ?? []),
-                ]),
-              ],
-              titlesTried: [...outcome.titlesTried, ...owners.titlesTried],
-            }
-          : { ...outcome, spentUsd };
-    }
 
     if (useCache && outcome.terminalState === 'found') {
       await this.cache
@@ -542,6 +430,7 @@ export class FindPeopleCascadeService {
     workspaceId: string,
     company: FindPeopleByCompanyTarget,
     roles: string[],
+    sources: string[],
   ): string {
     const companyKey = isNonEmptyString(company.domain)
       ? company.domain
@@ -552,7 +441,7 @@ export class FindPeopleCascadeService {
           .split('/')[0]
       : company.name.trim().toLowerCase().replace(/\s+/g, ' ');
 
-    return `find-people-cache:${workspaceId}:${companyKey}:${pairKeyOf(roles)}`;
+    return `find-people-cache:${workspaceId}:${companyKey}:${pairKeyOf(roles)}:${[...sources].sort().join('+')}`;
   }
 
   // The slot is released while waiting, so a retrying company does not hold
@@ -563,7 +452,6 @@ export class FindPeopleCascadeService {
     input: ResolvedInput,
     resolvedRoles: ResolvedRoles,
     workspaceId: string,
-    options: { ownerPass?: boolean } = {},
   ): Promise<CompanyOutcome> {
     const maxRetries = getCompanyLookupRetries();
     let spentUsd = 0;
@@ -583,13 +471,7 @@ export class FindPeopleCascadeService {
 
       outcome = await withGlobalLookupSlot(() =>
         withProviderCallContext({ subject: company.name }, () =>
-          this.lookupCompany(
-            company,
-            input,
-            resolvedRoles,
-            workspaceId,
-            options,
-          ),
+          this.lookupCompany(company, input, resolvedRoles, workspaceId),
         ),
       ).catch(
         (error): CompanyOutcome => ({
@@ -702,7 +584,6 @@ export class FindPeopleCascadeService {
     input: ResolvedInput,
     resolvedRoles: ResolvedRoles,
     workspaceId: string,
-    { ownerPass = false }: { ownerPass?: boolean } = {},
   ): Promise<CompanyOutcome> {
     const identity = await this.resolveCompanyIdentity(company);
     const variants = identityVariants(identity);
@@ -884,29 +765,8 @@ export class FindPeopleCascadeService {
       verdicts,
     });
     ({ verified, rejected } = this.splitByCriteria(verified, rejected));
-    const confidentEnough = (people: VerifiedCandidate[]): boolean =>
-      people.some(
-        (person) =>
-          person.roleScore === 2 &&
-          meetsConfidence(
-            this.confidenceOfCandidate(person, input.plan.freshnessDays),
-            input.plan.minConfidence,
-          ),
-      );
-    // FIND_ROLE_GOOGLE_TRIGGER=no_person asks Google only when Bright Data put
-    // nobody forward; the default keeps the confidence rule and the recall it
-    // buys at small companies
-    // A redo (rerunFound) asks every chosen source: stopping at the first
-    // confident one meant a re-run never reached the source that had found
-    // the other holders last time
-    const askEverySource = input.rerunFound === true;
-    const googleWorthAsking =
-      askEverySource ||
-      (process.env.FIND_ROLE_GOOGLE_TRIGGER === 'no_person'
-        ? verified.length === 0
-        : !confidentEnough(verified));
 
-    if (input.sources.includes('google') && googleWorthAsking) {
+    if (input.sources.includes('google')) {
       if (budgetLeft() <= 0) {
         budgetExhausted = true;
       } else {
@@ -1010,28 +870,31 @@ export class FindPeopleCascadeService {
               isNonEmptyString(person.linkedinUrl) ? 'google' : 'web',
             ),
           );
-        // Who is worth a paid lookup is decided by name and title matching;
-        // the model reads each person once, after the profiles are in
-        const worthLookingUp = (candidate: Candidate): boolean =>
-          this.worthLookingUp(candidate, variants);
+        // The model reads each person once, after the profiles are in; before
+        // that a decision only drops the titles not worth paying to look up
+        const worthLookingUp = await this.selectWorthLookingUp({
+          candidates: extractedCandidates,
+          variants,
+          roles: input.roles,
+        });
         const toEnrich = extractedCandidates.filter(
           (candidate) =>
             isNonEmptyString(candidate.linkedinUrl) &&
-            worthLookingUp(candidate),
+            worthLookingUp.has(candidate.id),
         );
         const toResolve = extractedCandidates
           .filter(
             (candidate) =>
               !isNonEmptyString(candidate.linkedinUrl) &&
               isNonEmptyString(candidate.title) &&
-              worthLookingUp(candidate),
+              worthLookingUp.has(candidate.id),
           )
           .slice(0, MAX_NAMES_TO_RESOLVE);
 
         // Both need Bright Data, and neither waits for the other
         const [enrichment, named] = await timed('lookup', () =>
           Promise.all([
-            input.sources.includes('bright_data')
+            input.plan.canReadProfiles
               ? this.enrichGoogleCandidates({
                   googleCandidates: toEnrich,
                   knownCandidates: brightDataCandidates.candidates,
@@ -1103,12 +966,8 @@ export class FindPeopleCascadeService {
       }
     }
 
-    // Harvest is last: it is paid and slower (Sales Navigator filters on
-    // Harvest's own accounts), so it runs only when the cheaper sources left
-    // nobody at the plan's confidence, or on a redo.
     if (
       input.sources.includes('harvest') &&
-      (askEverySource || !confidentEnough(verified)) &&
       budgetLeft() >= HARVEST_COST_PER_RECORD_USD
     ) {
       if (!isDefined(this.harvestLinkedinService)) {
@@ -1293,16 +1152,7 @@ export class FindPeopleCascadeService {
       }
     }
 
-    const peopleInRole = (await this.mergeDuplicates(verified, workspaceId))
-      // A rung-3 keep is a nearby role, but it must still be about the same
-      // work: the judge calls a chief product officer "related" to a VP of
-      // engineering, and that is not the person the user asked for
-      .filter(
-        (person) =>
-          person.roleScore === 2 ||
-          ownerPass ||
-          leadsRequestedFunction(person, input.roles),
-      );
+    const peopleInRole = await this.mergeDuplicates(verified, workspaceId);
     const topPeople = selectPeoplePerRole(peopleInRole, input.roles);
     // nobody found while a source failed is not a miss: the answer is unknown
     const sourceFailed = sourceErrors.some((error) =>
@@ -1354,7 +1204,6 @@ export class FindPeopleCascadeService {
           roleScore: person.roleScore,
           title: person.title,
           roles: input.roles,
-          ownerPass,
         }),
         ...((person.verdict?.criteria ?? []).length > 0 && {
           criteria: person.verdict?.criteria,
@@ -1374,22 +1223,14 @@ export class FindPeopleCascadeService {
     });
     const { terminalState, reason } = terminalStateOf({
       people: people.map((person) => ({
-        rungUsed: person.rungUsed,
         confidence: person.confidence,
         relatedCompany: person.companyRelation === 'related',
       })),
-      maxRung: input.plan.maxRung,
       minConfidence: input.plan.minConfidence,
       sourceFailed,
       budgetExhausted,
       rejectedCount: rejected.length,
     });
-    // People above the plan's rung are reported, never kept: widening the
-    // ladder is the plan's call
-    const kept = people.filter(
-      (person) => person.rungUsed <= input.plan.maxRung,
-    );
-
     this.logger.log(
       `find_people_by_company timing "${company.name}": ${Object.entries(
         stageMilliseconds,
@@ -1405,11 +1246,11 @@ export class FindPeopleCascadeService {
     );
 
     const sourcesUsed = [
-      ...new Set(kept.flatMap((person) => person.sources.filter(isSource))),
+      ...new Set(people.flatMap((person) => person.sources.filter(isSource))),
     ];
     const roleStates = this.roleStatesOf({
       roles: input.roles,
-      people: kept,
+      people,
       terminalState,
       reason,
       rejectedCount: rejected.length,
@@ -1418,27 +1259,14 @@ export class FindPeopleCascadeService {
     return {
       company: company.name,
       status,
-      people: kept,
-      rejected: [
-        ...people
-          .filter((person) => person.rungUsed > input.plan.maxRung)
-          .map(
-            (person): RejectedCandidate => ({
-              name: person.name,
-              title: person.title,
-              companyOnProfile: person.companyOnProfile,
-              reason: 'role_mismatch',
-              note: `rung ${person.rungUsed} is above the plan's rung ${input.plan.maxRung}`,
-            }),
-          ),
-        ...rejected,
-      ].slice(0, MAX_REJECTED_PER_COMPANY),
+      people,
+      rejected: rejected.slice(0, MAX_REJECTED_PER_COMPANY),
       sourceErrors: [...new Set(sourceErrors)],
       spentUsd,
       terminalState,
       ...(isDefined(reason) && { reason }),
-      ...(kept.length > 0 && {
-        rungUsed: Math.min(...kept.map((person) => person.rungUsed)) as
+      ...(people.length > 0 && {
+        rungUsed: Math.min(...people.map((person) => person.rungUsed)) as
           | 1
           | 2
           | 3
@@ -2196,17 +2024,78 @@ export class FindPeopleCascadeService {
     }
   }
 
-  // Worth a paid Bright Data lookup only when the title could hold the role and
-  // the company on the result matches by name. A person at a parent or operator is still read by the
-  // judge, from the company and title their own result states.
-  private worthLookingUp(candidate: Candidate, variants: string[]): boolean {
-    if (!isLeadershipCandidateTitle(candidate.title)) {
-      return false;
+  // Who a paid profile lookup is worth: the company on the result matches by
+  // name, and the title could plausibly be one of the wanted roles. The title
+  // is a decision, not a word list, so it follows whatever roles were asked
+  // for. Unsure, or no decision model, means the profile is looked up; the
+  // spend cap still bounds it. The others are still read by the judge.
+  private async selectWorthLookingUp({
+    candidates,
+    variants,
+    roles,
+  }: {
+    candidates: Candidate[];
+    variants: string[];
+    roles: string[];
+  }): Promise<Set<string>> {
+    const atCompany = candidates.filter((candidate) =>
+      isNonEmptyString(candidate.companyName)
+        ? matchesAnyCompanyVariant(variants, candidate.companyName)
+        : textMentionsAnyCompanyVariant(variants, candidate.evidenceText),
+    );
+    const titled = atCompany.filter((candidate) =>
+      isNonEmptyString(candidate.title),
+    );
+
+    if (titled.length === 0 || this.decisionsService?.isConfigured() !== true) {
+      return new Set(atCompany.map((candidate) => candidate.id));
     }
 
-    return isNonEmptyString(candidate.companyName)
-      ? matchesAnyCompanyVariant(variants, candidate.companyName)
-      : textMentionsAnyCompanyVariant(variants, candidate.evidenceText);
+    const answers = await this.decisionsService
+      .evaluate({
+        state: {
+          wantedRoles: roles,
+          people: titled.map(({ title }, index) => ({
+            key: `person_${index}`,
+            title,
+          })),
+        },
+        questions: Object.fromEntries(
+          titled.map((_, index) => [
+            `person_${index}`,
+            {
+              type: 'boolean' as const,
+              instructions: `Could person_${index}, going by the title, hold one of the wanted roles or a close equivalent of it?`,
+            },
+          ]),
+        ),
+      })
+      .then((response) => response.answers)
+      .catch((error) => {
+        this.logger.warn(
+          `find_people_by_company: title decision failed, looking everyone up: ${this.describe(error)}`,
+        );
+
+        return {} as DecisionAnswers;
+      });
+    const ruledOut = new Set(
+      titled
+        .filter((_, index) => {
+          const answer = answers[`person_${index}`];
+
+          return (
+            answer?.type === 'boolean' &&
+            answer.probability < CLEARLY_NOT_THE_ROLE
+          );
+        })
+        .map((candidate) => candidate.id),
+    );
+
+    return new Set(
+      atCompany
+        .map((candidate) => candidate.id)
+        .filter((id) => !ruledOut.has(id)),
+    );
   }
 
   // A name with a LinkedIn URL can be contacted, a name alone cannot, so every

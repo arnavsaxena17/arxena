@@ -6,6 +6,7 @@ import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomState
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
 import { styled } from '@linaria/react';
 import { useEffect, useMemo } from 'react';
+import { CANDIDATE_CONVERSATION_STATUS_DEFINITIONS } from 'twenty-shared/arx';
 import { IconX } from 'twenty-ui/icon';
 import { IconButton } from 'twenty-ui/input';
 import { Modal, ModalContent, ModalHeader } from 'twenty-ui/surfaces';
@@ -271,40 +272,19 @@ export const ProjectStatisticsModal = ({ isOpen, onClose, processedData }: Proje
         </StyledStatItem>
       </StyledStatsRow>
       <StyledStatsRow>
-        <StyledStatItem onClick={() => handleStatusClick('ONLY_ADDED_NO_CONVERSATION')}>
-          <strong>No Conversation</strong>
-          <div className="count">{processedData.filter(record => record.candConversationStatus === 'ONLY_ADDED_NO_CONVERSATION').length} candidates</div>
-        </StyledStatItem>
-        <StyledStatItem onClick={() => handleStatusClick('CONVERSATION_STARTED_HAS_NOT_RESPONDED')}>
-          <strong>No Response</strong>
-          <div className="count">{processedData.filter(record => record.candConversationStatus === 'CONVERSATION_STARTED_HAS_NOT_RESPONDED').length} candidates</div>
-        </StyledStatItem>
-      </StyledStatsRow>
-      <StyledStatsRow>
-        <StyledStatItem onClick={() => handleStatusClick('STOPPED_RESPONDING_ON_QUESTIONS')}>
-          <strong>Stopped Responding</strong>
-          <div className="count">{processedData.filter(record => record.candConversationStatus === 'STOPPED_RESPONDING_ON_QUESTIONS').length} candidates</div>
-        </StyledStatItem>
-      </StyledStatsRow>
-      <StyledStatsRow>
-        <StyledStatItem onClick={() => handleStatusClick('CANDIDATE_IS_KEEN_TO_CHAT')}>
-          <strong>Keen to Chat</strong>
-          <div className="count">{processedData.filter(record => record.candConversationStatus === 'CANDIDATE_IS_KEEN_TO_CHAT').length} candidates</div>
-        </StyledStatItem>
-        <StyledStatItem onClick={() => handleStatusClick('CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT')}>
-          <strong>Followed Up</strong>
-          <div className="count">{processedData.filter(record => record.candConversationStatus === 'CANDIDATE_HAS_FOLLOWED_UP_TO_SETUP_CHAT').length} candidates</div>
-        </StyledStatItem>
-      </StyledStatsRow>
-      <StyledStatsRow>
-        <StyledStatItem onClick={() => handleStatusClick('SCREENING_COMPLETE')}>
-          <strong>Screening Complete</strong>
-          <div className="count">{processedData.filter(record => record.candConversationStatus === 'SCREENING_COMPLETE').length} candidates</div>
-        </StyledStatItem>
-        <StyledStatItem onClick={() => handleStatusClick('CONVERSATION_CLOSED')}>
-          <strong>Closed</strong>
-          <div className="count">{processedData.filter(record => record.candConversationStatus === 'CONVERSATION_CLOSED').length} candidates</div>
-        </StyledStatItem>
+        {CANDIDATE_CONVERSATION_STATUS_DEFINITIONS.map(({ value, label }) => (
+          <StyledStatItem key={value} onClick={() => handleStatusClick(value)}>
+            <strong>{label}</strong>
+            <div className="count">
+              {
+                processedData.filter(
+                  (record) => record.candConversationStatus === value,
+                ).length
+              }{' '}
+              candidates
+            </div>
+          </StyledStatItem>
+        ))}
       </StyledStatsRow>
     </StyledStatsContainer>
   );

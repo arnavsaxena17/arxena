@@ -31,22 +31,20 @@ export const SEARCH_RUN_FIELDS = {
     .min(1)
     .max(200)
     .optional()
-    .describe(
-      'Rows per page (default 25). The judge decides how many pages run.',
-    ),
+    .describe('Rows per page (default 25). maxPages says how many pages run.'),
   maxPages: z
     .number()
     .int()
     .min(1)
     .optional()
     .describe(
-      'Stop after this many pages, when the recruiter asked for a number of pages or the query is a trial. Read on with resumeQueryId.',
+      'Pages to read in this call (default 1; a Naukri applies list is read to its end). Look at a first page before you ask for many, then read on with resumeQueryId.',
     ),
   savePasses: z
     .boolean()
     .optional()
     .describe(
-      'false: people who pass stay on the tab, are not saved to the CRM and no profile is opened. Set it when the recruiter says not to save or not to open profiles, or for a test search. Default true. A resumed query keeps its setting.',
+      'true: people who pass are saved to the CRM and their profiles opened, Resdex ones within naukriProfileCredits. Default false: they stay on the tab until you choose whom to save and open. A resumed query keeps its setting.',
     ),
   tier: z
     .string()

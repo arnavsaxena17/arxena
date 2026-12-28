@@ -20,6 +20,7 @@ import {
   type CandidateWakeUp,
   type CandidateWakeUpKind,
   getCandidateConversationStatusDefinition,
+  getCandidateWakeUpId,
   isCandidateConversationStatus,
   mergeCandidateFlags,
   type MessagingChannel,
@@ -49,7 +50,7 @@ import { CANDIDATE_WAKE_JOB_NAME } from 'src/engine/core-modules/recruiter-agent
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
 import {
   CandidateScreeningService,
-  type RecordedScreeningAnswer,
+  type SavedScreeningAnswer,
 } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
 import {
   type CandidateJobStatus,
@@ -71,10 +72,11 @@ import {
 import {
   buildWakeUpPrompt,
   findBookedSlotConflict,
-  getStageStartRefusal,
+  getChatStartRefusal,
   isSlotOffered,
   validateInterviewSlots,
 } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
+import { LANE_TURN_CANCELLED } from 'src/engine/core-modules/recruiter-agent/constants/lane-turn-cancelled.constant';
 import { computeNightBefore } from 'src/engine/core-modules/recruiter-agent/utils/compute-night-before.util';
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
@@ -85,39 +87,8 @@ import {
 } from 'src/engine/core-modules/arx-chat/utils/workspace-repository.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
-// The stages a candidate chat can run. The video interview used to be a stage
-// of its own; it is now a tool inside startChat, so only two remain. The old
-// name is still accepted for projects whose chatFlowOrder has not been folded
-// yet, and is treated as startChat.
-export const CANDIDATE_CHAT_STAGES = [
-  'startChat',
-  'startMeetingSchedulingChat',
-] as const;
-
-export type CandidateChatStage = (typeof CANDIDATE_CHAT_STAGES)[number];
-
-// Every stage name the lane may be handed, including the retired one
-export const CANDIDATE_CHAT_STAGE_ALIASES = [
-  ...CANDIDATE_CHAT_STAGES,
-  'startVideoInterviewChat',
-] as const;
-
-export const normalizeCandidateChatStage = (
-  stage: string | null | undefined,
-): CandidateChatStage | null => {
-  if (!stage) {
-    return null;
-  }
-
-  if (stage === 'startVideoInterviewChat') {
-    return 'startChat';
-  }
-
-  return (CANDIDATE_CHAT_STAGES as readonly string[]).includes(stage)
-    ? (stage as CandidateChatStage)
-    : null;
-};
-
+// The one control the chat worker knows: the chat is on
+const CHAT_CONTROL = 'startChat';
 const ONE_HOUR_MS = 60 * 60 * 1000;
 // Longer than the lane's own processing window (silence window + model turn),
 // so a turn is only called failed once it genuinely never ran.
@@ -138,31 +109,17 @@ const scheduledWakeKey = (candidateId: string, kind: string, at: string) =>
 const ranWakeKey = (candidateId: string, kind: string, at: string) =>
   `candidate-wake-ran:${candidateId}:${kind}:${new Date(at).getTime()}`;
 
-// The stage a candidate is actually running: the last one started and not
-// completed. lastEngagementChatControl only moves when a message is written, so
-// it is stale right after a stage start.
-export const resolveRunningStage = (flags: CandidateFlags): string | null => {
-  for (let index = CANDIDATE_CHAT_STAGES.length - 1; index >= 0; index--) {
-    const stage = CANDIDATE_CHAT_STAGES[index];
+const INTERVIEW_REMINDER_KINDS: CandidateWakeUpKind[] = [
+  'interview_reminder_night_before',
+  'interview_reminder_1h',
+];
 
-    if (
-      flags[stage] === true &&
-      flags[`${stage}Completed` as keyof CandidateFlags] !== true
-    ) {
-      return stage;
-    }
-  }
-
-  // A project that still runs the retired video stage reports it as startChat
-  if (
-    flags.startVideoInterviewChat === true &&
-    flags.startVideoInterviewChatCompleted !== true
-  ) {
-    return 'startChat';
-  }
-
-  return flags.lastEngagementChatControl ?? null;
-};
+// The flag that says the chat is on. The two retired stage flags still count
+// for candidates who were started before there was one chat.
+export const isCandidateChatOn = (flags: CandidateFlags): boolean =>
+  flags.startChat === true ||
+  flags.startMeetingSchedulingChat === true ||
+  flags.startVideoInterviewChat === true;
 
 type CandidateRecord = ObjectLiteral & {
   id: string;
@@ -217,13 +174,14 @@ export class CandidateLaneService
     }
   }
 
-  // D1
-  async startStage({
+  // D1: gives the chat a goal. Someone who has not heard from us gets the
+  // opening message; anyone else is written to about the new goal.
+  async startChat({
     workspaceId,
     userId,
     projectId,
     candidateIds,
-    stage,
+    goal,
     interviewSlots,
     interviewWith,
   }: {
@@ -231,19 +189,14 @@ export class CandidateLaneService
     userId?: string | null;
     projectId: string;
     candidateIds: string[];
-    stage: CandidateChatStage | 'startVideoInterviewChat';
+    goal: string;
     interviewSlots?: CandidateInterviewSlot[];
     interviewWith?: CandidateInterviewWith;
   }): Promise<{ started: string[]; skipped: string[]; rejected: string[] }> {
-    // The retired video stage is startChat now: the link is a tool there
-    const normalizedStage = normalizeCandidateChatStage(stage) ?? 'startChat';
+    const sharesSlots = interviewSlots !== undefined;
 
-    // Scheduling without slots used to write no round, and bookInterviewSlot
-    // then accepted any time the candidate named. A scheduling stage is only
-    // startable with a valid set of slots, and that is checked before anything
-    // is written.
-    if (normalizedStage === 'startMeetingSchedulingChat') {
-      const slotProblem = validateInterviewSlots(interviewSlots ?? []);
+    if (sharesSlots) {
+      const slotProblem = validateInterviewSlots(interviewSlots);
 
       if (slotProblem) {
         throw new Error(slotProblem);
@@ -269,11 +222,10 @@ export class CandidateLaneService
     const started: string[] = [];
     const rejected: string[] = [];
 
-    // A stopped chat or a closed conversation is not a stage to start. Queueing
-    // it would either be dropped later (wasting a slot) or, worse, message
-    // someone who opted out, so it is refused here with a reason.
+    // Queueing a stopped or closed chat would either be dropped later or, worse,
+    // message someone who opted out, so it is refused here with a reason.
     const startable = candidates.filter((candidate) => {
-      if (getStageStartRefusal(candidate) !== null) {
+      if (getChatStartRefusal(candidate) !== null) {
         rejected.push(candidate.id);
 
         return false;
@@ -281,93 +233,105 @@ export class CandidateLaneService
 
       return true;
     });
+    const isNew = (candidate: CandidateRecord) =>
+      !this.hasHeardFromUs(candidate);
 
-    if (normalizedStage === 'startMeetingSchedulingChat') {
-      const roundId = randomUUID();
+    // Same spread as start-chats-queue-by-candidate-ids, so WhatsApp numbers
+    // are not burst with opening messages
+    const openingDelays = computeStartChatSpreadDelaysMs({
+      candidateCount: startable.filter(isNew).length,
+      minutesPerMessage:
+        project?.startChatSpreadMinutesPerMessage ??
+        DEFAULT_START_CHAT_SPREAD_MINUTES_PER_MESSAGE,
+      maxSpreadMinutes:
+        project?.startChatMaxSpreadMinutes ??
+        DEFAULT_START_CHAT_MAX_SPREAD_MINUTES,
+    });
+    const roundId = randomUUID();
 
-      for (const candidate of startable) {
-        // A new round replaces the old one, so a slot booked in the previous
-        // round must not keep blocking it for everyone else.
-        await this.updateFlags(
-          workspaceId,
-          candidate,
-          {
+    for (const candidate of startable) {
+      const turnId = randomUUID();
+      const isOpening = isNew(candidate);
+
+      try {
+        const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+
+        await this.updateFlags(workspaceId, candidate, {
+          goal,
+          // A new round replaces the old one, so a slot booked in the previous
+          // round must not keep blocking it for everyone else.
+          ...(sharesSlots && {
             interviewRound: {
               roundId,
-              slots: interviewSlots ?? [],
+              slots: interviewSlots,
               ...(interviewWith && { interviewWith }),
             },
             bookedSlot: null,
-            // What the candidate writes next belongs to scheduling
-            startChatCompleted: true,
-          },
-          'INTERVIEW_SLOTS_SHARED',
-          'recruiter',
-        );
-      }
-    }
-
-    // Same spread as start-chats-queue-by-candidate-ids, so WhatsApp numbers
-    // are not burst
-    const delays =
-      normalizedStage === 'startChat'
-        ? computeStartChatSpreadDelaysMs({
-            candidateCount: startable.length,
-            minutesPerMessage:
-              project?.startChatSpreadMinutesPerMessage ??
-              DEFAULT_START_CHAT_SPREAD_MINUTES_PER_MESSAGE,
-            maxSpreadMinutes:
-              project?.startChatMaxSpreadMinutes ??
-              DEFAULT_START_CHAT_MAX_SPREAD_MINUTES,
-          })
-        : [];
-
-    for (const [index, candidate] of startable.entries()) {
-      const turnId = randomUUID();
-
-      try {
+            wakeUps: this.withoutInterviewReminders(flags),
+          }),
+        });
         // Recorded first: the job rewrites the flags and would drop the turn
         await this.recordLaneTurn({
           workspaceId,
           candidate,
           turn: {
             turnId,
-            stage: normalizedStage,
+            stage: CHAT_CONTROL,
             reason: 'stage_start',
             requestedAt: new Date().toISOString(),
             state: 'queued',
             updatedAt: new Date().toISOString(),
+            ...(sharesSlots && { sharesSlots }),
           },
         });
         await this.updateChat.createInterimChatQueue(
-          normalizedStage,
+          isOpening
+            ? CHAT_CONTROL
+            : `[Arxena] Your goal in this chat is now: ${goal}. Write to the candidate about it now, in your own words.`,
           candidate.id,
           apiToken,
           {
-            delayMs: capSimulationDelay(delays[index] ?? 0),
-            chatControlType: normalizedStage,
+            delayMs: capSimulationDelay(
+              isOpening ? (openingDelays.shift() ?? 0) : 0,
+            ),
             laneTurnId: turnId,
           },
         );
         started.push(candidate.id);
         await this.publishNews(workspaceId, candidate, {
           id: `${turnId}:started`,
-          text: `${normalizedStage} was started.`,
+          text: `The chat was given this goal: ${goal}`,
           isQuiet: true,
         });
       } catch (error) {
         this.logger.error(
-          `Failed to start ${stage} for candidate ${candidate.id}: ${error instanceof Error ? error.message : String(error)}`,
+          `Failed to start the chat for candidate ${candidate.id}: ${error instanceof Error ? error.message : String(error)}`,
         );
         skipped.push(candidate.id);
         await this.publishNews(workspaceId, candidate, {
           id: `${turnId}:failed`,
-          text: `${normalizedStage} could not be started: ${error instanceof Error ? error.message : String(error)}.`,
+          text: `The chat could not be started: ${error instanceof Error ? error.message : String(error)}.`,
         });
       }
     }
 
     return { started, skipped, rejected };
+  }
+
+  private hasHeardFromUs(candidate: CandidateRecord): boolean {
+    const status = candidate.candConversationStatus;
+
+    // The first message sets the status. Older candidates may have none, so for
+    // them the chat being on is the only sign.
+    return status
+      ? status !== 'NOT_CONTACTED'
+      : isCandidateChatOn(parseCandidateFlags(candidate.candidateFlags) ?? {});
+  }
+
+  private withoutInterviewReminders(flags: CandidateFlags): CandidateWakeUp[] {
+    return (flags.wakeUps ?? []).filter(
+      ({ kind }) => !INTERVIEW_REMINDER_KINDS.includes(kind),
+    );
   }
 
   // D2: same effect as the stop-chat endpoint, for many candidates
@@ -410,14 +374,12 @@ export class CandidateLaneService
     candidateId,
     kind,
     at,
-    stage,
     note,
   }: {
     workspaceId: string;
     candidateId: string;
     kind: CandidateWakeUpKind;
     at: Date;
-    stage?: string | null;
     note?: string | null;
   }): Promise<void> {
     const candidate = await this.findCandidate(workspaceId, candidateId);
@@ -427,20 +389,23 @@ export class CandidateLaneService
     }
 
     const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
+    const pending = flags.wakeUps ?? [];
+    // Two follow-ups due at the same moment share one job, so they are one entry
+    const sameMoment = pending.find(
+      (entry) => entry.kind === kind && entry.at === at.toISOString(),
+    );
+    const notes = [sameMoment?.note, note].filter(
+      (line, index, lines) => !!line && lines.indexOf(line) === index,
+    );
     const wakeUp: CandidateWakeUp = {
       kind,
       at: at.toISOString(),
       scheduledAt: new Date().toISOString(),
-      stage: stage ?? flags.lastEngagementChatControl ?? null,
-      note: note ?? null,
+      note: notes.length > 0 ? notes.join('\n') : null,
     };
 
-    // One pending wake-up per kind: a newer one replaces it
     await this.updateFlags(workspaceId, candidate, {
-      wakeUps: [
-        ...(flags.wakeUps ?? []).filter((entry) => entry.kind !== kind),
-        wakeUp,
-      ],
+      wakeUps: [...pending.filter((entry) => entry !== sameMoment), wakeUp],
     });
 
     const delay = capSimulationDelay(computeDelayMs(wakeUp.at));
@@ -477,6 +442,58 @@ export class CandidateLaneService
 
       throw error;
     }
+  }
+
+  // Moves a pending follow-up, or closes it when no time is given. The job
+  // re-checks the list, so removing the entry is enough.
+  async changeWakeUp({
+    workspaceId,
+    candidateId,
+    reminderId,
+    at,
+    note,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    reminderId: string;
+    at?: Date;
+    note?: string | null;
+  }): Promise<boolean> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+    const pending =
+      parseCandidateFlags(candidate?.candidateFlags)?.wakeUps ?? [];
+    const wakeUp = pending.find(
+      (entry) => getCandidateWakeUpId(entry) === reminderId,
+    );
+
+    if (!candidate || !wakeUp) {
+      return false;
+    }
+
+    await this.updateFlags(workspaceId, candidate, {
+      wakeUps: pending.filter((entry) => entry !== wakeUp),
+    });
+
+    if (at) {
+      const isInterviewReminder = INTERVIEW_REMINDER_KINDS.includes(
+        wakeUp.kind,
+      );
+
+      await this.scheduleWakeUp({
+        workspaceId,
+        candidateId,
+        // The one-hour reminder may go out at night; a moved one may not
+        kind: isInterviewReminder ? 'scheduled_action' : wakeUp.kind,
+        at,
+        note:
+          note ??
+          (isInterviewReminder
+            ? `Remind the candidate about their interview. ${wakeUp.note ?? ''}`.trim()
+            : wakeUp.note),
+      });
+    }
+
+    return true;
   }
 
   // Delayed jobs live in Redis. A flush loses every candidate follow-up, and
@@ -562,6 +579,19 @@ export class CandidateLaneService
       return;
     }
 
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      return;
+    }
+
+    // A moved interview must not keep the reminders of the old time
+    await this.updateFlags(workspaceId, candidate, {
+      wakeUps: this.withoutInterviewReminders(
+        parseCandidateFlags(candidate.candidateFlags) ?? {},
+      ),
+    });
+
     const nightBefore = computeNightBefore(start, timeZone ?? 'UTC');
     const oneHourBefore = new Date(start.getTime() - ONE_HOUR_MS);
     const note = `Interview at ${startDateTime}${timeZone ? ` (${timeZone})` : ''}`;
@@ -629,11 +659,9 @@ export class CandidateLaneService
       wakeUps: remainingWakeUps,
     });
 
-    const skipReason = this.findWakeSkipReason(flags, wakeUp);
-
-    if (skipReason) {
+    if (flags.stopChat === true) {
       this.logger.log(
-        `Skipped ${wakeUp.kind} for candidate ${candidate.id}: ${skipReason}`,
+        `Skipped ${wakeUp.kind} for candidate ${candidate.id}: chat stopped`,
       );
 
       return;
@@ -653,7 +681,7 @@ export class CandidateLaneService
       buildWakeUpPrompt(wakeUp),
       candidate.id,
       apiToken,
-      { chatControlType: flags.lastEngagementChatControl ?? 'startChat' },
+      { jobKey: getCandidateWakeUpId(wakeUp) },
     );
   }
 
@@ -685,8 +713,8 @@ export class CandidateLaneService
     await this.updateFlags(
       workspaceId,
       candidate,
-      { awaitingHuman },
-      'CANDIDATE_HAS_QUESTION_FOR_RECRUITER',
+      { awaitingHuman, statusNote: question },
+      'NEEDS_RECRUITER',
       'candidate_chat',
     );
   }
@@ -708,12 +736,14 @@ export class CandidateLaneService
     status: CandidateConversationStatus | null;
     statusSource: CandidateStatusSource | null;
     statusSetAt: string | null;
+    statusNote: string | null;
     stopChat: boolean;
-    stage: string | null;
+    isChatOn: boolean;
+    goal: string | null;
     awaitingHuman: CandidateAwaitingHuman | null;
     bookedSlot: CandidateBookedSlot | null;
     interviewRound: CandidateInterviewRound | null;
-    wakeUps: CandidateWakeUp[];
+    wakeUps: Array<CandidateWakeUp & { reminderId: string }>;
     laneTurns: CandidateLaneTurn[];
     screening: {
       hasPlan: boolean;
@@ -743,14 +773,17 @@ export class CandidateLaneService
         : null,
       statusSource: flags.statusSource ?? null,
       statusSetAt: flags.statusSetAt ?? null,
+      statusNote: flags.statusNote ?? null,
       stopChat: flags.stopChat === true,
-      // lastEngagementChatControl is written by the message path, so it lags a
-      // stage the agent just started. The flags are the truth.
-      stage: resolveRunningStage(flags),
+      isChatOn: isCandidateChatOn(flags),
+      goal: flags.goal ?? null,
       awaitingHuman: flags.awaitingHuman ?? null,
       bookedSlot: flags.bookedSlot ?? null,
       interviewRound: flags.interviewRound ?? null,
-      wakeUps: flags.wakeUps ?? [],
+      wakeUps: (flags.wakeUps ?? []).map((wakeUp) => ({
+        ...wakeUp,
+        reminderId: getCandidateWakeUpId(wakeUp),
+      })),
       laneTurns: flags.laneTurns ?? [],
       screening: screening.plan
         ? {
@@ -763,8 +796,7 @@ export class CandidateLaneService
     };
   }
 
-  // The screening plan the candidate chat should ask, or null when the project
-  // has none (the chat then falls back to project.chatQuestions)
+  // What the candidate chat should find out, or null when nothing was set
   async getScreeningPlan({
     workspaceId,
     candidateId,
@@ -790,43 +822,35 @@ export class CandidateLaneService
     };
   }
 
-  // Called by the candidate lane's record_screening_answer tool
-  async recordScreeningAnswer({
-    workspaceId,
-    candidateId,
-    questionId,
-    answer,
-    score,
-  }: {
+  // Called by the candidate chat's save_answer tool
+  async saveScreeningAnswer(input: {
     workspaceId: string;
     candidateId: string;
-    questionId: string;
+    question: string;
     answer: string;
-    score: number;
-  }): Promise<RecordedScreeningAnswer | null> {
-    return this.candidateScreeningService.recordAnswer({
-      workspaceId,
-      candidateId,
-      questionId,
-      answer,
-      score,
-    });
+  }): Promise<SavedScreeningAnswer | null> {
+    return this.candidateScreeningService.saveAnswer(input);
   }
 
-  // D9: the main agent never writes to the candidate. It hands the answer to
-  // a fresh candidate-lane turn.
-  async answerQuestion({
+  // D9: the main agent never writes to the candidate. Whatever it wants said or
+  // done goes to a fresh turn of the candidate chat. A stop is final until the
+  // recruiter lifts it, so a stopped chat needs resumeStoppedChat.
+  async messageCandidateChat({
     workspaceId,
     userId,
     candidateId,
-    answer,
-    appliesToAllCandidates,
+    instruction,
+    answersOpenQuestion = false,
+    appliesToAllCandidates = false,
+    resumeStoppedChat = false,
   }: {
     workspaceId: string;
     userId?: string | null;
     candidateId: string;
-    answer: string;
-    appliesToAllCandidates: boolean;
+    instruction: string;
+    answersOpenQuestion?: boolean;
+    appliesToAllCandidates?: boolean;
+    resumeStoppedChat?: boolean;
   }): Promise<{ question: string | null; turnId: string }> {
     const candidate = await this.findCandidate(workspaceId, candidateId);
 
@@ -835,74 +859,57 @@ export class CandidateLaneService
     }
 
     const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
-    const question = flags.awaitingHuman?.question ?? null;
+    const isStopped = flags.stopChat === true;
+
+    // Holds whatever the recruiter or the agent asks: resuming a stopped chat
+    // is not a way round it
+    if (candidate.candConversationStatus === 'CANDIDATE_OPTED_OUT') {
+      throw new Error(
+        'They asked us to stop all messages, so nothing can be sent, even if the recruiter asks. Tell the recruiter: only they can lift this, by changing the status on the candidate record themselves.',
+      );
+    }
+
+    if (candidate.candConversationStatus === 'WRONG_CONTACT') {
+      throw new Error(
+        'This number belongs to someone else, so nothing can be sent. Ask the recruiter for the right number.',
+      );
+    }
+
+    if (isStopped && !resumeStoppedChat) {
+      throw new Error(
+        'The chat is stopped. Only if the recruiter asked to restart it, call again with resumeStoppedChat.',
+      );
+    }
+
+    const awaitingHuman = answersOpenQuestion ? flags.awaitingHuman : null;
+    const question = awaitingHuman?.question ?? null;
 
     if (appliesToAllCandidates && candidate.projectId) {
       await this.appendToCandidateGuidance({
         workspaceId,
         projectId: candidate.projectId,
-        line: `Candidate FAQ — Q: ${question ?? '(question)'} A: ${answer}`,
+        line: question ? `Q: ${question} A: ${instruction}` : instruction,
       });
     }
 
-    const previousStatus = flags.awaitingHuman?.previousConversationStatus;
-
-    await this.updateFlags(
-      workspaceId,
-      candidate,
-      { awaitingHuman: null },
+    if (isStopped || awaitingHuman) {
+      const previousStatus = awaitingHuman?.previousConversationStatus;
       // Back to where the conversation was before the question
-      candidate.candConversationStatus ===
-        'CANDIDATE_HAS_QUESTION_FOR_RECRUITER' &&
-        isCandidateConversationStatus(previousStatus)
+      const restoredStatus = isCandidateConversationStatus(previousStatus)
         ? previousStatus
-        : undefined,
-      'recruiter',
-    );
+        : 'TALKING';
 
-    const turnId = await this.queueLaneTurn({
-      workspaceId,
-      userId,
-      candidate,
-      stage: flags.lastEngagementChatControl ?? 'startChat',
-      reason: 'answer',
-      prompt: `[Arxena] The recruiter answered the candidate's question${question ? ` "${question}"` : ''}: ${answer}. Pass this on to the candidate in your own words and carry on the conversation.`,
-    });
-
-    await this.publishNews(workspaceId, candidate, {
-      id: `${turnId}:answer`,
-      text: `The answer${question ? ` to "${question}"` : ''} was passed to their chat: ${answer}`,
-      isQuiet: true,
-    });
-
-    return { question, turnId };
-  }
-
-  // The general relay: anything the recruiter wants said that is not an answer
-  // to an open question ("tell him the client moved the interview to Monday").
-  // answerQuestion is this with the question bookkeeping on top.
-  async sendInstruction({
-    workspaceId,
-    userId,
-    candidateId,
-    instruction,
-  }: {
-    workspaceId: string;
-    userId?: string | null;
-    candidateId: string;
-    instruction: string;
-  }): Promise<{ turnId: string }> {
-    const candidate = await this.findCandidate(workspaceId, candidateId);
-
-    if (!candidate) {
-      throw new Error(`Candidate ${candidateId} not found`);
-    }
-
-    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
-
-    if (flags.stopChat === true) {
-      throw new Error(
-        'The chat is stopped. Resume it with resume_candidate_chat first.',
+      await this.updateFlags(
+        workspaceId,
+        candidate,
+        {
+          ...(isStopped && { stopChat: false, wakeUps: [] }),
+          ...(awaitingHuman && { awaitingHuman: null }),
+        },
+        awaitingHuman && candidate.candConversationStatus === 'NEEDS_RECRUITER'
+          ? restoredStatus
+          : undefined,
+        'recruiter',
       );
     }
 
@@ -910,56 +917,29 @@ export class CandidateLaneService
       workspaceId,
       userId,
       candidate,
-      stage: flags.lastEngagementChatControl ?? 'startChat',
-      reason: 'request_info',
-      prompt: `[Arxena] The recruiter asked you to tell the candidate: ${instruction}. Say it in your own words, briefly, and carry on the conversation.`,
+      prompt: [
+        '[Arxena]',
+        ...(isStopped ? ['The recruiter has restarted this chat.'] : []),
+        ...(question
+          ? [`This answers the candidate's question "${question}".`]
+          : []),
+        `From the recruiter: ${instruction}`,
+        'Act on it now, in your own words.',
+      ].join(' '),
     });
 
-    return { turnId };
+    await this.publishNews(workspaceId, candidate, {
+      id: `${turnId}:instruction`,
+      text: `Their chat was told: ${instruction}`,
+      isQuiet: true,
+    });
+
+    return { question, turnId };
   }
 
-  // A stop is final until the recruiter lifts it; this is the lift.
-  async resumeChat({
-    workspaceId,
-    userId,
-    candidateId,
-    instruction,
-  }: {
-    workspaceId: string;
-    userId?: string | null;
-    candidateId: string;
-    instruction?: string | null;
-  }): Promise<{ turnId: string }> {
-    const candidate = await this.findCandidate(workspaceId, candidateId);
-
-    if (!candidate) {
-      throw new Error(`Candidate ${candidateId} not found`);
-    }
-
-    const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
-
-    await this.updateFlags(workspaceId, candidate, {
-      stopChat: false,
-      wakeUps: [],
-    });
-
-    const turnId = await this.queueLaneTurn({
-      workspaceId,
-      userId,
-      candidate,
-      stage: flags.lastEngagementChatControl ?? 'startChat',
-      reason: 'request_info',
-      prompt: instruction?.trim()
-        ? `[Arxena] The recruiter has restarted this chat. Tell the candidate: ${instruction.trim()}`
-        : '[Arxena] The recruiter has restarted this chat. Pick the conversation up where it left off, briefly.',
-    });
-
-    return { turnId };
-  }
-
-  // Cancels the running stage without stopping the chat: the flags go back to
-  // "not started", so the lane stops treating this stage as active.
-  async cancelStage({
+  // Drops what the chat was asked to do without stopping it: it still answers a
+  // candidate who writes.
+  async cancelGoal({
     workspaceId,
     candidateId,
     reason,
@@ -967,7 +947,7 @@ export class CandidateLaneService
     workspaceId: string;
     candidateId: string;
     reason: string;
-  }): Promise<{ cancelledStage: string | null }> {
+  }): Promise<{ isCancelled: boolean }> {
     const candidate = await this.findCandidate(workspaceId, candidateId);
 
     if (!candidate) {
@@ -975,22 +955,38 @@ export class CandidateLaneService
     }
 
     const flags = parseCandidateFlags(candidate.candidateFlags) ?? {};
-    const stage = flags.lastEngagementChatControl ?? null;
+    const laneTurns = flags.laneTurns ?? [];
+    const isCancelled =
+      !!flags.goal ||
+      (flags.wakeUps ?? []).length > 0 ||
+      laneTurns.some(({ state }) => state === 'queued');
 
-    if (!stage) {
-      return { cancelledStage: null };
+    if (!isCancelled) {
+      return { isCancelled };
     }
 
     await this.updateFlags(workspaceId, candidate, {
-      [stage]: false,
-      wakeUps: (flags.wakeUps ?? []).filter((entry) => entry.stage !== stage),
+      goal: null,
+      wakeUps: [],
+      interviewRound: null,
+      // The worker drops a queued message whose turn is no longer queued
+      laneTurns: laneTurns.map((turn) =>
+        turn.state === 'queued'
+          ? {
+              ...turn,
+              state: 'failed' as const,
+              error: LANE_TURN_CANCELLED,
+              updatedAt: new Date().toISOString(),
+            }
+          : turn,
+      ),
     });
 
     this.logger.log(
-      `Cancelled stage ${stage} for candidate ${candidateId}: ${reason}`,
+      `Cancelled the goal of the chat with candidate ${candidateId}: ${reason}`,
     );
 
-    return { cancelledStage: stage };
+    return { isCancelled };
   }
 
   // "Wait a day, then send the video link": a durable wake-up with the
@@ -1026,7 +1022,7 @@ export class CandidateLaneService
 
     if (flags.stopChat === true) {
       throw new Error(
-        'The chat is stopped. Resume it with resume_candidate_chat first.',
+        'The chat is stopped, so nothing can be scheduled on it.',
       );
     }
 
@@ -1077,15 +1073,11 @@ export class CandidateLaneService
     workspaceId,
     userId,
     candidate,
-    stage,
-    reason,
     prompt,
   }: {
     workspaceId: string;
     userId?: string | null;
     candidate: CandidateRecord;
-    stage: string;
-    reason: CandidateLaneTurn['reason'];
     prompt: string;
   }): Promise<string> {
     const apiToken = await this.recruiterApiTokenService.getToken({
@@ -1105,8 +1097,8 @@ export class CandidateLaneService
       candidate,
       turn: {
         turnId,
-        stage,
-        reason,
+        stage: CHAT_CONTROL,
+        reason: 'request_info',
         requestedAt: new Date().toISOString(),
         state: 'queued',
         updatedAt: new Date().toISOString(),
@@ -1117,10 +1109,7 @@ export class CandidateLaneService
       prompt,
       candidate.id,
       apiToken,
-      {
-        chatControlType: stage,
-        laneTurnId: turnId,
-      },
+      { laneTurnId: turnId },
     );
 
     return turnId;
@@ -1227,8 +1216,9 @@ export class CandidateLaneService
               }),
               bookedAt: new Date().toISOString(),
             },
+            statusNote: `Interview booked for ${offered.start} (${offered.timeZone}).`,
           },
-          conversationStatus: 'INTERVIEW_SCHEDULED',
+          conversationStatus: 'INTERVIEW',
         });
 
         return { booked: true as const, slot: offered };
@@ -1426,7 +1416,25 @@ export class CandidateLaneService
         : turn,
     );
 
-    await this.updateFlags(workspaceId, candidate, { laneTurns });
+    // Offering times is only a fact once the message is out. A slot the
+    // candidate already took says more.
+    const hasSharedSlots =
+      state === 'sent' &&
+      !flags.bookedSlot &&
+      laneTurns.some((turn) => turn.turnId === turnId && turn.sharesSlots);
+
+    await this.updateFlags(
+      workspaceId,
+      candidate,
+      {
+        laneTurns,
+        ...(hasSharedSlots && {
+          statusNote: 'Interview times shared, none picked yet.',
+        }),
+      },
+      hasSharedSlots ? 'INTERVIEW' : undefined,
+      'recruiter',
+    );
 
     const failedTurn =
       state === 'failed'
@@ -1437,24 +1445,9 @@ export class CandidateLaneService
     if (failedTurn) {
       await this.publishNews(workspaceId, candidate, {
         id: `${turnId}:failed`,
-        text: `${failedTurn.stage} did not go out, the candidate got no message: ${error ?? 'unknown reason'}`,
+        text: `The message did not go out, the candidate got nothing: ${error ?? 'unknown reason'}`,
       });
     }
-  }
-
-  private findWakeSkipReason(
-    flags: CandidateFlags,
-    wakeUp: CandidateWakeUp,
-  ): string | null {
-    if (flags.stopChat === true) {
-      return 'chat stopped';
-    }
-
-    return wakeUp.stage &&
-      flags.lastEngagementChatControl &&
-      wakeUp.stage !== flags.lastEngagementChatControl
-      ? `stage moved from ${wakeUp.stage} to ${flags.lastEngagementChatControl}`
-      : null;
   }
 
   async getJobStatus({
@@ -1611,6 +1604,8 @@ export class CandidateLaneService
             fresh?.candidateFlags ?? candidate.candidateFlags,
           ),
           {
+            // The old note explained the old status
+            ...(conversationStatus ? { statusNote: null } : {}),
             ...patch,
             // Every status write records who made it
             ...(conversationStatus
@@ -1701,14 +1696,9 @@ export class CandidateLaneService
     if (
       candidate &&
       (!candidate.candConversationStatus ||
-        candidate.candConversationStatus === 'ONLY_ADDED_NO_CONVERSATION')
+        candidate.candConversationStatus === 'NOT_CONTACTED')
     ) {
-      await this.updateFlags(
-        workspaceId,
-        candidate,
-        {},
-        'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
-      );
+      await this.updateFlags(workspaceId, candidate, {}, 'WAITING');
     }
   }
 
@@ -1729,7 +1719,7 @@ export class CandidateLaneService
     status: CandidateConversationStatus;
     rejectionReason?: string | null;
     source?: CandidateStatusSource;
-  }): Promise<{ updated: string[]; skipped: string[] }> {
+  }): Promise<{ updated: string[]; skipped: string[]; optedOut: string[] }> {
     const candidates = await this.withRepository<
       CandidateRecord,
       CandidateRecord[]
@@ -1741,14 +1731,28 @@ export class CandidateLaneService
       }),
     );
     const updated: string[] = [];
+    const optedOut: string[] = [];
     const stopsChat =
       status === 'CANDIDATE_OPTED_OUT' || status === 'WRONG_CONTACT';
 
     for (const candidate of candidates) {
+      // Only a person editing the record lifts an opt-out
+      if (
+        source === 'recruiter' &&
+        status !== 'CANDIDATE_OPTED_OUT' &&
+        candidate.candConversationStatus === 'CANDIDATE_OPTED_OUT'
+      ) {
+        optedOut.push(candidate.id);
+        continue;
+      }
+
       await this.updateFlags(
         workspaceId,
         candidate,
-        stopsChat ? { stopChat: true, wakeUps: [] } : {},
+        {
+          statusNote: rejectionReason ?? null,
+          ...(stopsChat && { stopChat: true, wakeUps: [] }),
+        },
         status,
         source,
         getCandidateConversationStatusDefinition(status)?.isTerminal
@@ -1758,11 +1762,12 @@ export class CandidateLaneService
       updated.push(candidate.id);
     }
 
-    const updatedSet = new Set(updated);
+    const handled = new Set([...updated, ...optedOut]);
 
     return {
       updated,
-      skipped: candidateIds.filter((id) => !updatedSet.has(id)),
+      optedOut,
+      skipped: candidateIds.filter((id) => !handled.has(id)),
     };
   }
 

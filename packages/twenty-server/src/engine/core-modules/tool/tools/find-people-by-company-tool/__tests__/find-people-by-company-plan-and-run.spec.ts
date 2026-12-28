@@ -225,6 +225,114 @@ describe('FindPeopleByCompanyTool plan', () => {
   });
 });
 
+describe('FindPeopleByCompanyTool a second source', () => {
+  const pairOf = (overrides: Record<string, unknown>) => ({
+    roles: ['Head of E-commerce'],
+    titlesTried: [],
+    costUsd: 0.01,
+    attempts: 1,
+    updatedAt: 't',
+    ...overrides,
+  });
+
+  const lookupWith = async (
+    pair: Record<string, unknown>,
+    sources: string[],
+    outcome?: Partial<CompanyOutcome>,
+  ) => {
+    const { tool, lookupPair, writeOtherFields } = build({
+      briefSources: ['bright-data', 'serp'],
+    });
+    const row = {
+      id: 'row-9',
+      name: 'Company9',
+      otherFields: { findPeoplePairs: { 'head of e-commerce': pair } },
+    };
+    const tab = (
+      tool as unknown as {
+        outreachTabService: { getAll: jest.Mock; getRowsByIds: jest.Mock };
+      }
+    ).outreachTabService;
+
+    tab.getAll.mockResolvedValue([row]);
+    tab.getRowsByIds.mockResolvedValue([row]);
+
+    if (outcome !== undefined) {
+      lookupPair.mockResolvedValue({ ...foundOutcome('Company9'), ...outcome });
+    }
+
+    const output = await tool.execute(
+      {
+        fromProject: true,
+        projectId: 'p',
+        roles: ['Head of E-commerce'],
+        sources,
+        rerunFound: pair.terminalState === 'found',
+      },
+      context,
+    );
+
+    return { output, lookupPair, writeOtherFields };
+  };
+
+  const missed = pairOf({
+    terminalState: 'none_found',
+    reason: 'no_such_role',
+    sourcesUsed: [],
+    sourcesAttempted: ['bright_data'],
+    personKeys: [],
+  });
+
+  it('should look a missed company up again only in a source not asked yet', async () => {
+    const same = await lookupWith(missed, ['bright_data']);
+    const other = await lookupWith(missed, ['google']);
+
+    expect(same.lookupPair).not.toHaveBeenCalled();
+    expect(other.lookupPair).toHaveBeenCalledTimes(1);
+  });
+
+  it('should keep the earlier find when the next source finds nobody', async () => {
+    const { writeOtherFields } = await lookupWith(
+      pairOf({
+        terminalState: 'found',
+        rungUsed: 1,
+        sourcesUsed: ['bright_data'],
+        sourcesAttempted: ['bright_data'],
+        personKeys: ['someone'],
+      }),
+      ['google'],
+      {
+        people: [],
+        terminalState: 'none_found',
+        reason: 'no_such_role',
+        sourcesUsed: [],
+        sourcesAttempted: ['google'],
+        roleStates: [
+          {
+            role: 'Head of E-commerce',
+            terminalState: 'none_found',
+            reason: 'no_such_role',
+            personKeys: [],
+            sourcesUsed: [],
+            peopleCount: 0,
+          },
+        ],
+      },
+    );
+    const written =
+      writeOtherFields.mock.calls[0][0].valuesByRowId.get('row-9')
+        .findPeoplePairs['head of e-commerce'];
+
+    expect(written).toMatchObject({
+      terminalState: 'found',
+      personKeys: ['someone'],
+      sourcesAttempted: ['bright_data', 'google'],
+      attempts: 2,
+    });
+    expect(written.reason).toBeUndefined();
+  });
+});
+
 describe('FindPeopleByCompanyTool pilot and run', () => {
   it('should look up only the pilot and record a checkpoint', async () => {
     const { tool, lookupPair, ledger } = build({ rowCount: 12 });

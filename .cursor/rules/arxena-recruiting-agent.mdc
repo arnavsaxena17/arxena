@@ -38,8 +38,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 | Templates | `whatsapp-template.registry.ts` (data-driven: context keys → ordered body params), `whatsapp-template-selector.service.ts` (LLM selector), `whatsapp-template-sender.service.ts`, `whatsapp-template-messages.ts` (legacy switch), `whatsapp-reengagement.service.ts` (24h window), `whatsapp-recruiter-notifier.service.ts` |
 | Inbound | `services/whatsapp-api/incoming-messages.ts` (candidate messages + status webhooks) |
 | Candidate engagement | `services/candidate-engagement/update-chat.ts` (`createInterimChatQueue`), `engaged-candidate-processor.job.ts`, `chat-controls.ts`, `candidate-engagement.ts`, `candidate-data-processor.service.ts`, `filter-candidates.ts` |
-| Lane LLM | `services/llm-agents/prompting-agents.ts` (stage prompts), `tool-calling-agents.ts` (lane tools), `lane-tool-definitions.ts`, `arx-multi-step-client.ts`. No status classifier and no reply checker: the chat sets its own status with `set_conversation_status` |
-| Lane playbooks | `services/llm-agents/lane-playbooks/{lane-video-interview,lane-screening-chase,lane-reschedule}.md` |
+| Lane LLM | `services/llm-agents/prompting-agents.ts` (stage prompts), `tool-calling-agents.ts` (lane tools), `lane-tool-definitions.ts`, `arx-multi-step-client.ts`. No status classifier: the chat sets its own status with `set_conversation_status`. Replies in this lane and the client lane pass `core-modules/reply-check/` before sending; questions and notes are in `ai-chat/constants/contents/reply-check.md`, mode in `REPLY_CHECK_MODE` (`off`, `log` by default, `rewrite`) |
 | Misc | `services/candidate-chat-simulator.service.ts`, `services/workspace-member-arx.service.ts` (`getByProject` falls back to `createdBy.workspaceMemberId`), `services/whatsapp-monitoring-unified.service.ts`, `utils/meta-whatsapp-account.util.ts`, `utils/attachment-processes.ts` (`AttachmentProcessingService`) |
 
 ### `core-modules/whatsapp-agent/` — recruiter-facing WhatsApp lane (Ask AI over WhatsApp)
@@ -57,7 +56,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 - `recruiter-agent.module.ts`: `@Global()`; imports `OutreachCommandModule`, `CandidateSourcingModule`, `JudgeModule`, `MeteredLlmModule`, `WhatsappAgentModule`, `AiChatModule`.
 - `services/recruiter-agent-tool.service.ts`: the recruiter tools (see `RECRUITER_AGENT_TOOL_NAMES`).
-- `services/candidate-lane.service.ts` (~1841 lines): `startStage`, `stopChats`, `scheduleWakeUp`, `scheduleInterviewReminders`, `handleWake`, `markAwaitingHuman`, `answerQuestion`, `bookInterviewSlot`, `setConversationStatus`, `getLaneState`, `getLaneTurnStatus`, `scheduleAction`, `resumeChat`, `sendInstruction`, `cancelStage`. `CANDIDATE_CHAT_STAGES = ['startChat', 'startMeetingSchedulingChat']`; `startVideoInterviewChat` is a retired alias → `startChat`.
+- `services/candidate-lane.service.ts` (~1841 lines): `startChat` (takes a `goal`), `stopChats`, `scheduleWakeUp`, `scheduleInterviewReminders`, `handleWake`, `markAwaitingHuman`, `messageCandidateChat`, `bookInterviewSlot`, `setConversationStatus`, `getLaneState`, `getLaneTurnStatus`, `scheduleAction`, `changeWakeUp`, `cancelGoal`. There is one chat per candidate, steered by a goal; no stages.
 - `services/candidate-fitment.service.ts` (`rescoreCandidate`), `project-fitment-rubric.service.ts`, `candidate-screening.service.ts` (`recordAnswer`), `screening-plan.service.ts`, `hiring-plan.service.ts`.
 - `services/candidate-news.service.ts` (`handleCandidateChange`, `dropSeenEvents`, `findProjectRecruiter`), `candidate-news-debounce.service.ts` (Redis list + 90s delayed job per thread).
 - `services/candidate-wake-recovery.service.ts`, `agent-task-wake-recovery.service.ts`, `agent-task-wake.service.ts`, `recruiter-api-token.service.ts`.
@@ -79,7 +78,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 ### `core-modules/tool/` + `core-modules/tool-provider/` — tool registry
 
-- `tool-provider/constants/recruiter-agent-tool-names.const.ts`: `RECRUITER_AGENT_TOOL_NAMES` = `get_job_status`, `set_candidate_guidance`, `focus_project`, `start_candidate_stage`, `stop_candidate_chats`, `set_candidate_conversation_status`, `set_candidate_messaging_channel`, `plan_hiring_funnel`, `get_hiring_plan_progress`, `answer_candidate_question`, `generate_screening_plan`, `rescore_candidates_from_screening`, `get_candidate_lane_state`, `get_lane_turn_status`, `send_candidate_instruction`, `resume_candidate_chat`, `cancel_candidate_stage`, `set_reminder`.
+- `tool-provider/constants/recruiter-agent-tool-names.const.ts`: `RECRUITER_AGENT_TOOL_NAMES` = `get_job_status`, `set_candidate_guidance`, `focus_project`, `start_candidate_stage`, `stop_candidate_chats`, `set_candidate_conversation_status`, `set_candidate_messaging_channel`, `plan_hiring_funnel`, `get_hiring_plan_progress`, `generate_screening_plan`, `rescore_candidates_from_screening`, `get_candidate_lane_state`, `get_lane_turn_status`, `message_candidate_chat`, `cancel_candidate_stage`, `set_reminder`, `ask_decision` (the agent's own yes/no, choice or score questions about up to 30 items, answered by `DecisionsService`).
 - `get_job_status` exists in all three lanes, each over its own service (`RecruiterJobStatusService`, `ClientJobStatusService`, `CandidateJobStatusService`) so hidden data is never queried. The recruiter and client providers are each available only in their own lane. Notes and tasks carry `audience` (`RECRUITER` default, `CLIENT`, `CANDIDATE`); the candidate chat sees `project.candidateGuidance`, never `specificCriteria`.
 - `tool-provider/providers/{action,recruiter-agent,database}-tool.provider.ts`.
 - `tool/tools/outreach-ai-column-tool/outreach-ai-column-tools.ts`: `read_project_people`, `read_project_companies`, `preview_ai_column`, `run_ai_column`, `get_ai_column_run_status`, `cancel_ai_column_run`, `remove_ai_column`.
@@ -125,7 +124,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 ### `core-modules/workspace-modifications/`
 
 - `workspace-modifications.service.ts`: `getWorkspaceChatCompletionClient`, `getMetaWhatsappCredentials`, `getWorkspaceKeys`, `updateWorkspaceKeys`.
-- `object-apis/data/prompts.ts`: `CANDIDATE_CHAT_PROMPT`, `START_CHAT_STAGE`, `MEETING_SCHEDULING_STAGE`, `CANDIDATE_CHAT_GUARDRAILS`, `PROJECT_PROMPTS_VERSION = 7`, `DEFAULT_PROJECT_PROMPTS`, `resolveCandidateChatPrompt`, `resolveProjectPrompt`.
+- `object-apis/data/prompts.ts`: `CANDIDATE_CHAT_PROMPT`, `CANDIDATE_CHAT_STAGE`, `CANDIDATE_CHAT_GUARDRAILS`, `PROJECT_PROMPTS_VERSION = 9`, `DEFAULT_PROJECT_PROMPTS`, `resolveCandidateChatPrompt`, `resolveProjectPrompt`.
 
 ### `core-modules/record-crud/`
 
@@ -133,7 +132,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 ### `packages/twenty-shared/src/arx/`
 
-- `candidateConversationStatus.ts`: statuses with `isTerminal`, `attention: 'none' | 'note' | 'turn'`.
+- `candidateConversationStatus.ts`: eight statuses, each with a `group` and `isTerminal`; the detail goes in `candidateFlags.statusNote`.
 - `candidateFlags.ts`: `stopChat`, `wakeUps`, `awaitingHuman`, `interviewRound`, `bookedSlot`, `screeningAnswers`, `screeningPlan`, `laneTurns`, `statusSource`.
 - `screeningPlan.ts`: `ScreeningPlan`, `parseScreeningPlan`, `buildScreeningVerdictPrompt`, `buildScreeningPlanPrompt`, `buildScreeningPlanGenerationPrompt`, `screeningPlanToChatQuestions`.
 - `fitmentRubric.ts`: `FITMENT_STAGES = ['snapshot','profile','cv','conversation','client_feedback']`, `FitmentVerdict`, `normalizeFitmentScore`, `toFitmentPercent`, `parseFitmentRubric`.
@@ -152,7 +151,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 ### Candidate lane control — main agent → lane
 
-`recruiter-agent-tool.service.ts` → `CandidateLaneService.startStage` → `UpdateChat.createInterimChatQueue` → BullMQ `candidateEngagementQueue` → `EngagedCandidateProcessor` → candidate chat model → lane tools (`record_screening_answer`, `escalate_to_recruiter`, `book_interview_slot`, `set_conversation_status`, `set_reminder`, `share_interview_link`, `schedule_meeting`, `share_jd`, `update_candidate_profile`, `update_answer`) → `CandidateLaneService` via `candidate-lane-registry.util.ts` → `candidateFlags` / `candConversationStatus` → `CandidateNewsListener` → `describeCandidateChange` → `LaneNewsService` → debounce (90s) → `CandidateNewsTurnJob` → `WhatsappAgentService.runAgentTurn`.
+`recruiter-agent-tool.service.ts` → `CandidateLaneService.startChat` → `UpdateChat.createInterimChatQueue` → BullMQ `candidateEngagementQueue` → `EngagedCandidateProcessor` → candidate chat model → lane tools (`record_screening_answer`, `escalate_to_recruiter`, `book_interview_slot`, `set_conversation_status`, `set_reminder`, `share_interview_link`, `schedule_meeting`, `share_jd`, `update_candidate_profile`, `update_answer`) → `CandidateLaneService` via `candidate-lane-registry.util.ts` → `candidateFlags` / `candConversationStatus` → `CandidateNewsListener` → `describeCandidateChange` → `LaneNewsService` → debounce (90s) → `CandidateNewsTurnJob` → `WhatsappAgentService.runAgentTurn`.
 
 ### Fitment
 
@@ -166,7 +165,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 ### Sourcing
 
 search tool → `SourcingService.runQuery` → `recordRows` → `judgeRows` → `stampRow` → tab rows (Redis ephemeral) → `read_project_people` / `read_project_companies` → `upload_profiles_to_crm` (Person + Candidate) / `save_companies_to_crm` (Companies only).
-`find_people_by_company`: one person per company × role pair, cascade cheapest-first, chunked background run (`FindPeopleRunService`), `pilotSize` 10.
+`find_people_by_company`: asks only the sources named in the call and returns people with evidence; the agent picks the next source. Chunked background run (`FindPeopleRunService`), `pilotSize` 10.
 `fetch_linkedin_profiles`: profile fetch + resolve.
 `get_sourcing_ledger`: brief + funnel + budget + advice.
 `run_subagent`: delegate long sourcing runs.
@@ -188,7 +187,7 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `search_linkedin_classic_jobs` returns adverts directly; it does not write the tab.
 - Each tool validates its own strict input, then `runSearchTool` calls `SourcingService.runQuery({ toolName, reader, query, … })`. A reader only fetches and normalises one page (`sources/sourcing-page.type.ts`); paging, dedupe, judging, budget and ledger belong to `SourcingService`.
 - Paging stops on a page with no pass and no undecided, after 3 pages in a row without a pass (`only_undecided`; not for Naukri, and not when `maxPages` is given), at the target, the row cap or the end.
-- Passes are saved to the CRM and their profiles fetched by a background job. `savePasses: false` on a search leaves them on the tab only; it is kept on the ledger, so a resumed query does not start saving.
+- A search reads one page unless `maxPages` says more, and leaves passes on the tab. `savePasses: true` saves them to the CRM and opens profiles in the background; it is kept on the ledger for resumed queries.
 - Shared fields: `projectId`, `resumeQueryId`, `want`, `maxUsd` (paid only), `tier`, `rationale` (optional). Resuming with another tool is refused and names the right one. Cursors keep the old `{source, entity, variant, query}` shape, so older queries still resume.
 - LinkedIn fields take names: `LinkedinNamedSearchService` resolves them to ids and refuses an unknown name before searching.
 - `SearchToolAvailabilityService` hides LinkedIn modes the seat lacks and unconfigured providers.
@@ -234,7 +233,7 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `TitleExpansionService` (~806 lines): `resolveRoles(roles, {scope})` → `ResolvedRoles {roles, rolePlans, scope, searchTitles, requestedClasses, taxonomyAvailable, titleExpressions?, googleTitleExpressions?, booleanTitleExpression?, roleClasses?}`. `expandTitles`, `classifyTitles`, `getCuratedQuery` (priority: family root CSV → specific function CSV → role query fallback), `getGoogleQuery`, `capExpression` (provider budget vs google budget), `getTermRank`, `getSimilarTitles`, `getOrWords`. Caches 6h TTL. `CURATED_GRADE_FALLBACK='leadership'`, `SIMILAR_TITLES_MAX=12`.
 - `boolean-expression-budget.util.ts`: `DEFAULT_BOOLEAN_TERM_BUDGET={maxTerms:20,maxWords:45,maxTermsPerGroup:12}`, `GOOGLE_TITLE_TERM_BUDGET={maxTerms:16,maxWords:28,maxTermsPerGroup:10}`; `parseBooleanExpression`, `printBooleanExpression`, `countBooleanTerms`, `collectBooleanTerms`, `capBooleanExpression` (drops least-frequent terms from term-only OR groups), `isWithinBooleanBudget`.
 - `title-boolean.util.ts`: `toGoogleTitleClause` (AND→space, NOT→-, collapse spaces), `isGoogleTitleClauseUsable` (≤30 words).
-- `title-family-fallback.util.ts` (has `plant-head` family), `role-mention-split.util.ts` (`splitRoleMention`, `toSearchTerms`), `title-class.type.ts`.
+- `role-mention-split.util.ts` (`splitRoleMention`, `toSearchTerms`), `title-class.type.ts`.
 - `TitleTaxonomyRemoteService` endpoints (base `ARXENA_SITE_ORGCHART_URL ?? ARXENA_SITE_URL`): `/api/title-taxonomy/function-roots`, `/functions`, `/grades`, `/slice`, `/similar-titles`, `/similar-job-titles`, `/classify-title`, `/classify-titles`, `/classify-profile`, `/classify-profiles`, `/keywords`, `/role-query`, `/industry-categories`, `/search-keywords`, `/search-keywords/batch`, `/manual-boolean-queries`, `/api/llm-classifier/classify`. Types: `TitleTaxonomyItem`, `TitleTaxonomyManualBooleanQueryItem {kind,label,std_grade,boolean_query,keywords?}`.
 - `taxonomy-platform-maps.ts`: `SALES_NAV_FUNCTION_ROOT_TO_IDS`, `SALES_NAV_GRADE_TO_SENIORITIES`, `APOLLO_GRADE_TO_SENIORITIES`, `APOLLO_FUNCTION_ROOT_TO_MASTER`, `APOLLO_STD_FUNCTION_TO_DEPARTMENTS`; `stdFunction`, `stdGrade`, `functionRoot` inputs.
 - `title-taxonomy-resolved-intent.util.ts`: `buildTitleTaxonomyResolvedIntent` maps unified BD LLM output + org-chart filters to `POST /api/title-taxonomy/search-keywords` `resolved_intent` body (`company_name`, `scope:'single_role'`, `merge_boolean_standardize_for_grades`, `merge_boolean_standardize_for_functions`, `std_grade_levels`, `role_description`, `std_function_roots`).
@@ -274,7 +273,7 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `sourcing.md` front matter: `priority: 20`, `subagentOnly: true`, `parts: [companies, people, industry-search, industry-labels, requirements, scoring, rubrics, query-planning]`, `defaultSections: [people, companies]`.
 - `outreach-command/utils/sourcing-spec.util.ts`: `SourcingConstraintField` (title, seniority, function, industry, company, company_type, location, skill, certification, experience_years, salary, age, keyword, other); `SourcingSpecDraft {hard, soft, exclusions, normalized{titles, industries}, target{count,precisionFloor?}, budgetUsd?, queryType?, precisionVsRecall?}`; `sourcingSpecFromParsedRequirement` (identity constraints hard; skills/certs hard only for high_precision; pay/age soft); `normalizeSourcingSpecDraft` (accepts model-written strings/numbers, keeps only present fields so a later brief refines without restating).
 - `outreach-command/utils/sourcing-ledger.util.ts` (1007 lines): `SourcingBrief`, `SourcingRequestType`, `SourcingCoverage='best_effort'|'exhaustive'`, `SourcingUniverse`, `SourcingQueryPlan`, `SourcingPersona='sales'|'exec_search'`, `SourcingTargetType`, `SourcingConfidence`, `SOURCING_PLAN_DEFAULTS`, `mergeSourcingBrief`, `latestBriefForThread`, `SourcingLedgerEvent` (search/brief/checkpoint), `computeSourcingFunnel`, `computePairFunnel`, `computeSourcingFrontier`, `summarizePairStates`.
-- `find_people_by_company` (`find-people-by-company-tool.ts`, 1634 lines): `FindPeopleCascadeService` (cascade: earlier run → Bright Data → Google/pages/leadership page → Harvest), `FindPeopleRunService` (chunked background run), `ProcessFindPeopleChunkJob`, `FindPeopleGoogleSearchService`, `FindPeopleSerpSourcesService`, `find-people-confidence.util.ts`, `find-people-progress.util.ts`. Terminal states: `found | none_found | ambiguous | unresolvable | excluded`. `otherFieldsOf` writes confidence/freshness/rungUsed/evidence/sourceCompanyId/Name/foundVia. `pilotSize` 10, `fromProject`, `onlyViewMatches`, `onlyFailed`, `rerunFound`, `roles`, `criteria`, `maxRung`, `minConfidence`, `target`, `waitSeconds`, `runId`, `cancel`.
+- `find_people_by_company` (`find-people-by-company-tool.ts`, 1634 lines): `FindPeopleCascadeService` (cached answer, else each named source: Bright Data, Google/pages/leadership page, Harvest), `FindPeopleRunService` (chunked background run), `ProcessFindPeopleChunkJob`, `FindPeopleGoogleSearchService`, `FindPeopleSerpSourcesService`, `find-people-confidence.util.ts`, `find-people-progress.util.ts`. Terminal states: `found | none_found | ambiguous | unresolvable | excluded`. `otherFieldsOf` writes confidence/freshness/rungUsed/evidence/sourceCompanyId/Name/foundVia. `pilotSize` 10, `fromProject`, `onlyViewMatches`, `onlyFailed`, `rerunFound`, `roles`, `criteria`, `sources`, `minConfidence`, `target`, `waitSeconds`, `runId`, `cancel`.
 - `sourcing.module.ts`: `SourcingSearchToolsService` builds the native search tools; `NaukriSource` is the only source class. LinkedIn and Harvest search run through `ArxenaToolProvider`, so `OrgChartModule` is imported by `arxena-tools.module.ts`, not here.
 - `candidate-search.module.ts` imports TitleTaxonomyModule, BillingModule, CandidateAvatarModule, CandidateDataSourcesModule, EnvironmentModule, LinkedInSearchModule, UnipilePoolModule, WorkspaceModificationsModule, WorkspaceCacheStorageModule, AiBillingModule, AiModelsModule, CandidateSourcingModule, GraphQLExecutionModule; controllers CandidateSearchController, ApolloSearchController.
 - `candidate-search.controller.ts`: `@Controller('candidate-search')` `GET parameters/:type`, `POST resolve-parameters`, `POST search-from-file`, `GET linkedin-request-status`, `GET cache/results`, `POST expand-companies`, `POST expand-job-titles`.
@@ -306,7 +305,7 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 
 - `CHAT_SYSTEM_PROMPTS` in `chat-system-prompts.const.ts` loads `contents/*.md`.
 - `whatsapp.md` appended when `browsingContext.type === 'whatsapp'`.
-- Candidate chat prompts in `workspace-modifications/object-apis/data/prompts.ts`: `CANDIDATE_CHAT_PROMPT` + `START_CHAT_STAGE` / `MEETING_SCHEDULING_STAGE`; `PROJECT_PROMPTS_VERSION = 7`; project overrides stored in `project.prompts` (empty `{}` = follow defaults).
+- Candidate chat prompts in `workspace-modifications/object-apis/data/prompts.ts`: `CANDIDATE_CHAT_PROMPT` + `CANDIDATE_CHAT_STAGE`; `PROJECT_PROMPTS_VERSION = 9`; project overrides stored in `project.prompts` (empty `{}` = follow defaults).
 - `buildLaneBrief` appends `## Current context` to every stage prompt.
 
 ## Verified gotchas
@@ -327,15 +326,15 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `upload_profiles_to_crm` writes Person + Candidate together; `save_companies_to_crm` writes Companies only; `save_outreach_targets_to_crm` was deleted.
 - `read_project_people` / `read_project_companies` were renamed from `get_outreach_tab`; `export_or_dedupe_project_tab` from `outreach_tab`.
 - `list_candidates_for_project` / `get_candidates_by_project_id` are unlisted deprecated aliases.
-- `start_candidate_stage` marks `INTERVIEW_SLOTS_SHARED` before the message is sent — status alone is not proof of delivery; use `get_lane_turn_status`.
-- `startStage` refuses stopped/closed chats and returns `{ started, skipped, rejected }`.
+- `start_candidate_stage` only queues a turn — use `get_lane_turn_status` for proof of delivery.
+- `startChat` refuses stopped/closed chats and returns `{ started, skipped, rejected }`.
 - `bookInterviewSlot` uses an advisory lock + `FOR UPDATE`; a new round clears the previous `bookedSlot`.
 - `set_reminder` is the one follow-up tool in all three chats (`resolveReminderTime` checks the time). Main agent: `ReminderService` creates the Task and its project link in one step, and `AgentTaskWakeService` wakes the project thread. `who: "candidate_chat"` instead goes through `CandidateLaneService.scheduleAction` (`scheduled_action`). Bound directly, no `learn_tools` step.
 - `message_client` / `share_document` to a client without a login (a WhatsApp lead) go through `WhatsappLeadIntakeService.writeToLead` / `sendFileToLead`: same lock and transcript as their replies.
 - After 24 hours of silence, client messages and rejected candidate messages go out inside the two utility templates in `chaser-template.const.ts` (`buildChaserMessage`); {{3}} is free text, so a new kind of chaser needs no new template. Candidates get it only once they have replied. Files are refused. Submit to another Meta account with `npx tsx scripts/submit-chaser-templates.ts` (`--status` to check).
 - Client chat `set_reminder`: also a Task, owned by the project's recruiter, so the main agent wakes and decides whether to write. One per contact and role.
 - Candidate chat `set_reminder`: wakes itself through `candidateFlags.wakeUps` (`chat_follow_up`), one per turn, a new one replaces it.
-- `resume_candidate_chat` clears `stopChat` + `wakeUps`.
+- `message_candidate_chat` with `resumeStoppedChat` reopens a stopped chat.
 - Night limit: `EngagedCandidateProcessor.holdUntilMorning` requeues any candidate message we start between 23:00 and 07:00 (candidate zone, else `DEFAULT_CANDIDATE_TIME_ZONE`, else IST) to 07:00–07:30. Exempt: replies to an inbound message, the 1h interview reminder, `CHAT_SIMULATION`. `get_lane_turn_status` then says `queued` with `sendAfter`.
 - The minute-by-minute stage engine (`chat-flow-config.ts`, `cron-processes/`) is gone; only `resolve-interim-chat-control.util.ts` picks the prompt.
 - `CandidateWakeRecoveryService` re-queues `candidateFlags.wakeUps` on boot.
@@ -386,7 +385,7 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `resolveOpenAiCompatibleProviderConfig` — workspace credential wins over env key; returns null for non-OpenAI-compatible SDKs.
 - `to-chat-completion-response-format.util.ts` — json_schema → json_object fallback.
 - `DEFAULT_RECOMMENDED_MODELS` — removing a model breaks workspaces pinned to it when `useRecommendedModels = true`; `validateModelAvailability` throws. Fallback added in the model registry.
-- `PROJECT_PROMPTS_VERSION = 7` — projects store `{}` + version; `upgrade:2-25:reset-project-prompts-to-defaults` resets.
+- `PROJECT_PROMPTS_VERSION = 9` — projects store `{}` + version; `upgrade:2-25:reset-project-prompts-to-defaults` resets.
 - `create_one_project` did not set `recruiterId` — fixed via `apply-project-recruiter-default.util.ts`; `WorkspaceMemberArxService.getByProject` falls back to `createdBy.workspaceMemberId`.
 - `getOrCreateDeskProjectId` — the desk thread resolves to the Desk project; `chat-execution.service.ts` sets `toolContext.projectId` from `getThreadProjectId(threadId)` for WhatsApp.
 - `upgrade-sequence-runner` resume cursor bug fixed: `findEarliestUnappliedInstanceStep` rewinds to the earliest unapplied instance step.
@@ -403,8 +402,7 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `run_ai_column` is a chunked background job on `aiFilteringQueue`; `CHUNKED_RUN_STALL_AFTER_MS = 6min`; checks `approvedCostUsd`/`autoRunLimitUsd` but not `capsUsd`.
 - `SourcingLedgerService` — Redis + S3 backup, 30d TTL, `MAX_EVENTS = 200`.
 - `get_sourcing_ledger` brief keys; no `spec`.
-- `SOURCING_PLAN_DEFAULTS` — `minConfidence: 'medium'`, `freshnessDays: 365`, `perPairUsd: 0.1`, `maxRungByPersona: { sales: 4, exec_search: 2 }`.
-- `title-family-fallback.util.ts` has a `plant-head` family.
+- `SOURCING_PLAN_DEFAULTS` — `minConfidence: 'medium'`, `freshnessDays: 365`, `perPairUsd: 0.1`.
 - `linkedin-industries.md` is the industry taxonomy.
 - `sample_jds/` has real JDs for testing.
 

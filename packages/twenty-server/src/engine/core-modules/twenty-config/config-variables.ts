@@ -63,6 +63,10 @@ import {
   DEFAULT_RECOMMENDED_MODELS,
   DEFAULT_SMART_MODELS,
 } from 'src/engine/metadata-modules/ai/ai-models/utils/load-default-model-preferences.util';
+import {
+  REPLY_CHECK_MODES,
+  type ReplyCheckMode,
+} from 'src/engine/core-modules/reply-check/types/reply-check.type';
 import { DEFAULT_DECISION_WIRE_MODEL } from 'src/engine/metadata-modules/ai/ai-decisions/constants/decisions.const';
 
 export class ConfigVariables {
@@ -1934,6 +1938,17 @@ export class ConfigVariables {
   })
   @IsOptional()
   DECISIONS_MODEL: string = DEFAULT_DECISION_WIRE_MODEL;
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.LLM,
+    description:
+      'What happens to candidate and client chat replies that read like a malfunction: "off" checks nothing, "log" only records them, "rewrite" has the model write them again before they are sent.',
+    type: ConfigVariableType.ENUM,
+    options: REPLY_CHECK_MODES,
+  })
+  @IsOptional()
+  @IsIn(REPLY_CHECK_MODES)
+  REPLY_CHECK_MODE: ReplyCheckMode = 'log';
 
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.LLM,

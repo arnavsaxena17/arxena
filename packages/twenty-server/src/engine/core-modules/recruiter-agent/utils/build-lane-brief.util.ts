@@ -3,8 +3,11 @@ import {
   type CandidateBookedSlot,
   type CandidateInterviewRound,
   type CandidateWakeUp,
+  getCandidateWakeUpId,
   parseCandidateFlags,
 } from 'twenty-shared/arx';
+
+import { formatInterviewSlot } from 'src/engine/core-modules/recruiter-agent/utils/format-interview-slot.util';
 
 // What the candidate chat is told about the candidate and the role, beyond the
 // transcript. Only guidance the recruiter approved for candidates goes in: the
@@ -22,8 +25,6 @@ export type LaneBriefInput = {
     candConversationStatus?: string | null;
     candidateFlags?: unknown;
   } | null;
-  // The stage the turn runs, so the brief can say what this turn is for
-  stage?: string | null;
   // The instruction the turn was queued with, when it was not a plain reply
   directive?: string | null;
   // The screening plan's progress, when the project has one
@@ -36,23 +37,13 @@ export type LaneBriefInput = {
   transcript?: string[];
 };
 
-const STAGE_OBJECTIVES: Record<string, string> = {
-  startChat:
-    'Assess interest and fitment: share the JD, ask the screening questions, and record each answer.',
-  startMeetingSchedulingChat:
-    'Book the interview at one of the offered slots. Do not offer a time that is not on the list.',
-};
-
-const formatSlot = (slot: { start: string; end: string; timeZone: string }) =>
-  `${slot.start} → ${slot.end} (${slot.timeZone})`;
-
 const section = (title: string, lines: string[]): string | null => {
   const body = lines.filter((line) => line.trim().length > 0);
 
   return body.length > 0 ? [`## ${title}`, ...body].join('\n') : null;
 };
 
-// The `## Current context` block appended to every stage prompt. It is built
+// The `## Current context` block appended to the prompt. It is built
 // from the candidate's own flags and the project's saved fields, so the chat
 // never has to guess what the recruiter already decided.
 export const buildLaneBrief = (input: LaneBriefInput): string => {
@@ -60,11 +51,9 @@ export const buildLaneBrief = (input: LaneBriefInput): string => {
   const project = input.project ?? null;
   const sections: Array<string | null> = [];
 
-  const objective = input.stage ? STAGE_OBJECTIVES[input.stage] : null;
-
   sections.push(
     section('This turn', [
-      objective ? `- Stage: ${input.stage}. ${objective}` : '',
+      flags.goal ? `- Goal: ${flags.goal}` : '',
       input.directive
         ? `- The recruiter asked you to do this now: ${input.directive}`
         : '',
@@ -95,11 +84,11 @@ export const buildLaneBrief = (input: LaneBriefInput): string => {
   sections.push(
     section('Interview', [
       booked
-        ? `- Booked: ${formatSlot(booked)}. Do not offer another time unless the candidate asks to move it.`
+        ? `- Booked: ${formatInterviewSlot(booked)}. Do not offer another time unless the candidate asks to move it.`
         : '',
       !booked && round && round.slots.length > 0
         ? `- Offered slots (the only times you may confirm):\n${round.slots
-            .map((slot) => `  - ${formatSlot(slot)}`)
+            .map((slot) => `  - ${formatInterviewSlot(slot)}`)
             .join('\n')}`
         : '',
       !booked && (!round || round.slots.length === 0)
@@ -133,7 +122,7 @@ export const buildLaneBrief = (input: LaneBriefInput): string => {
     section('Pending follow-ups', [
       ...wakeUps.map(
         (wakeUp) =>
-          `- ${wakeUp.kind} at ${wakeUp.at}${wakeUp.note ? ` (${wakeUp.note})` : ''}`,
+          `- ${wakeUp.at}: ${wakeUp.note ?? wakeUp.kind} (reminderId: ${getCandidateWakeUpId(wakeUp)})`,
       ),
     ]),
   );
@@ -141,7 +130,7 @@ export const buildLaneBrief = (input: LaneBriefInput): string => {
   sections.push(
     section('Conversation so far', [
       input.candidate?.candConversationStatus
-        ? `- Status: ${input.candidate.candConversationStatus}${flags.statusSource ? ` (set by ${flags.statusSource === 'candidate_chat' ? 'you' : `the ${flags.statusSource}`})` : ''}`
+        ? `- Status: ${input.candidate.candConversationStatus}${flags.statusNote ? `, ${flags.statusNote}` : ''}${flags.statusSource ? ` (set by ${flags.statusSource === 'candidate_chat' ? 'you' : `the ${flags.statusSource}`})` : ''}`
         : '',
       ...(input.transcript ?? []).map((line) => `- ${line}`),
     ]),

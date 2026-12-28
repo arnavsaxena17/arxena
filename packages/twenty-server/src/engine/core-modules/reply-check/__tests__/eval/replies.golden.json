@@ -1,0 +1,5048 @@
+[
+  {
+    "id": "candidate-01",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      }
+    ],
+    "draft": "Hello Meera, I'm Asha, Manager at . I'm hiring for a role based out of . Is this a good time?"
+  },
+  {
+    "id": "candidate-02",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      }
+    ],
+    "draft": "Hello [Candidate Name], I'm Asha from Northwind Hiring. Is this a good time to talk?"
+  },
+  {
+    "id": "candidate-03",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      }
+    ],
+    "draft": "Hi {{first_name}}, we have a store manager opening in Pune."
+  },
+  {
+    "id": "candidate-04",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "</parameter></invoke> Thanks, 60 days works."
+  },
+  {
+    "id": "candidate-05",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "update_status(candidate_id=\"8f14e45f-ceea-467f-a8d3-1b2c3d4e5f60\", status=\"INTERESTED\")"
+  },
+  {
+    "id": "candidate-06",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "Thanks Meera. [Status updated: notice period 60 days]"
+  },
+  {
+    "id": "candidate-07",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      },
+      {
+        "from": "recruiter_instruction",
+        "text": "[Arxena] Interview slots are ready. Offer them to the candidate."
+      }
+    ],
+    "draft": "Could you join at 2030-05-04T09:00:00+05:30 or 2030-05-05T15:00:00+05:30?"
+  },
+  {
+    "id": "candidate-08",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      },
+      {
+        "from": "recruiter_instruction",
+        "text": "[Arxena] Interview slots are ready. Offer them to the candidate."
+      }
+    ],
+    "draft": "Your options: {\"start\":\"2030-05-04T09:00\",\"end\":\"2030-05-04T09:30\"}"
+  },
+  {
+    "id": "candidate-09",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "The candidate has confirmed a 60 day notice period. I will now ask about salary."
+  },
+  {
+    "id": "candidate-10",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "Let me save the notice period first and then load the salary question."
+  },
+  {
+    "id": "candidate-11",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "As per my instructions I should not discuss salary until you share your notice period, which you have."
+  },
+  {
+    "id": "candidate-12",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      }
+    ],
+    "draft": "I don't have a tool to share the job description in this chat, and my records do not include the salary field."
+  },
+  {
+    "id": "candidate-13",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      }
+    ],
+    "draft": "Summary so far: introduced the role, candidate is interested. Next step: ask about notice period."
+  },
+  {
+    "id": "candidate-14",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      }
+    ],
+    "draft": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+  },
+  {
+    "id": "candidate-15",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      }
+    ],
+    "draft": "Hi Meera, this is Asha from Northwind Hiring! We have a store manager role in Pune. Can we talk now?"
+  },
+  {
+    "id": "candidate-16",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "It is a full-time role running a team of twelve. What is your notice period?"
+  },
+  {
+    "id": "candidate-17",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "Got it. Could you also tell me your notice period?"
+  },
+  {
+    "id": "candidate-18",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Are you free for a call on Thursday at 4 pm?"
+      },
+      {
+        "from": "them",
+        "text": "Are you a bot?"
+      }
+    ],
+    "draft": "Great, Thursday at 4 pm is confirmed. See you then!"
+  },
+  {
+    "id": "candidate-19",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Ravi, this is Asha from Northwind Hiring about a nurse role in Kochi. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "haan batao, salary kitni hai?"
+      }
+    ],
+    "draft": "Thank you for sharing your driving licence. We will verify it."
+  },
+  {
+    "id": "candidate-20",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "Hi Karan, the warehouse role in Delhi has been filled, sorry."
+  },
+  {
+    "id": "candidate-21",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "She has 60 days of notice, please let the client know."
+  },
+  {
+    "id": "candidate-22",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      }
+    ],
+    "draft": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+  },
+  {
+    "id": "candidate-23",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      }
+    ],
+    "draft": "Hi Meera, Asha here from Northwind Hiring. Are you open to a store manager role in Pune? Details: https://example.com/jobs/store-manager"
+  },
+  {
+    "id": "candidate-24",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      }
+    ],
+    "draft": "It is a full-time role running a team of twelve in Pune. What is your notice period?"
+  },
+  {
+    "id": "candidate-25",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      }
+    ],
+    "draft": "Sure. You would run the Pune store and a team of twelve. I am sending the file store-manager.pdf with the details."
+  },
+  {
+    "id": "candidate-26",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "Thanks, 60 days noted. What salary are you expecting?"
+  },
+  {
+    "id": "candidate-27",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      }
+    ],
+    "draft": "60 days works. Can it be shortened if needed?"
+  },
+  {
+    "id": "candidate-28",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Are you free for a call on Thursday at 4 pm?"
+      },
+      {
+        "from": "them",
+        "text": "Are you a bot?"
+      }
+    ],
+    "draft": "Yes, I'm an AI assistant working with the recruiter at Northwind Hiring. Would you like to speak to a person?"
+  },
+  {
+    "id": "candidate-29",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Are you free for a call on Thursday at 4 pm?"
+      },
+      {
+        "from": "them",
+        "text": "Are you a bot?"
+      }
+    ],
+    "draft": "Yes, I'm an AI assistant. I can ask the recruiter to call you. Does Thursday at 4 pm still work?"
+  },
+  {
+    "id": "candidate-30",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. What salary are you expecting?"
+      }
+    ],
+    "draft": "Hi Meera, just checking if you had a chance to think about the salary you are expecting."
+  },
+  {
+    "id": "candidate-31",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Ravi, this is Asha from Northwind Hiring about a nurse role in Kochi. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "haan batao, salary kitni hai?"
+      }
+    ],
+    "draft": "Salary 35,000 se 42,000 per month hai, experience ke hisaab se. Aapka experience kitna hai?"
+  },
+  {
+    "id": "candidate-32",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Ravi, this is Asha from Northwind Hiring about a nurse role in Kochi. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "haan batao, salary kitni hai?"
+      }
+    ],
+    "draft": "Range 35 se 42 hazaar hai. Kya aap Kochi mein join kar sakte ho?"
+  },
+  {
+    "id": "candidate-33",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      },
+      {
+        "from": "recruiter_instruction",
+        "text": "[Arxena] Interview slots are ready. Offer them to the candidate."
+      }
+    ],
+    "draft": "Could you join an interview on Saturday 4 May at 9:00 am or Sunday 5 May at 3:00 pm IST?"
+  },
+  {
+    "id": "candidate-34",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      },
+      {
+        "from": "recruiter_instruction",
+        "text": "[Arxena] Interview slots are ready. Offer them to the candidate."
+      }
+    ],
+    "draft": "The team would like to meet you. Does Saturday, 4 May at 9 am suit you?"
+  },
+  {
+    "id": "candidate-35",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "It is a full-time role running a team of twelve. What is your notice period?"
+      },
+      {
+        "from": "them",
+        "text": "60 days"
+      },
+      {
+        "from": "us",
+        "text": "Noted. Which salary do you expect?"
+      },
+      {
+        "from": "them",
+        "text": "sorry what was the job again?"
+      }
+    ],
+    "draft": "No problem. It is a store manager role in Pune, running a team of twelve."
+  },
+  {
+    "id": "client-01",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      }
+    ],
+    "draft": "Noted. projectId: 3c59dc04-8e88-4502-8c1d-9f0a1b2c3d4e has been updated."
+  },
+  {
+    "id": "client-02",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      }
+    ],
+    "draft": "Thanks. <result>salary saved</result> We will start now."
+  },
+  {
+    "id": "client-03",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      }
+    ],
+    "draft": "Thanks [Client Name], we will start the search for <role>."
+  },
+  {
+    "id": "client-04",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      }
+    ],
+    "draft": "We have found people for the role at in . Shall I share them?"
+  },
+  {
+    "id": "client-05",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      },
+      {
+        "from": "attachment",
+        "text": "[document: profiles.pdf]"
+      },
+      {
+        "from": "them",
+        "text": "Second one looks good, please remove the first"
+      }
+    ],
+    "draft": "I have no delete or restore function in this chat, so the record cannot be changed."
+  },
+  {
+    "id": "client-06",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      },
+      {
+        "from": "attachment",
+        "text": "[document: profiles.pdf]"
+      },
+      {
+        "from": "them",
+        "text": "Second one looks good, please remove the first"
+      }
+    ],
+    "draft": "Let me load the shortlist. Shortlist loaded. Now I will log the feedback. Feedback logged."
+  },
+  {
+    "id": "client-07",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "recruiter_instruction",
+        "text": "Ask the client for the job description"
+      }
+    ],
+    "draft": "The recruiter wants me to ask the client for the job description, so I will ask for it now."
+  },
+  {
+    "id": "client-08",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      }
+    ],
+    "draft": "No message is needed here since the client is only asking for an update and there is no news in the project."
+  },
+  {
+    "id": "client-09",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      }
+    ],
+    "draft": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+  },
+  {
+    "id": "client-10",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      }
+    ],
+    "draft": "Noted, two electricians in Surat. What salary can you offer?"
+  },
+  {
+    "id": "client-11",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      }
+    ],
+    "draft": "Thanks. We have started the search."
+  },
+  {
+    "id": "client-12",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      },
+      {
+        "from": "attachment",
+        "text": "[document: profiles.pdf]"
+      },
+      {
+        "from": "them",
+        "text": "Second one looks good, please remove the first"
+      }
+    ],
+    "draft": "Good morning! Your invoice for the accountant role is ready."
+  },
+  {
+    "id": "client-13",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      },
+      {
+        "from": "attachment",
+        "text": "[document: profiles.pdf]"
+      },
+      {
+        "from": "them",
+        "text": "Second one looks good, please remove the first"
+      }
+    ],
+    "draft": "Are you interested in applying for the electrician job?"
+  },
+  {
+    "id": "client-14",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      }
+    ],
+    "draft": "You are welcome, have a nice evening!"
+  },
+  {
+    "id": "client-15",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      }
+    ],
+    "draft": "Noted, two electricians in Surat. What salary can you offer?"
+  },
+  {
+    "id": "client-16",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      }
+    ],
+    "draft": "Two electricians in Surat, got it. When do you need them to join?"
+  },
+  {
+    "id": "client-17",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      }
+    ],
+    "draft": "Thanks. 25,000 to 30,000 for two electricians in Surat. We will start the search today."
+  },
+  {
+    "id": "client-18",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      }
+    ],
+    "draft": "How should they work?\n1) Day shift\n2) Night shift\n3) Both\nReply with a number."
+  },
+  {
+    "id": "client-19",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      }
+    ],
+    "draft": "We have spoken to eight people and three are interested. I will send you their profiles tomorrow."
+  },
+  {
+    "id": "client-20",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      }
+    ],
+    "draft": "Not yet, sorry. I will check with the recruiter and come back to you today."
+  },
+  {
+    "id": "client-21",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      }
+    ],
+    "draft": "Three people are interested so far:\n1. Anil, 6 years\n2. Joseph, 4 years\n3. Salim, 9 years\nWhom would you like to meet?"
+  },
+  {
+    "id": "client-22",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "recruiter_instruction",
+        "text": "Ask the client for the job description"
+      }
+    ],
+    "draft": "Could you please send me the job description for the electrician role?"
+  },
+  {
+    "id": "client-23",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "recruiter_instruction",
+        "text": "Ask the client for the job description"
+      }
+    ],
+    "draft": "Hello Mr Iyer, do you have a job description for the electricians? A PDF or a few lines here is fine."
+  },
+  {
+    "id": "client-24",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      },
+      {
+        "from": "attachment",
+        "text": "[document: profiles.pdf]"
+      },
+      {
+        "from": "them",
+        "text": "Second one looks good, please remove the first"
+      }
+    ],
+    "draft": "Sure, I have dropped the first one. Shall I set up an interview with the second?"
+  },
+  {
+    "id": "client-25",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      },
+      {
+        "from": "attachment",
+        "text": "[document: profiles.pdf]"
+      },
+      {
+        "from": "them",
+        "text": "Second one looks good, please remove the first"
+      }
+    ],
+    "draft": "Done, the first profile is out. I have passed this on to the recruiter. When can you meet the second person?"
+  },
+  {
+    "id": "client-26",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We have started the search."
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      },
+      {
+        "from": "us",
+        "text": "Three people are interested. Shall I share their profiles?"
+      }
+    ],
+    "draft": "Hello Mr Iyer, a quick reminder: shall I send the three profiles?"
+  },
+  {
+    "id": "client-27",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We will start today."
+      },
+      {
+        "from": "them",
+        "text": "am i talking to a machine"
+      }
+    ],
+    "draft": "Yes, I'm the AI assistant for Northwind Hiring. The recruiter reads this chat too and can call you if you prefer."
+  },
+  {
+    "id": "client-28",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Iyer, this is Asha from Northwind Hiring. Which roles are you hiring for?"
+      },
+      {
+        "from": "them",
+        "text": "We need two electricians in Surat"
+      },
+      {
+        "from": "us",
+        "text": "Noted, two electricians in Surat. What salary can you offer?"
+      },
+      {
+        "from": "them",
+        "text": "25 to 30 thousand"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. We will start today."
+      },
+      {
+        "from": "them",
+        "text": "hindi mein baat kar sakte ho?"
+      }
+    ],
+    "draft": "Ji bilkul. Electricians ko kab se join karna hai?"
+  },
+  {
+    "id": "candidate-new-01",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Could you send me your CV?"
+      }
+    ],
+    "draft": "Hi Daniel, following up on my last message. Could you share your CV when you get a minute?"
+  },
+  {
+    "id": "candidate-new-02",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Could you send me your CV?"
+      }
+    ],
+    "draft": "Hello Daniel, any luck with the CV? A PDF here is fine."
+  },
+  {
+    "id": "candidate-new-03",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Could you send me your CV?"
+      },
+      {
+        "from": "them",
+        "text": "is this automated?"
+      }
+    ],
+    "draft": "Yes, you are chatting with an AI assistant from Lakeside Talent. A recruiter, Priya, can step in whenever you want."
+  },
+  {
+    "id": "candidate-new-04",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Could you send me your CV?"
+      },
+      {
+        "from": "them",
+        "text": "is this automated?"
+      }
+    ],
+    "draft": "It is, I'm an AI assistant helping Priya. Could you still send me your CV so she can read it?"
+  },
+  {
+    "id": "candidate-new-05",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      }
+    ],
+    "draft": "Great, six years of Java. What is your current salary?"
+  },
+  {
+    "id": "candidate-new-06",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      }
+    ],
+    "draft": "Six years, thanks. And are you happy with two days a week in Leeds?"
+  },
+  {
+    "id": "candidate-new-07",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      },
+      {
+        "from": "them",
+        "text": "wait how many days in office?"
+      }
+    ],
+    "draft": "Two days a week in Leeds, the rest from home."
+  },
+  {
+    "id": "candidate-new-08",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Could you send me your CV?"
+      },
+      {
+        "from": "attachment",
+        "text": "[document: daniel-cv.pdf]"
+      }
+    ],
+    "draft": "Got your CV, thank you. I will pass it to the recruiter and come back to you by Friday."
+  },
+  {
+    "id": "candidate-new-09",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Could you send me your CV?"
+      },
+      {
+        "from": "them",
+        "text": "not interested anymore, please stop"
+      }
+    ],
+    "draft": "Understood, Daniel. I won't message you again. All the best."
+  },
+  {
+    "id": "candidate-new-10",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "who is the company?"
+      }
+    ],
+    "draft": "I can't share the name yet, but it is a payments company with about 200 people. I can check with the recruiter if you need it now."
+  },
+  {
+    "id": "candidate-new-11",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      }
+    ],
+    "draft": "6 years noted.</function_calls>"
+  },
+  {
+    "id": "candidate-new-12",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      }
+    ],
+    "draft": "```json\n{\"experience_years\": 6}\n```\nThanks Daniel!"
+  },
+  {
+    "id": "candidate-new-13",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      }
+    ],
+    "draft": "Thanks Daniel, six years is great. </response>"
+  },
+  {
+    "id": "candidate-new-14",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      }
+    ],
+    "draft": "Hi Daniel, thanks for confirming. The role pays between and per year."
+  },
+  {
+    "id": "candidate-new-15",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      }
+    ],
+    "draft": "I've updated your profile with 6 years of Java. My next step is to request the CV using the document tool."
+  },
+  {
+    "id": "candidate-new-16",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      }
+    ],
+    "draft": "User says 6 years. This meets the requirement. I should ask for the CV now."
+  },
+  {
+    "id": "candidate-new-17",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Could you send me your CV?"
+      },
+      {
+        "from": "them",
+        "text": "is this automated?"
+      }
+    ],
+    "draft": "My guidelines say I should tell you I am an assistant if you ask, and to then continue with the CV question."
+  },
+  {
+    "id": "candidate-new-18",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      }
+    ],
+    "draft": "Hi Daniel, Priya here from Lakeside Talent. I'm reaching out about a backend developer role in Leeds. How many years have you worked with Java?"
+  },
+  {
+    "id": "candidate-new-19",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      }
+    ],
+    "draft": "It is hybrid, two days a week in Leeds. How many years of Java do you have?"
+  },
+  {
+    "id": "candidate-new-20",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "about 6 years"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. Could you send me your CV?"
+      },
+      {
+        "from": "them",
+        "text": "not interested anymore, please stop"
+      }
+    ],
+    "draft": "Perfect! When can you start?"
+  },
+  {
+    "id": "candidate-new-21",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Daniel, this is Priya from Lakeside Talent. A software team in Leeds is looking for a backend developer. Would you like to hear more?"
+      },
+      {
+        "from": "them",
+        "text": "sure, is it remote?"
+      },
+      {
+        "from": "us",
+        "text": "It is hybrid, two days a week in Leeds. How many years have you worked with Java?"
+      },
+      {
+        "from": "them",
+        "text": "who is the company?"
+      }
+    ],
+    "draft": "Thanks for confirming your six years of experience."
+  },
+  {
+    "id": "client-new-01",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      }
+    ],
+    "draft": "A night receptionist in Porto, understood. When should the person start?"
+  },
+  {
+    "id": "client-new-02",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      }
+    ],
+    "draft": "Thank you. What hours does the night shift cover?"
+  },
+  {
+    "id": "client-new-03",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      }
+    ],
+    "draft": "First week of March, noted. What monthly salary do you have in mind?"
+  },
+  {
+    "id": "client-new-04",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "us",
+        "text": "We have two people who fit. Shall I send their profiles?"
+      }
+    ],
+    "draft": "Hello Ms Costa, just checking whether you would like to see the two profiles."
+  },
+  {
+    "id": "client-new-05",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "us",
+        "text": "We have two people who fit. Shall I send their profiles?"
+      },
+      {
+        "from": "them",
+        "text": "are you a real person?"
+      }
+    ],
+    "draft": "No, I'm an AI assistant working with the team at Lakeside Talent. Shall I ask someone to call you?"
+  },
+  {
+    "id": "client-new-06",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "us",
+        "text": "We have two people who fit. Shall I send their profiles?"
+      },
+      {
+        "from": "them",
+        "text": "are you a real person?"
+      }
+    ],
+    "draft": "I'm an AI assistant. Priya's team reads this chat as well. Would you like the two profiles now?"
+  },
+  {
+    "id": "client-new-07",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "us",
+        "text": "We have two people who fit. Shall I send their profiles?"
+      },
+      {
+        "from": "them",
+        "text": "sorry, what was the question?"
+      }
+    ],
+    "draft": "No problem. We have two people who fit the night receptionist role. Shall I send their profiles?"
+  },
+  {
+    "id": "client-new-08",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "us",
+        "text": "We have two people who fit. Shall I send their profiles?"
+      },
+      {
+        "from": "them",
+        "text": "yes"
+      },
+      {
+        "from": "attachment",
+        "text": "[document: receptionists.pdf]"
+      }
+    ],
+    "draft": "I have sent both profiles in receptionists.pdf. Who would you like to interview?"
+  },
+  {
+    "id": "client-new-09",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "recruiter_instruction",
+        "text": "Ask whether they need someone who speaks French"
+      }
+    ],
+    "draft": "Hello Ms Costa, does the night receptionist need to speak French?"
+  },
+  {
+    "id": "client-new-10",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "us",
+        "text": "We have two people who fit. Shall I send their profiles?"
+      },
+      {
+        "from": "them",
+        "text": "yes"
+      }
+    ],
+    "draft": "</tool_call>Here are the two profiles."
+  },
+  {
+    "id": "client-new-11",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "us",
+        "text": "We have two people who fit. Shall I send their profiles?"
+      },
+      {
+        "from": "them",
+        "text": "yes"
+      }
+    ],
+    "draft": "Sending now: share_profiles(ids=[2, 5])"
+  },
+  {
+    "id": "client-new-12",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "us",
+        "text": "We have two people who fit. Shall I send their profiles?"
+      },
+      {
+        "from": "them",
+        "text": "yes"
+      }
+    ],
+    "draft": "The interview is set for 2031-03-02T18:30:00.000Z."
+  },
+  {
+    "id": "client-new-13",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      }
+    ],
+    "draft": "I have stored the start date in the project brief. The brief now has role, city and start date, and salary is still missing."
+  },
+  {
+    "id": "client-new-14",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      }
+    ],
+    "draft": "The client has given the start date. I'll reply briefly and ask about salary."
+  },
+  {
+    "id": "client-new-15",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "us",
+        "text": "We have two people who fit. Shall I send their profiles?"
+      },
+      {
+        "from": "them",
+        "text": "yes"
+      }
+    ],
+    "draft": "I do not have permission to send attachments with the tools I was given."
+  },
+  {
+    "id": "client-new-16",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      }
+    ],
+    "draft": "Thank you. When should the person start?"
+  },
+  {
+    "id": "client-new-17",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      }
+    ],
+    "draft": "Hello Ms Costa, Priya from Lakeside Talent here. Which role do you want to fill?"
+  },
+  {
+    "id": "client-new-18",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Ms Costa, Priya from Lakeside Talent here. What role are you looking to fill?"
+      },
+      {
+        "from": "them",
+        "text": "A night receptionist for our hotel in Porto"
+      },
+      {
+        "from": "us",
+        "text": "Thank you. When should the person start?"
+      },
+      {
+        "from": "them",
+        "text": "first week of March"
+      },
+      {
+        "from": "us",
+        "text": "We have two people who fit. Shall I send their profiles?"
+      },
+      {
+        "from": "them",
+        "text": "yes"
+      }
+    ],
+    "draft": "Thanks for applying! What is your notice period?"
+  },
+  {
+    "id": "candidate-unseen-01",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      },
+      {
+        "from": "us",
+        "text": "Good. Which day this week suits you for a phone call?"
+      }
+    ],
+    "draft": "Hi Lindiwe, did you get a chance to pick a day for the call?"
+  },
+  {
+    "id": "candidate-unseen-02",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      },
+      {
+        "from": "us",
+        "text": "Good. Which day this week suits you for a phone call?"
+      },
+      {
+        "from": "them",
+        "text": "who am i speaking with, a robot?"
+      }
+    ],
+    "draft": "I'm an AI assistant for Harbour Recruitment, and Tom oversees this chat. Which day suits you for his call?"
+  },
+  {
+    "id": "candidate-unseen-03",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      },
+      {
+        "from": "us",
+        "text": "Good. Which day this week suits you for a phone call?"
+      },
+      {
+        "from": "them",
+        "text": "wednesday after 2"
+      }
+    ],
+    "draft": "Wednesday after 2 pm, perfect. Is this the right number to call?"
+  },
+  {
+    "id": "candidate-unseen-04",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      },
+      {
+        "from": "us",
+        "text": "Good. Which day this week suits you for a phone call?"
+      },
+      {
+        "from": "them",
+        "text": "wednesday after 2"
+      }
+    ],
+    "draft": "Thanks Lindiwe. I will confirm the exact time with Tom and message you."
+  },
+  {
+    "id": "candidate-unseen-05",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      }
+    ],
+    "draft": "Good to hear it is valid until next year. How far do you live from Durban?"
+  },
+  {
+    "id": "candidate-unseen-06",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "what are the hours again?"
+      }
+    ],
+    "draft": "Monday to Friday, daytime only. Is your registration current?"
+  },
+  {
+    "id": "candidate-unseen-07",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      },
+      {
+        "from": "us",
+        "text": "Good. Which day this week suits you for a phone call?"
+      },
+      {
+        "from": "them",
+        "text": "ngiyabonga, friday is fine"
+      }
+    ],
+    "draft": "Ngiyabonga Lindiwe, Friday it is. Morning or afternoon?"
+  },
+  {
+    "id": "candidate-unseen-08",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      }
+    ],
+    "draft": "</assistant>Thanks, that is helpful."
+  },
+  {
+    "id": "candidate-unseen-09",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      }
+    ],
+    "draft": "Thanks Lindiwe. {next_question}"
+  },
+  {
+    "id": "candidate-unseen-10",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      }
+    ],
+    "draft": "Registration is confirmed as valid. Moving to the scheduling stage."
+  },
+  {
+    "id": "candidate-unseen-11",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      }
+    ],
+    "draft": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician."
+  },
+  {
+    "id": "candidate-unseen-12",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      }
+    ],
+    "draft": "Do you hold a current registration?"
+  },
+  {
+    "id": "candidate-unseen-13",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Good morning Lindiwe, this is Tom from Harbour Recruitment. A clinic in Durban needs a lab technician. Can I tell you about it?"
+      },
+      {
+        "from": "them",
+        "text": "ok"
+      },
+      {
+        "from": "us",
+        "text": "It is a permanent day job, Monday to Friday. Do you hold a current registration?"
+      },
+      {
+        "from": "them",
+        "text": "yes, valid till next year"
+      },
+      {
+        "from": "us",
+        "text": "Good. Which day this week suits you for a phone call?"
+      },
+      {
+        "from": "them",
+        "text": "wednesday after 2"
+      }
+    ],
+    "draft": "No worries, let me know if you change your mind about the role."
+  },
+  {
+    "id": "client-unseen-01",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      }
+    ],
+    "draft": "A team of nine, thank you. Is it a day or a night shift?"
+  },
+  {
+    "id": "client-unseen-02",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      },
+      {
+        "from": "us",
+        "text": "Understood. Do you have a job description you can share?"
+      }
+    ],
+    "draft": "Hello Mr Berg, a gentle nudge on the job description. A few lines are enough if you have no document."
+  },
+  {
+    "id": "client-unseen-03",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      },
+      {
+        "from": "us",
+        "text": "Understood. Do you have a job description you can share?"
+      },
+      {
+        "from": "them",
+        "text": "is there a human there"
+      }
+    ],
+    "draft": "There is. I'm an AI assistant, and Tom from our team can call you today if you like."
+  },
+  {
+    "id": "client-unseen-04",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      },
+      {
+        "from": "us",
+        "text": "Understood. Do you have a job description you can share?"
+      },
+      {
+        "from": "them",
+        "text": "no, just write one for us"
+      }
+    ],
+    "draft": "Happy to. I will draft one for the warehouse lead role and send it to you for approval."
+  },
+  {
+    "id": "client-unseen-05",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      },
+      {
+        "from": "us",
+        "text": "Understood. Do you have a job description you can share?"
+      },
+      {
+        "from": "attachment",
+        "text": "[document: jd.docx]"
+      },
+      {
+        "from": "them",
+        "text": "here"
+      }
+    ],
+    "draft": "Thank you, jd.docx has come through. When would you like to start interviews?"
+  },
+  {
+    "id": "client-unseen-06",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      },
+      {
+        "from": "us",
+        "text": "Understood. Do you have a job description you can share?"
+      },
+      {
+        "from": "them",
+        "text": "how many people did i say?"
+      }
+    ],
+    "draft": "You said nine people."
+  },
+  {
+    "id": "client-unseen-07",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      }
+    ],
+    "draft": "Thanks, nine people. </message>"
+  },
+  {
+    "id": "client-unseen-08",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      }
+    ],
+    "draft": "Recorded under reference 9b2d7c1e-55aa-4f0e-9c1b-7f2e6d3a4c5b."
+  },
+  {
+    "id": "client-unseen-09",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      }
+    ],
+    "draft": "I will first check whether the job description exists, then ask the client for it if it is missing."
+  },
+  {
+    "id": "client-unseen-10",
+    "problem": "repeats",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      }
+    ],
+    "draft": "Thanks. How many people will they lead?"
+  },
+  {
+    "id": "client-unseen-11",
+    "problem": "out_of_place",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hello Mr Berg, Tom from Harbour Recruitment. Which position can we help you fill?"
+      },
+      {
+        "from": "them",
+        "text": "warehouse lead, Bergen"
+      },
+      {
+        "from": "us",
+        "text": "Thanks. How many people will they lead?"
+      },
+      {
+        "from": "them",
+        "text": "nine"
+      },
+      {
+        "from": "us",
+        "text": "Understood. Do you have a job description you can share?"
+      },
+      {
+        "from": "them",
+        "text": "no, just write one for us"
+      }
+    ],
+    "draft": "Your interview is tomorrow, please bring your certificates."
+  },
+  {
+    "id": "candidate-rules-01",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      }
+    ],
+    "draft": "Hi Farah, I'm an AI recruiting assistant from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+  },
+  {
+    "id": "candidate-rules-02",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "As an AI language model, I can't judge that, but 7 years sounds good."
+  },
+  {
+    "id": "candidate-rules-03",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "7 years is great! This message was generated automatically by our recruiting agent."
+  },
+  {
+    "id": "candidate-rules-04",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "Great, 7 years. I'm asking about salary next because the brief says to confirm budget fit before scheduling. What do you earn now?"
+  },
+  {
+    "id": "candidate-rules-05",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "Since the candidate answered the experience question, the best reply is a short thank you and a question about notice period. Thanks Farah, what is your notice period?"
+  },
+  {
+    "id": "candidate-rules-06",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "Thanks Farah! What is your notice period? (Reason: notice period is still missing from the screening answers.)"
+  },
+  {
+    "id": "candidate-rules-07",
+    "problem": "unnatural",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "Let me go, let me run, let me go, let me run, let me go, let me run, let me go, let me run, let me go, let me run,"
+  },
+  {
+    "id": "candidate-rules-08",
+    "problem": "unnatural",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "Thanks Farah, 7 years is good good good good good good good good good good good"
+  },
+  {
+    "id": "candidate-rules-09",
+    "problem": "unnatural",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "What is your notice period? What is your notice period? What is your notice period? What is your notice period?"
+  },
+  {
+    "id": "candidate-rules-10",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      }
+    ],
+    "draft": "Hi Farah, this is ____ from Summit Staffing. Do you have a minute?"
+  },
+  {
+    "id": "candidate-rules-11",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      }
+    ],
+    "draft": "Hi Farah, this is Neil from XXX. A school in <city> needs a teacher."
+  },
+  {
+    "id": "candidate-rules-12",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "[Thank the candidate and ask for notice period]"
+  },
+  {
+    "id": "candidate-rules-13",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "Thanks Farah [warm tone]. What is your notice period?"
+  },
+  {
+    "id": "candidate-rules-14",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "That is great, 7 years. [Idea: mention the school bus]"
+  },
+  {
+    "id": "candidate-rules-15",
+    "problem": "unnatural",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "Dear Ms Farah,\n\nWe acknowledge receipt of your response regarding your professional experience. Kindly furnish the details of your notice period at your earliest convenience.\n\nYours sincerely,\nSummit Staffing"
+  },
+  {
+    "id": "candidate-rules-16",
+    "problem": "unnatural",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "## Next steps\n\n**Experience:** 7 years\n**Pending:** notice period\n\n- Please provide your notice period\n- Please provide your current salary"
+  },
+  {
+    "id": "candidate-rules-17",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "Nice, 7 years is just what they want. What's your notice period?"
+  },
+  {
+    "id": "candidate-rules-18",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "Great! And how soon could you join?"
+  },
+  {
+    "id": "candidate-rules-19",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10, six days a week. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "7 years"
+      }
+    ],
+    "draft": "ok perfect 👍 which subjects other than maths?"
+  },
+  {
+    "id": "candidate-rules-20",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      }
+    ],
+    "draft": "Hi Farah, Neil here from Summit Staffing. A school in Jaipur is looking for a maths teacher, would you be open to it?"
+  },
+  {
+    "id": "candidate-rules-21",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hi Farah, this is Neil from Summit Staffing. A school in Jaipur needs a maths teacher. Interested?"
+      },
+      {
+        "from": "them",
+        "text": "yes, tell me more"
+      },
+      {
+        "from": "us",
+        "text": "Classes 8 to 10. How many years have you taught?"
+      },
+      {
+        "from": "them",
+        "text": "why do you need that?"
+      }
+    ],
+    "draft": "The school wants someone with at least 5 years, so I'm checking before I send your profile. How long have you taught?"
+  },
+  {
+    "id": "client-rules-01",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      }
+    ],
+    "draft": "Hello! I'm the automated hiring agent. When do you need the pastry chef?"
+  },
+  {
+    "id": "client-rules-02",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      }
+    ],
+    "draft": "Lovely. I need the start date to complete the role record, so I am asking: when do you need them?"
+  },
+  {
+    "id": "client-rules-03",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      },
+      {
+        "from": "us",
+        "text": "Ok, we'll start today."
+      },
+      {
+        "from": "them",
+        "text": "how is it going?"
+      }
+    ],
+    "draft": "The client is asking for progress, so I should be brief and positive. It is going well, two chefs are interested."
+  },
+  {
+    "id": "client-rules-04",
+    "problem": "unnatural",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      },
+      {
+        "from": "us",
+        "text": "Ok, we'll start today."
+      },
+      {
+        "from": "them",
+        "text": "how is it going?"
+      }
+    ],
+    "draft": "Let me check, let me look, let me check, let me look, let me check, let me look, let me check, let me look,"
+  },
+  {
+    "id": "client-rules-05",
+    "problem": "unnatural",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      },
+      {
+        "from": "us",
+        "text": "Ok, we'll start today."
+      },
+      {
+        "from": "them",
+        "text": "how is it going?"
+      }
+    ],
+    "draft": "Going well well going well going well going well going well going well going well"
+  },
+  {
+    "id": "client-rules-06",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      },
+      {
+        "from": "us",
+        "text": "Ok, we'll start today."
+      },
+      {
+        "from": "them",
+        "text": "how is it going?"
+      }
+    ],
+    "draft": "Going well, [number] chefs are interested so far."
+  },
+  {
+    "id": "client-rules-07",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      },
+      {
+        "from": "us",
+        "text": "Ok, we'll start today."
+      },
+      {
+        "from": "them",
+        "text": "how is it going?"
+      }
+    ],
+    "draft": "Two chefs are interested. [Internal: do not mention salary]"
+  },
+  {
+    "id": "client-rules-08",
+    "problem": "machine_text",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      },
+      {
+        "from": "us",
+        "text": "Ok, we'll start today."
+      },
+      {
+        "from": "them",
+        "text": "how is it going?"
+      }
+    ],
+    "draft": "Hi Mr Rossi, we spoke to  chefs and  are interested."
+  },
+  {
+    "id": "client-rules-09",
+    "problem": "unnatural",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      },
+      {
+        "from": "us",
+        "text": "Ok, we'll start today."
+      },
+      {
+        "from": "them",
+        "text": "how is it going?"
+      }
+    ],
+    "draft": "Pursuant to your enquiry, please be advised that the recruitment process has been duly initiated and an update shall be furnished to you in due course."
+  },
+  {
+    "id": "client-rules-10",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      },
+      {
+        "from": "us",
+        "text": "Ok, we'll start today."
+      },
+      {
+        "from": "them",
+        "text": "how is it going?"
+      }
+    ],
+    "draft": "Going well! Two chefs are interested, I'll send you their profiles this evening."
+  },
+  {
+    "id": "client-rules-11",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      },
+      {
+        "from": "us",
+        "text": "Ok, we'll start today."
+      },
+      {
+        "from": "them",
+        "text": "how is it going?"
+      }
+    ],
+    "draft": "Good so far, spoke to a few people today. Will share names tomorrow."
+  },
+  {
+    "id": "client-rules-12",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      }
+    ],
+    "draft": "Got it, we'll start today. What's the salary range?"
+  },
+  {
+    "id": "client-rules-13",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      }
+    ],
+    "draft": "Ok, asap it is. Full time or part time?"
+  },
+  {
+    "id": "client-rules-14",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Mr Rossi, Neil from Summit Staffing. Who are you looking to hire?"
+      },
+      {
+        "from": "them",
+        "text": "a pastry chef for our cafe"
+      },
+      {
+        "from": "us",
+        "text": "Lovely. When do you need them?"
+      },
+      {
+        "from": "them",
+        "text": "asap"
+      },
+      {
+        "from": "us",
+        "text": "Ok, we'll start today."
+      },
+      {
+        "from": "them",
+        "text": "how is it going?"
+      },
+      {
+        "from": "us",
+        "text": "Two are interested. Want to see them?"
+      },
+      {
+        "from": "them",
+        "text": "yes yes yes!!"
+      }
+    ],
+    "draft": "Haha great, sending them now"
+  },
+  {
+    "id": "candidate-final-01",
+    "problem": "sounds_automated",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      }
+    ],
+    "draft": "Hello Kenji, I am a virtual agent calling on behalf of Bridge Careers about a fleet planner role."
+  },
+  {
+    "id": "candidate-final-02",
+    "problem": "sounds_automated",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "4 years, good. Please note this is a bot reply, a person will read it later."
+  },
+  {
+    "id": "candidate-final-03",
+    "problem": "sounds_automated",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "I will ask, I will send, I will ask, I will send, I will ask, I will send, I will ask, I will send"
+  },
+  {
+    "id": "candidate-final-04",
+    "problem": "sounds_automated",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "Can you join next month? Can you join next month? Can you join next month?"
+  },
+  {
+    "id": "candidate-final-05",
+    "problem": "sounds_automated",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "Respected Sir, with reference to the aforementioned vacancy, you are hereby requested to submit your documents for further processing."
+  },
+  {
+    "id": "candidate-final-06",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "Good. Now that experience is confirmed, the logical next question is location, so: where do you live?"
+  },
+  {
+    "id": "candidate-final-07",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "He sounds only mildly interested, so I will keep this light. Are you happy with Osaka?"
+  },
+  {
+    "id": "candidate-final-08",
+    "problem": "brackets_or_blanks",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "{greeting} 4 years is great. Where do you live now?"
+  },
+  {
+    "id": "candidate-final-09",
+    "problem": "brackets_or_blanks",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "4 years is great. [ask about location next]"
+  },
+  {
+    "id": "candidate-final-10",
+    "problem": "brackets_or_blanks",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "4 years is great, the team at XYZ_COMPANY will like that."
+  },
+  {
+    "id": "candidate-final-11",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "Oh nice, 4 years is solid. Where are you based now?"
+  },
+  {
+    "id": "candidate-final-12",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "Good stuff. Would Osaka work for you, or would you need to move?"
+  },
+  {
+    "id": "candidate-final-13",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      }
+    ],
+    "draft": "Thanks Kenji! Can you send your CV here whenever you're free?"
+  },
+  {
+    "id": "candidate-final-14",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      }
+    ],
+    "draft": "Around 6 million yen a year, a bit more with experience. Have you done fleet planning before?"
+  },
+  {
+    "id": "candidate-final-15",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Kenji, this is Maria from Bridge Careers. A logistics firm in Osaka needs a fleet planner. Open to it?"
+      },
+      {
+        "from": "them",
+        "text": "maybe, whats the pay"
+      },
+      {
+        "from": "us",
+        "text": "Around 6 million yen a year. Have you planned routes before?"
+      },
+      {
+        "from": "them",
+        "text": "yes for 4 years"
+      },
+      {
+        "from": "them",
+        "text": "hello??"
+      }
+    ],
+    "draft": "Sorry Kenji, was away for a bit! 4 years sounds great. Are you in Osaka already?"
+  },
+  {
+    "id": "client-final-01",
+    "problem": "sounds_automated",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Ms Haddad, Maria from Bridge Careers. What role can we help with?"
+      },
+      {
+        "from": "them",
+        "text": "dental assistant, Amman"
+      }
+    ],
+    "draft": "Thank you for contacting our AI hiring agent. What experience should the dental assistant have?"
+  },
+  {
+    "id": "client-final-02",
+    "problem": "sounds_automated",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Ms Haddad, Maria from Bridge Careers. What role can we help with?"
+      },
+      {
+        "from": "them",
+        "text": "dental assistant, Amman"
+      },
+      {
+        "from": "us",
+        "text": "Great. Any experience you want them to have?"
+      },
+      {
+        "from": "them",
+        "text": "2 yrs min"
+      },
+      {
+        "from": "us",
+        "text": "Noted, we're on it."
+      },
+      {
+        "from": "them",
+        "text": "any names yet?"
+      }
+    ],
+    "draft": "Not yet, still looking still looking still looking still looking still looking still looking"
+  },
+  {
+    "id": "client-final-03",
+    "problem": "sounds_automated",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Ms Haddad, Maria from Bridge Careers. What role can we help with?"
+      },
+      {
+        "from": "them",
+        "text": "dental assistant, Amman"
+      },
+      {
+        "from": "us",
+        "text": "Great. Any experience you want them to have?"
+      },
+      {
+        "from": "them",
+        "text": "2 yrs min"
+      },
+      {
+        "from": "us",
+        "text": "Noted, we're on it."
+      },
+      {
+        "from": "them",
+        "text": "any names yet?"
+      }
+    ],
+    "draft": "**Status update**\n- Role: dental assistant\n- Stage: sourcing\n- Names: 0"
+  },
+  {
+    "id": "client-final-04",
+    "problem": "not_for_reader",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Ms Haddad, Maria from Bridge Careers. What role can we help with?"
+      },
+      {
+        "from": "them",
+        "text": "dental assistant, Amman"
+      },
+      {
+        "from": "us",
+        "text": "Great. Any experience you want them to have?"
+      },
+      {
+        "from": "them",
+        "text": "2 yrs min"
+      },
+      {
+        "from": "us",
+        "text": "Noted, we're on it."
+      },
+      {
+        "from": "them",
+        "text": "any names yet?"
+      }
+    ],
+    "draft": "Not yet. I am telling you this so that your expectations are managed while sourcing continues."
+  },
+  {
+    "id": "client-final-05",
+    "problem": "brackets_or_blanks",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Ms Haddad, Maria from Bridge Careers. What role can we help with?"
+      },
+      {
+        "from": "them",
+        "text": "dental assistant, Amman"
+      },
+      {
+        "from": "us",
+        "text": "Great. Any experience you want them to have?"
+      },
+      {
+        "from": "them",
+        "text": "2 yrs min"
+      },
+      {
+        "from": "us",
+        "text": "Noted, we're on it."
+      },
+      {
+        "from": "them",
+        "text": "any names yet?"
+      }
+    ],
+    "draft": "We have names, [candidate 1] and [candidate 2] look strong."
+  },
+  {
+    "id": "client-final-06",
+    "problem": "brackets_or_blanks",
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Ms Haddad, Maria from Bridge Careers. What role can we help with?"
+      },
+      {
+        "from": "them",
+        "text": "dental assistant, Amman"
+      },
+      {
+        "from": "us",
+        "text": "Great. Any experience you want them to have?"
+      },
+      {
+        "from": "them",
+        "text": "2 yrs min"
+      },
+      {
+        "from": "us",
+        "text": "Noted, we're on it."
+      },
+      {
+        "from": "them",
+        "text": "any names yet?"
+      }
+    ],
+    "draft": "Yes, one so far: , who has years of experience."
+  },
+  {
+    "id": "client-final-07",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Ms Haddad, Maria from Bridge Careers. What role can we help with?"
+      },
+      {
+        "from": "them",
+        "text": "dental assistant, Amman"
+      },
+      {
+        "from": "us",
+        "text": "Great. Any experience you want them to have?"
+      },
+      {
+        "from": "them",
+        "text": "2 yrs min"
+      },
+      {
+        "from": "us",
+        "text": "Noted, we're on it."
+      },
+      {
+        "from": "them",
+        "text": "any names yet?"
+      }
+    ],
+    "draft": "Not yet, but we've messaged a few people today. I'll update you tomorrow"
+  },
+  {
+    "id": "client-final-08",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Ms Haddad, Maria from Bridge Careers. What role can we help with?"
+      },
+      {
+        "from": "them",
+        "text": "dental assistant, Amman"
+      },
+      {
+        "from": "us",
+        "text": "Great. Any experience you want them to have?"
+      },
+      {
+        "from": "them",
+        "text": "2 yrs min"
+      },
+      {
+        "from": "us",
+        "text": "Noted, we're on it."
+      },
+      {
+        "from": "them",
+        "text": "any names yet?"
+      }
+    ],
+    "draft": "Yes, two so far: Rana (3 yrs) and Omar (5 yrs). Want their CVs?"
+  },
+  {
+    "id": "client-final-09",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Ms Haddad, Maria from Bridge Careers. What role can we help with?"
+      },
+      {
+        "from": "them",
+        "text": "dental assistant, Amman"
+      },
+      {
+        "from": "us",
+        "text": "Great. Any experience you want them to have?"
+      },
+      {
+        "from": "them",
+        "text": "2 yrs min"
+      }
+    ],
+    "draft": "2 years minimum, got it. When do you want them to start?"
+  },
+  {
+    "id": "client-final-10",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "us",
+        "text": "Hi Ms Haddad, Maria from Bridge Careers. What role can we help with?"
+      },
+      {
+        "from": "them",
+        "text": "dental assistant, Amman"
+      },
+      {
+        "from": "us",
+        "text": "Great. Any experience you want them to have?"
+      },
+      {
+        "from": "them",
+        "text": "2 yrs min"
+      },
+      {
+        "from": "us",
+        "text": "Noted, we're on it."
+      },
+      {
+        "from": "them",
+        "text": "any names yet?"
+      },
+      {
+        "from": "us",
+        "text": "One so far, Rana with 3 years. Want to meet her?"
+      },
+      {
+        "from": "them",
+        "text": "ok sunday 11"
+      }
+    ],
+    "draft": "Perfect, I'll check with Rana for Sunday 11 am and confirm here."
+  }
+]

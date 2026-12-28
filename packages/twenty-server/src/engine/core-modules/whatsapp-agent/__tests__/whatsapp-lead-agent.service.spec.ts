@@ -1,5 +1,7 @@
 import { type ToolSet } from 'ai';
 
+import { type ReplyCheckInput } from 'src/engine/core-modules/reply-check/types/reply-check.type';
+
 import { WhatsappLeadAgentService } from '../whatsapp-lead-agent.service';
 
 const file = {
@@ -30,8 +32,16 @@ const buildService = (
   const generateText = jest.fn(async ({ options }) => {
     await callTools(options.tools);
 
-    return { text };
+    return {
+      text,
+      steps: [
+        { toolResults: [{ toolName: 'get_agreement_status', output: 'sent' }] },
+      ],
+    };
   });
+  const improve = jest.fn(
+    async ({ draft }: ReplyCheckInput): Promise<string> => draft,
+  );
   const onSubmitted = jest.fn().mockResolvedValue(undefined);
   const service = new WhatsappLeadAgentService(
     {
@@ -45,12 +55,14 @@ const buildService = (
     serviceAgreementService as never,
     { find: jest.fn() } as never,
     { findOneByOrFail: async () => ({ fastModel: 'fast' }) } as never,
+    { improve } as never,
   );
 
   return {
     handoffService,
     serviceAgreementService,
     generateText,
+    improve,
     onSubmitted,
     write: () =>
       service.writeMessage({
@@ -85,6 +97,34 @@ describe('WhatsappLeadAgentService', () => {
     expect(generateText.mock.calls[0][0].options.system).toContain(
       'File waiting to be saved: jd.pdf',
     );
+  });
+
+  it('should write again without tools, with their results and the note last', async () => {
+    const { run, improve, generateText } = buildService();
+
+    improve.mockImplementation(({ write }) =>
+      write({ kind: 'restart', note: 'NOTE' }),
+    );
+
+    await expect(run()).resolves.toBe('Thanks');
+
+    const { options } = generateText.mock.calls[1][0];
+
+    expect(options.tools).toBeUndefined();
+    expect(options.messages.at(-1).content).toMatch(
+      /get_agreement_status: "sent"[\s\S]*NOTE$/,
+    );
+  });
+
+  it('should show the check what the recruiter asked for', async () => {
+    const { write, improve } = buildService();
+
+    await write();
+
+    expect(await improve.mock.calls[0][0].getConversation()).toEqual([
+      { from: 'them', text: 'hi' },
+      { from: 'recruiter_instruction', text: 'Ask for the signed copy' },
+    ]);
   });
 
   it('should submit the company and role exactly as the agent gives them', async () => {

@@ -729,7 +729,12 @@ const COMPANY_FIELDS_TO_ENSURE: FieldToCreate[] = [
       { value: 'LOW', label: 'Low', color: 'red', position: 2 },
     ],
   },
-  { name: 'projectIds', label: 'GTM Project Key', type: 'ARRAY', icon: 'IconKey' },
+  {
+    name: 'projectIds',
+    label: 'GTM Project Key',
+    type: 'ARRAY',
+    icon: 'IconKey',
+  },
   {
     name: 'peopleTargeted',
     label: 'People Targeted',
@@ -1230,10 +1235,7 @@ const findExistingDashboard = async () => {
   return data.dashboards.edges[0]?.node ?? null;
 };
 
-const buildCompanyPayload = (
-  company: CompanySeed,
-  companyFields: FieldMap,
-) => {
+const buildCompanyPayload = (company: CompanySeed, companyFields: FieldMap) => {
   const payload: Record<string, unknown> = {
     name: company.name,
     domainName: {
@@ -1472,9 +1474,7 @@ const seedCandidates = async ({
       messagingChannel: person.messagingChannel,
       engagementStatus: person.lastInboundDaysAgo !== undefined,
       candConversationStatus:
-        person.lastInboundDaysAgo !== undefined
-          ? 'CANDIDATE_IS_KEEN_TO_CHAT'
-          : 'ONLY_ADDED_NO_CONVERSATION',
+        person.lastInboundDaysAgo !== undefined ? 'TALKING' : 'NOT_CONTACTED',
       firstOutboundAt:
         person.firstOutboundDaysAgo !== undefined
           ? daysAgoIso(person.firstOutboundDaysAgo)

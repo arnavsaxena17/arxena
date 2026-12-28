@@ -11,7 +11,6 @@ import {
   toSearchTerms,
 } from 'src/engine/core-modules/title-taxonomy/role-mention-split.util';
 import { type TitleClass } from 'src/engine/core-modules/title-taxonomy/title-class.type';
-import { titleFamilyFallbackTitles } from 'src/engine/core-modules/title-taxonomy/title-family-fallback.util';
 
 export type ResolvedRolePlan = {
   // The atomic role, one designation per function ("Head of Logistics")
@@ -114,7 +113,7 @@ export class TitleExpansionService {
   // Title filter priority for Bright Data / Harvest / Sales Nav:
   // 1. TitleTaxonomyManualBooleanQueryItem.boolean_query (CSV) → titleExpressions
   // 2. Whole titles from the calibrated lattice (grade x function, ≤3 years)
-  // 3. The function's OR words, or the TS family fallback / roles as typed
+  // 3. The function's OR words, or the roles as typed
   async resolveRoles(
     roles: string[],
     { scope }: { scope?: RoleQueryScope } = {},
@@ -150,15 +149,12 @@ export class TitleExpansionService {
     }
 
     if (classes === null) {
-      // The taxonomy gives rung 2 its similar titles. Without it, a small
-      // curated family list keeps rung 2 working, so "VP Engineering" still
-      // searches "Head of Engineering" and "CTO".
-      const searchTitles = this.unique(
-        toSearchTerms(titleFamilyFallbackTitles(atomicRoles)),
-      );
+      // Without the taxonomy the roles as typed are searched; the agent can add
+      // the other titles it knows
+      const searchTitles = this.unique(toSearchTerms(atomicRoles));
 
       this.logger.log(
-        `Title taxonomy unavailable; family fallback titles for [${atomicRoles.join(', ')}]: ${searchTitles.join(', ')}`,
+        `Title taxonomy unavailable; searching the titles as typed for [${atomicRoles.join(', ')}]: ${searchTitles.join(', ')}`,
       );
 
       return {
@@ -168,10 +164,7 @@ export class TitleExpansionService {
           sourceMention: sourceMentionOf.get(role) ?? role,
           titleClass: null,
           similarTitles: [],
-          // The TS family keeps rung 2 working when the taxonomy is down
-          searchTitles: this.unique(
-            toSearchTerms(titleFamilyFallbackTitles([role])),
-          ),
+          searchTitles: this.unique(toSearchTerms([role])),
           titleExpression: null,
           googleTitleExpression: null,
         })),

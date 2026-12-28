@@ -23,7 +23,6 @@ const result = (
 ): FitmentResult => ({
   outcome,
   score,
-  threshold: 0.5,
   failedMustHaves: [],
   unknownKeys: [],
 });

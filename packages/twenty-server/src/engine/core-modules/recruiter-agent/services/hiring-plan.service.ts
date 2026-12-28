@@ -136,6 +136,8 @@ export class HiringPlanService {
       `SELECT "candConversationStatus"::text AS "candConversationStatus",
               "sharedAt",
               "clientDecision"::text AS "clientDecision",
+              ("otherFields" ->> 'fitmentStage' = 'conversation'
+                AND "otherFields" ->> 'fitmentOutcome' = 'pass') AS "hasPassedScreening",
               (joining ->> 'joined') = 'true' AS "hasJoined"
        FROM "${getWorkspaceSchemaName(workspaceId)}"."_candidate"
        WHERE "projectId" = $1 AND "deletedAt" IS NULL`,

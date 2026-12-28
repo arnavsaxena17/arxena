@@ -422,10 +422,15 @@ export class VideoInterviewController {
         input: {
           ...buildCandidateFlagsPatchUpdate(interviewData.candidate, {
             startVideoInterviewChatCompleted: true,
+            ...(req.body.responseData.isLastQuestion && {
+              statusNote: 'Video interview done.',
+              statusSource: 'system' as const,
+              statusSetAt: new Date().toISOString(),
+            }),
           }),
           // The recruiter agent is told once the last answer is in
           ...(req.body.responseData.isLastQuestion
-            ? { candConversationStatus: 'VIDEO_INTERVIEW_COMPLETED' }
+            ? { candConversationStatus: 'INTERVIEW' }
             : {}),
         },
       };

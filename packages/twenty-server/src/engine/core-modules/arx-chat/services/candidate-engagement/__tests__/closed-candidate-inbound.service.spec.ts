@@ -9,7 +9,7 @@ const closedRow = {
   personId: 'person-1',
   projectId: 'project-1',
   candidateFlags: { startChat: true, stopChat: true },
-  candConversationStatus: 'CONVERSATION_CLOSED',
+  candConversationStatus: 'CLOSED',
   isProjectActive: true,
 };
 
@@ -87,7 +87,7 @@ describe('isClosedCandidateRow', () => {
       'someone never contacted',
       {
         candidateFlags: {},
-        candConversationStatus: 'ONLY_ADDED_NO_CONVERSATION',
+        candConversationStatus: 'NOT_CONTACTED',
         isProjectActive: false,
       },
       false,

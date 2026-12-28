@@ -190,7 +190,7 @@ export class CandidateEngagementDataUpdateService {
     const status = candidate?.candConversationStatus;
 
     // undefined: this candidate was loaded without its status
-    if (status !== null && status !== 'ONLY_ADDED_NO_CONVERSATION') {
+    if (status !== null && status !== 'NOT_CONTACTED') {
       return;
     }
 
@@ -343,7 +343,11 @@ export class CandidateEngagementDataUpdateService {
         apiToken,
       );
 
-      if (!options?.skipOutreachMaterialize) {
+      // An instruction to our own chat is not a touch in either direction
+      if (
+        !options?.skipOutreachMaterialize &&
+        whatappUpdateMessageObj.messageType !== 'agentInstruction'
+      ) {
         const touch =
           whatappUpdateMessageObj.messageType === 'botMessage'
             ? 'outbound'

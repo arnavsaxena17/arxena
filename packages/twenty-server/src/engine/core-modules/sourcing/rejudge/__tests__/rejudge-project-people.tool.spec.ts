@@ -71,7 +71,7 @@ describe('RejudgeProjectPeopleTool', () => {
       { force: false },
     );
     expect(runs.startJudgeForSelection).toHaveBeenCalledWith(
-      expect.objectContaining({ rowIds: ['a', 'b'], savePassesToCrm: true }),
+      expect.objectContaining({ rowIds: ['a', 'b'], savePassesToCrm: false }),
     );
     expect(output.success).toBe(true);
     expect(output.result).toMatchObject({
@@ -82,6 +82,16 @@ describe('RejudgeProjectPeopleTool', () => {
         remainingInScope: 0,
       },
     });
+  });
+
+  it('should save new passes only when asked', async () => {
+    const { tool, runs } = setup();
+
+    await tool.execute({ action: 'run', savePasses: true }, CONTEXT);
+
+    expect(runs.startJudgeForSelection).toHaveBeenCalledWith(
+      expect.objectContaining({ savePassesToCrm: true }),
+    );
   });
 
   it('should pass force through to the rows it picks', async () => {

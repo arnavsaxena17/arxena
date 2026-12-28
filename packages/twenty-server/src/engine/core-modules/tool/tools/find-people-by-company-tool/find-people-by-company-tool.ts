@@ -83,6 +83,7 @@ import {
   type FindPeopleByCompanyTarget,
   type FindPeoplePlan,
   type FindPeopleRoleState,
+  type LookupSource,
   type ResolvedInput,
 } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/find-people-by-company.types';
 import {
@@ -93,26 +94,22 @@ import {
 } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/find-people-cascade.service';
 
 // The lookup's own source names against the keys the brief stores
-const SOURCE_KEY_BY_LOOKUP_SOURCE: Record<
-  'bright_data' | 'google' | 'harvest',
-  string
-> = {
+const SOURCE_KEY_BY_LOOKUP_SOURCE: Record<LookupSource, string> = {
   bright_data: 'bright-data',
   google: 'serp',
   harvest: 'harvest',
 };
 
-const LOOKUP_SOURCE_BY_KEY: Record<
-  string,
-  'bright_data' | 'google' | 'harvest'
-> = {
+const LOOKUP_SOURCE_BY_KEY: Record<string, LookupSource | undefined> = {
   'bright-data': 'bright_data',
   serp: 'google',
   harvest: 'harvest',
 };
 
-// Without a brief the lookup keeps related roles, as it always has
-const DEFAULT_MAX_RUNG = 3;
+type PlannedInput = Omit<FindPeopleByCompanyInput, 'sources'> & {
+  sources: LookupSource[];
+  plan: FindPeoplePlan;
+};
 
 const countBy = <TItem>(
   items: TItem[],
@@ -232,7 +229,7 @@ const runWithConcurrency = async <TItem, TResult>(
 export class FindPeopleByCompanyTool implements Tool {
   private readonly logger = new Logger(FindPeopleByCompanyTool.name);
 
-  description = `Find the people who hold given roles (CEO, MD, head of e-commerce, ...) at named companies: one company x role pair each, each ending in a final state. Pass the companies (or fromProject), the roles in the user's words, and any person criteria the user stated (criteria), which are judged from each profile. The plan comes from the project's brief (get_sourcing_ledger): the data sources the user picked, the title ladder (maxRung), the confidence to stop at and the spend cap per pair. Per company it runs a cascade, cheapest first: a found answer from an earlier run, then Bright Data people, then (only if no one is confident yet) Google, the pages it returns and the company's own leadership page, then Harvest when the user picked it; every person is checked against the company and the role. Each role at each company returns terminalState found / none_found (reason no_such_role, profile_gaps, budget, source_error) / ambiguous / unresolvable, with the rung used; company-level status rolls the roles up. With projectId the people are written to the People tab and the pair state to the company row. Pass pilotSize 10 on a project's first lookup; more than 25 companies start a background run that returns a runId to read progress with. In the brief's exhaustive mode it does not stop at a target: it looks up only the companies the run cap still covers and returns deferredByBudget for the rest. Use for requests like "get the CEO of each company"; do not use it to build a large people list. It returns one person per company x role pair, so it is the wrong tool for a headcount ("20 customer service executives" is a population search) and for a hire at a named client, where the client's own people are the incumbent and the pool is its peers.`;
+  description = `Find the people who hold given roles (CEO, MD, head of e-commerce, ...) at named companies: one company x role pair each, each ending in a final state. Pass the companies (or fromProject), the roles in the user's words, and any person criteria the user stated (criteria), which are judged from each profile. The project's brief (get_sourcing_ledger) sets the sources the user allows and the spend cap per pair. Each call asks only the sources you name and returns the people with their evidence: a model reads each one against the company and the role, and roleMatch says exact or related. Nothing else is tried for you: from what came back, decide whether to stop, ask another source (otherSources lists the allowed ones not asked), or look for another role, such as the owner of a small company. Each role at each company returns terminalState found / none_found (reason no_such_role, profile_gaps, budget, source_error) / ambiguous / unresolvable; company-level status rolls the roles up. With projectId the people are written to the People tab and the pair state to the company row. Pass pilotSize 10 on a project's first lookup; more than 25 companies start a background run that returns a runId to read progress with. In the brief's exhaustive mode it does not stop at a target: it looks up only the companies the run cap still covers and returns deferredByBudget for the rest. Use for requests like "get the CEO of each company"; do not use it to build a large people list. It returns one person per company x role pair, so it is the wrong tool for a headcount ("20 customer service executives" is a population search) and for a hire at a named client, where the client's own people are the incumbent and the pool is its peers.`;
 
   inputSchema = FindPeopleByCompanyInputZodSchema;
 
@@ -407,7 +404,7 @@ export class FindPeopleByCompanyTool implements Tool {
   // per-pair caps fit in what is left, and report the rest as deferred rather
   // than pretending they were looked up
   private async applyRunBudget(
-    input: FindPeopleByCompanyInput & { plan: FindPeoplePlan },
+    input: PlannedInput,
     companies: FindPeopleByCompanyTarget[],
     context: ToolExecutionContext,
   ): Promise<
@@ -457,7 +454,7 @@ export class FindPeopleByCompanyTool implements Tool {
   }
 
   private async recordRunSpend(
-    input: FindPeopleByCompanyInput & { plan: FindPeoplePlan },
+    input: PlannedInput,
     workspaceId: string,
     spentUsd: number,
   ) {
@@ -485,7 +482,7 @@ export class FindPeopleByCompanyTool implements Tool {
     input: FindPeopleByCompanyInput,
     workspaceId: string,
     threadId?: string,
-  ): Promise<(FindPeopleByCompanyInput & { plan: FindPeoplePlan }) | string> {
+  ): Promise<PlannedInput | string> {
     const brief = isNonEmptyString(input.projectId)
       ? await this.readBrief(workspaceId, input.projectId, threadId)
       : undefined;
@@ -497,34 +494,23 @@ export class FindPeopleByCompanyTool implements Tool {
       return 'The user has not picked the data sources for this run. Ask once with ask_question (requirements: Data sources), record the answer with get_sourcing_ledger({ projectId, brief: { sources } }), then call again.';
     }
 
-    // The brief is the user's choice, so a source they picked runs even when
-    // the model leaves `sources` at its Bright Data + Google default. Passing
-    // `sources` explicitly still narrows the set.
-    const briefLookupSources = (allowedByBrief ?? [])
-      .map((key) => LOOKUP_SOURCE_BY_KEY[key])
-      .filter(
-        (source): source is 'bright_data' | 'google' | 'harvest' =>
-          source !== undefined,
-      );
-    const requestedSources = [
-      ...new Set([...input.sources, ...briefLookupSources]),
-    ];
-    const sources = isDefined(allowedByBrief)
-      ? requestedSources.filter((source) =>
-          allowedByBrief.includes(SOURCE_KEY_BY_LOOKUP_SOURCE[source]),
-        )
-      : requestedSources;
+    // The brief limits the sources; which of them to ask is the caller's choice
+    const allowedSources = isDefined(allowedByBrief)
+      ? allowedByBrief.map((key) => LOOKUP_SOURCE_BY_KEY[key]).filter(isDefined)
+      : (Object.keys(SOURCE_KEY_BY_LOOKUP_SOURCE) as LookupSource[]);
 
-    if (sources.length === 0) {
+    if (allowedSources.length === 0) {
       return `The user did not pick a people source this lookup can use (picked: ${(allowedByBrief ?? []).join(', ')}). Ask whether to add Bright Data, Google search or Harvest.`;
     }
 
-    const maxRung =
-      input.maxRung ??
-      brief?.ladder?.maxRung ??
-      (isDefined(brief?.persona)
-        ? SOURCING_PLAN_DEFAULTS.maxRungByPersona[brief.persona]
-        : DEFAULT_MAX_RUNG);
+    const sources = (input.sources ?? allowedSources.slice(0, 1)).filter(
+      (source) => allowedSources.includes(source),
+    );
+
+    if (sources.length === 0) {
+      return `The user did not pick ${(input.sources ?? []).join(', ')} for this run. Allowed here: ${allowedSources.join(', ')}.`;
+    }
+
     const coverage = brief?.coverage ?? 'best_effort';
     const runCapUsd = brief?.capsUsd?.run;
     const perPairUsd =
@@ -557,7 +543,6 @@ export class FindPeopleByCompanyTool implements Tool {
     }
 
     const plan: FindPeoplePlan = {
-      maxRung,
       minConfidence:
         input.minConfidence ??
         brief?.thresholds?.minConfidence ??
@@ -572,6 +557,12 @@ export class FindPeopleByCompanyTool implements Tool {
         budgetRunId: brief.budgetRunId,
       }),
       confidential: brief?.confidential ?? false,
+      canReadProfiles: isDefined(allowedByBrief)
+        ? allowedSources.includes('bright_data')
+        : sources.includes('bright_data'),
+      otherSources: isDefined(allowedByBrief)
+        ? allowedSources.filter((source) => !sources.includes(source))
+        : [],
       criteria:
         input.criteria ??
         (brief?.criteria ?? [])
@@ -580,10 +571,6 @@ export class FindPeopleByCompanyTool implements Tool {
           .filter((description) => description.trim().length > 0),
     };
     const overrides = [
-      isDefined(input.maxRung) &&
-        isDefined(brief?.ladder?.maxRung) &&
-        input.maxRung !== brief.ladder.maxRung &&
-        `maxRung ${input.maxRung} (brief ${brief.ladder.maxRung})`,
       isDefined(input.maxBudgetUsd) &&
         isDefined(brief?.capsUsd?.perPair) &&
         `maxBudgetUsd ${input.maxBudgetUsd} (brief ${brief.capsUsd.perPair})`,
@@ -630,7 +617,7 @@ export class FindPeopleByCompanyTool implements Tool {
   // to live and the ledger could not report coverage. Merge it onto the tab
   // first and keep the row ids.
   private async ensureCompanyRows(
-    input: FindPeopleByCompanyInput & { plan: FindPeoplePlan },
+    input: PlannedInput,
     companies: FindPeopleByCompanyTarget[],
     context: ToolExecutionContext,
   ): Promise<FindPeopleByCompanyTarget[]> {
@@ -920,7 +907,7 @@ export class FindPeopleByCompanyTool implements Tool {
           excluded: count('excluded'),
         },
         // companies with nobody kept, and why: a real miss, a lookup that
-        // could not complete (worth running again), the budget or the rung
+        // could not complete (worth running again), or the budget
         withoutResults: outcomes
           .filter((outcome) => outcome.people.length === 0)
           .map((outcome) => ({
@@ -943,6 +930,9 @@ export class FindPeopleByCompanyTool implements Tool {
               })),
           )
           .slice(0, 50),
+        ...(input.plan.otherSources.length > 0 && {
+          otherSources: input.plan.otherSources,
+        }),
         spentUsd: Number(spentUsd.toFixed(4)),
         written: written.count,
         newRows: written.newRows,
@@ -1334,7 +1324,7 @@ export class FindPeopleByCompanyTool implements Tool {
   // never has to copy hundreds of names and ids through its output. Returns an
   // error text when there is nothing to look up.
   private async resolveCompanies(
-    input: FindPeopleByCompanyInput & { plan: FindPeoplePlan },
+    input: PlannedInput,
     workspaceId: string,
   ): Promise<FindPeopleByCompanyTarget[] | string> {
     if (isDefined(input.companies)) {
@@ -1374,9 +1364,17 @@ export class FindPeopleByCompanyTool implements Tool {
     const done = (row: (typeof rows)[number]): boolean => {
       const pairs = rolePairsOf(row);
 
+      // Nobody found is final only for the sources that were asked
       if (pairs.some(isDefined)) {
         return pairs.every(
-          (pair) => isDefined(pair) && pair.reason !== 'source_error',
+          (pair) =>
+            isDefined(pair) &&
+            pair.reason !== 'source_error' &&
+            (pair.terminalState !== 'none_found' ||
+              !isDefined(pair.sourcesAttempted) ||
+              input.sources.every((source) =>
+                pair.sourcesAttempted?.includes(source),
+              )),
         );
       }
 
@@ -1558,13 +1556,24 @@ export class FindPeopleByCompanyTool implements Tool {
       const pairs = this.roleStatesOfOutcome(outcome, input.roles).map(
         (state, index) => {
           const previous = previousPairs[pairKeyOf([state.role])];
+          // A second source that finds nobody does not undo the first one's find
+          const keepsEarlierFind =
+            state.peopleCount === 0 && (previous?.personKeys.length ?? 0) > 0;
+          const result =
+            keepsEarlierFind && isDefined(previous) ? previous : state;
 
           return {
             roles: [state.role],
-            terminalState: state.terminalState,
-            ...(isDefined(state.reason) && { reason: state.reason }),
-            ...(isDefined(state.rungUsed) && { rungUsed: state.rungUsed }),
-            sourcesUsed: state.sourcesUsed,
+            terminalState: result.terminalState,
+            ...(isDefined(result.reason) && { reason: result.reason }),
+            ...(isDefined(result.rungUsed) && { rungUsed: result.rungUsed }),
+            sourcesUsed: result.sourcesUsed,
+            sourcesAttempted: [
+              ...new Set([
+                ...(previous?.sourcesAttempted ?? []),
+                ...outcome.sourcesAttempted,
+              ]),
+            ],
             titlesTried: outcome.titlesTried,
             costUsd: Number(
               (
@@ -1572,7 +1581,7 @@ export class FindPeopleByCompanyTool implements Tool {
               ).toFixed(4),
             ),
             attempts: (previous?.attempts ?? 0) + 1,
-            personKeys: state.personKeys,
+            personKeys: result.personKeys,
             updatedAt,
           } satisfies FindPeoplePairState;
         },

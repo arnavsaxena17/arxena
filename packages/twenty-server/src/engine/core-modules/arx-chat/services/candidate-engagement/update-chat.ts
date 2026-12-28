@@ -1,21 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import axios from 'axios';
 import {
-  allStatuses,
-  AnswerMessageObj,
-  CandidateNode,
   CANDIDATE_CHAT_START_CONTROL_FIELDS as CANDIDATE_CHAT_START_CONTROL_FIELD_NAMES,
   chatMessageType,
   deleteOneChatMessage,
-  getResolvedOtherFields,
   graphqlQueryToRemoveMessages,
-  graphQltoUpdateOneCandidate,
   Project,
-  mergeOtherFields,
-  questionTextToKey,
   whatappUpdateMessageObjType,
-  workspaceMemberDisplayName,
-  workspaceMemberEmail,
 } from 'twenty-shared';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -354,8 +345,9 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
     apiToken: string,
     options?: {
       delayMs?: number;
-      chatControlType?: string;
       laneTurnId?: string;
+      // Tells apart messages that may wait at the same time
+      jobKey?: string;
     },
   ) {
     console.log('📨 INTERIM CHAT QUEUE REQUEST:');
@@ -366,23 +358,17 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
       ).getCandidateDetailsById(candidateId, apiToken);
       const slidingWindowDelayMinutes =
         candidate?.project?.engagementProcessingDelayMinutes;
-      const chatControlType =
-        options?.chatControlType ??
-        (CANDIDATE_CHAT_START_CONTROL_FIELDS.has(interimChat)
-          ? interimChat
-          : 'startChat');
-
       // Queue the candidate for engagement processing with the interim chat data
       // All heavy operations including getWorkspaceIdFromToken and createChatControl will be moved to the worker
       await this.queueCandidateForEngagementWithData(
         candidateId,
         interimChat,
         apiToken,
-        chatControlType,
         true,
         slidingWindowDelayMinutes,
         options?.delayMs,
         options?.laneTurnId,
+        options?.jobKey ?? options?.laneTurnId,
       );
 
       console.log('✅ Successfully queued candidate for engagement processing');
@@ -396,16 +382,15 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
     candidateId: string,
     interimChat: string,
     apiToken: string,
-    chatControlType: string = 'startChat',
     isIncomingMessage: boolean = true,
     slidingWindowDelayMinutes?: number,
     delayMs?: number,
     laneTurnId?: string,
+    jobKey: string = 'startChat',
   ): Promise<void> {
     console.log('🔄 QUEUE CANDIDATE FOR ENGAGEMENT WITH DATA:');
     console.log('Candidate ID:', candidateId);
     console.log('Interim Chat:', interimChat);
-    console.log('Chat Control Type:', chatControlType);
 
     if (!this.messageQueueService) {
       console.warn(
@@ -429,7 +414,6 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
           messageId: 'NA',
           interimChat,
           apiToken,
-          chatControlType,
           isIncomingMessage,
           simulation: isChatSimulationEnabled(),
           phone: getChatSimulationPhone(),
@@ -440,7 +424,8 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
         },
         {
           priority: 1,
-          id: `engaged-candidate-interim-${candidateId}-${chatControlType}`,
+          // The queue refuses ids with a colon
+          id: `engaged-candidate-interim-${candidateId}-${jobKey.replaceAll(':', '-')}`,
           ...(delayMs != null && delayMs > 0
             ? { delay: capSimulationDelay(delayMs) }
             : {}),
@@ -448,7 +433,7 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
       );
 
       console.log(
-        `Queued candidate ${candidateId} for engagement processing with interim chat data: ${interimChat} and chat control: ${chatControlType}`,
+        `Queued candidate ${candidateId} for engagement processing with interim chat data: ${interimChat}`,
       );
     } catch (error) {
       console.error(
@@ -456,47 +441,6 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
         error,
       );
       throw error;
-    }
-  }
-
-  async updateCandidateAnswer(
-    candidate: CandidateNode,
-    AnswerMessageObj: AnswerMessageObj,
-    apiToken: string,
-  ) {
-    try {
-      const answerKey =
-        AnswerMessageObj.questionKey ||
-        (AnswerMessageObj.question
-          ? questionTextToKey(AnswerMessageObj.question)
-          : '');
-
-      if (!answerKey) {
-        console.error(
-          'Skipping otherFields update: missing question or questionKey for candidate',
-          AnswerMessageObj.candidateId,
-        );
-
-        return null;
-      }
-
-      const currentOtherFields = getResolvedOtherFields(candidate);
-      const mergedOtherFields = mergeOtherFields(currentOtherFields, {
-        [answerKey]: AnswerMessageObj.name,
-      });
-
-      const response = await this.staticGraphQLService.executeGraphQL(
-        graphQltoUpdateOneCandidate,
-        {
-          idToUpdate: AnswerMessageObj.candidateId,
-          input: { otherFields: mergedOtherFields },
-        },
-        apiToken,
-      );
-
-      return response.data;
-    } catch (error) {
-      console.log(error);
     }
   }
 

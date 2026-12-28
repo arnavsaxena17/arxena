@@ -1,7 +1,6 @@
 import {
   closestRequestedRole,
   getRequestedRoleOrder,
-  isLeadershipCandidateTitle,
   scoreRoleMatch,
 } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/role-title-matching.util';
 import { type TitleClass } from 'src/engine/core-modules/title-taxonomy/title-class.type';
@@ -140,37 +139,6 @@ describe('scoreRoleMatch', () => {
     ).toBe(1);
   });
 
-  it('should accept an industrial operations head for a manufacturing request, not the reverse', () => {
-    const MANUFACTURING_CLASS: TitleClass = {
-      functionId: 'manufacturing',
-      functionRoot: 'engineering',
-      grade: 'leadership',
-    };
-    const OPERATIONS_CLASS: TitleClass = {
-      functionId: 'operations',
-      functionRoot: 'operations',
-      grade: 'leadership',
-    };
-
-    expect(
-      scoreRoleMatch({
-        title: 'Head of Operations',
-        roles: ['Head of Manufacturing'],
-        requestedClasses: [MANUFACTURING_CLASS],
-        candidateClass: OPERATIONS_CLASS,
-      }),
-    ).toBe(2);
-    // Directional: operations is broader, so it must not collapse to manufacturing
-    expect(
-      scoreRoleMatch({
-        title: 'Head of Manufacturing',
-        roles: ['Head of Operations'],
-        requestedClasses: [OPERATIONS_CLASS],
-        candidateClass: MANUFACTURING_CLASS,
-      }),
-    ).toBe(0);
-  });
-
   it('should not treat another root as a sibling', () => {
     const SUPPLY_CHAIN_CLASS: TitleClass = {
       functionId: 'supply chain',
@@ -274,23 +242,4 @@ describe('role attribution across requested roles', () => {
       ),
     ).toBe('Procurement Head');
   });
-});
-
-describe('isLeadershipCandidateTitle', () => {
-  it.each([
-    'Head of Procurement',
-    'Associate Director - Supply Chain',
-    'Chief Executive Officer',
-    'Senior Manager Procurement',
-    '',
-  ])('should look up %p', (title) => {
-    expect(isLeadershipCandidateTitle(title)).toBe(true);
-  });
-
-  it.each(['Assistant Manager', 'Operations Manager', 'Procurement Executive'])(
-    'should not pay to look up %p',
-    (title) => {
-      expect(isLeadershipCandidateTitle(title)).toBe(false);
-    },
-  );
 });

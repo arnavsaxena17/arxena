@@ -103,7 +103,7 @@ const buildService = ({
 const engagedCandidateRow = {
   id: 'candidate-1',
   candidateFlags: { startChat: true, stopChat: false },
-  candConversationStatus: 'CONVERSATION_STARTED_HAS_NOT_RESPONDED',
+  candConversationStatus: 'WAITING',
 };
 
 describe('isEngagedCandidateRow', () => {
@@ -144,7 +144,7 @@ describe('isEngagedCandidateRow', () => {
       isEngagedCandidateRow({
         id: 'candidate-1',
         candidateFlags: { startChat: false, stopChat: false },
-        candConversationStatus: 'ONLY_ADDED_NO_CONVERSATION',
+        candConversationStatus: 'NOT_CONTACTED',
       }),
     ).toBe(false);
   });

@@ -239,6 +239,17 @@ it has the verified module map, flows, and gotchas.
 - Nothing from a live mandate goes into code or skills. Every change must make sense for three unrelated roles.
 - Prefer deleting or rewriting skill text to adding more.
 
+Use the decision service for judgements:
+
+- When a product flow needs a yes/no, a choice or a score (does this fit, what did this reply mean, which project is this about), prefer `DecisionsService` (`metadata-modules/ai/ai-decisions/`, Jev by default) over regexes, keyword lists, if/else rules or formulas.
+- Keep it mouldable: the questions, options and score descriptions come from the agent, the project brief or a skill, written for the case at hand. Do not fix them in code.
+- Pick the model by the question:
+  - **Jev** for general-purpose decisions. It is the default: leave `model` unset so `DECISIONS_MODEL` can change it.
+  - **Gemini Decision** (`google/gemini-decision-2`) for anything that depends on knowing companies: what they do, where they are, their industry or size. It knows companies better than Jev.
+- Answers carry probabilities. When one is uncertain, pass it to the main agent or a stronger model, or ask the person, instead of forcing a yes or no.
+- When Gemini Decision does not know a company, or the answer needs other outside knowledge (how far a town is), add those facts first or use a chat model. Open-ended reasoning, wording and planning stay with the main agent.
+- Opt-outs, permissions and spend limits stay enforced in code, whatever a decision model answers.
+
 ### Orientation
 
 - **`core-modules/arx-chat/`** — candidate chat lane, WhatsApp/LinkedIn transports, Meta Graph API, templates, candidate engagement worker.
@@ -254,11 +265,11 @@ it has the verified module map, flows, and gotchas.
 
 Key rules of thumb:
 
-- The main agent never messages candidates directly; it calls lane tools (`start_candidate_stage`, `answer_candidate_question`, …). The candidate lane is the only writer.
+- The main agent never messages candidates directly; it calls lane tools (`start_candidate_stage`, `message_candidate_chat`, …). The candidate lane is the only writer.
 - `ask_question` is singular; `ask_questions` is a legacy alias only.
 - `run_subagent` is a nested loop (100 steps / 30 min, 8 min per step), not a worker; long sourcing runs use chunked jobs (`FindPeopleRunService`, `OutreachAiColumnRunService`).
 - Sourcing: main agent never calls sourcing tools directly — it delegates via `run_subagent` (`SUBAGENT_DEFAULT_SKILL_NAMES=['sourcing']`, `SUBAGENT_DEFAULT_TOOL_NAMES=[...SOURCING_TOOL_NAMES]`). Each database has its own typed search tool (`SOURCING_SEARCH_TOOLS`), all run by `SourcingService.runQuery`; rows never return, only counts + advice.
-- Query generation has two paths: LLM 4-agent pipeline (`linkedin-query-generation/`, Agent1 only for spec parsing) and Python truth-table (`PythonQueryGenerationService` → arxena-site `/api/query-generator/linkedin` + `/linkedin/query-set`). Title taxonomy (`TitleExpansionService` + `TitleTaxonomyRemoteService`) resolves `std_function`/`std_grade`/`std_function_root` via arxena-site `/api/title-taxonomy/*`.
+- Query generation has two paths: LLM 4-agent pipeline (`linkedin-query-generation/`, org chart and UI only; the agent writes its own queries) and Python truth-table (`PythonQueryGenerationService` → arxena-site `/api/query-generator/linkedin` + `/linkedin/query-set`). Title taxonomy (`TitleExpansionService` + `TitleTaxonomyRemoteService`) resolves `std_function`/`std_grade`/`std_function_root` via arxena-site `/api/title-taxonomy/*`.
 - `upload_profiles_to_crm` writes Person + Candidate; `save_companies_to_crm` writes Companies only.
 - `set_candidate_messaging_channel` switches a candidate's channel; `start_candidate_stage` has no channel parameter.
 - `attach_file_to_project` attaches an AgentChat `fileId` to a project; `send_whatsapp_file` sends a file back to the recruiter.

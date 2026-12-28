@@ -2,10 +2,21 @@ import { ClientAgentService } from 'src/engine/core-modules/client-agent/client-
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
 
+const reply = {
+  messageId: 'assistant-1',
+  text: 'Draft reply',
+  files: [],
+  textPartIds: ['part-1'],
+  toolResults: [],
+};
+
 const buildService = ({
   optedOut = false,
   hasLogin = true,
   isIntakeLead = false,
+  queued = true,
+  isClaimed = true,
+  pendingQuestion = null as { question: string; options: object[] } | null,
   clientContact = {
     id: 'client-1',
     personId: 'person-1',
@@ -58,12 +69,44 @@ const buildService = ({
     assertHasAvailableCreditsOrThrow: jest.fn().mockResolvedValue(undefined),
   };
   const agentChatStreamingService = {
-    streamAgentChat: jest.fn().mockResolvedValue({ queued: true }),
+    streamAgentChat: jest.fn().mockResolvedValue({ queued }),
   };
 
   const whatsappLeadIntakeService = {
     isIntakeLead: jest.fn().mockResolvedValue(isIntakeLead),
     handleUnknownNumber: jest.fn().mockResolvedValue(undefined),
+  };
+
+  // The question is asked during the turn, not before it
+  let isStreamed = false;
+  const query = jest.fn(async (sql: string) => {
+    if (sql.includes('"pendingToolCallId"')) {
+      return isStreamed && pendingQuestion
+        ? [{ pendingToolCallId: 'call-1' }]
+        : [];
+    }
+
+    if (sql.includes('FROM core."agentMessagePart"')) {
+      return [{ toolOutput: { result: { question: pendingQuestion } } }];
+    }
+
+    if (sql.includes('FROM core."agentMessage"')) {
+      return [{ id: 'assistant-1' }];
+    }
+
+    return [];
+  });
+
+  agentChatStreamingService.streamAgentChat.mockImplementation(async () => {
+    isStreamed = true;
+
+    return { queued };
+  });
+
+  const clientReplyService = {
+    read: jest.fn().mockResolvedValue(reply),
+    claim: jest.fn().mockResolvedValue(isClaimed),
+    improve: jest.fn().mockResolvedValue('Checked reply'),
   };
 
   const service = new ClientAgentService(
@@ -78,14 +121,16 @@ const buildService = ({
     clientLaneGuardService as never,
     userWorkspaceRepository as never,
     workspaceRepository as never,
-    { query: jest.fn().mockResolvedValue([]) } as never,
+    { query } as never,
     {} as never,
+    clientReplyService as never,
     undefined,
     whatsappLeadIntakeService as never,
   );
 
   return {
     service,
+    clientReplyService,
     whatsappLeadIntakeService,
     agentMessageLogService,
     clientLaneGuardService,
@@ -199,5 +244,54 @@ describe('ClientAgentService without a login', () => {
       whatsappLeadIntakeService.handleUnknownNumber,
     ).not.toHaveBeenCalled();
     expect(whatsappCloudSenderService.sendText).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ClientAgentService replies', () => {
+  const inbound = {
+    message: message('Any update?'),
+    phoneE164: '+919999999999',
+    fromPhone: '919999999999',
+  };
+
+  it('should send the checked text instead of the draft', async () => {
+    const { service, whatsappCloudSenderService } = buildService({
+      queued: false,
+    });
+
+    await service.handleInbound(inbound);
+
+    expect(whatsappCloudSenderService.sendText).toHaveBeenCalledTimes(1);
+    expect(whatsappCloudSenderService.sendText).toHaveBeenCalledWith(
+      '919999999999',
+      'Checked reply',
+    );
+  });
+
+  it('should send nothing when another waiting message already sent the reply', async () => {
+    const { service, whatsappCloudSenderService, clientReplyService } =
+      buildService({ queued: false, isClaimed: false });
+
+    await service.handleInbound(inbound);
+
+    expect(clientReplyService.improve).not.toHaveBeenCalled();
+    expect(whatsappCloudSenderService.sendText).not.toHaveBeenCalled();
+  });
+
+  it('should keep the question and its numbered options as the agent asked them', async () => {
+    const { service, whatsappCloudSenderService } = buildService({
+      queued: false,
+      pendingQuestion: {
+        question: 'Which day works?',
+        options: [{ label: 'Monday' }, { label: 'Tuesday' }],
+      },
+    });
+
+    await service.handleInbound(inbound);
+
+    const sent = whatsappCloudSenderService.sendText.mock.calls[0][1];
+
+    expect(sent).toMatch(/^Checked reply\n\nWhich day works\?/);
+    expect(sent).toContain('2) Tuesday');
   });
 });

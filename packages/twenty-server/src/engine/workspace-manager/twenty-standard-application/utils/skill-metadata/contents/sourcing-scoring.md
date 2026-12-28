@@ -2,9 +2,9 @@
 
 Turn explicit criteria into a short rubric (usually 3–6); default unstated preferences to nice-to-have. A stated requirement is a must-have. Score only facts the evidence can establish. Unknown is not a pass for a must-have. Later checks (references, compensation, availability) stay outside fit score unless explicitly requested as fit criteria.
 
-Use snapshot evidence when it decisively establishes a criterion. Fetch a full profile for unresolved criteria, then score again. Enrich only when a criterion cannot be resolved from available profile evidence. A candidate counts toward target only when they meet the fit threshold and have a contact channel. Report unresolved evidence separately.
+Use snapshot evidence when it decisively establishes a criterion. Fetch a full profile for unresolved criteria, then score again. Enrich only when a criterion cannot be resolved from available profile evidence. A candidate counts toward target only when they pass and have a contact channel. Report unresolved evidence separately.
 
-Use the server's fitment result and threshold; do not invent or lower thresholds. The user may request a higher minimum. Save only qualified people to CRM.
+The outcome (pass, fail, unknown) comes from the must-haves; the score only ranks people within it. Save the people the recruiter would want to CRM.
 
 ### Rubric patterns
 
@@ -17,7 +17,7 @@ Choose the pattern that matches the request and keep the criteria tied to eviden
 ### Write the brief
 
 Record it with `get_sourcing_ledger` before the first search: role, location, experience band, must-haves, `projectId`, target and caps. Without a brief the search is refused. Write the typed `spec` on the brief too, not only `criteria` text:
-- `hard`, `soft` and `exclusions` as separate constraints, each with `field` and the recruiter's `userWords`. One exclusion per entry: never one comma list.
+- `hard`, `soft` and `exclusions` as separate constraints, each with the recruiter's `userWords` and a short `field` name of your own (`title` for the job title, `experience_years` for total experience). One exclusion per entry: never one comma list.
 - A range on numeric constraints: `experience_years` (years), `salary` (lakh a year), `notice_period` (days), `last_active` (days since seen). `min`/`max` are the limits; `idealMin`/`idealMax` the best fit. The model grades a soft constraint with a range or `tiers` 1 to 5: it ranks people and never fails them. Recent activity counts only when the brief says so.
 - `tiers` on `location` (and on industry when it has a clear core): `direct`, `adjacent`, `notRelevant`.
 - `scoring.dimensions`: what separates a good pass from a great one in this role. You choose them; none are built in, and without any people are ranked on one overall-fit grade. Usually 4 to 7, each with a weight and anchors for a 5, a 3 and a 1. Common ones, to use only where they matter: closeness of current role and level, closeness of field, size of what they handle, whether years and pay back up the title, employers, progression, length of stays, education, licences, a portfolio or results. Write anchors in the role's own measures (beds or patients, quota or deal size, users served, budget or headcount), with this role's numbers. Weigh by level: scope and staying power usually count for more in senior roles, training in entry ones. Read the tab first (`read_project_people`), so they match what the rows hold.

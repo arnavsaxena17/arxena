@@ -17,6 +17,8 @@ import {
 } from 'src/engine/core-modules/arx-chat/utils/workspace-repository.util';
 import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import { ClientLaneGuardService } from 'src/engine/core-modules/client-agent/services/client-lane-guard.service';
+import { ClientReplyService } from 'src/engine/core-modules/client-agent/services/client-reply.service';
+import { type ClientReply } from 'src/engine/core-modules/client-agent/utils/read-client-reply.util';
 import { ClientPromptService } from 'src/engine/core-modules/client-agent/services/client-prompt.service';
 import {
   buildChaserMessage,
@@ -33,7 +35,6 @@ import { AgentMessageLogService } from 'src/engine/core-modules/whatsapp-agent/a
 import { WhatsappCloudSenderService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-cloud-sender.service';
 import {
   errorMessage,
-  extractImageFilesFromToolOutput,
   formatForWhatsapp,
   isNonEmpty,
   type WhatsappReplyFile,
@@ -111,6 +112,7 @@ export class ClientOutboundService {
     private readonly clientAccessService: ClientAccessService,
     private readonly whatsappLeadIntakeService: WhatsappLeadIntakeService,
     private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
+    private readonly clientReplyService: ClientReplyService,
   ) {}
 
   // Has the client chat write to the client: a question, a chaser, a
@@ -393,6 +395,19 @@ export class ClientOutboundService {
       return { sent: false, reason: 'The client chat chose not to write' };
     }
 
+    // The client wrote meanwhile, and their turn already sent this reply
+    if (!(await this.clientReplyService.claim(reply.messageId))) {
+      return { sent: true, threadId: route.threadId, text: reply.text };
+    }
+
+    const text = await this.clientReplyService.improve({
+      workspace,
+      phoneE164: `+${target.phoneDigits}`,
+      reply,
+      systemPrompt: prompt,
+      instruction,
+    });
+
     if (!target.isWindowOpen) {
       return this.sendInsideTemplate({
         target,
@@ -400,7 +415,7 @@ export class ClientOutboundService {
         projectId,
         clientContactId,
         threadId: route.threadId,
-        message: reply.text,
+        message: text,
       });
     }
 
@@ -410,7 +425,7 @@ export class ClientOutboundService {
       projectId,
       threadId: route.threadId,
       clientContactId,
-      text: reply.text,
+      text,
       files: reply.files,
     });
 
@@ -429,7 +444,7 @@ export class ClientOutboundService {
       projectId: projectId ?? undefined,
     });
 
-    return { sent: true, threadId: route.threadId, text: reply.text };
+    return { sent: true, threadId: route.threadId, text };
   }
 
   // Past 24 hours only an approved template reaches the client, so the reply
@@ -821,7 +836,7 @@ export class ClientOutboundService {
     threadId: string;
     since: Date;
     timeoutMs?: number;
-  }): Promise<{ text: string; files: WhatsappReplyFile[] } | null> {
+  }): Promise<ClientReply | null> {
     const deadline = Date.now() + timeoutMs;
     let firstPass = true;
 
@@ -851,30 +866,11 @@ export class ClientOutboundService {
         continue;
       }
 
-      const parts: Array<{
-        type: string;
-        textContent: string | null;
-        toolOutput: unknown;
-      }> = await this.dataSource.query(
-        `SELECT type, "textContent", "toolOutput" FROM core."agentMessagePart"
-         WHERE "messageId" = $1 ORDER BY "orderIndex" ASC`,
-        [assistantRows[0].id],
-      );
-
-      const text = parts
-        .filter((part) => part.type === 'text' && isNonEmpty(part.textContent))
-        .map((part) => part.textContent as string)
-        .join('\n\n')
-        .trim();
-
-      const files = parts
-        .filter((part) => part.type.startsWith('tool-'))
-        .flatMap((part) => extractImageFilesFromToolOutput(part.toolOutput));
-
+      const reply = await this.clientReplyService.read(assistantRows[0].id);
       const streamDone = !isNonEmpty(threadRows[0]?.activeStreamId);
 
-      if ((isNonEmpty(text) || files.length > 0) && streamDone) {
-        return { text: text ?? '', files };
+      if ((isNonEmpty(reply.text) || reply.files.length > 0) && streamDone) {
+        return reply;
       }
     }
 

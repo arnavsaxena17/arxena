@@ -6,17 +6,15 @@ import {
   CANDIDATE_CONVERSATION_STATUS_VALUES,
   HIRING_PLAN_STAGE_LABELS,
   MESSAGING_CHANNEL_SELECT_VALUES,
-  SCREENING_PLAN_MODES,
 } from 'twenty-shared/arx';
 import { z } from 'zod';
 
 import { ClientOutboundService } from 'src/engine/core-modules/client-agent/services/client-outbound.service';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { DocumentSharingService } from 'src/engine/core-modules/recruiter-agent/services/document-sharing.service';
-import {
-  CANDIDATE_CHAT_STAGE_ALIASES,
-  CandidateLaneService,
-} from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
+import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
+import { CandidateScreeningService } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
 import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
 import { RecruiterJobStatusService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-job-status.service';
 import { ReminderService } from 'src/engine/core-modules/recruiter-agent/services/reminder.service';
@@ -38,9 +36,14 @@ import {
   getJobStatusSchema,
   toJobStatusOutput,
 } from 'src/engine/core-modules/recruiter-agent/utils/job-status-tool.util';
+import {
+  askDecisionSchema,
+  runAskDecision,
+} from 'src/engine/core-modules/recruiter-agent/utils/ask-decision-tool.util';
 import { resolveReminderTime } from 'src/engine/core-modules/recruiter-agent/utils/reminder-time.util';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 import { WhatsappAgentService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.service';
+import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 
 const messageClientSchema = z.object({
   projectId: z
@@ -178,23 +181,22 @@ const interviewSlotSchema = z.object({
 const startCandidateStageSchema = z.object({
   projectId: z.string().uuid(),
   candidateIds: z.array(z.string().uuid()).min(1).max(500),
-  stage: z
-    .enum(CANDIDATE_CHAT_STAGE_ALIASES)
+  goal: z
+    .string()
+    .min(1)
     .describe(
-      'startChat: first outreach, screening, and the video interview link. startMeetingSchedulingChat: book an interview. startVideoInterviewChat is retired and treated as startChat.',
+      'What this chat should achieve now, in your own words with the facts it needs, e.g. "find out if she is open to the role and answer the questions", "send the video interview link and get it recorded", "book the client interview".',
     ),
   interviewSlots: z
     .array(interviewSlotSchema)
     .optional()
     .describe(
-      'For startMeetingSchedulingChat: the slots to offer. Each slot is booked by at most one candidate.',
+      'The times to offer, when the goal is to book an interview. Each is booked by at most one candidate.',
     ),
   interviewWith: z
     .enum(['recruiter', 'client'])
     .optional()
-    .describe(
-      'For startMeetingSchedulingChat: who the interview is with. It is kept on the booked slot.',
-    ),
+    .describe('Who the interview is with. It is kept on the booked slot.'),
 });
 
 const stopCandidateChatsSchema = z.object({
@@ -202,13 +204,29 @@ const stopCandidateChatsSchema = z.object({
   candidateIds: z.array(z.string().uuid()).min(1).max(500),
 });
 
-const answerCandidateQuestionSchema = z.object({
+const messageCandidateChatSchema = z.object({
   candidateId: z.string().uuid(),
-  answer: z.string().min(1).describe("The recruiter's answer, as they gave it"),
+  instruction: z
+    .string()
+    .min(1)
+    .describe('What to say or do, with the facts, in your own words'),
+  answersOpenQuestion: z
+    .boolean()
+    .default(false)
+    .describe(
+      'True when this answers the question the candidate is waiting on',
+    ),
   appliesToAllCandidates: z
     .boolean()
+    .default(false)
     .describe(
-      'True when the answer holds for every candidate on the project (e.g. salary range, location). It is then saved on the project.',
+      'True when the recruiter wants every candidate on the project to be told this if they ask. It is then saved on the project.',
+    ),
+  resumeStoppedChat: z
+    .boolean()
+    .default(false)
+    .describe(
+      'True only when the recruiter explicitly asked to restart this stopped chat. It never reopens someone who opted out.',
     ),
 });
 
@@ -284,17 +302,43 @@ const getHiringPlanProgressSchema = z.object({
 
 const generateScreeningPlanSchema = z.object({
   projectId: z.string().uuid(),
-  mode: z
-    .enum(SCREENING_PLAN_MODES)
-    .describe(
-      'static: the recruiter writes the questions. per_project: one plan for every candidate on the role. per_candidate: personalised from each CV, for senior or niche roles.',
-    ),
-  cvSummary: z
+  candidateId: z
     .string()
+    .uuid()
     .optional()
     .describe(
-      'per_candidate only: the CV summary to personalise from. Omit to use the candidate record.',
+      "Give it to write questions for this candidate alone, e.g. from their CV. Leave it out for the role's list.",
     ),
+  successDefinition: z
+    .string()
+    .optional()
+    .describe('What success in this role looks like'),
+  questions: z
+    .array(
+      z.object({
+        text: z
+          .string()
+          .min(1)
+          .describe('One question, answerable by text in under two minutes'),
+        tests: z
+          .string()
+          .optional()
+          .describe('What it tests and what a good answer shows'),
+        disqualifyingAnswer: z
+          .string()
+          .optional()
+          .describe(
+            'The answer that rules the candidate out, only when the recruiter would really reject on it',
+          ),
+      }),
+    )
+    .min(1)
+    .max(20)
+    .describe('The whole list, most important first. It replaces the old one.'),
+  disqualifiers: z
+    .array(z.string())
+    .optional()
+    .describe('Facts that rule someone out whichever question brings them up'),
 });
 
 const rescoreCandidatesSchema = z.object({
@@ -303,13 +347,7 @@ const rescoreCandidatesSchema = z.object({
     .array(z.string().uuid())
     .min(1)
     .max(500)
-    .describe('The candidates to re-score'),
-  stage: z
-    .enum(['cv', 'conversation', 'client_feedback'])
-    .default('conversation')
-    .describe(
-      'conversation: score the screening answers the candidate gave in chat (free, deterministic). cv: score the CV/profile against the project rubric. client_feedback: score what the client said after a CV was sent.',
-    ),
+    .describe('The candidates to judge again'),
 });
 
 const getCandidateLaneStateSchema = z.object({
@@ -342,7 +380,7 @@ const setReminderSchema = z.object({
     .enum(['me', 'candidate_chat'])
     .default('me')
     .describe(
-      'me: you are woken in the project chat. candidate_chat: the candidate chat carries out the note itself; needs candidateId. It keeps one of these per candidate, and a new one replaces it.',
+      'me: you are woken in the project chat. candidate_chat: the candidate chat carries out the note itself; needs candidateId.',
     ),
   projectId: z
     .string()
@@ -353,33 +391,14 @@ const setReminderSchema = z.object({
   clientContactId: z.string().uuid().optional(),
   reminderId: z
     .string()
-    .uuid()
     .optional()
-    .describe('An existing reminder (its taskId), to move, reword or close it'),
+    .describe(
+      "An existing reminder, to move, reword or close it: its taskId, or for a candidate chat's follow-up the reminderId in get_candidate_lane_state (give candidateId and who too)",
+    ),
   isDone: z
     .boolean()
     .optional()
     .describe('True closes the reminder given in reminderId'),
-});
-
-const sendCandidateInstructionSchema = z.object({
-  candidateId: z.string().uuid(),
-  instruction: z
-    .string()
-    .min(1)
-    .describe(
-      'What the candidate chat should say or do now, in your own words (e.g. "Tell him the client moved the interview to Monday 11am").',
-    ),
-});
-
-const resumeCandidateChatSchema = z.object({
-  candidateId: z.string().uuid(),
-  instruction: z
-    .string()
-    .optional()
-    .describe(
-      'What to say when the chat resumes. Omit to let the chat pick up where it left off.',
-    ),
 });
 
 const cancelCandidateStageSchema = z.object({
@@ -423,12 +442,15 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     private readonly candidateFitmentService: CandidateFitmentService,
     private readonly hiringPlanService: HiringPlanService,
     private readonly screeningPlanService: ScreeningPlanService,
+    private readonly candidateScreeningService: CandidateScreeningService,
     private readonly clientOutboundService: ClientOutboundService,
     private readonly documentSharingService: DocumentSharingService,
     private readonly recruiterJobStatusService: RecruiterJobStatusService,
     private readonly serviceAgreementService: ServiceAgreementService,
     private readonly companyDetailsLookupService: CompanyDetailsLookupService,
     private readonly reminderService: ReminderService,
+    private readonly decisionsService: DecisionsService,
+    private readonly meteredLlmService: MeteredLlmService,
   ) {}
 
   private async setReminder(
@@ -438,6 +460,21 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     const { workspaceId } = context;
     const { note, reminderId, candidateId, isDone } = input;
     const hasTime = input.at !== undefined || input.inMinutes !== undefined;
+    const isCandidateChatReminder = input.who === 'candidate_chat';
+
+    if (isCandidateChatReminder && !candidateId) {
+      return failure('candidate_chat needs a candidateId');
+    }
+
+    if (reminderId && isDone && isCandidateChatReminder && candidateId) {
+      return (await this.candidateLaneService.changeWakeUp({
+        workspaceId,
+        candidateId,
+        reminderId,
+      }))
+        ? { success: true, message: 'Follow-up closed.' }
+        : failure('That candidate chat has no such follow-up');
+    }
 
     if (reminderId && isDone) {
       await this.reminderService.updateReminder({
@@ -466,6 +503,18 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
     const at = time.at.toISOString();
 
+    if (reminderId && isCandidateChatReminder && candidateId) {
+      return (await this.candidateLaneService.changeWakeUp({
+        workspaceId,
+        candidateId,
+        reminderId,
+        at: time.at,
+        note,
+      }))
+        ? { success: true, message: `Follow-up moved to ${at}.` }
+        : failure('That candidate chat has no such follow-up');
+    }
+
     if (reminderId) {
       await this.reminderService.updateReminder({
         workspaceId,
@@ -485,11 +534,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       return failure('A new reminder needs a note');
     }
 
-    if (input.who === 'candidate_chat') {
-      if (!candidateId) {
-        return failure('candidate_chat needs a candidateId');
-      }
-
+    if (isCandidateChatReminder && candidateId) {
       await this.candidateLaneService.scheduleAction({
         workspaceId,
         candidateId,
@@ -611,25 +656,21 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       start_candidate_stage: {
         description:
-          'Start a candidate chat stage for some candidates of a project. Irreversible: messages go out to candidates. Only after the recruiter said yes to an ask_question that repeated back the candidates, the stage, and for interviews the dates, times and time zone.',
+          'Give the chat of some candidates a goal: a first approach, or the next thing you want from a chat that is already going. Irreversible: messages go out to candidates. Someone who has not heard from us gets the opening message first. Only after the recruiter said yes to an ask_question that repeated back the candidates, the goal, and for interviews the dates, times and time zone.',
         inputSchema: startCandidateStageSchema,
         execute: async (input: z.infer<typeof startCandidateStageSchema>) => {
           try {
             const { started, skipped, rejected } =
-              await this.candidateLaneService.startStage({
+              await this.candidateLaneService.startChat({
                 workspaceId: context.workspaceId,
                 userId: context.userId,
-                projectId: input.projectId,
-                candidateIds: input.candidateIds,
-                stage: input.stage,
-                interviewSlots: input.interviewSlots,
-                interviewWith: input.interviewWith,
+                ...input,
               });
 
             return {
               success: started.length > 0,
               message:
-                `Queued ${input.stage} for ${started.length} candidate(s).` +
+                `Queued for ${started.length} candidate(s).` +
                 (skipped.length > 0
                   ? ` Skipped ${skipped.length}: not on this project or failed to queue.`
                   : '') +
@@ -676,7 +717,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
           input: z.infer<typeof setCandidateConversationStatusSchema>,
         ) => {
           try {
-            const { updated, skipped } =
+            const { updated, skipped, optedOut } =
               await this.candidateLaneService.setConversationStatus({
                 workspaceId: context.workspaceId,
                 projectId: input.projectId,
@@ -687,8 +728,8 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             return {
               success: updated.length > 0,
-              message: `Set ${input.status} on ${updated.length} candidate(s)${skipped.length > 0 ? `; ${skipped.length} not on this project` : ''}.`,
-              result: { updated, skipped, reason: input.reason },
+              message: `Set ${input.status} on ${updated.length} candidate(s)${skipped.length > 0 ? `; ${skipped.length} not on this project` : ''}${optedOut.length > 0 ? `; ${optedOut.length} left as opted out, which only the recruiter can lift, on the candidate record` : ''}.`,
+              result: { updated, skipped, optedOut, reason: input.reason },
             };
           } catch (error) {
             return failure('set_candidate_conversation_status failed', error);
@@ -811,62 +852,55 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
           }
         },
       },
-      answer_candidate_question: {
+      message_candidate_chat: {
         description:
-          "Pass the recruiter's answer to a candidate who is waiting on a question only the recruiter or client could answer. The candidate chat relays it; never write to the candidate yourself.",
-        inputSchema: answerCandidateQuestionSchema,
-        execute: async (
-          input: z.infer<typeof answerCandidateQuestionSchema>,
-        ) => {
+          "Tell one candidate's chat to say or do something now: pass on an answer or an update, ask for something, send a document. The chat writes the message; you never write to a candidate yourself.",
+        inputSchema: messageCandidateChatSchema,
+        execute: async (input: z.infer<typeof messageCandidateChatSchema>) => {
           try {
             const { question, turnId } =
-              await this.candidateLaneService.answerQuestion({
+              await this.candidateLaneService.messageCandidateChat({
                 workspaceId: context.workspaceId,
                 userId: context.userId,
-                candidateId: input.candidateId,
-                answer: input.answer,
-                appliesToAllCandidates: input.appliesToAllCandidates,
+                ...input,
               });
 
             return {
               success: true,
-              message: `Answer queued for the candidate${question ? ` (question: "${question}")` : ''}.${input.appliesToAllCandidates ? ' Also saved on the project.' : ''} Turn ${turnId} is queued; check it with get_lane_turn_status before telling the recruiter it went out.`,
+              message: `Queued for the candidate chat${question ? ` as the answer to "${question}"` : ''}.${input.appliesToAllCandidates ? ' Also saved on the project.' : ''} Turn ${turnId} is queued; check it with get_lane_turn_status before telling the recruiter it went out.`,
               result: { turnId },
             };
           } catch (error) {
-            return failure('answer_candidate_question failed', error);
+            return failure('message_candidate_chat failed', error);
           }
         },
       },
       generate_screening_plan: {
         description:
-          'Write the screening questions for a role: the research (what success looks like, the capabilities that predict it, where candidates usually fail), 6–8 questions with what each tests, a strong answer, red flags and a weight, and a 0–2 scoring rubric with the answers that rule someone out. A model reads the answers against it. Saves the plan on the project and makes it the list the candidate chat asks. Ask the recruiter which mode they want when the role is unusual: per_candidate for senior or niche roles, per_project for volume roles.',
+          'Save the questions you wrote for the candidate chat to find answers to. Ask only what this role needs and what the CV or profile does not already say; as few as will settle it. Never ask about age, marital status, religion, caste, health or family plans. The chat puts them in its own words, and once all are answered one judgement reads them with the CV and profile.',
         inputSchema: generateScreeningPlanSchema,
         execute: async (input: z.infer<typeof generateScreeningPlanSchema>) => {
           try {
-            const plan = await this.screeningPlanService.generatePlan({
-              workspaceId: context.workspaceId,
-              projectId: input.projectId,
-              mode: input.mode,
-              cvSummary: input.cvSummary,
-            });
+            const { candidateId, projectId, ...content } = input;
+
+            if (candidateId) {
+              await this.candidateScreeningService.setPlanForCandidate({
+                workspaceId: context.workspaceId,
+                candidateId,
+                plan: this.screeningPlanService.buildPlan(content),
+              });
+            } else {
+              await this.screeningPlanService.saveAgentPlan({
+                workspaceId: context.workspaceId,
+                projectId,
+                ...content,
+              });
+            }
 
             return {
               success: true,
-              message: `Screening plan saved: ${plan.questions.length} questions. The candidate chat now asks these in order.`,
-              result: {
-                mode: plan.mode,
-                successDefinition: plan.successDefinition,
-                capabilities: plan.capabilities,
-                assumptions: plan.assumptions,
-                questions: plan.questions.map((question) => ({
-                  kind: question.kind,
-                  text: question.text,
-                  tests: question.tests,
-                  weight: question.weight,
-                })),
-                rubric: plan.rubric,
-              },
+              message: `Saved ${content.questions.length} question(s) for ${candidateId ? 'this candidate' : 'the role'}. The candidate chat asks these from now on.`,
+              result: { questions: content.questions },
             };
           } catch (error) {
             return failure('generate_screening_plan failed', error);
@@ -875,7 +909,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       rescore_candidates_from_screening: {
         description:
-          'Re-score candidates on the evidence we now hold and write it back as their fitment. The score the shortlist ranks on is taken from the sourcing profile at enrollment; this replaces it with the conversation score once the candidate has answered the screening questions, or with a fresh CV/profile score. Use it after a requirement change, when screening completes, when a CV arrives, or when a candidate reschedules or declines. A re-score can move either way: a candidate who was unknown can pass, and one who passed can fail. A candidate with no evidence is skipped, not failed, and keeps the score they had. The score, outcome and reason come from a model that reads the evidence; report them as returned, never a score of your own.',
+          "Judge candidates again on everything we now hold: profile, CV and what they said in chat, against the role's requirements. Use it after a requirement changed, when a CV arrives, or when new facts came up in chat; it already runs by itself once all the questions are answered. A candidate with nothing to judge is skipped and keeps the result they had. Report the outcome, score and reason as returned, never a score of your own.",
         inputSchema: rescoreCandidatesSchema,
         execute: async (input: z.infer<typeof rescoreCandidatesSchema>) => {
           try {
@@ -883,7 +917,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
               candidateId: string;
               outcome: string;
               score: number;
-              stage: string;
+              reason: string;
             }> = [];
             const skipped: Array<{ candidateId: string; reason: string }> = [];
 
@@ -893,7 +927,6 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
                   workspaceId: context.workspaceId,
                   projectId: input.projectId,
                   candidateId,
-                  stage: input.stage,
                 });
 
               if (!result.scored || !result.next) {
@@ -908,16 +941,16 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
                 candidateId,
                 outcome: result.next.outcome,
                 score: result.next.score,
-                stage: result.stage ?? input.stage,
+                reason: result.next.reason,
               });
             }
 
             return {
               success: rescored.length > 0,
               message:
-                `Re-scored ${rescored.length} candidate(s) at the ${input.stage} stage.` +
+                `Judged ${rescored.length} candidate(s) again.` +
                 (skipped.length > 0
-                  ? ` Skipped ${skipped.length}: no evidence yet, so their previous score stands.`
+                  ? ` ${skipped.length} could not be judged, so their previous result stands.`
                   : ''),
               result: { rescored, skipped },
             };
@@ -928,7 +961,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       get_candidate_lane_state: {
         description:
-          "Read where one candidate's chat stands, in one call: the conversation status and who set it (the candidate chat, the system or the recruiter), whether the chat is stopped, the current stage, any open question for the recruiter, the booked interview slot, the pending follow-ups, the lane turns you asked for, and how far the screening has got. Use it before acting on a candidate, and instead of reading the transcript to guess.",
+          "Read where one candidate's chat stands, in one call: the conversation status with its note and who set it (the candidate chat, the system or the recruiter), whether the chat is stopped, its goal, any open question for the recruiter, the booked interview slot, the pending follow-ups, the lane turns you asked for, and how far the screening has got. Use it before acting on a candidate, and instead of reading the transcript to guess.",
         inputSchema: getCandidateLaneStateSchema,
         execute: async (input: z.infer<typeof getCandidateLaneStateSchema>) => {
           try {
@@ -943,7 +976,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
 
             return {
               success: true,
-              message: `${state.name ?? 'Candidate'} is "${state.status ?? 'no status'}"${state.statusSource ? ` (set by ${state.statusSource})` : ''}${state.stopChat ? ', chat stopped' : ''}${state.awaitingHuman ? ', waiting on the recruiter' : ''}${state.bookedSlot ? `, interview ${state.bookedSlot.start}` : ''}.`,
+              message: `${state.name ?? 'Candidate'} is "${state.status ?? 'no status'}"${state.statusNote ? `: ${state.statusNote}` : ''}${state.statusSource ? ` (set by ${state.statusSource})` : ''}${state.stopChat ? ', chat stopped' : ''}${state.awaitingHuman ? ', waiting on the recruiter' : ''}${state.bookedSlot ? `, interview ${state.bookedSlot.start}` : ''}.`,
               result: state,
             };
           } catch (error) {
@@ -953,7 +986,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       get_lane_turn_status: {
         description:
-          'Check what became of a lane turn you asked for: queued, sent, or failed with the reason. Messages we start wait from 23:00 to 07:00 where the candidate is; replies to a candidate who writes do not. `start_candidate_stage`, `answer_candidate_question`, `send_candidate_instruction` and `resume_candidate_chat` return a turnId; use this when you need to know whether the candidate actually got the message before telling the recruiter it went out.',
+          'Check what became of a lane turn you asked for: queued, sent, or failed with the reason. Messages we start wait from 23:00 to 07:00 where the candidate is; replies to a candidate who writes do not. `message_candidate_chat` returns a turnId, and get_candidate_lane_state lists the turns of start_candidate_stage; use this when you need to know whether the candidate actually got the message before telling the recruiter it went out.',
         inputSchema: getLaneTurnStatusSchema,
         execute: async (input: z.infer<typeof getLaneTurnStatusSchema>) => {
           try {
@@ -977,73 +1010,24 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
           }
         },
       },
-      send_candidate_instruction: {
-        description:
-          'Tell the candidate chat to say or do something now, in your own words. Use it for anything the recruiter wants passed on that is not an answer to an open question (e.g. "tell him the client moved the interview to Monday 11am"). The lane writes the message; never write to the candidate yourself.',
-        inputSchema: sendCandidateInstructionSchema,
-        execute: async (
-          input: z.infer<typeof sendCandidateInstructionSchema>,
-        ) => {
-          try {
-            const { turnId } = await this.candidateLaneService.sendInstruction({
-              workspaceId: context.workspaceId,
-              userId: context.userId,
-              candidateId: input.candidateId,
-              instruction: input.instruction,
-            });
-
-            return {
-              success: true,
-              message: `Instruction queued for the candidate chat. Turn ${turnId} is queued; check it with get_lane_turn_status before telling the recruiter it went out.`,
-              result: { turnId },
-            };
-          } catch (error) {
-            return failure('send_candidate_instruction failed', error);
-          }
-        },
-      },
-      resume_candidate_chat: {
-        description:
-          'Lift a stop on a candidate chat and let the lane message them again. A stop is final until the recruiter explicitly asks to restart; only call this when they do.',
-        inputSchema: resumeCandidateChatSchema,
-        execute: async (input: z.infer<typeof resumeCandidateChatSchema>) => {
-          try {
-            const { turnId } = await this.candidateLaneService.resumeChat({
-              workspaceId: context.workspaceId,
-              userId: context.userId,
-              candidateId: input.candidateId,
-              instruction: input.instruction,
-            });
-
-            return {
-              success: true,
-              message: `Chat resumed. Turn ${turnId} is queued; check it with get_lane_turn_status.`,
-              result: { turnId },
-            };
-          } catch (error) {
-            return failure('resume_candidate_chat failed', error);
-          }
-        },
-      },
       cancel_candidate_stage: {
         description:
-          'Cancel the stage a candidate chat is running, without stopping the chat. Use it when the recruiter changes their mind about an interview or a screening round.',
+          'Call off what a candidate chat was asked to do: its goal, any message not yet sent, the offered interview times and its follow-ups. The chat still answers if the candidate writes. A booked slot stays on record.',
         inputSchema: cancelCandidateStageSchema,
         execute: async (input: z.infer<typeof cancelCandidateStageSchema>) => {
           try {
-            const { cancelledStage } =
-              await this.candidateLaneService.cancelStage({
-                workspaceId: context.workspaceId,
-                candidateId: input.candidateId,
-                reason: input.reason,
-              });
+            const { isCancelled } = await this.candidateLaneService.cancelGoal({
+              workspaceId: context.workspaceId,
+              candidateId: input.candidateId,
+              reason: input.reason,
+            });
 
             return {
-              success: cancelledStage !== null,
-              message: cancelledStage
-                ? `Cancelled the ${cancelledStage} stage. The chat itself is still open.`
-                : 'No stage was running for this candidate.',
-              result: { cancelledStage },
+              success: isCancelled,
+              message: isCancelled
+                ? 'Called off. The chat still answers if the candidate writes.'
+                : 'This chat had nothing pending to call off.',
+              result: { isCancelled },
             };
           } catch (error) {
             return failure('cancel_candidate_stage failed', error);
@@ -1059,6 +1043,26 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
             return await this.setReminder(context, input);
           } catch (error) {
             return failure('The reminder was not set', error);
+          }
+        },
+      },
+      ask_decision: {
+        description:
+          "Ask a fast decision model the same yes/no, choice or score questions about up to 30 things at once, e.g. which candidates need something done today. You write the facts, questions and options. Answers come with probabilities (a score gives the level, 1 being the lowest): look yourself at anything uncertain or unanswered. It only answers; it does not act, and an answer is never the recruiter's approval. Not for wording, planning or facts you have not given it.",
+        inputSchema: askDecisionSchema,
+        execute: async (input: z.infer<typeof askDecisionSchema>) => {
+          try {
+            return await runAskDecision({
+              input,
+              evaluate: (request) =>
+                this.meteredLlmService.evaluateDecision(
+                  { workspaceId: context.workspaceId, feature: 'AI_CHAT' },
+                  this.decisionsService,
+                  request,
+                ),
+            });
+          } catch (error) {
+            return failure('ask_decision failed', error);
           }
         },
       },

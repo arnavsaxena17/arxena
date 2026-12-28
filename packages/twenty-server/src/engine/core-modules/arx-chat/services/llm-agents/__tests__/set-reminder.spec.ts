@@ -2,10 +2,11 @@ import { ToolCallingAgents } from 'src/engine/core-modules/arx-chat/services/llm
 import { registerCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
 
 const scheduleWakeUp = jest.fn().mockResolvedValue(undefined);
+const changeWakeUp = jest.fn().mockResolvedValue(true);
 const candidate = { id: 'c1' } as never;
 
 const build = () => {
-  registerCandidateLane({ scheduleWakeUp } as never);
+  registerCandidateLane({ scheduleWakeUp, changeWakeUp } as never);
 
   return new ToolCallingAgents(
     { getWorkspaceIdFromToken: async () => 'w1' } as never,
@@ -29,13 +30,17 @@ describe('set_reminder in the candidate chat', () => {
     );
   });
 
-  it('should keep the first reminder of a turn', async () => {
-    const agents = build();
+  it('should close a pending follow-up without setting a new one', async () => {
+    await build().setReminder(
+      { reminderId: 'interview_reminder_1h:1', isDone: true },
+      candidate,
+      'token',
+    );
 
-    await agents.setReminder({ note: 'a', inMinutes: 5 }, candidate, 'token');
-    await agents.setReminder({ note: 'b', inMinutes: 5 }, candidate, 'token');
-
-    expect(scheduleWakeUp).toHaveBeenCalledTimes(1);
+    expect(changeWakeUp).toHaveBeenCalledWith(
+      expect.objectContaining({ reminderId: 'interview_reminder_1h:1' }),
+    );
+    expect(scheduleWakeUp).not.toHaveBeenCalled();
   });
 
   it('should let the model correct a bad time in the same turn', async () => {

@@ -128,18 +128,11 @@ export const rungOf = ({
   roleScore,
   title,
   roles,
-  ownerPass,
 }: {
   roleScore: 1 | 2;
   title: string;
   roles: string[];
-  // Found by the owner / promoter / MD pass for a small company
-  ownerPass: boolean;
 }): FindPeopleRung => {
-  if (ownerPass) {
-    return 4;
-  }
-
   if (roleScore === 1) {
     return 3;
   }
@@ -149,18 +142,15 @@ export const rungOf = ({
 
 export const terminalStateOf = ({
   people,
-  maxRung,
   minConfidence,
   sourceFailed,
   budgetExhausted,
   rejectedCount,
 }: {
   people: Array<{
-    rungUsed: FindPeopleRung;
     confidence: SourcingConfidence;
     relatedCompany: boolean;
   }>;
-  maxRung: FindPeopleRung;
   minConfidence: SourcingConfidence;
   sourceFailed: boolean;
   budgetExhausted: boolean;
@@ -169,11 +159,9 @@ export const terminalStateOf = ({
   terminalState: FindPeopleTerminalState;
   reason?: FindPeopleNoneFoundReason | string;
 } => {
-  const eligible = people.filter((person) => person.rungUsed <= maxRung);
-
-  if (eligible.length > 0) {
+  if (people.length > 0) {
     if (
-      eligible.some(
+      people.some(
         (person) =>
           !person.relatedCompany &&
           meetsConfidence(person.confidence, minConfidence),
@@ -184,7 +172,7 @@ export const terminalStateOf = ({
 
     return {
       terminalState: 'ambiguous',
-      reason: eligible.every((person) => person.relatedCompany)
+      reason: people.every((person) => person.relatedCompany)
         ? 'company_match'
         : 'low_confidence',
     };
@@ -200,11 +188,6 @@ export const terminalStateOf = ({
 
   return {
     terminalState: 'none_found',
-    reason:
-      people.length > 0
-        ? 'no_such_role'
-        : rejectedCount > 0
-          ? 'profile_gaps'
-          : 'no_such_role',
+    reason: rejectedCount > 0 ? 'profile_gaps' : 'no_such_role',
   };
 };

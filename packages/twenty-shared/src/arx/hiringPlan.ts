@@ -171,6 +171,8 @@ export type HiringFunnelCandidate = {
   // When the candidate was shared with the client
   sharedAt?: string | Date | null;
   clientDecision?: string | null;
+  // The judgement after the screening conversation passed them
+  hasPassedScreening?: boolean | null;
   // candidate.joining.joined
   hasJoined?: boolean | null;
 };
@@ -202,9 +204,8 @@ export const countHiringFunnelActuals = (
     const isPresented = isInFinalRound || !!candidate.sharedAt;
     const isShortlisted =
       isPresented ||
-      (!!definition &&
-        (definition.value === 'SCREENING_COMPLETE' ||
-          definition.group === 'interview'));
+      candidate.hasPassedScreening === true ||
+      definition?.group === 'interview';
     const isInterested =
       isShortlisted ||
       (!!definition &&
@@ -214,7 +215,7 @@ export const countHiringFunnelActuals = (
         ));
     const isApproached =
       isInterested ||
-      (!!definition && definition.value !== 'ONLY_ADDED_NO_CONVERSATION');
+      (!!definition && definition.value !== 'NOT_CONTACTED');
 
     if (isApproached) counts.approached += 1;
     if (isInterested) counts.interested += 1;

@@ -23,13 +23,16 @@ import { DropdownMenuItemsContainer } from '@/ui/layout/dropdown/components/Drop
 import { DropdownMenuSeparator } from '@/ui/layout/dropdown/components/DropdownMenuSeparator';
 import { useCloseDropdown } from '@/ui/layout/dropdown/hooks/useCloseDropdown';
 
+// The key is what the candidate chat receives
 const CHAT_TYPE_LABELS: Record<string, string> = {
   startChat: 'Start chat',
   resumeChat: 'Resume chat',
   remindCandidate: 'Remind candidate',
   restartChatWithNewPhone: 'Restart chat with new phone',
-  firstInterviewReminder: '1st interview reminder',
-  secondInterviewReminder: '2nd interview reminder',
+  "[Arxena] The candidate's interview is coming up. Remind them in one or two lines.":
+    '1st interview reminder',
+  "[Arxena] The candidate's interview is in about an hour. Remind them in one line.":
+    '2nd interview reminder',
 };
 
 const StyledFollowUpForm = styled.div`

@@ -256,21 +256,13 @@ export const OutreachAiColumnFitmentZodSchema = z.object({
   stage: z
     .enum(['snapshot', 'profile'])
     .describe(
-      'snapshot: the rows hold only what a search previews, so criteria they cannot answer come back unknown (go to a profile fetch). profile: the rows hold the full profile, so unknown must-haves fail.',
+      'snapshot: the rows hold only what a search previews, so criteria they cannot answer come back unknown (go to a profile fetch). profile: the rows hold the full profile, so an unknown must-have is a question for the candidate.',
     ),
   criteria: z.array(fitmentCriterionSchema).min(1).max(8),
   request: z
     .string()
     .optional()
     .describe("The user's request in their own words, for context"),
-  minimumScore: z
-    .number()
-    .min(0)
-    .max(1)
-    .optional()
-    .describe(
-      "Raise the bar above the server's fitment threshold (0 to 1). It can never go below it.",
-    ),
 });
 
 export type OutreachAiColumnFitmentInput = z.infer<

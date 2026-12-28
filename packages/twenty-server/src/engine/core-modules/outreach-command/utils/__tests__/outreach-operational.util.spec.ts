@@ -2,10 +2,6 @@ import {
   computeNextSendWindow,
   parseHhMmToMinutes,
 } from 'src/engine/core-modules/outreach-command/utils/outreach-throttle.util';
-import {
-  decidePersonaEnrollment,
-  scorePersonaPriority,
-} from 'src/engine/core-modules/outreach-command/utils/outreach-persona-priority.util';
 import { isCandidatePastQueued } from 'src/engine/core-modules/outreach-command/utils/outreach-command-materialize.util';
 import { OutreachThrottleService } from 'src/engine/core-modules/outreach-command/services/outreach-throttle.service';
 
@@ -109,31 +105,6 @@ describe('gtm outreach operational utils', () => {
     });
 
     expect(outside.canSendNow).toBe(false);
-  });
-
-  it('scores and caps personas per company', () => {
-    const score = scorePersonaPriority({
-      connectionDegree: 1,
-      hasWarmPath: true,
-      stdFunctionMatch: true,
-      stdGradeMatch: true,
-      titleSeniorityScore: 1,
-    });
-
-    expect(score).toBeGreaterThan(90);
-
-    const decisions = decidePersonaEnrollment({
-      maxPersonasPerCompany: 2,
-      personas: [
-        { id: 'a', score: 10 },
-        { id: 'b', score: 90 },
-        { id: 'c', score: 50 },
-      ],
-    });
-
-    expect(decisions.get('b')?.stage).toBe('QUEUED');
-    expect(decisions.get('c')?.stage).toBe('QUEUED');
-    expect(decisions.get('a')?.stage).toBe('DEFERRED');
   });
 });
 

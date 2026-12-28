@@ -15,7 +15,6 @@ import { WhatsappCloudSenderService } from 'src/engine/core-modules/whatsapp-age
 import {
   buildAnswer,
   errorMessage,
-  extractImageFilesFromToolOutput,
   extractMedia,
   extractText,
   formatForWhatsapp,
@@ -33,6 +32,8 @@ import type { AskQuestionItem } from 'twenty-shared/ai';
 
 import { ClientAgentRouterService } from './client-agent-router.service';
 import { ClientLaneGuardService } from './services/client-lane-guard.service';
+import { ClientReplyService } from './services/client-reply.service';
+import { type ClientReply } from './utils/read-client-reply.util';
 import { WhatsappLaneIdentityService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-lane-identity.service';
 import { WhatsappLeadIntakeService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-lead-intake.service';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
@@ -44,8 +45,9 @@ const POLL_INTERVAL_MS = 2_000;
 type StoredToolOutput = { result?: { question?: AskQuestionItem } } | null;
 
 type ClientReplyOutcome =
-  | { kind: 'reply'; text: string; files: WhatsappReplyFile[] }
-  | { kind: 'question'; text: string; files: WhatsappReplyFile[] }
+  | { kind: 'reply'; reply: ClientReply }
+  // `prompt` is the question with its options, numbered for the answer
+  | { kind: 'question'; reply: ClientReply; prompt: string }
   | { kind: 'timeout' };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -91,6 +93,7 @@ export class ClientAgentService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly fileService: FileService,
+    private readonly clientReplyService: ClientReplyService,
     private readonly whatsappLaneIdentityService?: WhatsappLaneIdentityService,
     private readonly whatsappLeadIntakeService?: WhatsappLeadIntakeService,
   ) {}
@@ -419,18 +422,17 @@ export class ClientAgentService {
         since: startedAt,
       });
 
-      if (answeredReply.kind === 'reply' || answeredReply.kind === 'question') {
-        await this.deliverReply({
+      if (answeredReply.kind !== 'timeout') {
+        await this.deliverAgentReply({
+          outcome: answeredReply,
+          workspace,
+          phoneE164,
           to: fromPhone,
-          workspaceId: workspace.id,
           projectId: route.project?.id ?? null,
           threadId,
           replyToMessageId: wamid,
           routedBy: route.routedBy,
           clientContactId: clientContact.id,
-          text: answeredReply.text,
-          files: answeredReply.files,
-          isPlainText: answeredReply.kind === 'question',
         });
       }
 
@@ -475,17 +477,55 @@ export class ClientAgentService {
       return;
     }
 
-    await this.deliverReply({
+    await this.deliverAgentReply({
+      outcome: reply,
+      workspace,
+      phoneE164,
       to: fromPhone,
-      workspaceId: workspace.id,
       projectId: route.project?.id ?? null,
       threadId,
       replyToMessageId: wamid,
       routedBy: route.routedBy,
       clientContactId: clientContact.id,
-      text: reply.text,
+    });
+  }
+
+  // Sends what the agent wrote, once. The question and its options go out as
+  // they are: the answer is matched to them by number.
+  private async deliverAgentReply({
+    outcome,
+    workspace,
+    phoneE164,
+    ...delivery
+  }: Omit<
+    Parameters<ClientAgentService['deliverReply']>[0],
+    'workspaceId' | 'text' | 'files' | 'isPlainText'
+  > & {
+    outcome: Exclude<ClientReplyOutcome, { kind: 'timeout' }>;
+    workspace: WorkspaceEntity;
+    phoneE164: string;
+  }): Promise<void> {
+    const { reply } = outcome;
+
+    if (!(await this.clientReplyService.claim(reply.messageId))) {
+      return;
+    }
+
+    const text = await this.clientReplyService.improve({
+      workspace,
+      phoneE164,
+      reply,
+    });
+
+    await this.deliverReply({
+      ...delivery,
+      workspaceId: workspace.id,
+      text:
+        outcome.kind === 'question'
+          ? [text, outcome.prompt].filter(isNonEmpty).join('\n\n')
+          : text,
       files: reply.files,
-      isPlainText: reply.kind === 'question',
+      isPlainText: outcome.kind === 'question',
     });
   }
 
@@ -611,41 +651,20 @@ export class ClientAgentService {
         continue;
       }
 
-      const parts: Array<{
-        type: string;
-        textContent: string | null;
-        toolOutput: unknown;
-      }> = await this.dataSource.query(
-        `SELECT type, "textContent", "toolOutput" FROM core."agentMessagePart"
-         WHERE "messageId" = $1 ORDER BY "orderIndex" ASC`,
-        [assistantRows[0].id],
-      );
-
-      const text = parts
-        .filter((part) => part.type === 'text' && isNonEmpty(part.textContent))
-        .map((part) => part.textContent as string)
-        .join('\n\n')
-        .trim();
-
-      const files = parts
-        .filter((part) => part.type.startsWith('tool-'))
-        .flatMap((part) => extractImageFilesFromToolOutput(part.toolOutput));
-
+      const reply = await this.clientReplyService.read(assistantRows[0].id);
       const streamDone = !isNonEmpty(threadRows[0]?.activeStreamId);
       const pendingQuestion = await this.getPendingQuestion(threadId);
 
       if (pendingQuestion) {
         return {
           kind: 'question',
-          text: [text, renderPendingQuestionPrompt(pendingQuestion.questions)]
-            .filter(isNonEmpty)
-            .join('\n\n'),
-          files,
+          reply,
+          prompt: renderPendingQuestionPrompt(pendingQuestion.questions),
         };
       }
 
-      if ((isNonEmpty(text) || files.length > 0) && streamDone) {
-        return { kind: 'reply', text: text ?? '', files };
+      if ((isNonEmpty(reply.text) || reply.files.length > 0) && streamDone) {
+        return { kind: 'reply', reply };
       }
     }
 

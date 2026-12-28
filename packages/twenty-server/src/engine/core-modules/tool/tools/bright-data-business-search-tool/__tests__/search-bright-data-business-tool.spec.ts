@@ -7,7 +7,6 @@ const queryResult = (overrides: Record<string, unknown> = {}) => ({
   newRows: 20,
   qualifiedNew: 12,
   costUsd: 0.05,
-  advice: { next: 'stop', why: 'done' },
   ...overrides,
 });
 
@@ -122,13 +121,11 @@ describe('SearchBrightDataBusinessTool', () => {
     );
   });
 
-  it('should page a slice while its advice is continue', async () => {
+  it('should page a slice until the source has no next page', async () => {
     const { tool, sourcingService } = buildTool();
 
     sourcingService.runQuery
-      .mockResolvedValueOnce(
-        queryResult({ cursor: 'next', advice: { next: 'continue' } }),
-      )
+      .mockResolvedValueOnce(queryResult({ cursor: 'next' }))
       .mockResolvedValueOnce(queryResult());
 
     await tool.execute(

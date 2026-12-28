@@ -1,9 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { type ObjectRecordUpdateEvent } from 'twenty-shared/database-events';
-import {
-  detectChatControlStarts,
-} from 'twenty-shared/arx';
+import { detectChatControlStarts } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 
 import { OnDatabaseBatchEvent } from 'src/engine/api/graphql/graphql-query-runner/decorators/on-database-batch-event.decorator';
@@ -82,10 +80,9 @@ export class CandidateChatControlListener {
           `Candidate ${candidateId} ${chatControlType} flipped on via record edit; queuing interim chat`,
         );
         await this.updateChat.createInterimChatQueue(
-          chatControlType,
+          'startChat',
           candidateId,
           apiToken,
-          { chatControlType },
         );
       } catch (error) {
         this.logger.error(

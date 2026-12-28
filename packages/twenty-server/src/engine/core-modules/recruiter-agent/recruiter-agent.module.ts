@@ -11,6 +11,7 @@ import { GraphQLExecutionModule } from 'src/engine/core-modules/graphql/graphql-
 import { JudgeModule } from 'src/engine/core-modules/judge/judge.module';
 import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { OutreachCommandModule } from 'src/engine/core-modules/outreach-command/outreach-command.module';
+import { ScreeningPlanController } from 'src/engine/core-modules/recruiter-agent/controllers/screening-plan.controller';
 import { AgentTaskWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/agent-task-wake.job';
 import { CandidateWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/candidate-wake.job';
 import { CandidateNewsTurnJob } from 'src/engine/core-modules/recruiter-agent/jobs/candidate-news-turn.job';
@@ -51,6 +52,7 @@ import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.ent
 import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-billing.module';
 import { AiModelsModule } from 'src/engine/metadata-modules/ai/ai-models/ai-models.module';
 import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.module';
+import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/workspace-cache-storage.module';
 import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
 
 // The recruiter agent: project threads over WhatsApp, agent follow-ups as
@@ -74,6 +76,7 @@ import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
     CandidateSourcingModule,
     JudgeModule,
     WorkspaceModificationsModule,
+    WorkspaceCacheStorageModule,
     FileModule,
     FileEmailAttachmentModule,
     ToolModule,
@@ -81,6 +84,7 @@ import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
     PersonLinkModule,
     TypeOrmModule.forFeature([UserWorkspaceEntity, WorkspaceEntity]),
   ],
+  controllers: [ScreeningPlanController],
   providers: [
     RecruiterApiTokenService,
     WhatsappLeadHandoffService,

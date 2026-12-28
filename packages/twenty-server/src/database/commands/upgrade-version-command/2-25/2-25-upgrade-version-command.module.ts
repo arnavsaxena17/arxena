@@ -175,6 +175,8 @@ import { SyncStandardSkillsNaukriSourceJudgePagingCommand } from 'src/database/c
 import { SyncStandardSkillsResdexTypedSearchCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1794600000000-sync-standard-skills-resdex-typed-search.command';
 import { RetireCandidatePipelineStatusCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797800000000-retire-candidate-pipeline-status.command';
 import { SyncStandardSkillsComputerStepsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1798400000000-sync-standard-skills-computer-steps.command';
+import { SimplifyCandidateConversationStatusesCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1798500000000-simplify-candidate-conversation-statuses.command';
+import { SyncStandardSkillsLifecycleReviewCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1798600000000-sync-standard-skills-lifecycle-review.command';
 import { SyncStandardSkillsSourceSearchToolsCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1797700000000-sync-standard-skills-source-search-tools.command';
 import { RenameSearchSkillToSourcingCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000184-rename-search-skill-to-sourcing.command';
 import { SyncSearchPeopleForCompanyIcpDescriptionCommand } from 'src/database/commands/upgrade-version-command/2-25/2-25-workspace-command-1785600000185-sync-search-people-for-company-icp-description.command';
@@ -442,6 +444,8 @@ import { UserRoleModule } from 'src/engine/metadata-modules/user-role/user-role.
     ResyncOutreachSequencerPersonaGuidanceCommand,
     AddCompanyServiceAgreementFieldsCommand,
     FoldClientContactSwitchesIntoOtherFieldsCommand,
+    SimplifyCandidateConversationStatusesCommand,
+    SyncStandardSkillsLifecycleReviewCommand,
     OneClientContactPerPersonAndProjectCommand,
   ],
 })

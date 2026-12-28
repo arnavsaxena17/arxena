@@ -441,14 +441,22 @@ const describeRange = ({ min, max }: SourcingConstraintRange): string =>
 
 // Symbols only: the fingerprint ignores them, so the limits read clearly
 // without making the verdicts already given outdated
-const describeLimits = ({ min, max }: SourcingConstraintRange): string =>
-  min !== undefined && max !== undefined
-    ? ` (${min}–${max})`
-    : max !== undefined
-      ? ` (≤ ${max})`
-      : min !== undefined
-        ? ` (≥ ${min})`
-        : '';
+const describeLimits = ({
+  min,
+  max,
+  unit,
+}: SourcingConstraintRange): string => {
+  const limits =
+    min !== undefined && max !== undefined
+      ? `${min}–${max}`
+      : max !== undefined
+        ? `≤ ${max}`
+        : min !== undefined
+          ? `≥ ${min}`
+          : '';
+
+  return limits === '' ? '' : ` (${limits}${unit ? ` ${unit}` : ''})`;
+};
 
 const describeConstraint = (constraint: SourcingConstraint): string => {
   const expansions = constraint.normalized.filter(
@@ -480,10 +488,19 @@ const isGradedPreference = ({
 }: Pick<SourcingConstraint, 'range' | 'tiers'>): boolean =>
   range !== undefined || tiers !== undefined;
 
+// The agent names the field freely; a key has to stay one plain word
+const toFieldKey = (field: string): string =>
+  field
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40) || 'other';
+
 // Shares one scale with the scoring dimensions' weights
 const DEFAULT_PREFERENCE_WEIGHT = 10;
 
-const RANGE_UNITS: Partial<Record<SourcingConstraint['field'], string>> = {
+// Mandates saved before a range stated its own unit
+const LEGACY_RANGE_UNITS: Record<string, string | undefined> = {
   experience_years: ' years',
   salary: ' lakh rupees a year',
   notice_period: ' days',
@@ -497,7 +514,9 @@ const preferenceAnchors = ({
   tiers,
 }: SourcingConstraint): SourcingScoringDimension['anchors'] => {
   const { min, max, idealMin, idealMax } = range;
-  const unit = RANGE_UNITS[field] ?? '';
+  const unit = range.unit
+    ? ` ${range.unit}`
+    : (LEGACY_RANGE_UNITS[field] ?? '');
   const inRange = (bounds: SourcingConstraintRange): string =>
     bounds.min === undefined && bounds.max === undefined
       ? ''
@@ -530,10 +549,11 @@ export const scoringOfSpec = (
   const dimensions = chosen.length > 0 ? [...chosen] : [OVERALL_FIT_DIMENSION];
 
   for (const constraint of (spec?.soft ?? []).filter(isGradedPreference)) {
-    let key: string = constraint.field;
+    const base = toFieldKey(constraint.field);
+    let key = base;
 
     for (let copy = 2; dimensions.some((other) => other.key === key); copy++) {
-      key = `${constraint.field}_${copy}`;
+      key = `${base}_${copy}`;
     }
 
     dimensions.push({
@@ -556,7 +576,7 @@ export const buildSnapshotCriteriaFromSpec = (
 
   return [
     ...spec.hard.map((constraint, index) => ({
-      key: `${HARD_KEY_PREFIX}${index}_${constraint.field}`,
+      key: `${HARD_KEY_PREFIX}${index}_${toFieldKey(constraint.field)}`,
       description: `${describeConstraint(constraint)}${
         constraint.field === 'title' ? titleRule : ''
       }`,
@@ -569,7 +589,7 @@ export const buildSnapshotCriteriaFromSpec = (
         ? []
         : [
             {
-              key: `soft_${index}_${constraint.field}`,
+              key: `soft_${index}_${toFieldKey(constraint.field)}`,
               description: describeConstraint(constraint),
               mustHave: false,
               weight: constraint.weight ?? 1,
@@ -577,7 +597,7 @@ export const buildSnapshotCriteriaFromSpec = (
           ],
     ),
     ...spec.exclusions.map((constraint, index) => ({
-      key: `exclude_${index}_${constraint.field}`,
+      key: `exclude_${index}_${toFieldKey(constraint.field)}`,
       description: `Passes when this does NOT apply. ${describeConstraint(constraint)}`,
       mustHave: true,
       weight: 1,
@@ -662,8 +682,7 @@ export class SourcingJudgeService {
   // The general call. What is scored: the spec's constraints, and fit,
   // company and role when a target is given. What is only reported: the
   // user's extra criteria and the fake-profile flag. A subject with a profile
-  // is judged at the profile stage (unknown fails), one without at the
-  // snapshot stage (unknown waits for a profile fetch).
+  // is judged at the profile stage, one without at the snapshot stage.
   // Everything one judgement decides before a model is called: what is
   // scored, what the model is asked, and the spec sent.
   // judge() runs it; preview() shows it.
@@ -750,20 +769,12 @@ export class SourcingJudgeService {
   // The general call. What is scored: the spec's constraints, and fit,
   // company and role when a target is given. What is only reported: the
   // user's extra criteria and the fake-profile flag. A subject with a profile
-  // is judged at the profile stage (unknown fails), one without at the
-  // snapshot stage (unknown waits for a profile fetch).
+  // is judged at the profile stage, one without at the snapshot stage.
   async judge(args: JudgeArgs): Promise<Map<string, SourcingJudgement>> {
     const { subjects, target, stage, screen } = args;
     const judgements = new Map<string, SourcingJudgement>();
-    const {
-      userCriteria,
-      scored,
-      asked,
-      threshold,
-      withScore,
-      scoring,
-      judgementSpec,
-    } = this.plan(args);
+    const { userCriteria, scored, asked, withScore, scoring, judgementSpec } =
+      this.plan(args);
 
     if (subjects.length === 0 || scored.length === 0) {
       return judgements;
@@ -779,7 +790,7 @@ export class SourcingJudgeService {
               .filter(hasTooLittleData)
               .map((record) => [
                 record.id,
-                this.tooLittleDataOutcome(judgementSpec, threshold),
+                this.tooLittleDataOutcome(judgementSpec),
               ])
           : [],
       );
@@ -794,7 +805,6 @@ export class SourcingJudgeService {
           ? await this.screen(
               remaining,
               judgementSpec,
-              threshold,
               subjects,
               screenPlanOf(asked),
             )
@@ -893,26 +903,19 @@ export class SourcingJudgeService {
     };
   }
 
-  // Every criterion unknown: at the snapshot stage that waits for a profile
-  // fetch, at a later stage, with nothing left to fetch, it fails
-  private tooLittleDataOutcome(
-    spec: JudgementSpec,
-    threshold: number,
-  ): JudgementOutcome {
+  // Every criterion unknown: nobody is rejected for a thin record
+  private tooLittleDataOutcome(spec: JudgementSpec): JudgementOutcome {
     const fitment = scoreFitment({
       criteria: spec.criteria,
       verdicts: {},
       stage: spec.stage,
-      threshold,
     });
 
     return {
       ...fitment,
       verdicts: {},
       reason:
-        fitment.outcome === 'unknown'
-          ? 'Too little data to judge; needs the full profile'
-          : 'Too little data to judge: no real title, employer or work history shown',
+        'Too little data to judge: no real title, employer or work history shown',
     };
   }
 
@@ -943,7 +946,6 @@ export class SourcingJudgeService {
   private async screen(
     records: Array<{ id: string } & Record<string, unknown>>,
     spec: JudgementSpec,
-    threshold: number,
     subjects: SourcingJudgeSubject[],
     plan: { criteria: FitmentCriterion[]; canPass: boolean },
   ): Promise<Map<string, JudgementOutcome>> {
@@ -984,7 +986,7 @@ export class SourcingJudgeService {
       canPass: plan.canPass,
       scoring: spec.scoring,
     });
-    const passes = this.screenPassOutcomes(surePasses, spec, threshold);
+    const passes = this.screenPassOutcomes(surePasses, spec);
     const toModel =
       records.length - sureFails.size - tooLittleData.size - passes.size;
 
@@ -995,14 +997,13 @@ export class SourcingJudgeService {
     return new Map([
       ...passes,
       ...[...tooLittleData].map(
-        (id) => [id, this.tooLittleDataOutcome(spec, threshold)] as const,
+        (id) => [id, this.tooLittleDataOutcome(spec)] as const,
       ),
       ...[...sureFails].map(([id, verdicts]) => {
         const fitment = scoreFitment({
           criteria: spec.criteria,
           verdicts,
           stage: spec.stage,
-          threshold,
         });
 
         return [
@@ -1017,13 +1018,10 @@ export class SourcingJudgeService {
     ]);
   }
 
-  // A person the screen is sure meets every must-have is settled only when the
-  // score rule passes them too: an unknown nice-to-have at a later stage can
-  // still drop them under the bar, and the judge model reads them instead
+  // A person the screen is sure meets every must-have needs no judge model
   private screenPassOutcomes(
     surePasses: Map<string, ScreenPass>,
     spec: JudgementSpec,
-    threshold: number,
   ): Map<string, JudgementOutcome> {
     const outcomes = new Map<string, JudgementOutcome>();
 
@@ -1032,7 +1030,6 @@ export class SourcingJudgeService {
         criteria: spec.criteria,
         verdicts,
         stage: spec.stage,
-        threshold,
       });
 
       if (fitment.outcome !== 'pass') {
@@ -1168,7 +1165,6 @@ export class SourcingJudgeService {
       criteria: scored,
       verdicts: result.verdicts,
       stage: stage ?? (isDefined(subject.profile) ? 'profile' : 'snapshot'),
-      threshold: getFitmentThreshold(),
     });
     const criterionVerdicts: CriterionVerdict[] = userCriteria.map(
       (criterion, index) => {
@@ -1206,7 +1202,7 @@ export class SourcingJudgeService {
     const reason = isDefined(rank)
       ? // The rule's own percentage would contradict the ranked score
         result.reason
-          .replace(/ \(\d+% against \d+%\)/, '')
+          .replace(/ \(\d+%\)/, '')
           .concat(
             fitment.outcome !== 'fail' && scoreReason !== ''
               ? ` Ranked on: ${scoreReason}`

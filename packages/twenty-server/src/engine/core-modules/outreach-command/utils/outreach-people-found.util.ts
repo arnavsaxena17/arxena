@@ -34,8 +34,8 @@ export type FindPeopleNoneFoundReason =
   | 'budget'
   | 'source_error';
 
-// 1 = title as typed, 2 = taxonomy equivalent, 3 = related role or one level
-// down, 4 = owner / promoter / MD of a small company
+// 1 = title as typed, 2 = an equivalent title, 3 = a related role. 4 is only on
+// older rows: the owner, tried for a small company
 export type FindPeopleRung = 1 | 2 | 3 | 4;
 
 export type FindPeoplePairState = {
@@ -44,6 +44,8 @@ export type FindPeoplePairState = {
   reason?: FindPeopleNoneFoundReason | string;
   rungUsed?: FindPeopleRung;
   sourcesUsed: string[];
+  // Every source asked so far, whether or not it found anyone
+  sourcesAttempted?: string[];
   titlesTried: string[];
   costUsd: number;
   attempts: number;

@@ -82,36 +82,24 @@ describe('meetsConfidence', () => {
 
 describe('rungOf', () => {
   it('should be 1 for the title as typed and 2 for an equivalent', () => {
-    expect(
-      rungOf({ roleScore: 2, title: 'CEO', roles: ['CEO'], ownerPass: false }),
-    ).toBe(1);
+    expect(rungOf({ roleScore: 2, title: 'CEO', roles: ['CEO'] })).toBe(1);
     expect(
       rungOf({
         roleScore: 2,
         title: 'Managing Director',
         roles: ['CEO'],
-        ownerPass: false,
       }),
     ).toBe(2);
   });
 
-  it('should be 3 for a related role and 4 for the owner pass', () => {
+  it('should be 3 for a related role', () => {
     expect(
       rungOf({
         roleScore: 1,
         title: 'Deputy CEO',
         roles: ['CEO'],
-        ownerPass: false,
       }),
     ).toBe(3);
-    expect(
-      rungOf({
-        roleScore: 2,
-        title: 'Founder',
-        roles: ['Founder'],
-        ownerPass: true,
-      }),
-    ).toBe(4);
   });
 });
 
@@ -119,7 +107,6 @@ describe('terminalStateOf', () => {
   const run = (overrides: Partial<Parameters<typeof terminalStateOf>[0]>) =>
     terminalStateOf({
       people: [],
-      maxRung: 3,
       minConfidence: 'medium',
       sourceFailed: false,
       budgetExhausted: false,
@@ -130,7 +117,7 @@ describe('terminalStateOf', () => {
   it('should be found when someone eligible meets the confidence', () => {
     expect(
       run({
-        people: [{ rungUsed: 2, confidence: 'medium', relatedCompany: false }],
+        people: [{ confidence: 'medium', relatedCompany: false }],
       }),
     ).toEqual({ terminalState: 'found' });
   });
@@ -138,7 +125,7 @@ describe('terminalStateOf', () => {
   it('should be ambiguous when the only people are low confidence', () => {
     expect(
       run({
-        people: [{ rungUsed: 1, confidence: 'low', relatedCompany: false }],
+        people: [{ confidence: 'low', relatedCompany: false }],
       }),
     ).toEqual({ terminalState: 'ambiguous', reason: 'low_confidence' });
   });
@@ -146,18 +133,9 @@ describe('terminalStateOf', () => {
   it('should be ambiguous on a questionable company match', () => {
     expect(
       run({
-        people: [{ rungUsed: 1, confidence: 'high', relatedCompany: true }],
+        people: [{ confidence: 'high', relatedCompany: true }],
       }),
     ).toEqual({ terminalState: 'ambiguous', reason: 'company_match' });
-  });
-
-  it('should not count people above the plan rung', () => {
-    expect(
-      run({
-        maxRung: 2,
-        people: [{ rungUsed: 3, confidence: 'high', relatedCompany: false }],
-      }),
-    ).toEqual({ terminalState: 'none_found', reason: 'no_such_role' });
   });
 
   it('should give the reason when nobody was found', () => {

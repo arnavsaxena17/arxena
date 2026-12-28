@@ -7,7 +7,7 @@ import {
 } from 'twenty-shared/arx';
 
 import { type CandidateJobStatus } from 'src/engine/core-modules/recruiter-agent/services/candidate-job-status.service';
-import { type RecordedScreeningAnswer } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
+import { type SavedScreeningAnswer } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
 
 // What the candidate-lane tool code (built with `new`, outside Nest DI) needs
 // from CandidateLaneService. A dependency-free registry, so arx-chat files can
@@ -32,6 +32,7 @@ export type CandidateLaneBridge = {
     projectId?: string | null;
     candidateIds: string[];
     status: CandidateConversationStatus;
+    // Kept as the status note, and as the rejection reason when it closes
     rejectionReason?: string | null;
     // Who set it; the recruiter unless told otherwise
     source?: CandidateStatusSource;
@@ -52,9 +53,16 @@ export type CandidateLaneBridge = {
     candidateId: string;
     kind: CandidateWakeUpKind;
     at: Date;
-    stage?: string | null;
     note?: string | null;
   }): Promise<void>;
+  // Moves a pending follow-up, or closes it when no time is given
+  changeWakeUp(input: {
+    workspaceId: string;
+    candidateId: string;
+    reminderId: string;
+    at?: Date;
+    note?: string | null;
+  }): Promise<boolean>;
   // The screening plan for this candidate, or null when the project has none
   getScreeningPlan(input: {
     workspaceId: string;
@@ -63,14 +71,13 @@ export type CandidateLaneBridge = {
     plan: ScreeningPlan;
     answeredQuestionIds: string[];
   } | null>;
-  // Records one scored answer and returns how the screening stands
-  recordScreeningAnswer(input: {
+  // Saves one answer and returns what is still open
+  saveScreeningAnswer(input: {
     workspaceId: string;
     candidateId: string;
-    questionId: string;
+    question: string;
     answer: string;
-    score: number;
-  }): Promise<RecordedScreeningAnswer | null>;
+  }): Promise<SavedScreeningAnswer | null>;
   // Closes the loop on a turn the agent asked for: the lane reports back
   // whether the reply it was asked to write actually went out.
   markLaneTurnSent(input: {

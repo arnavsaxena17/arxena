@@ -5,83 +5,76 @@ import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent
 // getWorkspaceSchemaName derives the schema from the id, so it must be a uuid
 const WORKSPACE_ID = '20202020-1c25-4d02-bf25-6aeccf7ea419';
 const RECORDED_AT = '2026-01-02T00:00:00.000Z';
+const TARGET = {
+  workspaceId: WORKSPACE_ID,
+  projectId: 'p1',
+  candidateId: 'c1',
+};
 
 const plan: ScreeningPlan = {
   v: 1,
-  mode: 'per_project',
   successDefinition: 'Runs a plant',
-  capabilities: [],
-  failureModes: [],
-  assumptions: [],
   questions: [
     {
       id: 'notice',
-      kind: 'knockout',
       text: 'What is your notice period?',
-      tests: 'notice period',
-      strongAnswer: 'under 60 days',
-      redFlags: [],
-      weight: 3,
+      tests: '',
       disqualifyingAnswer: 'more than 90 days',
     },
     {
       id: 'plant',
-      kind: 'capability',
       text: 'Which plant did you run?',
       tests: 'plant leadership',
-      strongAnswer: 'a full plant',
-      redFlags: [],
-      weight: 2,
+      disqualifyingAnswer: null,
     },
   ],
-  rubric: {
-    scale: '0-2',
-    disqualifiers: [],
-  },
+  disqualifiers: ['will not relocate'],
   generatedAt: '2026-01-01T00:00:00.000Z',
   generatedBy: 'agent',
 };
 
-const candidateRow = (overrides: Record<string, unknown> = {}) => ({
-  id: 'c1',
-  name: 'Asha Rao',
-  projectId: 'p1',
-  candConversationStatus: 'CANDIDATE_IS_KEEN_TO_CHAT',
-  candidateFlags: {},
-  otherFields: {},
-  ...overrides,
-});
+const noticeAnswer = {
+  questionId: 'notice',
+  answer: '30 days',
+  recordedAt: RECORDED_AT,
+};
+
+const verdict = {
+  outcome: 'pass',
+  score: 0.88,
+  failedMustHaves: [],
+  unknownKeys: [],
+  reason: 'Ran a full plant',
+};
 
 const build = ({
-  candidate = candidateRow(),
-  plan: projectPlan = plan,
-  rubric = null as null | { criteria: unknown[]; threshold: number },
-  judgeResult = undefined as unknown,
-  judgeAnswers = jest.fn().mockResolvedValue({
-    outcome: 'pass',
-    score: 88,
-    disqualifiedBy: [],
-    reason: 'Ran a full plant',
-  }),
+  candidate = {} as Record<string, unknown>,
+  criteria = null as null | unknown[],
+  judgeStage = jest
+    .fn()
+    .mockResolvedValue({ results: new Map([['c1', verdict]]) }),
 } = {}) => {
   const writeOtherFields = jest.fn().mockResolvedValue(undefined);
-  const judgeStage = jest.fn().mockResolvedValue({
-    results: new Map([['c1', judgeResult]]),
-  });
-
   const service = new CandidateFitmentService(
     {
-      read: jest.fn().mockResolvedValue(rubric),
-      save: jest.fn(),
+      read: jest
+        .fn()
+        .mockResolvedValue(criteria && { criteria, threshold: 0.5 }),
     } as never,
-    {
-      getPlan: jest.fn().mockResolvedValue(projectPlan),
-      judgeAnswers,
-    } as never,
+    { getPlan: jest.fn().mockResolvedValue(plan) } as never,
     { writeOtherFields } as never,
     { getToken: jest.fn().mockResolvedValue('token') } as never,
     {
-      query: jest.fn().mockResolvedValue([candidate]),
+      query: jest.fn().mockResolvedValue([
+        {
+          id: 'c1',
+          name: 'Asha Rao',
+          projectId: 'p1',
+          candidateFlags: {},
+          otherFields: {},
+          ...candidate,
+        },
+      ]),
     } as never,
     { judgeStage } as never,
     undefined,
@@ -94,117 +87,59 @@ const written = (writeOtherFields: jest.Mock) =>
   writeOtherFields.mock.calls[0][0].valuesByRowId.get('c1');
 
 describe('CandidateFitmentService.rescoreCandidate', () => {
-  it('should take the verdict on the screening answers from the model', async () => {
-    const { service, writeOtherFields } = build({
-      candidate: candidateRow({
-        candidateFlags: {
-          screeningAnswers: [
-            {
-              questionId: 'notice',
-              score: 2,
-              answer: '30 days',
-              recordedAt: RECORDED_AT,
-            },
-            {
-              questionId: 'plant',
-              score: 2,
-              answer: 'Ran the Pune plant',
-              recordedAt: RECORDED_AT,
-            },
-          ],
-        },
-      }),
+  it('should judge the profile and the answers together, once', async () => {
+    const { service, writeOtherFields, judgeStage } = build({
+      candidate: {
+        candidateFlags: { screeningAnswers: [noticeAnswer] },
+        otherFields: { profile: { headline: 'Plant head' } },
+      },
+      criteria: [
+        { key: 'cement', description: 'Cement', mustHave: true, weight: 1 },
+      ],
     });
 
-    const result = await service.rescoreCandidate({
-      workspaceId: WORKSPACE_ID,
-      projectId: 'p1',
-      candidateId: 'c1',
-      stage: 'conversation',
-    });
+    const result = await service.rescoreCandidate(TARGET);
+    const [[row], spec] = judgeStage.mock.calls[0];
 
-    expect(result.scored).toBe(true);
-    expect(result.next?.outcome).toBe('pass');
+    expect(judgeStage).toHaveBeenCalledTimes(1);
+    expect(row).toMatchObject({
+      profile: { headline: 'Plant head' },
+      screeningAnswers: [
+        { question: 'What is your notice period?', answer: '30 days' },
+      ],
+    });
+    // The open question is not held against the candidate
+    expect(spec.criteria.map(({ key }: { key: string }) => key)).toEqual([
+      'cement',
+      'answer_notice',
+      'ruled_out_0',
+    ]);
+    expect(result).toMatchObject({ scored: true, stage: 'conversation' });
     expect(written(writeOtherFields)).toMatchObject({
       fitmentOutcome: 'pass',
-      fitmentScore: 88,
       fitmentReason: 'Ran a full plant',
       fitmentStage: 'conversation',
     });
   });
 
-  it('should keep the previous score when the model gives no verdict', async () => {
-    const { service, writeOtherFields } = build({
-      candidate: candidateRow({
-        candidateFlags: {
-          screeningAnswers: [
-            {
-              questionId: 'notice',
-              score: 2,
-              answer: '30 days',
-              recordedAt: RECORDED_AT,
-            },
-          ],
-        },
-      }),
-      judgeAnswers: jest.fn().mockRejectedValue(new Error('model down')),
+  it('should skip a candidate with nothing to judge rather than fail them', async () => {
+    const { service, writeOtherFields, judgeStage } = build();
+
+    await expect(service.rescoreCandidate(TARGET)).resolves.toMatchObject({
+      scored: false,
+      reason: 'no_evidence',
     });
-
-    const result = await service.rescoreCandidate({
-      workspaceId: WORKSPACE_ID,
-      projectId: 'p1',
-      candidateId: 'c1',
-      stage: 'conversation',
-    });
-
-    expect(result.scored).toBe(false);
-    expect(writeOtherFields).not.toHaveBeenCalled();
-  });
-
-  it('should skip a candidate with no answers rather than fail them', async () => {
-    const { service, writeOtherFields } = build();
-
-    const result = await service.rescoreCandidate({
-      workspaceId: WORKSPACE_ID,
-      projectId: 'p1',
-      candidateId: 'c1',
-      stage: 'conversation',
-    });
-
-    expect(result).toMatchObject({ scored: false, reason: 'no_evidence' });
-    expect(writeOtherFields).not.toHaveBeenCalled();
-  });
-
-  it('should skip the cv stage when the project has no rubric', async () => {
-    const { service, writeOtherFields } = build();
-
-    const result = await service.rescoreCandidate({
-      workspaceId: WORKSPACE_ID,
-      projectId: 'p1',
-      candidateId: 'c1',
-      stage: 'cv',
-    });
-
-    expect(result).toMatchObject({ scored: false, reason: 'no_evidence' });
+    expect(judgeStage).not.toHaveBeenCalled();
     expect(writeOtherFields).not.toHaveBeenCalled();
   });
 
   it('should keep the previous score when the judge throws', async () => {
-    const { service, writeOtherFields, judgeStage } = build({
-      candidate: candidateRow({
-        otherFields: { profile: { headline: 'Plant head' } },
-      }),
-      rubric: { criteria: [], threshold: 0.5 },
+    const { service, writeOtherFields } = build({
+      candidate: { candidateFlags: { screeningAnswers: [noticeAnswer] } },
+      judgeStage: jest.fn().mockRejectedValue(new Error('model down')),
     });
 
-    judgeStage.mockRejectedValue(new Error('model down'));
-
-    const result = await service.rescoreCandidate({
-      workspaceId: WORKSPACE_ID,
-      projectId: 'p1',
-      candidateId: 'c1',
-      stage: 'profile',
-    });
+    const result = await service.rescoreCandidate(TARGET);
 
     expect(result.scored).toBe(false);
     expect(writeOtherFields).not.toHaveBeenCalled();
@@ -212,33 +147,13 @@ describe('CandidateFitmentService.rescoreCandidate', () => {
 
   it('should record the outcome it moved from', async () => {
     const { service, writeOtherFields } = build({
-      candidate: candidateRow({
+      candidate: {
         otherFields: { fitmentOutcome: 'unknown', fitmentScore: 50 },
-        candidateFlags: {
-          screeningAnswers: [
-            {
-              questionId: 'notice',
-              score: 2,
-              answer: '30 days',
-              recordedAt: RECORDED_AT,
-            },
-            {
-              questionId: 'plant',
-              score: 2,
-              answer: 'Ran the Pune plant',
-              recordedAt: RECORDED_AT,
-            },
-          ],
-        },
-      }),
+        candidateFlags: { screeningAnswers: [noticeAnswer] },
+      },
     });
 
-    const result = await service.rescoreCandidate({
-      workspaceId: WORKSPACE_ID,
-      projectId: 'p1',
-      candidateId: 'c1',
-      stage: 'conversation',
-    });
+    const result = await service.rescoreCandidate(TARGET);
 
     expect(result.previous?.outcome).toBe('unknown');
     expect(written(writeOtherFields).fitmentPreviousOutcome).toBe('unknown');

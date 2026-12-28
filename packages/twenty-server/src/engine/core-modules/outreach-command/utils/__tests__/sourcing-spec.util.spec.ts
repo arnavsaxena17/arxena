@@ -1,4 +1,3 @@
-import { type ParsedRequirement } from 'src/engine/core-modules/linkedin-query-generation/types/linkedin-query-generation.types';
 import {
   mergeSourcingBrief,
   normalizeSourcingBriefDraft,
@@ -8,74 +7,8 @@ import {
   normalizeSourcingSpecDraft,
   resolveJudgeRequest,
   resolveSourcingSpec,
-  sourcingSpecFromParsedRequirement,
   splitExclusionsText,
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-spec.util';
-
-const parsedRequirement = (
-  overrides: Partial<ParsedRequirement> = {},
-): ParsedRequirement => ({
-  original_requirement: 'CHROs of food processing companies in Mumbai',
-  query_type: 'C',
-  query_type_description: 'seniority across a segment',
-  position_title: 'CHRO',
-  seniority_level: 'C-level',
-  domain_expertise: ['Food Processing'],
-  technical_skills: ['SAP SuccessFactors'],
-  industry_terms: [],
-  certifications: [],
-  target_companies: [],
-  location: ['Mumbai'],
-  years_min: 15,
-  precision_vs_recall: 'balanced',
-  salary_range: '1-2 Cr',
-  ...overrides,
-});
-
-describe('sourcingSpecFromParsedRequirement', () => {
-  it('should make identity hard and expertise soft', () => {
-    const spec = sourcingSpecFromParsedRequirement(parsedRequirement(), {
-      targetCount: 30,
-      budgetUsd: 5,
-    });
-
-    expect(spec.hard.map((constraint) => constraint.field)).toEqual([
-      'title',
-      'seniority',
-      'location',
-      'experience_years',
-    ]);
-    expect(spec.soft.map((constraint) => constraint.field)).toEqual([
-      'skill',
-      'industry',
-      'salary',
-    ]);
-    expect(spec.hard[0]).toEqual({
-      field: 'title',
-      userWords: 'CHRO',
-      normalized: ['chro'],
-    });
-    expect(spec.hard[3].range).toEqual({ min: 15 });
-    expect(spec.normalized).toEqual({
-      titles: ['chro'],
-      industries: ['food processing'],
-    });
-    expect(spec.target).toEqual({ count: 30 });
-    expect(spec.budgetUsd).toBe(5);
-    expect(spec.queryType).toBe('C');
-  });
-
-  it('should make skills hard for a high precision ask', () => {
-    const spec = sourcingSpecFromParsedRequirement(
-      parsedRequirement({ precision_vs_recall: 'high_precision' }),
-    );
-
-    expect(spec.hard.map((constraint) => constraint.field)).toContain('skill');
-    expect(spec.soft.map((constraint) => constraint.field)).not.toContain(
-      'skill',
-    );
-  });
-});
 
 describe('normalizeSourcingSpecDraft', () => {
   it('should accept strings, a bare target and drop bad values', () => {

@@ -25,7 +25,7 @@ const buildService = () => {
     getToken: jest.fn().mockResolvedValue('token'),
   };
   const candidateLaneService = {
-    sendInstruction: jest.fn().mockResolvedValue({ turnId: 'turn-1' }),
+    messageCandidateChat: jest.fn().mockResolvedValue({ turnId: 'turn-1' }),
   };
   const clientOutboundService = {
     sendClientFile: jest.fn().mockResolvedValue({ sent: true, threadId: 't' }),
@@ -57,7 +57,7 @@ describe('DocumentSharingService', () => {
     });
 
     expect(result).toEqual({ turnId: 'turn-1' });
-    expect(candidateLaneService.sendInstruction).toHaveBeenCalledWith(
+    expect(candidateLaneService.messageCandidateChat).toHaveBeenCalledWith(
       expect.objectContaining({
         workspaceId: WORKSPACE_ID,
         candidateId: CANDIDATE_ID,

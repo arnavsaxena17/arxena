@@ -65,8 +65,8 @@ describe('judge prompt', () => {
   it('should compute the score and the outcome in code, not take them from the model', () => {
     const { values, result } = computeFitmentColumns({
       answers: {
-        isCeo: 'pass',
-        inFintech: 'fail',
+        isCeo: 'fail',
+        inFintech: 'pass',
         // A model that tries to decide for itself is ignored
         [FITMENT_OUTCOME_KEY]: 'pass',
         [FITMENT_EVIDENCE_KEY]: 'Title says Chief Executive Officer',
@@ -77,16 +77,15 @@ describe('judge prompt', () => {
     expect(result.outcome).toBe('fail');
     expect(values[FITMENT_OUTCOME_KEY]).toBe('fail');
     expect(values[FITMENT_SCORE_KEY]).toBe(50);
-    expect(values[FITMENT_REASON_KEY]).toContain('Below the bar');
+    expect(values[FITMENT_REASON_KEY]).toContain('Fails a must-have');
     expect(values[FITMENT_REASON_KEY]).toContain(
       'Title says Chief Executive Officer',
     );
   });
 
-  it('should leave a snapshot row with an unknown criterion as unknown', () => {
+  it('should leave a snapshot row with an unknown must-have as unknown', () => {
     const { values } = computeFitmentColumns({
-      // The unknown nice-to-have decides whether the row clears the bar
-      answers: { isCeo: 'pass', inFintech: 'unknown' },
+      answers: { isCeo: 'unknown', inFintech: 'pass' },
       setup: { stage: 'snapshot', criteria, threshold: 0.6 },
     });
 

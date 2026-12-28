@@ -86,8 +86,6 @@ export type SourcingBrief = {
   persona?: SourcingPersona;
   targetType?: SourcingTargetType;
   roles?: string[];
-  // Highest title rung a pair may be found at (see FindPeopleRung)
-  ladder?: { maxRung: 1 | 2 | 3 | 4 };
   thresholds?: {
     minConfidence?: SourcingConfidence;
     freshnessDays?: number;
@@ -98,7 +96,7 @@ export type SourcingBrief = {
   // A confidential project neither reads nor writes the workspace cache
   confidential?: boolean;
   // Resdex full profiles (phone, email, CV) the run may open; each costs a
-  // Naukri credit. Default NAUKRI_PROFILE_CREDITS_DEFAULT.
+  // Naukri credit. Absent means none was agreed, so none is opened.
   naukriProfileCredits?: number;
   // The typed requirement (hard, soft, exclusions, target, budget) the loop
   // plans, judges and stops against; read it through resolveSourcingSpec
@@ -417,8 +415,6 @@ export const SOURCING_PLAN_DEFAULTS = {
   minConfidence: 'medium' as SourcingConfidence,
   freshnessDays: 365,
   perPairUsd: 0.1,
-  // Sales accepts an adjacent role or the owner; exec search wants the role
-  maxRungByPersona: { sales: 4, exec_search: 2 } as const,
 };
 
 // Later briefs refine earlier ones: a field left out keeps its value, so the
@@ -492,9 +488,9 @@ export type SourcingLedgerEvent =
       cursor?: string;
       // Provider pages left after this one, when the provider says its total
       pagesLeft?: number | null;
-      // Set when the search was told to leave its passes on the tab, so
-      // resuming it does not start saving them
-      savePasses?: false;
+      // Whether the search saves its passes to the CRM, so a resumed query
+      // keeps the setting
+      savePasses?: boolean;
       // The chat that ran the search. Progress toward a target is counted per
       // thread, so a new chat in a project with earlier rows does not start
       // already at its target. Absent on events written before it.

@@ -5,6 +5,7 @@ const CANDIDATE_ID = '11111111-1111-4111-8111-111111111111';
 const build = () => {
   const candidateLaneService = {
     scheduleAction: jest.fn().mockResolvedValue({ at: 'x' }),
+    changeWakeUp: jest.fn().mockResolvedValue(true),
   };
   const reminderService = {
     setReminder: jest.fn().mockResolvedValue({ reminderId: 'task-1' }),
@@ -22,7 +23,10 @@ const build = () => {
     unused,
     unused,
     unused,
+    unused,
     reminderService as never,
+    unused,
+    unused,
   );
   const tools = service.generateRecruiterAgentTools({
     workspaceId: 'w1',
@@ -81,6 +85,23 @@ describe('set_reminder on the main agent', () => {
     expect(reminderService.updateReminder).toHaveBeenCalledWith(
       expect.objectContaining({ reminderId: 'task-1', isDone: true }),
     );
+  });
+
+  it("should close a candidate chat's own follow-up", async () => {
+    const { run, candidateLaneService, reminderService } = build();
+
+    await expect(
+      run({
+        reminderId: 'chat_follow_up:1',
+        isDone: true,
+        who: 'candidate_chat',
+        candidateId: CANDIDATE_ID,
+      }),
+    ).resolves.toMatchObject({ success: true });
+    expect(candidateLaneService.changeWakeUp).toHaveBeenCalledWith(
+      expect.objectContaining({ reminderId: 'chat_follow_up:1' }),
+    );
+    expect(reminderService.updateReminder).not.toHaveBeenCalled();
   });
 
   it.each([

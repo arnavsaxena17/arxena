@@ -38,7 +38,6 @@ import {
   resolveSourcingSpec,
   type SourcingSpec,
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-spec.util';
-import { SOURCING_MAX_PAGES_WITHOUT_PASS } from 'src/engine/core-modules/sourcing/constants/sourcing-advice.const';
 import {
   SOURCING_SEARCH_TOOLS,
   searchToolMatches,
@@ -61,10 +60,6 @@ import {
   type SourcingPageReader,
   type SourcingQuery,
 } from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
-import {
-  buildSourcingAdvice,
-  computeSourcingPrecision,
-} from 'src/engine/core-modules/sourcing/utils/build-sourcing-advice.util';
 import { fingerprintQuery } from 'src/engine/core-modules/sourcing/utils/query-fingerprint.util';
 import {
   decodeSourcingCursor,
@@ -101,12 +96,13 @@ export type RunSourcingQueryInput = {
   cursor?: string;
   // A queryId from the ledger: resumes that query from its saved cursor
   resumeQueryId?: string;
-  // Rows asked for per page; how many pages run is the judge's call
+  // Rows asked for per page
   want?: number;
-  // The most pages this call may read; absent, the judge alone decides
+  // Pages this call reads; absent, one
   maxPages?: number;
-  // False leaves passes on the tab: no CRM save, no profile opened. Absent, a
-  // resumed query keeps what it was started with; a new one saves.
+  // True saves the passes to the CRM and opens their profiles. Absent, a
+  // resumed query keeps what it was started with; a new one leaves them on the
+  // tab.
   savePasses?: boolean;
   // The most this call may spend
   maxUsd?: number;
@@ -132,10 +128,6 @@ const REPEAT_TOTAL_TOLERANCE = 0.02;
 const READ_ALL_MAX_ROWS_PER_QUERY = 5000;
 
 export type SourcingStopReason =
-  | 'no_pass_on_page'
-  // Several pages in a row with undecided people and no pass
-  | 'only_undecided'
-  | 'target_met'
   | 'row_cap'
   // The caller's own maxPages; resume to read on
   | 'page_cap'
@@ -171,7 +163,6 @@ type RecordRowsOptions = {
 type JudgedCounts = { pass: number; unknown: number; fail: number };
 
 const SAMPLE_SIZE = 5;
-const TOP_FAIL_REASONS = 3;
 
 const isSearchEvent = (event: SourcingLedgerEvent): event is SearchEvent =>
   event.kind === 'search';
@@ -302,10 +293,10 @@ export class SourcingService {
   }
 
   // One query, end to end: guard, repeat check, then page by page: budget,
-  // fetch, dedupe (batch, tab, CRM), judge, tab, ledger, spend. Paging follows
-  // the judge: it goes on while a page holds a row that passed or might pass,
-  // and stops at the target, the source's row cap or the end of the query. There
-  // is no time limit: a call takes as long as its pages do. Rows never go back to the model.
+  // fetch, dedupe (batch, tab, CRM), judge, tab, ledger, spend. The caller says
+  // how many pages to read; code ends a call early only for the budget, the
+  // source's row cap, an error or the end of the query. Whether the query is
+  // worth another page is the agent's call, from the counts.
   async runQuery(
     input: RunSourcingQueryInput,
   ): Promise<Record<string, unknown>> {
@@ -327,7 +318,7 @@ export class SourcingService {
       projectId,
     );
     let cursorText = input.cursor;
-    let savePasses = input.savePasses ?? true;
+    let savePasses = input.savePasses ?? false;
 
     if (isNonEmptyString(input.resumeQueryId)) {
       const saved = events
@@ -349,7 +340,7 @@ export class SourcingService {
       }
 
       cursorText = saved.cursor;
-      savePasses = input.savePasses ?? saved.savePasses ?? true;
+      savePasses = input.savePasses ?? saved.savePasses ?? false;
     }
 
     const resumed = isNonEmptyString(cursorText)
@@ -383,12 +374,12 @@ export class SourcingService {
 
     const brief = latestBriefForThread(events, context.threadId);
 
-    // Without a brief nothing can be judged, so a search would read one
-    // unjudged page and stop. Refuse before fetching; it costs nothing.
+    // Without a brief nothing can be judged. Refuse before fetching; it costs
+    // nothing.
     if (!isDefined(brief)) {
       return {
         error:
-          'No brief is recorded for this conversation, so rows cannot be judged and paging cannot follow the judge. Call get_sourcing_ledger with a brief first (who, criteria, target count, projectId, sources; naukriProfileCredits for Resdex), then run this query again. Nothing was fetched.',
+          'No brief is recorded for this conversation, so rows cannot be judged. Call get_sourcing_ledger with a brief first (who, criteria, target count, projectId, sources; naukriProfileCredits for Resdex), then run this query again. Nothing was fetched.',
       };
     }
 
@@ -449,7 +440,7 @@ export class SourcingService {
     let stopReason: SourcingStopReason | undefined;
     let stopDetail: string | undefined;
     let lastPageLimit = pageWant;
-    let pagesWithoutPass = 0;
+    const maxPages = input.maxPages ?? 1;
 
     for (let page = 0; stopReason === undefined; page += 1) {
       const capRemaining = maxRows - fetchedTotal;
@@ -654,85 +645,34 @@ export class SourcingService {
         break;
       }
 
-      if (!isDefined(event.judged)) {
-        // No brief or no judge: the pass rule cannot run, so one page per call
+      // The judge is failing: reading on would only pile up unjudged people
+      if (
+        !isDefined(event.judged) ||
+        (unjudgedOf(event) > 0 &&
+          event.judged.pass + event.judged.unknown + event.judged.fail === 0)
+      ) {
         stopReason = 'unjudged';
         break;
       }
 
-      const progress = this.progressOf(
-        [...events, ...newEvents],
-        spec,
-        brief?.target ?? null,
-        context.threadId,
-      );
+      const repeated =
+        reader.readsOpenPage === true && page === 0 && !isDefined(resumed)
+          ? this.findRepeatedSearch(events, event, variant)
+          : undefined;
 
-      if (input.maxPages !== undefined && page + 1 >= input.maxPages) {
+      if (isDefined(repeated)) {
+        stopReason = 'repeat';
+        stopDetail =
+          repeated.exhausted === true
+            ? `This is the search already read to its end as query ${repeated.queryId} ("${repeated.query}"). Its people are on the tab.`
+            : `This is query ${repeated.queryId} ("${repeated.query}") again. Continue it with resumeQueryId "${repeated.queryId}" instead of starting over.`;
+        break;
+      }
+
+      // A job's applicants are read to the end unless the caller named a
+      // number: free, and the recruiter wants every one of them on the tab
+      if (page + 1 >= maxPages && !(readAll && input.maxPages === undefined)) {
         stopReason = 'page_cap';
-        break;
-      }
-
-      // A job's applicants are read to the end: free, and the recruiter wants
-      // every one of them on the tab, judged
-      if (readAll) {
-        continue;
-      }
-
-      if (progress.remainingToTarget === 0) {
-        stopReason = 'target_met';
-        break;
-      }
-
-      if (reader.readsOpenPage === true) {
-        const repeated =
-          page === 0 && !isDefined(resumed)
-            ? this.findRepeatedSearch(events, event, variant)
-            : undefined;
-
-        if (isDefined(repeated)) {
-          stopReason = 'repeat';
-          stopDetail =
-            repeated.exhausted === true
-              ? `This is the search already read to its end as query ${repeated.queryId} ("${repeated.query}"). Its people are on the tab. Change the filters or go to the next part of the plan.`
-              : `This is query ${repeated.queryId} ("${repeated.query}") again. Continue it with resumeQueryId "${repeated.queryId}" instead of starting over.`;
-        }
-
-        // The judge is failing: reading on would only pile up unjudged people
-        if (
-          unjudgedOf(event) > 0 &&
-          event.judged.pass + event.judged.unknown === 0
-        ) {
-          stopReason = 'unjudged';
-        }
-
-        // Reading on is free and people already judged are not judged again, so
-        // one page without a pass does not end the search
-        continue;
-      }
-
-      // A page of rows already on the tab says nothing about the query's
-      // quality, so only a page with new rows can stop it
-      if (
-        event.newUnique > 0 &&
-        event.judged.pass + event.judged.unknown === 0
-      ) {
-        // Rows without a verdict may hold passes: the page proves nothing yet
-        stopReason = unjudgedOf(event) > 0 ? 'unjudged' : 'no_pass_on_page';
-        break;
-      }
-
-      if (event.judged.pass > 0) {
-        pagesWithoutPass = 0;
-      } else if (event.newUnique > 0) {
-        pagesWithoutPass += 1;
-      }
-
-      // A caller that named a number of pages gets them
-      if (
-        input.maxPages === undefined &&
-        pagesWithoutPass >= SOURCING_MAX_PAGES_WITHOUT_PASS
-      ) {
-        stopReason = 'only_undecided';
       }
     }
 
@@ -1025,8 +965,7 @@ export class SourcingService {
             Array.isArray(page.newPasses) ? page.newPasses : [],
           )
           .slice(0, MAX_NEW_PASSES_LISTED),
-        precision: computeSourcingPrecision(judged),
-        topFailReasons: lastJudgedPage?.topFailReasons ?? [],
+        failReasons: lastJudgedPage?.failReasons ?? [],
         sample: lastJudgedPage?.sample ?? [],
       }),
       fetchedTotal: input.fetchedTotal,
@@ -1046,19 +985,11 @@ export class SourcingService {
       ...(input.stopDetail !== undefined && { stopDetail: input.stopDetail }),
       progress,
       ...(isDefined(spend) && { spend }),
-      advice: buildSourcingAdvice({
-        returned: fetched,
-        newRows,
-        judged,
-        exhausted,
-        capped: position.capped,
-        remainingToTarget: progress.remainingToTarget,
-        stopReason: input.stopReason,
-      }),
-      ...(newEvents.at(-1)?.savePasses === false && {
-        passesNotSaved:
-          'savePasses was false: passes are on the tab only, not in the CRM, and no profile was opened. save_people_to_crm saves them once the recruiter agrees.',
-      }),
+      ...(judged.pass > 0 &&
+        newEvents.at(-1)?.savePasses !== true && {
+          passesNotSaved:
+            'Passes are on the tab only: not in the CRM, and no profile was opened. Choose whom to keep: save_people_to_crm saves rows by id, open_passed_profiles opens Naukri profiles within the agreed credits.',
+        }),
       nextStep: last.nextStep,
     };
   }
@@ -1171,8 +1102,8 @@ export class SourcingService {
       }),
     });
 
-    // Passing people go to the CRM and get their full profile in the
-    // background, while the next page is fetched
+    // When the agent asked for it, passing people go to the CRM and get their
+    // full profile in the background, while the next page is fetched
     const passKeys = uniqueRows
       .filter(
         (row) =>
@@ -1191,7 +1122,7 @@ export class SourcingService {
       .map((row) => row.key);
 
     if (
-      options.savePasses !== false &&
+      options.savePasses === true &&
       normalized.entity === 'people' &&
       passKeys.length + refreshKeys.length > 0
     ) {
@@ -1257,7 +1188,9 @@ export class SourcingService {
       ...(verdicts.size > 0 && { judged, qualifiedNew }),
       ...(options.cursor !== undefined && { cursor: options.cursor }),
       ...(options.pagesLeft !== undefined && { pagesLeft: options.pagesLeft }),
-      ...(options.savePasses === false && { savePasses: false }),
+      ...(options.savePasses !== undefined && {
+        savePasses: options.savePasses,
+      }),
       // Progress toward a target is counted per thread, so a new chat in a
       // project that already holds rows does not start at its target
       ...(context.threadId !== undefined && { threadId: context.threadId }),
@@ -1297,8 +1230,7 @@ export class SourcingService {
             .filter(isNonEmptyString)
             .join(' | '),
         ),
-        precision: computeSourcingPrecision(judged),
-        topFailReasons: this.topFailReasons(
+        failReasons: this.failReasons(
           verdicts,
           options.spec,
           normalized.entity,
@@ -1349,12 +1281,8 @@ export class SourcingService {
       alreadyOnTab: earlier.alreadyKnown,
       ...(earlier.judged !== undefined && { judged: earlier.judged }),
       progress: this.progressOf(events, spec, briefTarget, threadId),
-      advice: {
-        next: 'refine',
-        why: 'This exact query and page already ran; a repeat adds nothing. Change the query, or ask for the next page.',
-      },
       nextStep:
-        'Nothing was fetched or spent: this query already ran with these arguments.',
+        'Nothing was fetched or spent: this exact query and page already ran. A repeat adds nothing.',
     };
   }
 
@@ -1507,7 +1435,7 @@ export class SourcingService {
     };
   }
 
-  private topFailReasons(
+  private failReasons(
     verdicts: Map<string, JudgementOutcome>,
     spec: SourcingSpec | undefined,
     entity: NormalizedToolOutput['entity'],
@@ -1532,7 +1460,6 @@ export class SourcingService {
 
     return [...counts.entries()]
       .sort((left, right) => right[1] - left[1])
-      .slice(0, TOP_FAIL_REASONS)
       .map(([key, count]) => `${descriptions.get(key) ?? key} (${count} rows)`);
   }
 

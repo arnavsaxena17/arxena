@@ -3,7 +3,6 @@ import { Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 
 import { isNonEmptyString } from '@sniptt/guards';
-import { SOURCING_CONSTRAINT_FIELDS } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 import { z } from 'zod';
 
@@ -16,7 +15,6 @@ import {
   mandateFromBrief,
   resolveSourcingSpec,
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-spec.util';
-import { SourcingSpecParserService } from 'src/engine/core-modules/linkedin-query-generation/services/sourcing-spec-parser.service';
 import { ProjectSourcingMandateService } from 'src/engine/core-modules/outreach-command/services/project-sourcing-mandate.service';
 import { SourcingBudgetService } from 'src/engine/core-modules/outreach-command/services/sourcing-budget.service';
 import { SourcingLedgerService } from 'src/engine/core-modules/outreach-command/services/sourcing-ledger.service';
@@ -52,9 +50,11 @@ const SOURCE_KEYS = SOURCING_SOURCES.map((source) => source.key) as [
 
 const SpecConstraintZodSchema = z.object({
   field: z
-    .enum(SOURCING_CONSTRAINT_FIELDS as unknown as [string, ...string[]])
+    .string()
+    .min(1)
+    .max(60)
     .describe(
-      'What the constraint is about. Units: experience_years in years, salary in lakh a year, notice_period in days, last_active in days since seen',
+      'A short name for what it is about, e.g. location, licence, travel. Use title for the job title and experience_years for total experience: the search checks read those two.',
     ),
   userWords: z.string().min(1).max(400),
   normalized: z.array(z.string().max(120)).max(30).optional(),
@@ -64,10 +64,15 @@ const SpecConstraintZodSchema = z.object({
       max: z.number().optional(),
       idealMin: z.number().optional(),
       idealMax: z.number().optional(),
+      unit: z
+        .string()
+        .max(40)
+        .optional()
+        .describe('What the numbers count, e.g. years, EUR a month, days'),
     })
     .optional()
     .describe(
-      'For experience_years, salary, notice_period, last_active. min/max are the limits; idealMin..idealMax is the best fit',
+      'For anything measured. State the unit. min/max are the limits; idealMin..idealMax is the best fit',
     ),
   tiers: z
     .object({
@@ -77,7 +82,7 @@ const SpecConstraintZodSchema = z.object({
     })
     .optional()
     .describe(
-      'For location, industry, company: values that fit fully (direct), partly (adjacent) or not at all',
+      'Where some values fit better than others, such as places or industries: values that fit fully (direct), partly (adjacent) or not at all',
     ),
   weight: z
     .number()
@@ -253,19 +258,6 @@ const BriefZodSchema = z.object({
       'Who the people are: decision_maker (sales), incumbent (the person in the role now), candidate_pool (people who could take the role elsewhere). candidate_pool means the named company is the client, not the employer to search',
     ),
   roles: z.array(z.string().min(1)).max(10).optional(),
-  ladder: z
-    .object({
-      maxRung: z.union([
-        z.literal(1),
-        z.literal(2),
-        z.literal(3),
-        z.literal(4),
-      ]),
-    })
-    .optional()
-    .describe(
-      'Highest title rung a person may be found at: 1 the title as typed, 2 equivalent titles, 3 a related role or one level down, 4 the owner or MD of a small company. Default 4 for sales, 2 for exec search.',
-    ),
   thresholds: z
     .object({
       minConfidence: z.enum(['high', 'medium', 'low']).optional(),
@@ -292,7 +284,7 @@ const BriefZodSchema = z.object({
     .max(1000)
     .optional()
     .describe(
-      'Resdex full profiles (phone, email, CV) this run may open for passing rows; each costs a Naukri credit. Default 50. Ask the user when the brief uses Resdex.',
+      'Resdex full profiles (phone, email, CV) this run may open; each costs a Naukri credit. Record only a number the recruiter agreed: without one, none is opened.',
     ),
   spec: SpecZodSchema.optional(),
 });
@@ -322,7 +314,7 @@ export const GetSourcingLedgerInputZodSchema = z.object({
     .union([z.string().min(1).max(4000), BriefZodSchema.partial()])
     .optional()
     .describe(
-      'Write the brief once the requirements are settled (before the first search): what was asked, the criteria, the caps, the sources the user picked, the coverage intent and the defaults you chose. Pass an object with these keys: requestType ("population"|"named_role"|"company_list"|"scored_list"|"look_alike"|"expand"), target, who, criteria [{description, mustHave}], geography, exclusions, capsUsd {fetch, enrich, perPair, run}, coverage ("best_effort"|"exhaustive"), universe {kind, count, note}, queries [{source, query, slice, role, entity}], destination, assumptions, persona ("sales"|"exec_search"), targetType ("decision_maker"|"incumbent"|"candidate_pool"), roles string[], ladder {maxRung 1-4}, thresholds {minConfidence, freshnessDays}, sources (keys: internal-index, bright-data, serp, harvest, linkedin, apollo, exa, wikidata, naukri), confidential, naukriProfileCredits (Resdex full profiles the run may open, default 50). A plain string is accepted as the brief text. A later brief is merged over the latest one, so pass only what changed. The final report quotes it.',
+      'Write the brief once the requirements are settled (before the first search): what was asked, the criteria, the caps, the sources the user picked, the coverage intent and the defaults you chose. Pass an object with these keys: requestType ("population"|"named_role"|"company_list"|"scored_list"|"look_alike"|"expand"), target, who, criteria [{description, mustHave}], geography, exclusions, capsUsd {fetch, enrich, perPair, run}, coverage ("best_effort"|"exhaustive"), universe {kind, count, note}, queries [{source, query, slice, role, entity}], destination, assumptions, persona ("sales"|"exec_search"), targetType ("decision_maker"|"incumbent"|"candidate_pool"), roles string[], thresholds {minConfidence, freshnessDays}, sources (keys: internal-index, bright-data, serp, harvest, linkedin, apollo, exa, wikidata, naukri), confidential, naukriProfileCredits (Resdex full profiles the recruiter agreed to open; none without it). A plain string is accepted as the brief text. A later brief is merged over the latest one, so pass only what changed. The final report quotes it.',
     ),
   criteriaChangeReason: z
     .string()
@@ -372,49 +364,7 @@ export class GetSourcingLedgerTool implements Tool {
     private readonly sourcingBudgetService?: SourcingBudgetService,
     @Optional()
     private readonly projectSourcingMandateService?: ProjectSourcingMandateService,
-    @Optional()
-    private readonly sourcingSpecParserService?: SourcingSpecParserService,
   ) {}
-
-  // A first brief written as text only gets a typed spec from the requirement
-  // parser, so the judge has fields and ranges to work with. Only the first:
-  // a later parse could reword a must-have the tab was already judged under.
-  private async withParsedSpec(
-    brief: SourcingBrief,
-    workspaceId: string,
-  ): Promise<SourcingBrief> {
-    const text = [
-      brief.who,
-      ...(brief.criteria ?? []).map((criterion) =>
-        criterion.mustHave
-          ? `Must have: ${criterion.description}`
-          : `Nice to have: ${criterion.description}`,
-      ),
-      brief.exclusions ? `Exclude: ${brief.exclusions}` : '',
-      brief.geography ? `Location: ${brief.geography}` : '',
-    ]
-      .filter((line) => isNonEmptyString(line))
-      .join('\n');
-
-    if (
-      brief.spec !== undefined ||
-      !isDefined(this.sourcingSpecParserService) ||
-      text === ''
-    ) {
-      return brief;
-    }
-
-    try {
-      const spec = await this.sourcingSpecParserService.parse(text, {
-        workspaceId,
-        ...(brief.target !== undefined && { targetCount: brief.target }),
-      });
-
-      return { ...brief, spec };
-    } catch {
-      return brief;
-    }
-  }
 
   async execute(
     parameters: ToolInput,
@@ -477,16 +427,12 @@ export class GetSourcingLedgerTool implements Tool {
             workspaceId,
             projectId,
           )) ?? null;
-        const mergedDraft: SourcingBrief = {
+        const merged: SourcingBrief = {
           ...mergeSourcingBrief(previousBrief, briefDraft),
           ...(isNonEmptyString(context.threadId) && {
             threadId: context.threadId,
           }),
         };
-        const merged: SourcingBrief =
-          previousBrief === undefined && mandate === null
-            ? await this.withParsedSpec(mergedDraft, workspaceId)
-            : mergedDraft;
         const mustHavesOf = (value: SourcingBrief) =>
           buildSnapshotCriteriaFromSpec(resolveSourcingSpec(value), 'people');
         // The tab is judged against the project's mandate, so a change is

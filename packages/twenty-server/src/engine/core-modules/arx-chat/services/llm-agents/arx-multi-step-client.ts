@@ -21,6 +21,9 @@ import { MessagingControls } from 'src/engine/core-modules/arx-chat/services/mes
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import { type CandidateChatSendOutcome } from 'src/engine/core-modules/arx-chat/utils/candidate-chat-send-outcome.util';
+import { type ReplyAttempt } from 'src/engine/core-modules/reply-check/types/reply-check.type';
+import { buildReplyCheckConversation } from 'src/engine/core-modules/reply-check/utils/build-reply-check-conversation.util';
+import { getReplyCheck } from 'src/engine/core-modules/reply-check/utils/reply-check-registry.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
@@ -48,7 +51,7 @@ export class OpenAIArxMultiStepClient {
         undefined,
         this.workspaceMemberUnipileService,
         this.calendarEmailService,
-      ).getSystemPrompt(this.candidate, candidateJob, chatControl, apiToken);
+      ).getSystemPrompt(this.candidate, candidateJob, apiToken);
 
       if (!newSystemPrompt) {
         console.log('No system prompt was available for this stage.');
@@ -70,7 +73,7 @@ export class OpenAIArxMultiStepClient {
         this.staticGraphQLService,
         this.workspaceMemberUnipileService,
         this.calendarEmailService,
-      ).getTools(candidateJob, chatControl);
+      ).getTools();
       const responseMessage = await this.getResponseMessageFromLLM(
         mostRecentMessageArr,
         tools,
@@ -134,9 +137,43 @@ export class OpenAIArxMultiStepClient {
       // the caption as the message instead.
       const lastContent = mostRecentMessageArr.slice(-1)[0].content || '';
 
-      return await sendTurn(
-        lastContent || this.getDocumentCaption(responseMessage),
-      );
+      const draft = lastContent || this.getDocumentCaption(responseMessage);
+      const replyCheck = isChatEnabled ? getReplyCheck() : null;
+      const reply = replyCheck
+        ? await replyCheck.improve({
+            workspaceId:
+              await this.workspaceQueryService.getWorkspaceIdFromToken(
+                apiToken,
+              ),
+            lane: 'candidate',
+            draft,
+            getConversation: this.captureConversation(mostRecentMessageArr),
+            write: (attempt) =>
+              this.writeAgain(
+                attempt,
+                mostRecentMessageArr,
+                turnStart,
+                tools,
+                candidateJob,
+                chatControl,
+                apiToken,
+              ),
+          })
+        : draft;
+
+      // What is sent and saved is the last turn, not the text passed along
+      if (
+        reply &&
+        !(
+          this.endsWithReply(mostRecentMessageArr) &&
+          mostRecentMessageArr.at(-1)?.content === reply
+        )
+      ) {
+        this.dropUnsentReply(mostRecentMessageArr);
+        mostRecentMessageArr.push({ role: 'assistant', content: reply });
+      }
+
+      return await sendTurn(reply);
     } catch (error) {
       console.log(
         'There has been an error in runCandidateFacingAgentsAlongWithToolCalls::',
@@ -157,6 +194,7 @@ export class OpenAIArxMultiStepClient {
     mostRecentMessageArr: ChatHistoryItem[],
     tools: any,
     apiToken: string,
+    toolChoice: 'auto' | 'none' = 'auto',
   ): Promise<ChatCompletionMessage | null> {
     try {
       const workspaceId =
@@ -178,7 +216,7 @@ export class OpenAIArxMultiStepClient {
         model: chatClient.model,
         messages: this.buildChatCompletionMessages(mostRecentMessageArr),
         tools: tools,
-        tool_choice: 'auto',
+        tool_choice: toolChoice,
         ...chatClient.reasoningParams,
       });
 
@@ -195,6 +233,84 @@ export class OpenAIArxMultiStepClient {
       );
 
       return null;
+    }
+  }
+
+  // Taken now: the history changes while a check runs in the background
+  private captureConversation(messages: ChatHistoryItem[]) {
+    const conversation = buildReplyCheckConversation(
+      this.endsWithReply(messages) ? messages.slice(0, -1) : messages,
+    );
+
+    return () => conversation;
+  }
+
+  private endsWithReply(messages: ChatHistoryItem[]): boolean {
+    const last = messages.at(-1);
+
+    return last?.role === 'assistant' && !last.tool_calls?.length;
+  }
+
+  private dropUnsentReply(messages: ChatHistoryItem[]): void {
+    if (this.endsWithReply(messages)) {
+      messages.pop();
+    }
+  }
+
+  // Another try at a reply the check rejected. Only what the tools did is kept
+  // in the history: a rejected draft left there is copied by later turns.
+  private async writeAgain(
+    attempt: ReplyAttempt,
+    mostRecentMessageArr: ChatHistoryItem[],
+    turnStart: number,
+    tools: unknown,
+    candidateJob: Project,
+    chatControl: ChatControlsObjType,
+    apiToken: string,
+  ): Promise<string> {
+    this.dropUnsentReply(mostRecentMessageArr);
+
+    // Leaked tool markup usually is a call that never happened, so the model
+    // may still make it. Once a tool has run, nothing may be done twice.
+    const mayUseTools = !mostRecentMessageArr
+      .slice(turnStart)
+      .some(({ role }) => role === 'tool');
+    const messages: ChatHistoryItem[] = [
+      ...mostRecentMessageArr,
+      ...(attempt.kind === 'revise'
+        ? [{ role: 'assistant' as const, content: attempt.draft }]
+        : []),
+      { role: 'user', content: attempt.note },
+    ];
+    const attemptStart = messages.length;
+    const response = await this.getResponseMessageFromLLM(
+      messages,
+      tools,
+      apiToken,
+      mayUseTools ? 'auto' : 'none',
+    );
+
+    if (!mayUseTools || !response?.tool_calls?.length) {
+      return response?.content ?? '';
+    }
+
+    messages.push(response);
+
+    try {
+      await this.runToolCalls(
+        response,
+        candidateJob,
+        messages,
+        chatControl,
+        apiToken,
+      );
+
+      return String(messages.at(-1)?.content ?? '');
+    } finally {
+      const added = messages.slice(attemptStart);
+
+      this.dropUnsentReply(added);
+      mostRecentMessageArr.push(...added);
     }
   }
 
@@ -259,7 +375,7 @@ export class OpenAIArxMultiStepClient {
       this.staticGraphQLService,
       this.workspaceMemberUnipileService,
       this.calendarEmailService,
-    ).getTools(candidateJob, chatControl);
+    ).getTools();
     let toolCalls = responseMessage.tool_calls;
 
     while (toolCalls?.length) {
@@ -321,9 +437,11 @@ export class OpenAIArxMultiStepClient {
         const content = this.normalizeMessageContent(item?.content);
 
         if (role === 'assistant') {
+          // A turn that only called tools has no text. Filling it in would show
+          // the model bracketed text as its own words, and it copies them.
           const assistantMessage: ChatCompletionAssistantMessageParam = {
             role: 'assistant',
-            content,
+            content: item.tool_calls?.length && !item.content ? null : content,
           };
 
           if (item.tool_calls && item.tool_calls.length > 0) {

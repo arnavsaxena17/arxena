@@ -27,7 +27,7 @@ const setup = ({
   busyDesktops = [],
 }: {
   people: ReturnType<typeof resdexRow>[];
-  credits: number;
+  credits?: number;
   events?: Record<string, unknown>[];
   phones?: Record<string, string>;
   busyDesktops?: string[];
@@ -63,12 +63,14 @@ const setup = ({
       acquireLock: jest.fn().mockResolvedValue(true),
     } as never,
     {
-      read: jest
-        .fn()
-        .mockResolvedValue([
-          { kind: 'brief', at: '', naukriProfileCredits: credits },
-          ...events,
-        ]),
+      read: jest.fn().mockResolvedValue([
+        {
+          kind: 'brief',
+          at: '',
+          ...(credits !== undefined && { naukriProfileCredits: credits }),
+        },
+        ...events,
+      ]),
       append,
     } as never,
     { get: jest.fn().mockResolvedValue({ people }) } as never,
@@ -145,6 +147,22 @@ describe('SourcingEnrichPassesService', () => {
       naukriOpened: ['fresh'],
       resdexCredits: 1,
       pending: ['stale'],
+    });
+  });
+
+  it('should open no Resdex profile when no credits were agreed', async () => {
+    const { service, append, emitToSandbox } = setup({
+      people: [resdexRow('fresh', 1)],
+    });
+
+    await service.run({ ...job, rowKeys: ['fresh'] });
+
+    expect(emitToSandbox).not.toHaveBeenCalled();
+    expect(append.mock.calls[0][2]).toMatchObject({
+      naukriOpened: [],
+      resdexCredits: 0,
+      pending: ['fresh'],
+      note: expect.stringContaining('no number of Naukri credits is agreed'),
     });
   });
 

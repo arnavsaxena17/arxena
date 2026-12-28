@@ -11,89 +11,68 @@ const person = (
     name,
     title,
     companyName,
-    otherFields: { fitmentOutcome, fitmentReason: `reason for ${name}` },
+    otherFields: {
+      fitmentOutcome,
+      fitmentReason: `reason for ${name}`,
+      locationName: 'Pune',
+    },
   }) as never;
 
-const seatOf = (people: never[], name = 'Cera', alsoKnownAs?: string[]) =>
-  buildTargetSeatMap(people, [{ name, alsoKnownAs }])[0];
-
 describe('buildTargetSeatMap', () => {
-  it('should fill the seat with a passed head-level person', () => {
+  it('should list everyone known at the company with title, place and outcome', () => {
     expect(
-      seatOf([
-        person('A', 'Vice President Operations', 'Cera Sanitaryware', 'pass'),
-      ]),
-    ).toMatchObject({ seat: 'filled', holders: [{ name: 'A' }] });
-  });
-
-  it('should keep the seat open when only a deputy passes', () => {
-    expect(
-      seatOf([
-        person('A', 'Assistant General Manager Operations', 'Cera', 'pass'),
-        person('B', 'D.G.M. Operations', 'CERA LTD', 'pass'),
-      ]),
-    ).toMatchObject({
-      seat: 'open',
-      holders: [],
-      juniorPasses: [{ name: 'A' }, { name: 'B' }],
-    });
-  });
-
-  it('should give the reason for a senior person who did not pass', () => {
-    expect(
-      seatOf([
-        person('A', 'General Manager Operations', 'Cera Ltd.', 'fail'),
-        person('B', 'Senior Executive', 'Cera Ltd.', 'fail'),
-      ]),
-    ).toMatchObject({
-      seat: 'open',
-      nearMisses: [{ name: 'A', why: 'reason for A' }],
-    });
+      buildTargetSeatMap(
+        [
+          person('A', 'Nursing Superintendent', 'Sunrise Hospitals', 'fail'),
+          person('B', 'Assistant Manager', 'SUNRISE HOSPITALS LTD', 'pass'),
+          person('C', 'Matron', 'Sunrise Hospitals'),
+        ],
+        [{ name: 'Sunrise Hospitals' }],
+      ),
+    ).toEqual([
+      {
+        company: 'Sunrise Hospitals',
+        total: 3,
+        people: [
+          expect.objectContaining({
+            name: 'B',
+            title: 'Assistant Manager',
+            location: 'Pune',
+            outcome: 'pass',
+          }),
+          expect.objectContaining({ name: 'C', outcome: 'not_judged' }),
+          expect.objectContaining({
+            name: 'A',
+            outcome: 'fail',
+            why: 'reason for A',
+          }),
+        ],
+      },
+    ]);
   });
 
   it('should not match another employer that only contains the name', () => {
     expect(
-      seatOf([
-        person('A', 'Plant Head', 'Nagarjuna cera chem', 'pass'),
-        person('B', 'Plant Head', 'Ceramica Ltd', 'pass'),
-      ]),
-    ).toMatchObject({ seat: 'open', holders: [] });
-  });
-
-  it('should stay open while a named plant has no holder near it', () => {
-    const alwarHead = {
-      ...(person('A', 'Plant Head', 'Kajaria Ceramics', 'pass') as object),
-      otherFields: { fitmentOutcome: 'pass', locationName: 'Alwar' },
-    } as never;
-
-    expect(
       buildTargetSeatMap(
-        [alwarHead],
         [
-          {
-            name: 'Kajaria',
-            sites: [
-              { name: 'Gailpur', nearby: ['Alwar'] },
-              { name: 'Sikandrabad' },
-            ],
-          },
+          person('A', 'Head Chef', 'Hotel Orchid Palace', 'pass'),
+          person('B', 'Head Chef', 'Orchidea Foods', 'pass'),
         ],
+        [{ name: 'Orchid' }],
       )[0],
-    ).toMatchObject({ seat: 'open', sitesWithoutHolder: ['Sikandrabad'] });
+    ).toEqual({ company: 'Orchid', total: 0, people: [] });
   });
 
-  it('should match brands and count one person once', () => {
-    const map = seatOf(
+  it('should match other names and count one person once', () => {
+    const [known] = buildTargetSeatMap(
       [
-        person('A Kumar', 'Plant Head', 'Kerovit By Kajaria', 'pass'),
-        person('a kumar', 'Plant Head', 'Kajaria Bathware', 'pass'),
-        person('B', 'Plant Head', 'Kajaria Ceramics'),
+        person('A Kumar', 'Sales Head', 'Bluebell Retail', 'pass'),
+        person('a kumar', 'Sales Head', 'Orchid Stores', 'fail'),
       ],
-      'Kajaria',
-      ['Kerovit'],
+      [{ name: 'Orchid', alsoKnownAs: ['Bluebell'] }],
     );
 
-    expect(map.holders).toHaveLength(1);
-    expect(map.notYetJudged).toBe(1);
+    expect(known.total).toBe(1);
+    expect(known.people[0].outcome).toBe('pass');
   });
 });

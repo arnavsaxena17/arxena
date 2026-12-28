@@ -26,13 +26,13 @@ export class ChatControls {
     private readonly calendarEmailService?: CalendarEmailService,
   ) {}
 
-  async getTools(candidateJob: Project, chatControl: ChatControlsObjType) {
+  getTools() {
     return new ToolCallingAgents(
       this.workspaceQueryService,
       this.staticGraphQLService,
       this.workspaceMemberUnipileService,
       this.calendarEmailService,
-    ).getToolsForStage(candidateJob, chatControl.chatControlType);
+    ).getTools();
   }
 
   async runChatControlMessageSending(
@@ -109,13 +109,7 @@ export class ChatControls {
             ?.toLowerCase()
             .includes('and wish to move forward and schedule')
         ) {
-          console.log('USING TEMPLATE FOR startMeetingSchedulingChat');
-          if (chatControl.chatControlType === 'startMeetingSchedulingChat') {
-            messageTemplate = 'walkin_meeting_scheduling';
-          } else {
-            messageTemplate =
-              whatappUpdateMessageObj?.whatsappMessageType || 'application03_any_source_passive_chat_any';
-          }
+          messageTemplate = 'walkin_meeting_scheduling';
         } else {
           messageTemplate = 'application03_any_source_passive_chat_any';
         }

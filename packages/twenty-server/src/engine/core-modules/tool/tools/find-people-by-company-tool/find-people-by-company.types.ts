@@ -21,14 +21,17 @@ export type FindPeopleByCompanyTarget = NonNullable<
   unresolvable?: boolean;
 };
 // The input once the companies are known, whether given or read from the project
-export type ResolvedInput = Omit<FindPeopleByCompanyInput, 'companies'> & {
+export type ResolvedInput = Omit<
+  FindPeopleByCompanyInput,
+  'companies' | 'sources'
+> & {
   companies: FindPeopleByCompanyTarget[];
+  sources: LookupSource[];
   // The run's plan, from the latest brief, with input overrides applied
   plan: FindPeoplePlan;
 };
 
 export type FindPeoplePlan = {
-  maxRung: FindPeopleRung;
   minConfidence: SourcingConfidence;
   freshnessDays: number;
   // Spend cap for one company x role pair, across every source
@@ -39,6 +42,10 @@ export type FindPeoplePlan = {
   // Set by the ledger when the run cap was written; scopes the spend counter
   budgetRunId?: string;
   confidential: boolean;
+  // Whether a profile found on Google may be read in Bright Data
+  canReadProfiles: boolean;
+  // Lookup sources the user picked that this call does not ask
+  otherSources: LookupSource[];
   // Person criteria the user stated, judged from the profile or the evidence
   criteria: string[];
 };
@@ -51,6 +58,8 @@ export type FindPeopleEvidence = {
   snippet: string;
   url?: string;
 };
+
+export type LookupSource = 'bright_data' | 'google' | 'harvest';
 
 // web = a person named in a page Google returned, then looked up on LinkedIn
 export type Source = 'bright_data' | 'google' | 'web' | 'harvest';
@@ -158,7 +167,7 @@ export type CompanyOutcome = {
   // Sources that put a kept person on the row; cache when the answer was
   // reused. Empty when the pair found nobody.
   sourcesUsed: Array<Source | 'cache'>;
-  // Sources whose step ran, in cascade order, whether or not it returned
+  // Sources whose step ran, in the order asked, whether or not it returned
   // anyone: what the pair cost, not what it got
   sourcesAttempted: Array<Source | 'cache'>;
   titlesTried: string[];

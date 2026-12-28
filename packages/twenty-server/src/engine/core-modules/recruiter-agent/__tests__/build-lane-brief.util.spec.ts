@@ -7,7 +7,6 @@ describe('buildLaneBrief', () => {
       candidateGuidance:
         '2026-12-01: six-day week\n2026-12-02: no relocation support',
       candidate: { name: 'Asha Rao' },
-      stage: 'startChat',
     });
 
     expect(brief).toContain('six-day week');
@@ -21,7 +20,7 @@ describe('buildLaneBrief', () => {
       specificCriteria: 'salary max 18L',
       talentConsiderations: 'prefers ex-cement',
     };
-    const brief = buildLaneBrief({ project, stage: 'startChat' });
+    const brief = buildLaneBrief({ project });
 
     expect(brief).toContain('Plant Head');
     expect(brief).not.toContain('18L');
@@ -44,7 +43,6 @@ describe('buildLaneBrief', () => {
           },
         },
       },
-      stage: 'startMeetingSchedulingChat',
     });
 
     expect(brief).toContain('2026-12-15T11:00:00+05:30');
@@ -54,7 +52,6 @@ describe('buildLaneBrief', () => {
   it('should say no slots were offered rather than leaving it blank', () => {
     const brief = buildLaneBrief({
       candidate: { candidateFlags: {} },
-      stage: 'startMeetingSchedulingChat',
     });
 
     expect(brief).toContain('No slots have been offered yet');
@@ -77,23 +74,45 @@ describe('buildLaneBrief', () => {
     expect(brief).toContain('Do not answer it yourself');
   });
 
-  it('should include the directive the turn was queued with', () => {
+  it('should show the goal the main agent set and the status note', () => {
     const brief = buildLaneBrief({
-      candidate: { candidateFlags: {} },
-      directive: 'Tell him the client moved the interview to Monday',
+      candidate: {
+        candConversationStatus: 'WAITING',
+        candidateFlags: {
+          goal: 'get the video interview recorded',
+          statusNote: 'asked to be called next week',
+        },
+      },
     });
 
-    expect(brief).toContain('moved the interview to Monday');
+    expect(brief).toContain('Goal: get the video interview recorded');
+    expect(brief).toContain('WAITING, asked to be called next week');
+  });
+
+  it('should name each pending follow-up so the chat can close it', () => {
+    const at = '2026-12-15T11:00:00.000Z';
+    const brief = buildLaneBrief({
+      candidate: {
+        candidateFlags: {
+          wakeUps: [
+            { kind: 'chat_follow_up', at, scheduledAt: at, note: 'ask again' },
+          ],
+        },
+      },
+    });
+
+    expect(brief).toContain(
+      `ask again (reminderId: chat_follow_up:${Date.parse(at)})`,
+    );
   });
 
   it('should say who set the status', () => {
     const briefFor = (statusSource: string) =>
       buildLaneBrief({
         candidate: {
-          candConversationStatus: 'SCREENING_COMPLETE',
+          candConversationStatus: 'NEEDS_RECRUITER',
           candidateFlags: { statusSource },
         },
-        stage: 'startChat',
       });
 
     expect(briefFor('recruiter')).toContain('set by the recruiter');

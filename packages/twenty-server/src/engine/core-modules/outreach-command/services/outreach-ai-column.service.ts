@@ -26,7 +26,7 @@ import {
   computeFitmentColumns,
   type FitmentSetup,
 } from 'src/engine/core-modules/judge/judge-prompt';
-import { resolveFitmentThreshold } from 'src/engine/core-modules/judge/fitment-threshold.util';
+import { getFitmentThreshold } from 'src/engine/core-modules/judge/fitment-threshold.util';
 import { type FitmentCriterion } from 'src/engine/core-modules/judge/fitment-score.util';
 import {
   getAiColumnAutoRunMaxUsd,
@@ -128,12 +128,10 @@ export const buildFitmentFilter = ({
   stage,
   criteria,
   request,
-  minimumScore,
 }: {
   stage: FitmentSetup['stage'];
   criteria: FitmentCriterion[];
   request?: string;
-  minimumScore?: number;
 }): OutreachAiColumnFilter => ({
   name: stage === 'snapshot' ? 'Fitment (snapshot)' : 'Fitment',
   prompt: buildFitmentPrompt({ stage, criteria, request }),
@@ -143,7 +141,7 @@ export const buildFitmentFilter = ({
   fitment: {
     stage,
     criteria,
-    threshold: resolveFitmentThreshold(minimumScore),
+    threshold: getFitmentThreshold(),
   },
 });
 
@@ -513,7 +511,6 @@ export class OutreachAiColumnService {
       stage: FitmentSetup['stage'];
       criteria: FitmentCriterion[];
       request?: string;
-      minimumScore?: number;
     };
     rowLimit?: number;
     rowIds?: string[];

@@ -2,9 +2,7 @@ import { type FitmentRubric, parseFitmentRubric } from './fitmentRubric';
 import { type HiringPlan, parseHiringPlan } from './hiringPlan';
 import {
   type ScreeningPlan,
-  type ScreeningPlanMode,
   parseScreeningPlan,
-  resolveScreeningPlanMode,
 } from './screeningPlan';
 import { type SourcingMandate, parseSourcingMandate } from './sourcingMandate';
 export type OutreachProjectIcpSpec = {
@@ -35,12 +33,9 @@ export type OutreachConfig = {
   // Recruiting: candidates needed per stage to close the role (hiring-funnel
   // skill). Lives here because outreachConfig is the project's JSON settings.
   hiringPlan?: HiringPlan | null;
-  // Recruiting: the screening questions the candidate chat asks, with their
-  // rubric and scoring. See screeningPlan.ts.
+  // Recruiting: the notes on the questions in project.chatQuestions. See
+  // screeningPlan.ts.
   screeningPlan?: ScreeningPlan | null;
-  // The mode chosen before a plan exists, so the recruiter's choice survives
-  // until the first generation
-  screeningPlanMode?: ScreeningPlanMode | null;
   // Recruiting: the criteria a candidate is scored against, kept on the project
   // so a re-score at the CV or conversation stage uses the same rubric that
   // scored the snapshot. See fitmentRubric.ts.
@@ -193,10 +188,6 @@ export const parseOutreachConfig = (value: unknown): OutreachConfig | null => {
     personaGuidance: readString(record, 'personaGuidance'),
     hiringPlan: parseHiringPlan(record.hiringPlan),
     screeningPlan: parseScreeningPlan(record.screeningPlan),
-    screeningPlanMode:
-      record.screeningPlanMode === undefined
-        ? null
-        : resolveScreeningPlanMode(record.screeningPlanMode),
     fitmentRubric: parseFitmentRubric(record.fitmentRubric),
     sourcingMandate: parseSourcingMandate(record.sourcingMandate),
     promptsVersion:

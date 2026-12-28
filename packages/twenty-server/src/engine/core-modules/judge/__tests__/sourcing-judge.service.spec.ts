@@ -395,7 +395,7 @@ describe('SourcingJudgeService screening', () => {
     });
   });
 
-  it('should fail a person with too little data at the profile stage', async () => {
+  it('should leave a person with too little data undecided at the profile stage', async () => {
     const evaluate = jest.fn(async () => answer(0, 0.9));
     const judgeStage = jest.fn(async () => ({
       results: new Map(),
@@ -414,7 +414,7 @@ describe('SourcingJudgeService screening', () => {
       stage: 'profile',
     });
 
-    expect(judgements.get('sure')?.outcome).toBe('fail');
+    expect(judgements.get('sure')?.outcome).toBe('unknown');
     expect(judgements.get('sure')?.reason).toContain('Too little data');
   });
 

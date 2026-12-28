@@ -47,8 +47,6 @@ export type CandidateWakeUp = {
   at: string;
   // ISO time it was scheduled
   scheduledAt: string;
-  // The chat stage it belongs to; a stage change cancels it
-  stage?: string | null;
   note?: string | null;
 };
 
@@ -71,10 +69,17 @@ export type CandidateLaneTurn = {
   error?: string | null;
   // ISO time a queued turn goes out, when it waits for the candidate's morning
   sendAfter?: string | null;
+  // The message offers interview times, so the status moves once it is out
+  sharesSlots?: boolean;
 };
 
+// How a follow-up is named when it is moved or closed
+export const getCandidateWakeUpId = (
+  wakeUp: Pick<CandidateWakeUp, 'kind' | 'at'>,
+): string => `${wakeUp.kind}:${new Date(wakeUp.at).getTime()}`;
+
 // A question only the recruiter or client can answer. The candidate got a
-// holding reply; the main agent answers through answer_candidate_question.
+// holding reply; the main agent answers through message_candidate_chat.
 export type CandidateAwaitingHuman = {
   state: 'awaiting_human';
   question: string;
@@ -117,8 +122,6 @@ export type CandidateStatusSource = 'candidate_chat' | 'system' | 'recruiter';
 // question/answer pairing keep working.
 export type CandidateScreeningAnswer = {
   questionId: string;
-  // 0–2
-  score: number;
   answer: string;
   recordedAt: string;
 };
@@ -140,13 +143,17 @@ export type CandidateFlags = {
   awaitingHuman?: CandidateAwaitingHuman | null;
   interviewRound?: CandidateInterviewRound | null;
   bookedSlot?: CandidateBookedSlot | null;
-  // Screening answers the candidate lane scored, keyed by question id
+  // Screening answers the candidate chat saved, keyed by question id
   screeningAnswers?: CandidateScreeningAnswer[];
-  // A per_candidate screening plan, generated once at chat start
+  // Questions written for this candidate alone; they replace the role's list
   screeningPlan?: ScreeningPlan | null;
   // The last few lane turns the agent asked for, newest last. Bounded so the
   // flag cannot grow without limit.
   laneTurns?: CandidateLaneTurn[];
+  // What the main agent wants from this chat now, in its own words
+  goal?: string | null;
+  // What is going on behind candConversationStatus, in a line
+  statusNote?: string | null;
   // Who last wrote candConversationStatus
   statusSource?: CandidateStatusSource | null;
   // ISO time the status was last written
@@ -264,6 +271,14 @@ export const parseCandidateFlags = (value: unknown): CandidateFlags | null => {
     flags.statusSource = record.statusSource;
   }
 
+  if (typeof record.goal === 'string') {
+    flags.goal = record.goal;
+  }
+
+  if (typeof record.statusNote === 'string') {
+    flags.statusNote = record.statusNote;
+  }
+
   if (typeof record.statusSetAt === 'string') {
     flags.statusSetAt = record.statusSetAt;
   }
@@ -344,8 +359,6 @@ const isCandidateScreeningAnswer = (
 
   return (
     typeof entry.questionId === 'string' &&
-    typeof entry.score === 'number' &&
-    Number.isFinite(entry.score) &&
     typeof entry.answer === 'string' &&
     typeof entry.recordedAt === 'string'
   );

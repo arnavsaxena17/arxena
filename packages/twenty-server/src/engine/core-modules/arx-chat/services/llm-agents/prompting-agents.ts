@@ -11,7 +11,6 @@ import {
 } from 'twenty-shared';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
-import { selectLanePlaybooks } from 'src/engine/core-modules/arx-chat/services/llm-agents/lane-playbooks.util';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { buildLaneBrief } from 'src/engine/core-modules/recruiter-agent/utils/build-lane-brief.util';
@@ -20,7 +19,7 @@ import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/
 import { NameProcessor } from 'src/engine/core-modules/workspace-modifications/object-apis/data/nameProcessor';
 import {
   CANDIDATE_CHAT_GUARDRAILS,
-  type CandidateChatStagePrompt,
+  CANDIDATE_CHAT_STAGE,
   resolveCandidateChatPrompt,
   resolveProjectPrompt,
 } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
@@ -53,60 +52,6 @@ export class PromptingAgents {
     return result;
   }
 
-  async getQuestionsToAsk(
-    candidate: CandidateNode,
-    candidateJob: Project,
-    apiToken: string,
-  ) {
-    let questions: string[] = [];
-    const location = candidateJob.jobLocation;
-    const projectId = candidate?.project?.id;
-
-    console.log('Project Name:', candidate?.project?.name);
-
-    // A screening plan decides the questions and their order; the flat
-    // chatQuestions list is the fallback for projects without one
-    const screening = await this.getScreeningPlanForCandidate(
-      candidate,
-      apiToken,
-    );
-
-    if (screening) {
-      return screening.plan.questions.map(
-        (question, index) =>
-          `${index + 1}. ${question.text.replace('{location}', location)}`,
-      );
-    }
-
-    const { questionArray, questionIdArray } = await new FilterCandidates(
-      this.workspaceQueryService,
-      this.staticGraphQLService,
-    ).fetchQuestionsByProjectId(projectId, apiToken);
-    // Hardcoded questions to ask if no questions are found in the database
-
-    const hardCodedQuestions = [
-      'Are you okay to relocate to {location}?',
-      'What is your current & expected CTC?',
-      'What is your notice period?',
-    ];
-
-    // The project's own questions win; the generic three are only a fallback.
-    // A client-specific list used to be keyed on the project's name, which
-    // meant every other client got the wrong questions and Transcom got them
-    // even after the recruiter edited the project.
-    questions = questionArray.length > 0 ? questionArray : hardCodedQuestions;
-
-    const formattedQuestions = questions.map(
-      (question, index) =>
-        `${index + 1}. ${question.replace('{location}', location)}`,
-    );
-
-    console.log('Final Formatted questions::', formattedQuestions);
-
-    return formattedQuestions;
-  }
-
-  // The plan lives on the project (or, for per_candidate, on the candidate).
   // Reached through the candidate-lane registry because this class is built
   // with `new`, outside Nest DI.
   private async getCandidateGuidance(
@@ -237,13 +182,11 @@ export class PromptingAgents {
     return cleanedTemplate;
   }
 
-  // One builder for every recruiting stage. The stage supplies its objective,
-  // instructions and first message; the template, the guardrails and the lane
-  // brief are shared. The sales surface keeps its own prompt.
+  // One prompt for the whole recruiting chat; the goal says what it is for now.
+  // The sales surface keeps its own prompt.
   async getCandidateChatPrompt(
     candidate: CandidateNode,
     candidateJob: Project,
-    stage: CandidateChatStagePrompt,
     apiToken: string,
   ) {
     const isOutreachSalesChat =
@@ -307,10 +250,13 @@ export class PromptingAgents {
       apiToken,
     });
 
-    // The stage half is rendered first, as plain strings, so a placeholder in
-    // the stage text is never re-expanded by the template pass
+    const stage = CANDIDATE_CHAT_STAGE;
+    const goal = parseCandidateFlags(candidate?.candidateFlags)?.goal;
+    // Rendered first, as plain strings, so a placeholder in this text is never
+    // re-expanded by the template pass
     const stageValues = {
-      stageObjective: this.replaceTemplateVariables(stage.objective, variables),
+      stageObjective:
+        goal || this.replaceTemplateVariables(stage.objective, variables),
       stageInstructions: this.replaceTemplateVariables(
         stage.instructions,
         variables,
@@ -342,7 +288,6 @@ export class PromptingAgents {
       candidate,
       candidateJob,
       apiToken,
-      stage.promptName,
     );
   }
 
@@ -363,42 +308,14 @@ export class PromptingAgents {
     candidateWithProcessedName: CandidateNode;
     apiToken: string;
   }) {
-    const questionArray = await this.getQuestionsToAsk(
-      candidate,
-      candidateJob,
-      apiToken,
-    );
-    const filteredQuestionArray = questionArray.filter(
-      (question) => !question.toLowerCase().includes('aadhaar'),
-    );
-    const formattedQuestions =
-      '\t' +
-      filteredQuestionArray
-        // Already numbered upstream; a numbered list gets pasted to the candidate
-        .map((question) => `- ${question.replace(/^\d+\.\s*/, '')}`)
-        .join('\n\t');
-
-    // Both paths go one question at a time: a block of questions reads as a form
-    const screeningPlan = await this.getScreeningPlanForCandidate(
+    const screening = await this.getScreeningPlanForCandidate(
       candidate,
       apiToken,
     );
-    const mannerOfAskingQuestions = screeningPlan
-      ? 'Ask these questions one at a time, in order, one per message. Wait for the answer before the next.'
-      : 'Ask about these one at a time, in your own words. Wait for the answer before the next. Skip anything the candidate has already told you.';
-
-    const flags = parseCandidateFlags(candidate?.candidateFlags) ?? {};
-    const round = flags.interviewRound ?? null;
-    const booked = flags.bookedSlot ?? null;
-    const offeredSlots = (round?.slots ?? [])
-      .map((slot) => `${slot.start} → ${slot.end} (${slot.timeZone})`)
-      .join('\n        ');
-
     const videoInterviewTemplate = await new FilterCandidates(
       this.workspaceQueryService,
       this.staticGraphQLService,
     ).getInterviewByProjectId(candidateJob.id, apiToken);
-    const isVideoInterviewAvailable = !!videoInterviewTemplate;
 
     return {
       candidate: candidateWithProcessedName,
@@ -406,26 +323,15 @@ export class PromptingAgents {
       workspaceMember,
       workspaceCompany,
       candidate_conversation_summary: this.buildTranscriptSummary(candidate),
-      formattedQuestions,
-      mannerOfAskingQuestions,
-      screeningPlan: screeningPlan
+      screeningPlan: screening
         ? buildScreeningPrompt({
-            plan: screeningPlan.plan,
-            answeredQuestionIds: screeningPlan.answeredQuestionIds,
+            plan: screening.plan,
+            answeredQuestionIds: screening.answeredQuestionIds,
           })
-        : '',
+        : 'Nothing is set. Find out only what the goal needs.',
       dayText: this.getCallAvailabilityDayText(),
-      meeting_type: candidateJob?.jobLocation
-        ? 'In-Person meeting'
-        : 'Online meeting',
-      interviewLocation: candidateJob?.jobLocation ?? '',
-      primary_available_slots: offeredSlots,
-      secondary_available_slots: '',
-      booked_slot: booked
-        ? `${booked.start} → ${booked.end} (${booked.timeZone})`
-        : '',
-      videoInterviewNextDayInstruction: isVideoInterviewAvailable
-        ? `If the candidate has indicated interest in the role and answered the screening questions, schedule the video interview link to be sent the next day: call set_reminder with inMinutes 1440 and a note to send the candidate their video interview link (for example "Send the candidate their video interview link and ask them to record it this week"). Do not send the link in this turn. When you are woken with that note the next day, call share_interview_link (it creates the link if the candidate has none) and tell the candidate the link is also in their email.`
+      videoInterview: videoInterviewTemplate
+        ? '- This role has a short recorded video interview (about 15 minutes, 3-5 general questions on experience, motivation and interests). "share_interview_link" emails the link. Send it when the conversation is ready for it, now or later with "set_reminder".'
         : '',
     };
   }
@@ -459,14 +365,12 @@ export class PromptingAgents {
   }
 
   // The recruiter's saved instructions, the offered slots, the open question
-  // and the screening progress, appended to every stage prompt
+  // and the screening progress, appended to the prompt
   private async withLaneBrief(
     prompt: string,
     candidate: CandidateNode,
     candidateJob: Project,
     apiToken: string,
-    stage?: string,
-    directive?: string | null,
   ): Promise<string> {
     const screening = await this.getScreeningPlanForCandidate(
       candidate,
@@ -476,8 +380,6 @@ export class PromptingAgents {
       project: candidateJob,
       candidateGuidance: await this.getCandidateGuidance(candidate, apiToken),
       candidate,
-      stage: stage ?? null,
-      directive: directive ?? null,
       screening: screening
         ? {
             answered: screening.answeredQuestionIds.length,
@@ -487,17 +389,9 @@ export class PromptingAgents {
       transcript: this.buildTranscriptLines(candidate),
     });
 
-    // Appended in code, not in the stored prompt, so a project that saved its
-    // own copy of a stage prompt still gets the current guardrails
-    const playbooks = selectLanePlaybooks(
-      [
-        stage ?? '',
-        directive ?? '',
-        ...this.buildTranscriptLines(candidate),
-      ].join('\n'),
-    );
-
-    return [prompt.trim(), CANDIDATE_CHAT_GUARDRAILS, ...playbooks, brief]
+    // The guardrails are appended in code, not in the stored prompt, so a
+    // project with its own copy still gets the current ones
+    return [prompt.trim(), CANDIDATE_CHAT_GUARDRAILS, brief]
       .filter((part) => part.trim().length > 0)
       .join('\n\n');
   }

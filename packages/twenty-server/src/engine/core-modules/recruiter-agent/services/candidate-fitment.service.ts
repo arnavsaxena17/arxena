@@ -7,9 +7,7 @@ import {
   type FitmentStage,
   normalizeFitmentScore,
   parseCandidateFlags,
-  SOURCING_SCORE_BANDS,
   type ScreeningPlan,
-  type ScreeningResult,
 } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 import { DataSource } from 'typeorm';
@@ -46,12 +44,54 @@ export type FitmentRescoreResult = {
   stage?: FitmentStage;
 };
 
-// One place that turns the evidence we already hold into the fitment keys.
-//
-// Two paths, because the evidence differs:
-// - conversation: a model reads the screening answers against the plan. It is
-//   the path that makes screening answers move fitment.
-// - cv / profile: the judge reads the evidence against the project rubric.
+// What the answers add to the role's requirements. Only answered questions
+// count: an open one is a question still to ask, not a gap in the candidate.
+const buildAnswerCriteria = (
+  plan: ScreeningPlan | null,
+  answers: CandidateScreeningAnswer[],
+): FitmentCriterion[] => {
+  const answered = new Set(answers.map(({ questionId }) => questionId));
+  const questions = (plan?.questions ?? []).filter(({ id }) =>
+    answered.has(id),
+  );
+
+  return [
+    ...questions.flatMap((question) =>
+      question.disqualifyingAnswer
+        ? [
+            {
+              key: `answer_${question.id}`,
+              description: `Passes when the candidate's answer to "${question.text}" does not amount to: ${question.disqualifyingAnswer}`,
+              mustHave: true,
+              weight: 1,
+            },
+          ]
+        : [],
+    ),
+    ...questions.flatMap((question) =>
+      question.tests
+        ? [
+            {
+              key: `shows_${question.id}`,
+              description: `The answer to "${question.text}" shows: ${question.tests}`,
+              mustHave: false,
+              weight: 1,
+            },
+          ]
+        : [],
+    ),
+    ...(plan?.disqualifiers ?? []).map((disqualifier, index) => ({
+      key: `ruled_out_${index}`,
+      description: `Passes unless something shown says this about the candidate: ${disqualifier}`,
+      mustHave: true,
+      weight: 1,
+    })),
+  ];
+};
+
+// One judgement over everything we hold on a candidate: the profile, the CV and
+// what they said, against the role's requirements and the answers that rule
+// someone out.
 //
 // A re-score is an enrichment, never a gate: a failed model call leaves the
 // previous score in place and logs, exactly like SourcingJudgeService.judge.
@@ -76,12 +116,10 @@ export class CandidateFitmentService {
     workspaceId,
     projectId,
     candidateId,
-    stage,
   }: {
     workspaceId: string;
     projectId: string;
     candidateId: string;
-    stage: FitmentStage;
   }): Promise<FitmentRescoreResult> {
     const candidate = await this.findCandidate(workspaceId, candidateId);
 
@@ -91,15 +129,25 @@ export class CandidateFitmentService {
 
     const previous = this.readPreviousResult(candidate.otherFields);
 
-    const next =
-      stage === 'conversation'
-        ? await this.scoreConversation({ workspaceId, projectId, candidate })
-        : await this.scoreWithJudge({
-            workspaceId,
-            projectId,
-            candidate,
-            stage,
-          });
+    const answers =
+      parseCandidateFlags(candidate.candidateFlags)?.screeningAnswers ?? [];
+    const profile = candidate.otherFields?.profile;
+    const cv = await this.readCvText({ workspaceId, candidate });
+    // The latest kind of evidence the judgement read
+    const stage: FitmentStage =
+      answers.length > 0 ? 'conversation' : cv ? 'cv' : 'profile';
+
+    const next = await this.judge({
+      workspaceId,
+      projectId,
+      candidate,
+      stage,
+      answers,
+      evidence: {
+        ...(isDefined(profile) && { profile }),
+        ...(cv && { cv }),
+      },
+    });
 
     if (!isDefined(next)) {
       return { scored: false, reason: 'no_evidence', previous };
@@ -117,137 +165,65 @@ export class CandidateFitmentService {
     return { scored: true, previous, next, stage };
   }
 
-  // A model reads the answers against the screening plan and decides
-  private async scoreConversation({
-    workspaceId,
-    projectId,
-    candidate,
-  }: {
-    workspaceId: string;
-    projectId: string;
-    candidate: CandidateRecord;
-  }): Promise<ScoredFitment | null> {
-    const flags = parseCandidateFlags(candidate.candidateFlags);
-    const answers: CandidateScreeningAnswer[] = flags?.screeningAnswers ?? [];
-
-    if (answers.length === 0) {
-      return null;
-    }
-
-    const plan = await this.resolveScreeningPlan({
-      workspaceId,
-      projectId,
-      candidate,
-    });
-
-    if (!plan) {
-      return null;
-    }
-
-    let screening: ScreeningResult;
-
-    try {
-      screening = await this.screeningPlanService.judgeAnswers({
-        workspaceId,
-        plan,
-        answers,
-      });
-    } catch (error) {
-      this.logger.warn(
-        `Screening verdict failed for candidate ${candidate.id}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-
-      return null;
-    }
-
-    const answered = new Set(answers.map(({ questionId }) => questionId));
-
-    return {
-      score: screening.score / 100,
-      outcome: screening.outcome,
-      threshold: SOURCING_SCORE_BANDS.pass.min / 100,
-      failedMustHaves: screening.disqualifiedBy.map(
-        (questionId) =>
-          plan.questions.find((question) => question.id === questionId)
-            ?.tests || questionId,
-      ),
-      unknownKeys: plan.questions
-        .map(({ id }) => id)
-        .filter((id) => !answered.has(id)),
-      reason: screening.reason,
-    };
-  }
-
-  private async resolveScreeningPlan({
-    workspaceId,
-    projectId,
-    candidate,
-  }: {
-    workspaceId: string;
-    projectId: string;
-    candidate: CandidateRecord;
-  }): Promise<ScreeningPlan | null> {
-    const flags = parseCandidateFlags(candidate.candidateFlags);
-
-    // A per_candidate plan is stored on the candidate; the project plan is the
-    // fallback for static and per_project modes
-    if (flags?.screeningPlan) {
-      return flags.screeningPlan;
-    }
-
-    return this.screeningPlanService.getPlan(workspaceId, projectId);
-  }
-
-  // The CV and profile stages read the project rubric and ask the judge. A
-  // project with no rubric is not scored: inventing criteria would be worse
-  // than leaving the snapshot score in place.
-  private async scoreWithJudge({
+  private async judge({
     workspaceId,
     projectId,
     candidate,
     stage,
+    answers,
+    evidence,
   }: {
     workspaceId: string;
     projectId: string;
     candidate: CandidateRecord;
     stage: FitmentStage;
+    answers: CandidateScreeningAnswer[];
+    evidence: Record<string, unknown>;
   }): Promise<ScoredFitment | null> {
     if (!isDefined(this.judgeService)) {
       return null;
     }
 
+    const plan =
+      answers.length > 0
+        ? (parseCandidateFlags(candidate.candidateFlags)?.screeningPlan ??
+          (await this.screeningPlanService.getPlan(workspaceId, projectId)))
+        : null;
     const rubric = await this.projectFitmentRubricService.read(
       workspaceId,
       projectId,
     );
+    const criteria = [
+      ...(rubric?.criteria ?? []),
+      ...buildAnswerCriteria(plan, answers),
+    ];
+    const record: Record<string, unknown> = {
+      ...evidence,
+      ...(answers.length > 0 && {
+        screeningAnswers: answers.map(({ questionId, answer }) => ({
+          question:
+            plan?.questions.find(({ id }) => id === questionId)?.text ??
+            questionId,
+          answer,
+        })),
+      }),
+    };
 
-    if (!rubric) {
+    if (criteria.length === 0 || Object.keys(record).length === 0) {
       return null;
     }
-
-    const evidence = await this.buildEvidence({
-      workspaceId,
-      candidate,
-      stage,
-    });
-
-    if (!isDefined(evidence)) {
-      return null;
-    }
-
-    const criteria: FitmentCriterion[] = rubric.criteria;
 
     try {
       const { results } = await this.judgeService.judgeStage(
-        [{ id: candidate.id, ...evidence }],
+        [{ id: candidate.id, ...record }],
         {
           workspaceId,
           name: `Fitment (${stage})`,
           subject: 'person',
           stage,
           criteria,
-          threshold: rubric.threshold,
-          metadataFields: Object.keys(evidence),
+          threshold: rubric?.threshold ?? 0.5,
+          metadataFields: Object.keys(record),
           batchSize: 1,
           concurrency: 1,
         },
@@ -262,44 +238,17 @@ export class CandidateFitmentService {
       return {
         score: result.score,
         outcome: result.outcome,
-        threshold: result.threshold,
         failedMustHaves: result.failedMustHaves,
         unknownKeys: result.unknownKeys,
         reason: result.reason,
       };
     } catch (error) {
       this.logger.warn(
-        `Fitment re-score at ${stage} failed for candidate ${candidate.id}: ${error instanceof Error ? error.message : String(error)}`,
+        `Fitment judgement failed for candidate ${candidate.id}: ${error instanceof Error ? error.message : String(error)}`,
       );
 
       return null;
     }
-  }
-
-  private async buildEvidence({
-    workspaceId,
-    candidate,
-    stage,
-  }: {
-    workspaceId: string;
-    candidate: CandidateRecord;
-    stage: FitmentStage;
-  }): Promise<Record<string, unknown> | null> {
-    const otherFields = candidate.otherFields ?? {};
-
-    if (stage === 'profile') {
-      const profile = otherFields.profile;
-
-      return isDefined(profile) ? { profile } : null;
-    }
-
-    if (stage === 'cv') {
-      const cvText = await this.readCvText({ workspaceId, candidate });
-
-      return cvText ? { cv: cvText } : null;
-    }
-
-    return null;
   }
 
   private async readCvText({
@@ -388,7 +337,6 @@ export class CandidateFitmentService {
     return {
       score: score / 100,
       outcome,
-      threshold: 0.5,
       failedMustHaves: [],
       unknownKeys: [],
     };

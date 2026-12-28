@@ -44,7 +44,7 @@ export class SearchBrightDataBusinessTool implements Tool {
 - query with mode ludicrous (default): a natural-language set ("CFOs of fintechs in Bengaluru"). It is turned into filter slices and each slice is fetched in order.
 - mode instant: one website, LinkedIn URL or short literal; a website or URL is cut to the exact match.
 Without execute or autoExecute a ludicrous call is a probe of about ${PROBE_ROWS} rows. With either, it fetches up to targetCount inside maxBudgetUsd (default $${DEFAULT_FETCH_BUDGET_USD}).
-Results carry counts, the judge's precision and fail reasons, never the records. Agents use search_bright_data_people, search_bright_data_companies and lookup_bright_data instead.`;
+Results carry counts, the judge's verdict counts and fail reasons, never the records. Agents use search_bright_data_people, search_bright_data_companies and lookup_bright_data instead.`;
 
   inputSchema = SearchBrightDataBusinessToolInputZodSchema;
 
@@ -175,13 +175,12 @@ Results carry counts, the judge's precision and fail reasons, never the records.
       spentUsd += numberOf(result, 'costUsd');
       newRows += numberOf(result, 'newRows');
 
-      // Page the slice while it keeps paying off and the budget lasts
+      // The caller confirmed the target and the budget: page until one is met
       while (
         fetchAll &&
         typeof result.cursor === 'string' &&
         newRows < target &&
-        budgetUsd - spentUsd >= BRIGHT_DATA_COST_PER_RECORD_USD &&
-        (result.advice as { next?: string } | undefined)?.next === 'continue'
+        budgetUsd - spentUsd >= BRIGHT_DATA_COST_PER_RECORD_USD
       ) {
         result = await this.query(input, projectId, context, {
           cursor: result.cursor,

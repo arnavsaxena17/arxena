@@ -1,46 +1,30 @@
+import { parseOutreachConfig } from '../outreachConfig';
 import {
   buildScreeningPlanPrompt,
-  buildScreeningVerdictPrompt,
   parseScreeningPlan,
-  resolveScreeningPlanMode,
-  screeningPlanToChatQuestions,
+  resolveScreeningPlan,
   type ScreeningPlan,
+  screeningPlanToChatQuestions,
 } from '../screeningPlan';
-import { parseOutreachConfig } from '../outreachConfig';
 
 const plan: ScreeningPlan = {
   v: 1,
-  mode: 'per_project',
   successDefinition: 'Runs the plant without unplanned downtime',
-  capabilities: ['Kiln operations', 'Unionised workforce'],
-  failureModes: ['Wrong scale', 'Title inflation'],
-  assumptions: ['Budget not given'],
   questions: [
     {
       id: 'current_ctc',
-      kind: 'knockout',
       text: 'What is your current CTC and expectation?',
       tests: 'Compensation fit',
-      strongAnswer: 'Current and expected, in the same band',
-      redFlags: ['Will not share'],
-      weight: 3,
       disqualifyingAnswer: 'expecting 2x',
     },
     {
       id: 'plant_output',
-      kind: 'capability',
       text: 'How many people reported to you, and what was the plant output?',
       tests: 'Scale',
-      strongAnswer: 'Numbers for both',
-      redFlags: ['No numbers'],
-      weight: 2,
       disqualifyingAnswer: null,
     },
   ],
-  rubric: {
-    scale: '0 = none, 1 = partial, 2 = specific',
-    disqualifiers: ['will not relocate'],
-  },
+  disqualifiers: ['will not relocate'],
   generatedAt: '2026-01-01T00:00:00.000Z',
   generatedBy: 'agent',
 };
@@ -48,11 +32,8 @@ const plan: ScreeningPlan = {
 describe('parseScreeningPlan', () => {
   it('should round-trip a plan', () => {
     expect(parseScreeningPlan(plan)).toEqual(plan);
-  });
-
-  it('should drop the pass score an older plan saved', () => {
     expect(
-      parseScreeningPlan({ ...plan, rubric: { ...plan.rubric, passScore: 6 } }),
+      parseOutreachConfig({ v: 1, screeningPlan: plan })?.screeningPlan,
     ).toEqual(plan);
   });
 
@@ -62,55 +43,50 @@ describe('parseScreeningPlan', () => {
     expect(parseScreeningPlan('nope')).toBeNull();
   });
 
-  it('should derive a missing question id from its text', () => {
+  it('should read a plan saved in the older shape', () => {
     const parsed = parseScreeningPlan({
       ...plan,
-      questions: [{ ...plan.questions[0], id: '' }],
-    });
-
-    expect(parsed?.questions[0].id).toBe(
-      'what_is_your_current_ctc_and_expectation',
-    );
-  });
-
-  it('should clamp weights and default them by kind', () => {
-    const parsed = parseScreeningPlan({
-      ...plan,
+      mode: 'per_project',
       questions: [
-        { ...plan.questions[0], weight: 9 },
-        { ...plan.questions[1], weight: undefined },
+        {
+          ...plan.questions[1],
+          id: '',
+          kind: 'capability',
+          strongAnswer: 'Numbers for both',
+          weight: 2,
+        },
       ],
+      disqualifiers: undefined,
+      rubric: { scale: '0-2', disqualifiers: ['will not relocate'] },
     });
 
-    expect(parsed?.questions[0].weight).toBe(3);
-    expect(parsed?.questions[1].weight).toBe(2);
-  });
-
-  it('should default an unknown mode to per_project', () => {
-    expect(resolveScreeningPlanMode('nonsense')).toBe('per_project');
-    expect(resolveScreeningPlanMode('per_candidate')).toBe('per_candidate');
-  });
-
-  it('should be readable from outreachConfig', () => {
-    expect(
-      parseOutreachConfig({ v: 1, screeningPlan: plan })?.screeningPlan,
-    ).toEqual(plan);
+    expect(parsed?.disqualifiers).toEqual(['will not relocate']);
+    expect(parsed?.questions[0]).toEqual({
+      id: 'how_many_people_reported_to_you_and_what_was_the_plant_output',
+      text: plan.questions[1].text,
+      tests: 'Scale. Good answer: Numbers for both',
+      disqualifyingAnswer: null,
+    });
   });
 });
 
-describe('buildScreeningVerdictPrompt', () => {
-  const prompt = buildScreeningVerdictPrompt({
-    plan,
-    answers: [
-      { questionId: 'current_ctc', score: 2, answer: 'I never said 2x' },
-    ],
+describe('resolveScreeningPlan', () => {
+  it('should follow the project questions and keep the notes on them', () => {
+    const resolved = resolveScreeningPlan(plan, [
+      '1. Which shift do you prefer?',
+      `2. ${plan.questions[0].text}`,
+    ]);
+
+    expect(resolved?.questions.map(({ text, tests }) => [text, tests])).toEqual(
+      [
+        ['Which shift do you prefer?', ''],
+        [plan.questions[0].text, 'Compensation fit'],
+      ],
+    );
   });
 
-  it('should show the answer, what rules it out and what is unanswered', () => {
-    expect(prompt).toContain('"I never said 2x" (chat score 2)');
-    expect(prompt).toContain('Rules them out: expecting 2x');
-    expect(prompt).toContain('Rules a candidate out: will not relocate');
-    expect(prompt).toContain('Not answered yet');
+  it('should be null when nothing is set', () => {
+    expect(resolveScreeningPlan(null, null)).toBeNull();
   });
 });
 
@@ -123,7 +99,7 @@ describe('buildScreeningPlanPrompt', () => {
 
     expect(prompt).not.toContain('current CTC');
     expect(prompt).toContain('How many people reported to you');
-    expect(prompt).toContain('record_screening_answer');
+    expect(prompt).toContain('will not relocate');
   });
 
   it('should say so when every question is answered', () => {
@@ -132,15 +108,14 @@ describe('buildScreeningPlanPrompt', () => {
         plan,
         answeredQuestionIds: ['current_ctc', 'plant_output'],
       }),
-    ).toContain('All screening questions are answered');
+    ).toContain('has been answered');
   });
 });
 
 describe('screeningPlanToChatQuestions', () => {
   it('should keep the question order', () => {
-    expect(screeningPlanToChatQuestions(plan)).toEqual([
-      'What is your current CTC and expectation?',
-      'How many people reported to you, and what was the plant output?',
-    ]);
+    expect(screeningPlanToChatQuestions(plan)).toEqual(
+      plan.questions.map(({ text }) => text),
+    );
   });
 });
