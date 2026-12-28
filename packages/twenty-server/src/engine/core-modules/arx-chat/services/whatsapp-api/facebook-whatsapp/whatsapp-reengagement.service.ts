@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { isCandidateFlagTrue, toCandidateSource } from 'twenty-shared/arx';
+import { v4 as uuidv4 } from 'uuid';
 
 import { buildChaserMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/chaser-message.util';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
@@ -119,6 +120,7 @@ export class WhatsappReengagementService {
           templateName: chaser.templateName,
           text: chaser.text,
           phone,
+          messageId: sent.messageId,
           apiToken: input.apiToken,
         });
 
@@ -164,6 +166,7 @@ export class WhatsappReengagementService {
         templateName: selection.templateName,
         text: `[Template: ${selection.templateName}]`,
         phone,
+        messageId: sendResult.messageId,
         apiToken: input.apiToken,
       });
 
@@ -242,6 +245,7 @@ export class WhatsappReengagementService {
     templateName,
     text,
     phone,
+    messageId,
     apiToken,
   }: {
     candidate: NonNullable<
@@ -254,6 +258,7 @@ export class WhatsappReengagementService {
     // What the transcript shows for it
     text: string;
     phone: string;
+    messageId: string | null;
     apiToken: string;
   }): Promise<void> {
     try {
@@ -263,7 +268,7 @@ export class WhatsappReengagementService {
       ).updateCandidateEngagementDataInTable(
         candidate,
         {
-          id: `reengagement_${Date.now()}`,
+          id: uuidv4(),
           candidateProfile: candidate,
           candidateFirstName: candidate.name?.split(' ')[0] ?? '',
           phoneNumberFrom: workspaceMember?.phoneNumber ?? '',
@@ -274,7 +279,7 @@ export class WhatsappReengagementService {
           messageObj: [{ role: 'assistant', content: text }],
           lastEngagementChatControl: 'startChat',
           whatsappDeliveryStatus: 'sent',
-          externalMessageId: `reengagement_${Date.now()}`,
+          externalMessageId: messageId ?? '',
           typeOfMessage: 'whatsapp-official',
         },
         apiToken,

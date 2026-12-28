@@ -1,3 +1,5 @@
+import { validate as uuidValidate } from 'uuid';
+
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
@@ -36,8 +38,14 @@ const recover = async ({
     listApprovedTemplateNames: jest.fn().mockResolvedValue(approved),
     sendWithParameters: jest
       .fn()
-      .mockResolvedValue({ status: chaserStatus, error: 'rejected' }),
-    sendTemplate: jest.fn().mockResolvedValue({ status: 'sent' }),
+      .mockResolvedValue(
+        chaserStatus === 'sent'
+          ? { status: 'sent', messageId: 'wamid.chaser' }
+          : { status: 'failed', error: 'rejected' },
+      ),
+    sendTemplate: jest
+      .fn()
+      .mockResolvedValue({ status: 'sent', messageId: 'wamid.fallback' }),
   };
   const selector = {
     select: jest
@@ -85,6 +93,8 @@ describe('WhatsappReengagementService chaser', () => {
       'token',
     );
     expect(sender.sendTemplate).not.toHaveBeenCalled();
+    expect(uuidValidate(record.mock.calls[0][1].id)).toBe(true);
+    expect(record.mock.calls[0][1].externalMessageId).toBe('wamid.chaser');
     expect(JSON.stringify(record.mock.calls[0][1])).toContain(
       'are you still interested in the role?',
     );
@@ -95,9 +105,11 @@ describe('WhatsappReengagementService chaser', () => {
     ['the template is not approved', { approved: ['check_interest'] }],
     ['the chaser was rejected', { chaserStatus: 'failed' as const }],
   ])('should use the older templates when %s', async (_, options) => {
-    const { result, sender } = await recover(options);
+    const { result, sender, record } = await recover(options);
 
     expect(sender.sendTemplate).toHaveBeenCalledTimes(1);
     expect(result.templateName).toBe('check_interest');
+    expect(uuidValidate(record.mock.calls[0][1].id)).toBe(true);
+    expect(record.mock.calls[0][1].externalMessageId).toBe('wamid.fallback');
   });
 });
