@@ -110,9 +110,10 @@ export class DropWhatsappWebMessagingChannelCommand extends ProvisionedWorkspace
       for (const [retiredValue, replacementValue] of Object.entries(
         RETIRED_CHANNEL_REPLACEMENTS,
       )) {
+        // No enum cast: older workspaces still store this column as text.
         await this.coreDataSource.query(
           `UPDATE "${schema}"."_candidate"
-           SET "messagingChannel" = $2::"${schema}"."_candidate_messagingChannel_enum",
+           SET "messagingChannel" = $2,
                "updatedAt" = now()
            WHERE "messagingChannel"::text = $1 AND "deletedAt" IS NULL`,
           [retiredValue, replacementValue],
