@@ -30,6 +30,7 @@ const verdict = (outcome: 'pass' | 'fail') => ({
 const setup = (
   people: ReturnType<typeof person>[],
   outcomes: Record<string, 'pass' | 'fail'>,
+  answers: Record<string, Record<string, unknown>> = {},
 ) => {
   let tab = people;
   const events: unknown[] = [brief('15 years minimum')];
@@ -65,6 +66,9 @@ const setup = (
     { judge } as never,
     { enqueue } as never,
     { read: async () => null } as never,
+    {
+      getAiColumnAnswers: async () => new Map(Object.entries(answers)),
+    } as never,
   );
 
   return { service, judge, enqueue, events, tab: () => tab };
@@ -401,5 +405,22 @@ describe('RejudgePeopleService selection', () => {
       }),
     ]);
     expect(enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('RejudgePeopleService AI column answers', () => {
+  it('should show the judge what the AI columns found, without saving it on the tab row', async () => {
+    const { service, judge, tab } = setup(
+      [person('a', { fitmentOutcome: 'pass' })],
+      { a: 'pass' },
+      { a: { bedCount: 'unknown', wardSize: 400 } },
+    );
+
+    await service.run({ ...RUN, scope: 'all' });
+
+    expect(judge.mock.calls[0][0].subjects[0].evidence).toContain(
+      'bedCount: unknown; wardSize: 400',
+    );
+    expect(tab()[0].otherFields).not.toHaveProperty('wardSize');
   });
 });

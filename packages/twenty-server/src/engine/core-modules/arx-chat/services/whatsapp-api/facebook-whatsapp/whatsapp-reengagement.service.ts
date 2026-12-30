@@ -144,10 +144,14 @@ export class WhatsappReengagementService {
       approvedTemplateNames,
     });
 
+    const workspace = await this.workspaceQueryService.getWorkspaceById(
+      input.workspaceId,
+    );
     const context = this.buildTemplateContext(
       candidate,
       candidateJob,
       workspaceMember,
+      workspace,
     );
 
     const sendResult = await this.templateSender.sendTemplate(
@@ -203,6 +207,7 @@ export class WhatsappReengagementService {
     workspaceMember: Awaited<
       ReturnType<WorkspaceMemberArxService['getByProject']>
     >,
+    workspace: Awaited<ReturnType<WorkspaceQueryService['getWorkspaceById']>>,
   ): WhatsappTemplateContext {
     const firstName = workspaceMember?.name?.firstName ?? '';
     const lastName = workspaceMember?.name?.lastName ?? '';
@@ -214,8 +219,8 @@ export class WhatsappReengagementService {
       recruiterName: [firstName, lastName].filter(Boolean).join(' '),
       recruiterFirstName: firstName,
       recruiterJobTitle: workspaceMember?.jobTitle ?? '',
-      recruiterCompanyName: '',
-      recruiterCompanyDescription: '',
+      recruiterCompanyName: workspace?.companyName?.trim() ?? '',
+      recruiterCompanyDescription: workspace?.summary?.trim() ?? '',
       jobPositionName: candidateJob?.name ?? '',
       jobLocation: candidateJob?.jobLocation ?? '',
       companyName: candidateJob?.company?.name ?? '',

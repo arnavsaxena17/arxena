@@ -18,12 +18,18 @@ import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/to
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
 import {
+  type LiveSubagent,
   type SubagentRun,
   type SubagentRunStore,
 } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/subagent-run-store.service';
 import { compactSubagentMessages } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/utils/compact-subagent-messages.util';
+import { restoreLoadedSkills } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/utils/restore-loaded-skills.util';
 import { AGENT_CONFIG } from 'src/engine/metadata-modules/ai/ai-agent/constants/agent-config.const';
 import { repairToolCall } from 'src/engine/metadata-modules/ai/ai-agent/utils/repair-tool-call.util';
+import {
+  type RecruiterSteering,
+  type RecruiterSteeringService,
+} from 'src/engine/metadata-modules/ai/ai-chat/services/recruiter-steering.service';
 import { AiBillingService } from 'src/engine/metadata-modules/ai/ai-billing/services/ai-billing.service';
 import { convertDollarsToBillingCredits } from 'src/engine/metadata-modules/ai/ai-billing/utils/convert-dollars-to-billing-credits.util';
 import { countNativeWebSearchCallsFromSteps } from 'src/engine/metadata-modules/ai/ai-billing/utils/count-native-web-search-calls-from-steps.util';
@@ -157,6 +163,9 @@ type CreateRunSubagentToolArgs = {
   getProviderOptions: (model: RegisteredAiModel) => ProviderOptions | undefined;
   excludeTools?: Set<string>;
   subagentRunStore?: SubagentRunStore;
+  streamId?: string;
+  steering?: Pick<RecruiterSteering, 'guard' | 'shouldYield'>;
+  relateJobs?: RecruiterSteeringService['relateJobs'];
 };
 
 const buildSubagentSystemPrompt = async ({
@@ -310,6 +319,9 @@ export const createRunSubagentTool = ({
   getProviderOptions,
   excludeTools,
   subagentRunStore,
+  streamId,
+  steering,
+  relateJobs,
 }: CreateRunSubagentToolArgs) => {
   // This turn's finished runs. A follow-up that names the subagent but forgets
   // its runId would otherwise start one that knows nothing of the job.
@@ -378,7 +390,63 @@ export const createRunSubagentTool = ({
         });
       };
 
+      const firstTask = storedRun?.messages[0]?.content;
+      const live: LiveSubagent | undefined =
+        isDefined(subagentRunStore) &&
+        isDefined(relateJobs) &&
+        isDefined(threadId) &&
+        isDefined(streamId) &&
+        isDefined(userWorkspaceId)
+          ? {
+              id: v4(),
+              name,
+              task: isDefined(firstTask)
+                ? `${clip(firstTask, 4000)}\n\nFollow-up: ${clip(task, 4000)}`
+                : clip(task, 4000),
+              workspaceId,
+              userWorkspaceId,
+              threadId,
+              streamId,
+              startedAt: Date.now(),
+            }
+          : undefined;
+
       try {
+        if (isDefined(live) && isDefined(subagentRunStore) && relateJobs) {
+          // Registered before looking, so of two simultaneous starts the later
+          // one always sees the earlier
+          await subagentRunStore.setLive(live);
+
+          const otherChatSubagents = (
+            await subagentRunStore.listLive(live)
+          ).filter(
+            (other) =>
+              other.threadId !== threadId &&
+              other.startedAt < live.startedAt &&
+              !isDefined(other.replacedBy),
+          );
+
+          for (const other of otherChatSubagents) {
+            const relation = await relateJobs(other.task, live.task);
+
+            subagentLogger.log(
+              `[SUBAGENT ${name}] ${relation} vs running ${other.name} (thread ${other.threadId})`,
+            );
+
+            if (relation === 'SAME') {
+              return {
+                success: false,
+                message: `Subagent "${name}" was not started: this job is already running`,
+                error: `"${other.name}" has been doing this job since ${new Date(other.startedAt).toISOString()}, started from another chat with this recruiter. Its task: ${clip(other.task, 1500)}\n\nTell the recruiter it is still running and will report in that chat. If they want it done differently or stopped, call run_subagent with a task that says what changes: it takes the job over from "${other.name}".`,
+              };
+            }
+
+            if (relation === 'REPLACE') {
+              await subagentRunStore.setLive({ ...other, replacedBy: name });
+            }
+          }
+        }
+
         const model = await resolveModel(
           parameters.modelId ?? storedRun?.modelId ?? SUBAGENT_DEFAULT_MODEL_ID,
         ).catch((error) => {
@@ -399,6 +467,14 @@ export const createRunSubagentTool = ({
             workspaceId,
             projectId: toolContext.projectId,
           }));
+
+        const restoredSkills = isDefined(storedRun)
+          ? await restoreLoadedSkills({
+              messages: storedRun.messages,
+              skillService,
+              workspaceId,
+            })
+          : '';
 
         const grantedToolNames = [
           ...new Set([
@@ -461,17 +537,43 @@ export const createRunSubagentTool = ({
           } as typeof tool;
         }
 
+        steering?.guard(tools);
+
+        let stoppedBecause: string | undefined;
+        const shouldStopEarly = async () => {
+          if (await steering?.shouldYield(`${name}: ${clip(task, 1000)}`)) {
+            stoppedBecause =
+              'the recruiter sent a new message, which you now have. Decide what it changes: resume this run with resumeRunId and the correction, or leave it stopped';
+          } else if (isDefined(live)) {
+            const replacedBy = (await subagentRunStore?.listLive(live))?.find(
+              ({ id }) => id === live.id,
+            )?.replacedBy;
+
+            if (isDefined(replacedBy)) {
+              stoppedBecause = `the recruiter gave new instructions for this job in another chat, where "${replacedBy}" has taken it over. Do not resume it here`;
+            }
+          }
+
+          return isDefined(stoppedBecause);
+        };
+
         let subagentStepNumber = 0;
         const response = await generateText({
           model: model.model,
-          system: subagentSystemPrompt,
+          system:
+            restoredSkills === ''
+              ? subagentSystemPrompt
+              : `${subagentSystemPrompt}\n\n# Skills you loaded earlier in this job, in full\n\n${restoredSkills}`,
           messages: inputMessages,
           tools,
           maxRetries: AGENT_CONFIG.LLM_MAX_RETRIES,
           abortSignal: callOptions?.abortSignal,
-          stopWhen: (step) =>
-            stepCountIs(maxSteps ?? AGENT_CONFIG.SUBAGENT_MAX_STEPS)(step) ||
-            hasNoMoreAvailableCredits,
+          stopWhen: async (step) =>
+            (await stepCountIs(maxSteps ?? AGENT_CONFIG.SUBAGENT_MAX_STEPS)(
+              step,
+            )) ||
+            hasNoMoreAvailableCredits ||
+            (await shouldStopEarly()),
           timeout: {
             stepMs: AGENT_CONFIG.SUBAGENT_STEP_TIMEOUT_MS,
           },
@@ -597,7 +699,9 @@ export const createRunSubagentTool = ({
 
         return {
           success: true,
-          message: `Subagent "${name}" finished after ${steps.length} step${steps.length === 1 ? '' : 's'}.`,
+          message: isDefined(stoppedBecause)
+            ? `Subagent "${name}" stopped before finishing: ${stoppedBecause}. A background run it started, such as an AI column, may still be going.`
+            : `Subagent "${name}" finished after ${steps.length} step${steps.length === 1 ? '' : 's'}.`,
           result: {
             ...(isDefined(runId) ? { runId } : {}),
             resumed: isDefined(storedRun),
@@ -637,6 +741,10 @@ export const createRunSubagentTool = ({
               }
             : {}),
         };
+      } finally {
+        if (isDefined(live)) {
+          await subagentRunStore?.removeLive(live).catch(() => {});
+        }
       }
     },
   };

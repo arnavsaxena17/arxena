@@ -1,3 +1,4 @@
+import { forwardRef, Inject } from '@nestjs/common';
 import { ProcessCandidatesJobData } from 'twenty-shared';
 
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
@@ -12,10 +13,15 @@ import { type MessageQueueJobContext } from 'src/engine/core-modules/message-que
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
+// A type alias keeps the class out of the decorator metadata: the two files
+// import each other
+type CandidateServiceRef = CandidateService;
+
 @Processor(MessageQueue.candidateQueue)
 export class CandidateQueueProcessor {
   constructor(
-    private readonly candidateService: CandidateService,
+    @Inject(forwardRef(() => CandidateService))
+    private readonly candidateService: CandidateServiceRef,
     private readonly workspaceQueryService: WorkspaceQueryService,
     private readonly staticGraphQLService: StaticGraphQLService,
     private readonly dataSourceTransformerFactory: DataSourceTransformerFactoryService,

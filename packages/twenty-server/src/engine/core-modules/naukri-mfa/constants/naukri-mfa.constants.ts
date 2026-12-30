@@ -15,6 +15,11 @@ export const NAUKRI_MFA_QR_EXPIRY_SECONDS = 300;
 export const NAUKRI_MFA_STATUS_CACHE_MS = 5_000;
 export const NAUKRI_MFA_STATUS_POLL_INTERVAL_MS = 5_000;
 
+// Naukri locks the account for an hour after about five logins in a row, so
+// ours stop well before that. A completed login clears the count.
+export const NAUKRI_LOGIN_MAX_ATTEMPTS = 2;
+export const NAUKRI_LOGIN_ATTEMPT_WINDOW_MS = 60 * 60_000;
+
 export const NAUKRI_MFA_DEFAULT_APP_VERSION = '1.1.20';
 
 export const NAUKRI_MFA_LAUNCHER_CONFIG_PATH =

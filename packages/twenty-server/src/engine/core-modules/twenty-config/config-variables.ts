@@ -849,6 +849,15 @@ export class ConfigVariables {
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.COMPUTER_CONFIG,
     description:
+      'Allow Chrome extensions in computer sandboxes (default: false)',
+    type: ConfigVariableType.BOOLEAN,
+  })
+  @IsOptional()
+  COMPUTER_CHROME_EXTENSIONS_ENABLED = false;
+
+  @ConfigVariablesMetadata({
+    group: ConfigVariablesGroup.COMPUTER_CONFIG,
+    description:
       'Comma-separated Chrome Web Store extension IDs force-installed into the desktop browser before it launches (default: the Arxena extension)',
     type: ConfigVariableType.ARRAY,
   })
@@ -878,7 +887,7 @@ export class ConfigVariables {
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.COMPUTER_CONFIG,
     description:
-      'E2B template used for the desktop sandbox. The arxena-desktop template includes the Arxena Chrome extension and the Naukri Launcher (default: arxena-desktop)',
+      'E2B template used for the desktop sandbox. The arxena-desktop template includes the Naukri Launcher (default: arxena-desktop)',
     type: ConfigVariableType.STRING,
   })
   @IsOptional()

@@ -1,5 +1,6 @@
 import { isDefined } from 'twenty-shared/utils';
 
+import { readPersonContactDetails } from '@/candidate-table/utils/readPersonContactDetails';
 import {
   type OutreachCompanyRow,
   type OutreachPersonRow,
@@ -109,6 +110,7 @@ export const mapCrmPersonRecordToOutreachPersonRow = (
         ? (record.emails as { primaryEmail?: unknown }).primaryEmail
         : undefined,
     ) || asNonEmptyString(record.email);
+  const contact = readPersonContactDetails(record);
 
   return {
     id,
@@ -120,6 +122,8 @@ export const mapCrmPersonRecordToOutreachPersonRow = (
     warmPath: '—',
     stage: 'QUEUED',
     email,
+    ...(contact.email && { contactEmail: contact.email }),
+    ...(contact.phone && { contactPhone: contact.phone }),
     locationName: asNonEmptyString(record.locationName),
   };
 };

@@ -110,7 +110,7 @@ export const buildScreenQuestions = (
       gradeKeyOf(dimension.key),
       {
         type: 'score',
-        instructions: `Grade ${dimension.key.replace(/_/g, ' ')} 1 to 5 from what is shown. 5 = ${dimension.anchors.high}; 3 = ${dimension.anchors.mid}; 1 = ${dimension.anchors.low}. 5 is rare and 3 is ordinary.`,
+        instructions: `Grade ${dimension.key.replace(/_/g, ' ')} 1 to 5 from what is shown. 5 = ${dimension.anchors.high}; 3 = ${dimension.anchors.mid}; 1 = ${dimension.anchors.low}. 5 is rare and 3 is ordinary. If it cannot be told, 2, unless the 3 allows for it not being shown.`,
         criteria: GRADES,
       },
     ]),

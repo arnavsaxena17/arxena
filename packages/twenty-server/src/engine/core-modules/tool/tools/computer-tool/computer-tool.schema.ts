@@ -66,7 +66,7 @@ export const ComputerToolInputZodSchema = z.object({
     .string()
     .optional()
     .describe(
-      "Required for action=eval. A JavaScript expression evaluated in the frontmost page, with the result returned as JSON. Use it to inspect the DOM and to click or fill elements by selector, e.g. \"(() => { const b = [...document.querySelectorAll('button')].find(x => /Log in/i.test(x.innerText)); b.click(); return 'clicked'; })()\".",
+      "Required for action=eval. A JavaScript expression evaluated in the frontmost page, with the result returned as JSON. Use it to read the DOM only: element.click() and dispatchEvent() are refused because they are untrusted (isTrusted:false) and sites flag them. To activate a control use run_steps (click/check/select) or click at its coordinates.",
     ),
   app: z
     .string()

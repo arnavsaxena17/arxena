@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 
 import { ComputerService } from 'src/engine/core-modules/computer/computer.service';
 import { type ResdexSearch } from 'src/engine/core-modules/sourcing/sources/utils/resdex-search.util';
-import { UNPACKED_CHROME_EXTENSION_DIR } from 'src/engine/core-modules/computer/drivers/utils/load-unpacked-chrome-extension.util';
 import { NAUKRI_SANDBOX_BROWSER_SCRIPT } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-sandbox-browser.script';
 
 export type NaukriPortal = 'resdex' | 'hiring';
@@ -326,18 +325,12 @@ export class NaukriSandboxBrowserService {
     return { ...summary, otherTabs: summary.otherTabs ?? [], rows };
   }
 
-  // Logs the sandbox's arx-crx in and puts it in agent mode (no uploads of its
-  // own). The token is minted server-side and never passes through the model.
-  async seedExtension(
-    storage: Record<string, unknown>,
-    sessionId: string | undefined,
-  ): Promise<{ ok: true; extensionId: string } | NaukriResdexPageFailure> {
-    return this.runScript<{ ok: true; extensionId: string }>(
-      {
-        mode: 'seed_extension',
-        extensionDir: UNPACKED_CHROME_EXTENSION_DIR,
-        storage,
-      },
+  async openProfile(
+    profileUrl: string,
+    sessionId: string,
+  ): Promise<{ ok: true } | NaukriResdexPageFailure> {
+    return this.runScript<{ ok: true }>(
+      { mode: 'open_profile', profileUrl },
       sessionId,
     );
   }

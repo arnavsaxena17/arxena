@@ -5,6 +5,7 @@ import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
 
 const CHASER = 'candidate_application_update';
+const NAUKRI_TEMPLATE = 'application03_naukri_passive_chat_tomorrow';
 
 const recover = async ({
   messageNames = ['botMessage', 'candidateMessage'],
@@ -20,6 +21,10 @@ const recover = async ({
     .mockResolvedValue({
       id: 'candidate-1',
       name: 'Rohit Rao',
+      project: {
+        name: 'Operations Lead',
+        company: { name: 'Hiring Company' },
+      },
       people: {
         phones: {
           primaryPhoneNumber: '7000000001',
@@ -50,10 +55,15 @@ const recover = async ({
   const selector = {
     select: jest
       .fn()
-      .mockResolvedValue({ templateName: 'check_interest', rationale: '' }),
+      .mockResolvedValue({ templateName: NAUKRI_TEMPLATE, rationale: '' }),
   };
   const result = await new WhatsappReengagementService(
-    {} as never,
+    {
+      getWorkspaceById: jest.fn().mockResolvedValue({
+        companyName: ' Recruiting Company ',
+        summary: ' a recruitment firm ',
+      }),
+    } as never,
     {} as never,
     sender as never,
     selector as never,
@@ -86,7 +96,7 @@ describe('WhatsappReengagementService chaser', () => {
         recipient: '917000000001',
         parameters: [
           'Rohit',
-          'the role we discussed',
+          'Operations Lead',
           'are you still interested in the role?',
         ],
       }),
@@ -102,13 +112,24 @@ describe('WhatsappReengagementService chaser', () => {
 
   it.each([
     ['the candidate never replied', { messageNames: ['botMessage'] }],
-    ['the template is not approved', { approved: ['check_interest'] }],
+    ['the template is not approved', { approved: [NAUKRI_TEMPLATE] }],
     ['the chaser was rejected', { chaserStatus: 'failed' as const }],
   ])('should use the older templates when %s', async (_, options) => {
     const { result, sender, record } = await recover(options);
 
     expect(sender.sendTemplate).toHaveBeenCalledTimes(1);
-    expect(result.templateName).toBe('check_interest');
+    expect(result.templateName).toBe(NAUKRI_TEMPLATE);
+    expect(sender.sendTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        templateName: NAUKRI_TEMPLATE,
+        context: expect.objectContaining({
+          recruiterCompanyName: 'Recruiting Company',
+          recruiterCompanyDescription: 'a recruitment firm',
+          companyName: 'Hiring Company',
+        }),
+      }),
+      'token',
+    );
     expect(uuidValidate(record.mock.calls[0][1].id)).toBe(true);
     expect(record.mock.calls[0][1].externalMessageId).toBe('wamid.fallback');
   });

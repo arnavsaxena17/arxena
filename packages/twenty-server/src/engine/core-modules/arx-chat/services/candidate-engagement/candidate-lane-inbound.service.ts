@@ -7,6 +7,7 @@ import {
   parseCandidateFlags,
 } from 'twenty-shared/arx';
 
+import { scrubCredentialsFromText } from 'src/engine/core-modules/credential-vault/utils/scrub-credentials.util';
 import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
 import { ClosedCandidateInboundService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/closed-candidate-inbound.service';
 import { ClientLaneInboundService } from 'src/engine/core-modules/arx-chat/services/client-engagement/client-lane-inbound.service';
@@ -170,6 +171,7 @@ export class CandidateLaneInboundService {
     phoneNumber,
     phoneNumberId,
     text,
+    replyToMessageId,
     projectId,
     workspaceId,
     scanAllWorkspaces,
@@ -177,6 +179,7 @@ export class CandidateLaneInboundService {
     phoneNumber?: string | null;
     phoneNumberId?: string | null;
     text?: string | null;
+    replyToMessageId?: string;
     projectId?: string | null;
     workspaceId?: string | null;
     scanAllWorkspaces?: boolean;
@@ -202,7 +205,7 @@ export class CandidateLaneInboundService {
         return 'client';
       }
 
-      if (await this.isBoundRecruiterPhone(phoneNumber, workspaceId)) {
+      if (await this.findBoundRecruiter(phoneNumber, workspaceId)) {
         return 'recruiter';
       }
 
@@ -217,11 +220,13 @@ export class CandidateLaneInboundService {
         : 'recruiter';
     }
 
-    if (isClient || !(await this.isBoundRecruiterPhone(phoneNumber, workspaceId))) {
+    const recruiter = isClient ? null : await this.findBoundRecruiter(phoneNumber, workspaceId);
+
+    if (!recruiter) {
       return 'candidate';
     }
 
-    return (await this.classifyRecruiterOrCandidate(text)) ?? 'candidate';
+    return (await this.classifyRecruiterOrCandidate(recruiter, text, replyToMessageId)) ?? 'candidate';
   }
 
   // Delivery statuses carry the wamid of the message that was sent, not the
@@ -268,28 +273,29 @@ export class CandidateLaneInboundService {
     return results.some((result) => result !== null);
   }
 
-  private async isBoundRecruiterPhone(
+  private async findBoundRecruiter(
     phoneNumber?: string | null,
     workspaceId?: string | null,
-  ): Promise<boolean> {
+  ) {
     const digits = (phoneNumber ?? '').replace(/\D/g, '');
 
     if (digits.length === 0) {
-      return false;
+      return null;
     }
 
     const phoneE164 = `+${digits}`;
 
-    const userWorkspace = await this.userWorkspaceRepository.findOne({
+    return this.userWorkspaceRepository.findOne({
       where: { whatsappPhoneE164: phoneE164, ...(workspaceId ? { workspaceId } : {}) },
-      select: { id: true },
+      select: { id: true, workspaceId: true, whatsappPhoneE164: true },
     });
 
-    return Boolean(userWorkspace);
   }
 
   private async classifyRecruiterOrCandidate(
+    recruiter: UserWorkspaceEntity,
     text?: string | null,
+    replyToMessageId?: string,
   ): Promise<'recruiter' | 'candidate' | null> {
     const message = (text ?? '').trim();
 
@@ -300,19 +306,42 @@ export class CandidateLaneInboundService {
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
 
     try {
+      const schema = this.workspaceQueryService.getDataSourceSchema(recruiter.workspaceId);
+      const recent = await this.workspaceQueryService.executeWorkspaceRawQuery<
+        { message: string | null; active: boolean; quoted: boolean; direction: string }[]
+      >(
+        `SELECT chat.message, chat."typeOfMessage" AS direction,
+                thread."activeStreamId" IS NOT NULL AS active,
+                chat."externalMessageId" = $3 AS quoted
+           FROM "${schema}"."_chatMessage" chat
+           JOIN core."agentChatThread" thread ON thread.id::text = chat."messageObj"->>'threadId'
+          WHERE thread."userWorkspaceId" = $1 AND thread."workspaceId" = $4
+            AND thread."deletedAt" IS NULL AND chat."deletedAt" IS NULL
+            AND ((chat."typeOfMessage" = 'agent_in' AND chat."phoneFrom" = $2)
+              OR (chat."typeOfMessage" = 'agent_out' AND chat."phoneTo" = $2))
+          ORDER BY quoted DESC NULLS LAST, chat."createdAt" DESC LIMIT 5`,
+        [recruiter.id, recruiter.whatsappPhoneE164, replyToMessageId ?? null, recruiter.workspaceId],
+        recruiter.workspaceId,
+      );
       const result = await Promise.race([
         this.decisionsService.evaluate({
-          state: { message },
+          state: {
+            message: scrubCredentialsFromText(message).text,
+            recentRecruiterChat: recent.reverse().map(row => ({
+              ...row,
+              message: scrubCredentialsFromText(row.message ?? '').text.slice(0, 500),
+            })),
+          },
           questions: {
             lane: {
               type: 'choice',
               instructions:
-                'This WhatsApp number is both a recruiter account and an engaged candidate. Is the message a recruiter using the Ask-AI assistant, or a candidate replying in their recruiting conversation?',
+                'This WhatsApp number is both a recruiter account and an engaged candidate. Use the quoted message and recent dialogue to resolve short continuations, corrections, changes to access and requests to wait. An active task alone does not prove the lane. Is the message a recruiter using the Ask-AI assistant, or a candidate replying in their recruiting conversation?',
               criteria: {
                 [RECRUITER_CHOICE]:
                   'A recruiter asking the assistant to search, filter, update or report on candidates, projects or the desk, or issuing a command like /reset.',
                 [CANDIDATE_CHOICE]:
-                  'A candidate replying about their own job application: availability, salary, notice period, interview times, screening answers, or a short acknowledgement like "yes", "sure", "that works".',
+                  'A candidate replying about their own job application: availability, salary, notice period, interview times, screening answers, or acknowledgement of a candidate conversation.',
               },
             },
           },

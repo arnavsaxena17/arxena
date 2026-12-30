@@ -7,7 +7,6 @@ import { ResultValidationService } from 'src/engine/core-modules/candidate-searc
 import { SearchExecutionService } from 'src/engine/core-modules/candidate-search/services/search-execution.service';
 import { SearchParameterGenerationService } from 'src/engine/core-modules/candidate-search/services/search-parameter-generation.service';
 import { StreamProcessingService } from 'src/engine/core-modules/candidate-search/services/stream-processing.service';
-import { CandidateDataService } from 'src/engine/core-modules/candidate-sourcing/services/candidate-data.service';
 import { EnvironmentModule } from 'src/engine/core-modules/environment/environment.module';
 import { LinkedinQueryGenerationService } from 'src/engine/core-modules/linkedin-query-generation/services/linkedin-query-generation.service';
 import { LinkedInHtmlParserService } from 'src/engine/core-modules/linkedin-search/services/linkedin-html-parser.service';
@@ -72,7 +71,6 @@ import { OrgchartUnipileShardPlannerService } from './services/orgchart-unipile-
     CandidateSearchBaseService,
     StreamProcessingService,
     SearchParameterGenerationService,
-    CandidateDataService,
     SearchExecutionService,
     CandidateScoringService,
     LinkedinQueryGenerationService,

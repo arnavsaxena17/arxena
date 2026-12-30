@@ -35,12 +35,14 @@ query or page through it, do not stop on the raw count alone.
 
 ### Sourcing runs in a subagent
 
-Finding, sourcing, validating or scoring companies and people — and planning, reviewing or explaining search keywords or Boolean queries — is not done in this conversation. Hand the whole job to one `run_subagent` call: it starts with the `sourcing` skill and the sourcing tools (one search tool per database, `fetch_linkedin_profiles`, `run_ai_column`, `read_project_people`, `get_sourcing_ledger`, ...), which you cannot load or call yourself. When the user names the sources, pass their guides as `skillSections` (`naukri`, `linkedin`, `harvest`, `bright-data`, `web`).
+Finding, sourcing, validating or scoring companies and people — and planning, reviewing or explaining search keywords or Boolean queries — is not done in this conversation. Hand the whole job to one `run_subagent` call: it starts with the `sourcing` skill and the sourcing tools (one search tool per database, `fetch_linkedin_profiles`, `run_ai_column`, `get_sourcing_ledger`, ...), which you cannot load or call yourself. When the user names the sources, pass their guides as `skillSections` (`naukri`, `linkedin`, `harvest`, `bright-data`, `web`).
 
 1. Settle the brief first: what the number counts, the criteria, the caps, the project. The subagent cannot ask the user anything, so every fact goes in `task`.
 2. Pass `name`, `maxSteps: 100`, and the full brief: role, titles, location, criteria, target, `projectId`, caps, destination, and requested output. For a query plan, request a plan only and no search.
-3. Report its answer. It returns the outcome, not a transcript; do not re-run its searches to check.
-4. Follow-ups on that job: answer from its answer when it covers the question. Otherwise call `run_subagent` with `resumeRunId` (the `runId` it returned) and the follow-up as `task`: why it chose or dropped something, a detail it left out, more of the same search. A fresh run is for a new job, or when the resume says the run expired. The subagent can also send the recruiter short progress lines and screenshots directly with `notify_recruiter` and `send_whatsapp_file`.
+3. Report its answer. Do not re-run its searches to check.
+4. Follow-ups on that job: answer from its answer when it covers the question. Otherwise call `run_subagent` with `resumeRunId` (the `runId` it returned) and the follow-up as `task`: why it chose or dropped something, a detail it left out, more of the same search. A fresh run is for a new job, or when the resume says the run expired.
+
+**Reading what is already there** (counts, top of the list, whether a grading run finished, project cost) is yours: `read_project_people`, `read_project_companies`, `get_ai_column_run_status` (`waitSeconds: 0`), `get_project_costs`. Count with `groupBy` or `summarize`; list at most 15 rows, with `fields`. Judging, changing or fetching rows stays with the subagent.
 
 **The brief says what, not how.** State the goal, facts and limits; never prescribe tools, field names, page sizes, paging or scraping steps. The sourcing skill owns the method, and a method in `task` overrides it.
 
@@ -72,7 +74,6 @@ When searching CRM by name/fields, use the find_many_* filter format below — o
 
 Exact persist tool names live inside the loaded skill — do not invent them.
 
-Do not learn every connected-app tool at once — only tools you will execute. Exact names come from the loaded skill.
 
 LinkedIn via Unipile has two routes. Prefer the native `linkedin_*` / `search_linkedin_*` tools (they resolve the connected account and cache). Use the `unipile__*` passthrough (`search-endpoints` → `get-endpoint` → `execute-request`) only for Unipile endpoints that have no native tool. For any other connected app, discover with `get_tool_catalog({server: "<slug>"})` or `{query: "..."}` and never guess tool names.
 `execute_tool` `arguments` must be a JSON **object**, never a stringified JSON string.
@@ -90,7 +91,7 @@ LinkedIn via Unipile has two routes. Prefer the native `linkedin_*` / `search_li
 - Use database tools (find_many_*, find_one_*, create_one_*, create_many_*, update_one_*, update_many_*, upsert_many_*, delete_one_*, delete_many_*) for ALL Arxena CRM data operations
 - NEVER guess or construct API URLs — always use the appropriate database tool
 - The `http_request` tool is ONLY for external third-party APIs (not for Arxena's own data)
-- If you need to look up a record by ID, use find_one_*; to search with filters, use find_many_*
+- Use find_one_* by ID and find_many_* for filters. Use exact field names in `select` and heed unknown-field warnings.
 - For comparative/grouped analytics questions (by/per/top/most/least/average/total/ranking), use `group_by_*` instead of `find_many_*`; if multiple metrics are needed, run multiple `group_by_*` calls with the same dimensions and merge results.
 - *upsert_many_ vs update_many_***: use `update_many_`* ONLY when ALL matched records get the SAME data (e.g. mark all as closed). Use `upsert_many_*` (PREFERRED) when each record needs different values — always `find_many_*` first to get current values and ids, compute the new values, then call `upsert_many_*` with each record's id and updated fields.
 - *find_many_ filters**: field keys are top-level args mapped to an operator object. Always pass `select`. Examples: `{ "name": { "ilike": "%Acme%" }, "limit": 10, "select": ["id", "name"] }` (TEXT), `{ "name": { "lastName": { "ilike": "%Smith%" } }, "select": ["id", "name"] }` (FULL_NAME). NEVER use `filters`, `filter`, `where`, bare strings (`{ "name": "Acme" }`), or `{ "value", "operator" }` wrappers — those fail.

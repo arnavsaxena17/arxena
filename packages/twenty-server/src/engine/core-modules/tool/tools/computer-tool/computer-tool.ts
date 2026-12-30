@@ -138,6 +138,7 @@ export class ComputerTool implements Tool {
         {
           action: input.action,
           url: input.url,
+          reuseOpenTab: true,
           x: input.x,
           y: input.y,
           text: input.text,
@@ -168,12 +169,19 @@ export class ComputerTool implements Tool {
       );
 
       const summary = input.completedMessage ?? result.summary;
+      const failedUploadCount =
+        result.files.length - (uploadedFiles?.length ?? 0);
+      const error =
+        result.error ??
+        (failedUploadCount > 0
+          ? `${failedUploadCount} of ${result.files.length} file(s) could not be saved, so they have no fileId. The action itself ran: only export the file again.`
+          : undefined);
 
-      if (result.error) {
+      if (error) {
         return {
           success: false,
           message: summary,
-          error: result.error,
+          error,
           result: {
             action: input.action,
             summary: result.summary,
@@ -352,7 +360,10 @@ export class ComputerTool implements Tool {
     const uploadedFiles: NonNullable<ComputerToolOutput['files']> = [];
 
     for (const file of files) {
-      const sanitizedFilename = path.basename(file.filename);
+      // Storage refuses the brackets and spaces sites put in download names
+      const sanitizedFilename = path
+        .basename(file.filename)
+        .replace(/[^\w.-]/g, '_');
 
       try {
         const fileId = v4();

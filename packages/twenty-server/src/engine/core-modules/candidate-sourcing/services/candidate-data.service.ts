@@ -1,14 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
-    flattenCandidateFlags,
-    getAttachmentDownloadUrl,
-    getResolvedOtherFields,
-    graphqlToFetchAllCandidateDataWithFieldValues,
-    otherFieldsToFlatRow,
+  flattenCandidateFlags,
+  getAttachmentDownloadUrl,
+  getResolvedOtherFields,
+  graphqlToFetchAllCandidateDataWithFieldValues,
+  otherFieldsToFlatRow,
 } from 'twenty-shared';
+import { FileFolder } from 'twenty-shared/types';
 
 import { canBeResumeFileName } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
+import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { streamToBuffer } from 'src/utils/stream-to-buffer';
@@ -49,6 +51,7 @@ export class CandidateDataService {
     private readonly staticGraphQLService: StaticGraphQLService,
     private readonly fileStorageService: FileStorageService,
     private readonly resumeReadParseUploadService: ResumeReadParseUploadService,
+    private readonly fileService: FileService,
     private readonly workspaceQueryService: WorkspaceQueryService,
   ) {}
 
@@ -59,16 +62,21 @@ export class CandidateDataService {
     options?: { includeResumeText?: boolean },
   ): Promise<CandidateData[]> {
     console.log('Fetching candidates for job:', projectId);
-    console.log('Selected record IDs for fetching candidates for job for enrichment:', projectId, selectedRecordIds);
+    console.log(
+      'Selected record IDs for fetching candidates for job for enrichment:',
+      projectId,
+      selectedRecordIds,
+    );
     try {
-      const filterParams = selectedRecordIds.length > 0
-        ? { id: { in: selectedRecordIds } }
-        : { projectId: { eq: projectId } };
+      const filterParams =
+        selectedRecordIds.length > 0
+          ? { id: { in: selectedRecordIds } }
+          : { projectId: { eq: projectId } };
 
       const variables = {
         filter: filterParams,
         orderBy: [{ updatedAt: 'DESC' }],
-        limit: 60
+        limit: 60,
       };
 
       const allCandidates: any[] = [];
@@ -83,7 +91,7 @@ export class CandidateDataService {
         const response = await this.staticGraphQLService.executeGraphQL(
           graphqlToFetchAllCandidateDataWithFieldValues,
           variables,
-          apiToken
+          apiToken,
         );
 
         if (response.data?.errors) {
@@ -191,9 +199,7 @@ export class CandidateDataService {
 
     const normalizedPath = this.normalizeAttachmentPath(downloadUrl);
     const fileName =
-      attachment.name ||
-      normalizedPath.split('/').pop() ||
-      'resume.pdf';
+      attachment.name || normalizedPath.split('/').pop() || 'resume.pdf';
 
     if (!this.resumeReadParseUploadService.isSupportedResumeFormat(fileName)) {
       this.logger.warn(
@@ -202,6 +208,40 @@ export class CandidateDataService {
       return null;
     }
 
+    const fileId = attachment.file?.[0]?.fileId;
+    const buffer = fileId
+      ? (
+          await this.fileService.getFileContentById({
+            fileId,
+            workspaceId,
+            fileFolder: FileFolder.FilesField,
+          })
+        )?.buffer
+      : await this.readLegacyResume(candidate.id, normalizedPath, workspaceId);
+
+    if (!buffer) {
+      return null;
+    }
+
+    const content =
+      await this.resumeReadParseUploadService.readResumeFromBuffer(
+        buffer,
+        fileName,
+      );
+
+    if (!content.text?.trim()) {
+      return null;
+    }
+
+    return this.truncateResumeText(content.text);
+  }
+
+  // Attachments saved before file ids only have a storage path
+  private async readLegacyResume(
+    candidateId: string,
+    normalizedPath: string,
+    workspaceId: string,
+  ): Promise<Buffer> {
     const lastSlashIndex = normalizedPath.lastIndexOf('/');
     const relativeFolderPath =
       lastSlashIndex >= 0 ? normalizedPath.substring(0, lastSlashIndex) : '';
@@ -216,24 +256,15 @@ export class CandidateDataService {
       : `workspace-${workspaceId}/${relativeFolderPath}`;
 
     this.logger.log(
-      `Loading resume for candidate ${candidate.id} from ${folderPath}/${storageFileName}`,
+      `Loading resume for candidate ${candidateId} from ${folderPath}/${storageFileName}`,
     );
 
     const fileStream = await this.fileStorageService.read({
       folderPath,
       filename: storageFileName,
     });
-    const buffer = await streamToBuffer(fileStream);
-    const content = await this.resumeReadParseUploadService.readResumeFromBuffer(
-      buffer,
-      fileName,
-    );
 
-    if (!content.text?.trim()) {
-      return null;
-    }
-
-    return this.truncateResumeText(content.text);
+    return streamToBuffer(fileStream);
   }
 
   private pickResumeAttachment(
@@ -297,7 +328,7 @@ export class CandidateDataService {
   }
 
   private processCandidateData(rawCandidates: any[]): CandidateData[] {
-    return rawCandidates.map(candidate => {
+    return rawCandidates.map((candidate) => {
       const jobTitleFromCandidate =
         (candidate.people &&
           typeof candidate.people.jobTitle === 'string' &&
@@ -323,17 +354,14 @@ export class CandidateDataService {
       const baseData: CandidateData = {
         id: candidate.id,
         name: candidate.name || 'N/A',
-        phoneNumber:
-          candidate.people?.phones?.primaryPhoneNumber || 'N/A',
+        phoneNumber: candidate.people?.phones?.primaryPhoneNumber || 'N/A',
         email: candidate.people?.emails?.primaryEmail || 'N/A',
         jobTitle: jobTitleFromCandidate || 'N/A',
         chatCount: candidate.chatCount || 'N/A',
-        hiringNaukriUrl:
-          candidate.people?.hiringNaukriUrl || 'N/A',
+        hiringNaukriUrl: candidate.people?.hiringNaukriUrl || 'N/A',
         lastEngagementChatControl:
           flattenedCandidate.lastEngagementChatControl || 'N/A',
-        resdexNaukriUrl:
-          candidate.people?.resdexNaukriUrl || 'N/A',
+        resdexNaukriUrl: candidate.people?.resdexNaukriUrl || 'N/A',
         source: candidate.source || 'N/A',
         startChat: flattenedCandidate.startChat || 'N/A',
         startChatCompleted: flattenedCandidate.startChatCompleted || 'N/A',
@@ -346,8 +374,7 @@ export class CandidateDataService {
         startVideoInterviewChatCompleted:
           flattenedCandidate.startVideoInterviewChatCompleted || 'N/A',
         stopChat: flattenedCandidate.stopChat || 'N/A',
-        linkedinUrl:
-          candidate.people?.linkedinLink?.primaryLinkUrl || 'N/A',
+        linkedinUrl: candidate.people?.linkedinLink?.primaryLinkUrl || 'N/A',
         _attachments: attachments,
       };
 
@@ -367,9 +394,13 @@ export class CandidateDataService {
       const titleFromField =
         (typeof baseData.headline === 'string' && baseData.headline.trim()) ||
         (typeof baseData.job_title === 'string' && baseData.job_title.trim()) ||
-        (typeof baseData.linkedin_headline === 'string' && baseData.linkedin_headline.trim()) ||
+        (typeof baseData.linkedin_headline === 'string' &&
+          baseData.linkedin_headline.trim()) ||
         '';
-      if (titleFromField && (baseData.jobTitle === 'N/A' || !baseData.jobTitle)) {
+      if (
+        titleFromField &&
+        (baseData.jobTitle === 'N/A' || !baseData.jobTitle)
+      ) {
         baseData.jobTitle = titleFromField;
       }
 

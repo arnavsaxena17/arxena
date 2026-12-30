@@ -12,8 +12,11 @@ import {
 } from 'src/engine/core-modules/judge/criteria-fingerprint.util';
 import { buildSnapshotCriteriaFromSpec } from 'src/engine/core-modules/judge/sourcing-judge.service';
 import {
+  briefOnMandate,
+  changedMandateParts,
   mandateFromBrief,
   resolveSourcingSpec,
+  specOfDraft,
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-spec.util';
 import { ProjectSourcingMandateService } from 'src/engine/core-modules/outreach-command/services/project-sourcing-mandate.service';
 import { SourcingBudgetService } from 'src/engine/core-modules/outreach-command/services/sourcing-budget.service';
@@ -314,14 +317,14 @@ export const GetSourcingLedgerInputZodSchema = z.object({
     .union([z.string().min(1).max(4000), BriefZodSchema.partial()])
     .optional()
     .describe(
-      'Write the brief once the requirements are settled (before the first search): what was asked, the criteria, the caps, the sources the user picked, the coverage intent and the defaults you chose. Pass an object with these keys: requestType ("population"|"named_role"|"company_list"|"scored_list"|"look_alike"|"expand"), target, who, criteria [{description, mustHave}], geography, exclusions, capsUsd {fetch, enrich, perPair, run}, coverage ("best_effort"|"exhaustive"), universe {kind, count, note}, queries [{source, query, slice, role, entity}], destination, assumptions, persona ("sales"|"exec_search"), targetType ("decision_maker"|"incumbent"|"candidate_pool"), roles string[], thresholds {minConfidence, freshnessDays}, sources (keys: internal-index, bright-data, serp, harvest, linkedin, apollo, exa, wikidata, naukri), confidential, naukriProfileCredits (Resdex full profiles the recruiter agreed to open; none without it). A plain string is accepted as the brief text. A later brief is merged over the latest one, so pass only what changed. The final report quotes it.',
+      'Write the brief once the requirements are settled (before the first search): what was asked, the criteria, the caps, the sources the user picked, the coverage intent and the defaults you chose. Pass an object with these keys: requestType ("population"|"named_role"|"company_list"|"scored_list"|"look_alike"|"expand"), target, who, criteria [{description, mustHave}], geography, exclusions, capsUsd {fetch, enrich, perPair, run}, coverage ("best_effort"|"exhaustive"), universe {kind, count, note}, queries [{source, query, slice, role, entity}], destination, assumptions, persona ("sales"|"exec_search"), targetType ("decision_maker"|"incumbent"|"candidate_pool"), roles string[], thresholds {minConfidence, freshnessDays}, sources (keys: internal-index, bright-data, serp, harvest, linkedin, apollo, exa, wikidata, naukri), confidential, naukriProfileCredits (Resdex full profiles the recruiter agreed to open; none without it). A plain string is accepted as the brief text. A brief is merged over the latest one of this chat and the requirement saved on the project, so pass only what changed. For a one-off task (fetching CVs, opening named profiles) pass only its run settings: target, credits, caps, assumptions. The final report quotes it.',
     ),
   criteriaChangeReason: z
     .string()
     .max(300)
     .optional()
     .describe(
-      'Required when the brief drops or rewords a must-have or exclusion already recorded: quote the words of the recruiter that change it. Too few passes is not a reason, and neither is your own reading of an older brief.',
+      'Required when the brief changes the requirement saved on the project (who, must-haves, preferences, exclusions, scoring, geography): quote the words of the recruiter that change it. Too few passes is not a reason, and neither is your own reading of an older brief.',
     ),
   keepAsDraft: z
     .boolean()
@@ -427,8 +430,17 @@ export class GetSourcingLedgerTool implements Tool {
             workspaceId,
             projectId,
           )) ?? null;
+        const keepAsDraft = parsed.data.keepAsDraft === true;
+        // A thread trying out its own draft goes on from that draft
+        const startsFromMandate =
+          mandate !== null && !(keepAsDraft && previousBrief !== undefined);
         const merged: SourcingBrief = {
-          ...mergeSourcingBrief(previousBrief, briefDraft),
+          ...(startsFromMandate
+            ? mergeSourcingBrief(briefOnMandate(previousBrief, mandate), {
+                ...briefDraft,
+                spec: specOfDraft(briefDraft),
+              })
+            : mergeSourcingBrief(previousBrief, briefDraft)),
           ...(isNonEmptyString(context.threadId) && {
             threadId: context.threadId,
           }),
@@ -479,6 +491,33 @@ export class GetSourcingLedgerTool implements Tool {
           };
         }
 
+        const nextMandate = mandateFromBrief(merged, {
+          version: (mandate?.version ?? 0) + 1,
+          ...(isNonEmptyString(context.threadId) && {
+            threadId: context.threadId,
+          }),
+          ...(isNonEmptyString(parsed.data.criteriaChangeReason) && {
+            changeReason: parsed.data.criteriaChangeReason,
+          }),
+        });
+        const changedParts =
+          mandate === null ? [] : changedMandateParts(mandate, nextMandate);
+
+        // Everyone on the tab is ranked against the project's requirement, so
+        // a side task must not change it by restating it
+        if (
+          !keepAsDraft &&
+          changedParts.length > 0 &&
+          !isNonEmptyString(parsed.data.criteriaChangeReason)
+        ) {
+          return {
+            success: false,
+            message: `Brief not saved: it changes the project's saved ${changedParts.join(', ')}. Leave those out to keep them; a one-off task needs only its run settings. If the recruiter changed them, pass criteriaChangeReason with what they said.`,
+            error: 'project requirement changed without criteriaChangeReason',
+            result: { changed: changedParts },
+          };
+        }
+
         const previousRunCap = previousBrief?.capsUsd?.run;
         const nextRunCap = merged.capsUsd?.run;
 
@@ -508,19 +547,16 @@ export class GetSourcingLedgerTool implements Tool {
 
         // The requirement half becomes the project's mandate, which the
         // judge, the rejudge and the UI read; the ledger keeps the history
-        if (parsed.data.keepAsDraft !== true) {
+        if (
+          !keepAsDraft &&
+          (mandate === null ||
+            changedParts.length > 0 ||
+            briefDraft.spec?.normalized !== undefined)
+        ) {
           await this.projectSourcingMandateService?.save({
             workspaceId,
             projectId,
-            mandate: mandateFromBrief(merged, {
-              version: (mandate?.version ?? 0) + 1,
-              ...(isNonEmptyString(context.threadId) && {
-                threadId: context.threadId,
-              }),
-              ...(isNonEmptyString(parsed.data.criteriaChangeReason) && {
-                changeReason: parsed.data.criteriaChangeReason,
-              }),
-            }),
+            mandate: nextMandate,
           });
         }
 

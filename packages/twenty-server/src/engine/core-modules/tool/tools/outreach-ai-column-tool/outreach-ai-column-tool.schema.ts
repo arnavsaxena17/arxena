@@ -292,13 +292,13 @@ export const PreviewOutreachAiColumnInputZodSchema = z
       .max(5000)
       .optional()
       .describe(
-        "Only these row ids. Prefer rowScope chat_upserts when scoping to this chat's writes.",
+        'Only these row ids, and the run made from this preview keeps to them. For everyone who passed use rowScope passed instead.',
       ),
     rowScope: z
-      .enum(['chat_upserts', 'unfilled', 'all'])
+      .enum(['passed', 'chat_upserts', 'unfilled', 'all'])
       .optional()
       .describe(
-        'chat_upserts: only rows this chat upserted. unfilled/all: whole tab (preview prefers unfilled samples).',
+        'passed: only the people who passed, and the run made from this preview keeps to them. chat_upserts: only rows this chat upserted. unfilled/all, or no scope: the whole tab, rejected people included.',
       ),
   })
   .refine(
@@ -374,13 +374,13 @@ export const RunOutreachAiColumnInputZodSchema = z.object({
     .max(5000)
     .optional()
     .describe(
-      "Only these row ids (after view filter). Prefer rowScope chat_upserts when scoping to this chat's writes.",
+      'Only these row ids (after view filter). Leave it out when the preview was made on rowIds or rowScope passed: the run keeps to those rows.',
     ),
   rowScope: z
-    .enum(['chat_upserts', 'unfilled', 'all'])
+    .enum(['passed', 'chat_upserts', 'unfilled', 'all'])
     .optional()
     .describe(
-      'chat_upserts: only rows this chat upserted (server-remembered). unfilled: every still-empty row on the tab (default when omitted). all: every row in scope; pair with rerunAll to re-score filled ones.',
+      'Leave it out to keep the rows of the preview. passed: only the people who passed. chat_upserts: only rows this chat upserted (server-remembered). unfilled: every still-empty row on the tab, rejected people included (default when the preview was not limited). all: every row in scope; pair with rerunAll to re-score filled ones.',
     ),
 });
 

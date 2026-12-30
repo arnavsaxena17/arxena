@@ -23,6 +23,7 @@ const buildService = ({
   decisionConfidence = 0.9,
 } = {}) => {
   const workspaceQueryService = {
+    getDataSourceSchema: () => 'workspace_test',
     findWorkspaceIdsByWhatsappIdentifiers: jest
       .fn()
       .mockResolvedValue(workspaceIds),
@@ -51,7 +52,7 @@ const buildService = ({
     ),
     executeWorkspaceRawQuery: jest.fn(
       async (query: string, _params: unknown[], workspaceId: string) =>
-        query.includes('.person person')
+        query.includes('agentChatThread') ? [{ message: 'Checking access token=secret', active: true, quoted: true, direction: 'agent_out' }] : query.includes('.person person')
           ? personRows
           : (rowsByWorkspace[workspaceId] ?? []),
     ),
@@ -76,7 +77,7 @@ const buildService = ({
   const userWorkspaceRepository = {
     findOne: jest
       .fn()
-      .mockResolvedValue(boundRecruiter ? { id: 'user-workspace-1' } : null),
+      .mockResolvedValue(boundRecruiter ? { id: 'user-workspace-1', workspaceId: 'workspace-1' } : null),
   };
 
   const clientLaneInboundService = {
@@ -303,7 +304,11 @@ describe('CandidateLaneInboundService', () => {
         text: 'Yes sure that works',
       }),
     ).resolves.toBe('candidate');
-    expect(decisionsService.evaluate).toHaveBeenCalled();
+    expect(decisionsService.evaluate).toHaveBeenCalledWith(expect.objectContaining({
+      state: expect.objectContaining({ recentRecruiterChat: [expect.objectContaining({
+        active: true, quoted: true, message: 'Checking access token: [REDACTED]',
+      })] }),
+    }));
   });
 
   it('keeps a dual-role recruiter command on the recruiter lane', async () => {

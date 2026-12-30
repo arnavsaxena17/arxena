@@ -38,8 +38,10 @@ describe('buildFindAgainSearches', () => {
         designation: '"Plant Head"',
         minExperience: 19,
         maxExperience: 21,
+        activeIn: 'All resumes',
         people: 1,
         narrowWith: ['Old Tiles', 'IIT BHU'],
+        ifNotFound: ['"Kiln Works" AND "Old Tiles"'],
       },
     ]);
     expect(JSON.stringify(searches)).not.toContain('Asha');
@@ -64,6 +66,7 @@ describe('buildFindAgainSearches', () => {
         designation: '("Plant Head" OR "GM Operations")',
         minExperience: 15,
         maxExperience: 19,
+        activeIn: 'All resumes',
         people: 2,
       },
       expect.objectContaining({ keywords: '"A"', people: 1 }),
@@ -96,6 +99,37 @@ describe('buildFindAgainSearches', () => {
     ).toMatchObject({
       keywords: '"Aditya Birla Insulators"',
       narrowWith: ['Old Tiles', 'JNTU'],
+    });
+  });
+
+  it('should search a CRM candidate, then by former employers in case they moved', () => {
+    expect(
+      buildFindAgainSearches(
+        [
+          {
+            title: 'Manufacturing Head',
+            companyName: 'Acme Castings Ltd',
+            otherFields: {
+              inferred_years_experience: 27,
+              experience: [
+                { company: { name: 'Acme Castings Ltd' } },
+                { company: { name: 'Beta Alloys (P) LTD' } },
+                { company: { name: 'Gamma Global Ltd' } },
+              ],
+            },
+          },
+        ],
+        1,
+      )[0],
+    ).toMatchObject({
+      keywords: '"Acme Castings"',
+      designation: '"Manufacturing Head"',
+      minExperience: 26,
+      maxExperience: 28,
+      ifNotFound: [
+        '"Acme Castings" AND "Beta Alloys"',
+        '"Beta Alloys" AND "Gamma Global"',
+      ],
     });
   });
 

@@ -4,6 +4,7 @@ import { isNonEmptyString } from '@sniptt/guards';
 import { z } from 'zod';
 
 import { buildFindAgainSearches } from 'src/engine/core-modules/sourcing/enrich/build-find-again-searches.util';
+import { OutreachTabService } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
 import { SourcingEnrichPassesService } from 'src/engine/core-modules/sourcing/enrich/sourcing-enrich-passes.service';
 import { type ToolExecutionContext } from 'src/engine/core-modules/tool/types/tool-execution-context.type';
 import { type ToolInput } from 'src/engine/core-modules/tool/types/tool-input.type';
@@ -21,14 +22,14 @@ const OpenPassedProfilesInputZodSchema = z.object({
   action: z
     .enum(['status', 'open', 'find_again'])
     .describe(
-      'status: counts only, spends nothing. open: queue the passes whose profile was never opened. find_again: Resdex searches that bring back the passes whose link expired; spends nothing.',
+      'status: counts only, spends nothing. open: queue the passes whose profile was never opened. find_again: the exact Resdex searches that bring back passes whose link expired, or the CRM candidates in rowIds; spends nothing.',
     ),
   rowIds: z
     .array(z.string())
     .min(1)
     .optional()
     .describe(
-      'Only these People-tab row IDs, whatever their verdict. CRM Candidate and Person IDs do not select tab rows. Omit only when opening or inspecting every pass is intended.',
+      'Only these People-tab row IDs, whatever their verdict. find_again also takes CRM Candidate IDs of the project; status and open do not. Person IDs never work. Omit only when opening or inspecting every pass is intended.',
     ),
   peoplePerSearch: z
     .number()
@@ -37,7 +38,7 @@ const OpenPassedProfilesInputZodSchema = z.object({
     .max(15)
     .optional()
     .describe(
-      'With find_again: people sharing one search. Default 8. Use 1 for the few still missing after the shared searches.',
+      'With find_again: people sharing one search. Default 8, or 1 for up to 8 chosen rowIds. Use 1 for the few still missing after the shared searches.',
     ),
   paidOnly: z
     .boolean()
@@ -62,13 +63,14 @@ const OpenPassedProfilesInputZodSchema = z.object({
 
 @Injectable()
 export class OpenPassedProfilesTool implements Tool {
-  description = `Open the full Naukri profiles of candidates the judge passed, to get their phone, email and CV, and report who has them. A search opens nobody unless it was sent savePasses: use this to count contacts (action "status"), to open the people you chose (action "open", with rowIds, or every pass without them), or to fetch missing phones and CVs (reopenMissingContacts). With no naukriProfileCredits agreed on the brief, no Resdex profile is opened. To retry the phone or CV of people already paid for, without opening anyone new, use paidOnly; Naukri charges a CV view for each reopen too.
-Returns counts of passes: savedToCrm, withPhone, withEmail, withCv, withPhoneEmailAndCv, neverOpened, openedButMissingPhoneOrCv, needFreshSearch, opening, and resdexCreditsUsed against resdexCreditCap (naukriProfileCredits on the brief). Opening runs in the background, about 12 seconds a profile: wait, then read status again. A queued or opened profile still needs verification. If the extension does not save its CV, use the Naukri skill's Download Resume flow on the existing tab and verify the CRM attachment before calling the profile complete.
-Resdex links expire about 20 minutes after the search page was read. needFreshSearch counts the ones that need their Resdex search run again first; then open them. For those a rerun does not bring back, action "find_again" returns filled search forms (keywords, designation, experience) built from the saved profiles, without names: Resdex does not allow a search by name. Run each, read it with search_naukri_resdex, and the same name and employer is matched to the saved person. Hiring profiles cost no credits.`;
+  description = `Open Naukri profiles in the recruiter's sandbox for you to work through with computer. Use action "open" with up to five selected People-tab row IDs from the same account per batch. Verify each candidate and use the Naukri skill to start the native downloads across those tabs. Save and verify each resume and its contacts before opening the next batch. A search with savePasses saves passing candidates to the CRM. With no naukriProfileCredits agreed on the brief, no Resdex profile is opened. To reopen only people already paid for, use paidOnly with the recruiter's approval. Naukri charges a CV view for each reopen.
+Action "status" reports savedToCrm, withPhone, withEmail, withCv, withPhoneEmailAndCv, neverOpened, openedButMissingPhoneOrCv, needFreshSearch, opening, and resdexCreditsUsed against resdexCreditCap. Wait until opening is false before using computer to work through the open tabs. Use the Naukri skill's Download Resume flow and verify the CRM attachment before calling the profile complete.
+Resdex links expire about 20 minutes after the search page was read. needFreshSearch counts the ones that need their Resdex search run again first; then open them. For those a rerun does not bring back, action "find_again" returns filled search forms (keywords, designation, experience, activeIn) built from the saved profiles, without names: Resdex does not allow a search by name. Send those fields as they are. For a few chosen people, CRM candidates included, pass their rowIds, run each search with countOnly: true and pick the person from the people it lists, so nobody else is added; not listed: send each ifNotFound as keywords, without the designation. For many, read each with search_naukri_resdex and countOnly: false, and the same name and employer is matched to the saved person. Hiring profiles cost no credits.`;
   inputSchema = OpenPassedProfilesInputZodSchema;
 
   constructor(
     private readonly sourcingEnrichPassesService: SourcingEnrichPassesService,
+    private readonly outreachTabService: OutreachTabService,
   ) {}
 
   async execute(
@@ -107,28 +109,57 @@ Resdex links expire about 20 minutes after the search page was read. needFreshSe
     );
     const isPaidOnly = parsed.data.paidOnly === true;
 
-    if (parsed.data.rowIds && status.passes === 0) {
+    const isFindAgain = parsed.data.action === 'find_again';
+
+    if (parsed.data.rowIds && status.passes === 0 && !isFindAgain) {
       return {
         success: false,
         message:
           'None of the supplied IDs match a People-tab row. No profiles were queued.',
         error:
-          'Use the People-tab row ID from read_project_people. For a CRM-only candidate, use the single-profile recovery steps in the Naukri skill.',
+          'Use the People-tab row ID from read_project_people. For a CRM candidate, use action find_again and open the profile from its search.',
         result: { ...status, queued: 0 },
       };
     }
 
-    if (parsed.data.action === 'find_again') {
-      const rows = isPaidOnly ? needFreshPaidRows : needFreshRows;
+    if (isFindAgain) {
+      const { rowIds } = parsed.data;
+      const crmRows = rowIds
+        ? (
+            await this.outreachTabService.getRowsByIds({
+              workspaceId,
+              projectId,
+              tab: 'people',
+              ids: rowIds,
+            })
+          ).filter(({ source }) => source === 'crm')
+        : [];
+      const rows = [
+        ...(isPaidOnly ? needFreshPaidRows : needFreshRows),
+        ...crmRows,
+      ];
+
+      if (rowIds && rows.length === 0) {
+        return {
+          success: false,
+          message: 'None of the supplied IDs need a search',
+          error:
+            'They are not in this project, or their link is still fresh. Use IDs from read_project_people; action "status" shows whether the link is fresh.',
+        };
+      }
+
       const searches = buildFindAgainSearches(
         rows,
-        parsed.data.peoplePerSearch ?? DEFAULT_PEOPLE_PER_SEARCH,
+        parsed.data.peoplePerSearch ??
+          (rowIds && rowIds.length <= DEFAULT_PEOPLE_PER_SEARCH
+            ? 1
+            : DEFAULT_PEOPLE_PER_SEARCH),
       );
       const covered = searches.reduce((sum, { people }) => sum + people, 0);
 
       return {
         success: true,
-        message: `${rows.length} ${isPaidOnly ? 'already opened passes' : 'passes'} need a fresh link: ${searches.length} searches cover ${covered} of them.`,
+        message: `${rows.length} ${isPaidOnly ? 'already opened people' : 'people'} need a fresh link: ${searches.length} searches cover ${covered} of them.`,
         result: {
           needFreshSearch: rows.length,
           searchesTotal: searches.length,
@@ -151,6 +182,7 @@ Resdex links expire about 20 minutes after the search page was read. needFreshSe
       await this.sourcingEnrichPassesService.enqueue({
         workspaceId,
         projectId,
+        openNaukri: true,
         rowKeys,
         refreshKeys,
         ...(isPaidOnly && { paidLimit }),

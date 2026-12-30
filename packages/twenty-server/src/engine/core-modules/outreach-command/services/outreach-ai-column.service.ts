@@ -51,7 +51,11 @@ import {
 } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
 import { ChatTabWritesService } from 'src/engine/core-modules/outreach-command/services/chat-tab-writes.service';
 import { type AiColumnRowScope } from 'src/engine/core-modules/outreach-command/types/ai-column-row-scope.type';
-import { isAiColumnFilled } from 'src/engine/core-modules/outreach-command/utils/ai-column-filled.util';
+import {
+  isAiColumnFilled,
+  isPassedRow,
+  NO_PASSED_ROWS_MESSAGE,
+} from 'src/engine/core-modules/outreach-command/utils/ai-column-filled.util';
 import {
   filterSubjectFromTab,
   type OutreachTableTab,
@@ -111,6 +115,8 @@ export type PreviewState = {
   tab: OutreachTableTab;
   filter: OutreachAiColumnFilter;
   previewedRows: Record<string, OutreachAiColumnRowResult>;
+  // The rows the preview was limited to: its estimate holds for these only
+  rowIds?: string[];
   // What a full run is expected to cost; run_ai_column asks for approval above
   // the auto-run limit. null when the engine reports no cost (decisions).
   estimatedRunCostUsd?: number | null;
@@ -567,9 +573,16 @@ export class OutreachAiColumnService {
       chatUpsertedIds,
       threadId,
     });
-    const scoped = isDefined(scopedIds)
-      ? all.filter((row) => scopedIds.has(row.id))
-      : all;
+    const passedOnly = rowScope === 'passed';
+    const scoped = all.filter(
+      (row) =>
+        (!isDefined(scopedIds) || scopedIds.has(row.id)) &&
+        (!passedOnly || isPassedRow(row)),
+    );
+
+    if (passedOnly && scoped.length === 0) {
+      throw new Error(NO_PASSED_ROWS_MESSAGE);
+    }
 
     if (isDefined(scopedIds) && scoped.length === 0) {
       throw new Error(
@@ -661,6 +674,9 @@ export class OutreachAiColumnService {
           .filter((result) => result.status === 'answered')
           .map((result) => [result.id, result]),
       ),
+      ...(isDefined(scopedIds) || passedOnly
+        ? { rowIds: scoped.map((row) => row.id) }
+        : {}),
       estimatedRunCostUsd,
       estimatedPerRowUsd: perRowCost,
     };

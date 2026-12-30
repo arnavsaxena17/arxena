@@ -37,7 +37,13 @@ export type OutreachProjectCandidateRecord = {
     jobTitle?: string | null;
     jobCompanyName?: string | null;
     locationName?: string | null;
-    emails?: { primaryEmail?: string } | null;
+    emails?: { primaryEmail?: string; additionalEmails?: unknown } | null;
+    phones?: {
+      primaryPhoneNumber?: string | null;
+      primaryPhoneCallingCode?: string | null;
+      primaryPhoneCountryCode?: string | null;
+      additionalPhones?: unknown;
+    } | null;
     linkedinLink?: {
       primaryLinkUrl?: string;
       primaryLinkLabel?: string;

@@ -2,6 +2,7 @@ import {
   mapCrmCompanyRecordToOutreachCompanyRow,
   mapCrmPersonRecordToOutreachPersonRow,
 } from '@/outreach-home/utils/map-crm-record-to-outreach-row.util';
+import { mapOutreachPersonToTableRow } from '@/outreach-home/utils/mapOutreachPersonToTableRow';
 
 describe('map-crm-record-to-outreach-row', () => {
   it('maps company CRM fields into an OutreachCompanyRow', () => {
@@ -39,6 +40,10 @@ describe('map-crm-record-to-outreach-row', () => {
       companyId: 'company-1',
       linkedinLink: { primaryLinkUrl: 'https://linkedin.com/in/ada' },
       emails: { primaryEmail: 'ada@acme.com' },
+      phones: {
+        primaryPhoneNumber: '7700900123',
+        primaryPhoneCallingCode: '+44',
+      },
       locationName: 'London',
     });
 
@@ -52,7 +57,26 @@ describe('map-crm-record-to-outreach-row', () => {
       warmPath: '—',
       stage: 'QUEUED',
       email: 'ada@acme.com',
+      contactEmail: 'ada@acme.com',
+      contactPhone: '+447700900123',
       locationName: 'London',
+    });
+  });
+
+  it('passes secondary contact details to the drawer when primary fields are blank', () => {
+    const person = mapCrmPersonRecordToOutreachPersonRow({
+      id: 'person-2',
+      emails: { primaryEmail: ' ', additionalEmails: ['', 'ada@example.com'] },
+      phones: {
+        additionalPhones: [{ number: '7700900123', callingCode: '+44' }],
+      },
+    });
+
+    expect(
+      person && mapOutreachPersonToTableRow(person, 'project-1'),
+    ).toMatchObject({
+      contactEmail: 'ada@example.com',
+      contactPhone: '+447700900123',
     });
   });
 

@@ -370,7 +370,6 @@ const InlineContentContainer = styled.div`
 // `;
 
 const PDFContainer = styled.div`
-  align-items: center;
   display: flex;
   flex-direction: column;
   height: 100%;

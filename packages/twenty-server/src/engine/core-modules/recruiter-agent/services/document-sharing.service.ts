@@ -1,17 +1,27 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { Injectable } from '@nestjs/common';
 
 import { FileFolder } from 'twenty-shared/types';
 import { graphQltoUpdateOneCandidate, UpdateOneProject } from 'twenty-shared';
 
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
+import { CandidateService } from 'src/engine/core-modules/candidate-sourcing/services/candidate.service';
 import { ClientOutboundService } from 'src/engine/core-modules/client-agent/services/client-outbound.service';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
+import { extractFileInfoOrThrow } from 'src/engine/core-modules/file/utils/extract-file-info-or-throw.utils';
+import { getCvFileExtension } from 'src/engine/core-modules/file/utils/get-cv-file-extension.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { extractOutreachSenderCollateralText } from 'src/engine/core-modules/outreach-command/utils/extract-outreach-sender-collateral-text.util';
 import { FindRecordsService } from 'src/engine/core-modules/record-crud/services/find-records.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
+
+// Enough for the contact details at the top of a CV
+const CV_TEXT_PREVIEW_CHARS = 3_000;
 
 export type DocumentTarget = {
   candidateId?: string;
@@ -40,6 +50,7 @@ export class DocumentSharingService {
     private readonly candidateLaneService: CandidateLaneService,
     private readonly clientOutboundService: ClientOutboundService,
     private readonly findRecordsService: FindRecordsService,
+    private readonly candidateService: CandidateService,
   ) {}
 
   private async getToken(workspaceId: string, userId?: string | null) {
@@ -98,6 +109,112 @@ export class DocumentSharingService {
     }
 
     return { attachmentId: created.id, fileId, name: created.name };
+  }
+
+  async saveCandidateCv({
+    workspaceId,
+    userId,
+    candidateId,
+    fileId,
+  }: {
+    workspaceId: string;
+    userId?: string | null;
+    candidateId: string;
+    fileId: string;
+  }) {
+    const apiToken = await this.getToken(workspaceId, userId);
+
+    if (!apiToken) {
+      throw new Error('No access to this workspace');
+    }
+
+    const file = await this.fileService.getFileContentById({
+      fileId,
+      workspaceId,
+      fileFolder: FileFolder.AgentChat,
+    });
+
+    if (!file) {
+      throw new Error('File not found: pass the fileId that computer returned');
+    }
+
+    // No extension in the name, so the type comes from the bytes alone
+    const { mimeType } = await extractFileInfoOrThrow({
+      file: file.buffer,
+      filename: 'cv',
+    });
+    const extension = getCvFileExtension(mimeType);
+
+    if (!extension) {
+      throw new Error(
+        'This is not a real PDF or Word file. Download the original CV from the site',
+      );
+    }
+
+    const candidate = await this.candidateService.getCandidateDetails(
+      candidateId,
+      apiToken,
+    );
+
+    if (!candidate) {
+      throw new Error('Candidate not found');
+    }
+
+    const candidateName =
+      String(candidate.name ?? '')
+        .replace(/[/\\\0]/g, ' ')
+        .trim() || 'Candidate';
+    const directory = await mkdtemp(join(tmpdir(), 'candidate-cv-'));
+
+    try {
+      const filePath = join(directory, `${candidateName} - CV${extension}`);
+
+      await writeFile(filePath, file.buffer, { mode: 0o600 });
+
+      const saved = await this.candidateService.createCvAttachment(
+        filePath,
+        candidateId,
+        '',
+        apiToken,
+        candidate.peopleId ?? undefined,
+      );
+
+      if (!saved) {
+        throw new Error('This CV is still being saved by another request');
+      }
+
+      const stored = await this.fileService.getFileContentById({
+        fileId: saved.fileId,
+        workspaceId,
+        fileFolder: FileFolder.FilesField,
+      });
+
+      if (!stored?.buffer.equals(file.buffer)) {
+        throw new Error('The saved CV does not match the downloaded file');
+      }
+
+      const cvText = await extractOutreachSenderCollateralText({
+        fileName: saved.name,
+        fileBuffer: file.buffer,
+      }).catch(() => '');
+
+      return {
+        ...saved,
+        personId: candidate.peopleId ?? null,
+        missingContacts: [
+          ...(candidate.people?.phones?.primaryPhoneNumber ? [] : ['phone']),
+          ...(candidate.people?.emails?.primaryEmail ? [] : ['email']),
+        ],
+        crm: {
+          name: candidate.name,
+          emails: candidate.people?.emails ?? null,
+          phones: candidate.people?.phones ?? null,
+        },
+        cvText: cvText.slice(0, CV_TEXT_PREVIEW_CHARS),
+      };
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   }
 
   async listDocuments({

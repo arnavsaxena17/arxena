@@ -11,7 +11,10 @@ import {
 } from 'twenty-shared';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
-import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
+import {
+  WorkspaceMemberArxService,
+  type WorkspaceCompanyProfile,
+} from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { buildLaneBrief } from 'src/engine/core-modules/recruiter-agent/utils/build-lane-brief.util';
 import { buildScreeningPrompt } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
@@ -274,21 +277,9 @@ export class PromptingAgents {
       ...stageValues,
     });
 
-    const SYSTEM_PROMPT_WITH_FORMATTING = `${SYSTEM_PROMPT.trim()}
+    console.log(`Generated ${stage.promptName} prompt:`, SYSTEM_PROMPT);
 
-        In your first message only, use a blank line between the greeting, introduction, role pitch and call-to-action. Every message after that is a short chat reply of one to three lines, with no greeting and no sections.`;
-
-    console.log(
-      `Generated ${stage.promptName} prompt:`,
-      SYSTEM_PROMPT_WITH_FORMATTING,
-    );
-
-    return this.withLaneBrief(
-      SYSTEM_PROMPT_WITH_FORMATTING,
-      candidate,
-      candidateJob,
-      apiToken,
-    );
+    return this.withLaneBrief(SYSTEM_PROMPT, candidate, candidateJob, apiToken);
   }
 
   // Everything the template and the stage text can reference. Built once so the
@@ -304,7 +295,7 @@ export class PromptingAgents {
     candidate: CandidateNode;
     candidateJob: Project;
     workspaceMember: WorkspaceMemberArxGraphqlNode;
-    workspaceCompany: { companyName?: string | null; summary?: string | null };
+    workspaceCompany: WorkspaceCompanyProfile;
     candidateWithProcessedName: CandidateNode;
     apiToken: string;
   }) {
@@ -316,12 +307,25 @@ export class PromptingAgents {
       this.workspaceQueryService,
       this.staticGraphQLService,
     ).getInterviewByProjectId(candidateJob.id, apiToken);
+    const hiringCompanyName = candidateJob.company?.name?.trim();
+    const recruiterAffiliation = workspaceCompany.companyName
+      ? ` at ${workspaceCompany.companyName}`
+      : '';
 
     return {
       candidate: candidateWithProcessedName,
       jobProfile: candidate?.project,
       workspaceMember,
       workspaceCompany,
+      recruitingCompanyIntro: [
+        recruiterAffiliation.endsWith('.')
+          ? recruiterAffiliation
+          : `${recruiterAffiliation}.`,
+        workspaceCompany.summary,
+      ]
+        .filter(isNonEmptyString)
+        .join(' '),
+      hiringCompanyClause: hiringCompanyName ? ` for ${hiringCompanyName}` : '',
       candidate_conversation_summary: this.buildTranscriptSummary(candidate),
       screeningPlan: screening
         ? buildScreeningPrompt({

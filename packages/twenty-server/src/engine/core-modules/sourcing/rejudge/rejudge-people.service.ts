@@ -27,6 +27,7 @@ import { type FitmentCriterion } from 'src/engine/core-modules/judge/fitment-sco
 import { getFitmentThreshold } from 'src/engine/core-modules/judge/fitment-threshold.util';
 import {
   buildSnapshotCriteriaFromSpec,
+  EVIDENCE_MAX_CHARS,
   scoringOfSpec,
   SourcingJudgeService,
   toSourcingJudgeSubject,
@@ -39,6 +40,7 @@ import {
   OutreachPeopleCacheService,
   type OutreachEphemeralPerson,
 } from 'src/engine/core-modules/outreach-command/services/outreach-people-cache.service';
+import { OutreachTabService } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
 import { ProjectSourcingMandateService } from 'src/engine/core-modules/outreach-command/services/project-sourcing-mandate.service';
 import { SourcingLedgerService } from 'src/engine/core-modules/outreach-command/services/sourcing-ledger.service';
 import {
@@ -59,10 +61,7 @@ import {
   describePublicProfile,
   isFoundByLookup,
 } from 'src/engine/core-modules/sourcing/target-hunt/public-profile-evidence.util';
-import {
-  isShuttingDown,
-  watchForShutdown,
-} from 'src/engine/core-modules/sourcing/utils/worker-shutdown.util';
+import { isShuttingDown } from 'src/engine/core-modules/sourcing/utils/worker-shutdown.util';
 import { personNamesRoughlyMatch } from 'src/engine/core-modules/tool/tools/find-people-by-company-tool/person-name-matching.util';
 import { isNaukriRowFields } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
 
@@ -265,6 +264,30 @@ const toSubject = (row: OutreachEphemeralPerson): SourcingJudgeSubject => {
   };
 };
 
+// First, so a long profile cannot cut them off
+const withAnswers = (
+  subject: SourcingJudgeSubject,
+  answers: Record<string, unknown> | undefined,
+): SourcingJudgeSubject => {
+  const facts = Object.entries(answers ?? {}).map(
+    ([key, value]) =>
+      `${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`,
+  );
+
+  if (facts.length === 0) {
+    return subject;
+  }
+
+  const text = `Researched earlier ("unknown" means nothing was found, not that it is low): ${facts.join('; ')}\n`;
+
+  return {
+    ...subject,
+    evidence: `${text}${subject.evidence ?? ''}`,
+    evidenceMaxChars:
+      (subject.evidenceMaxChars ?? EVIDENCE_MAX_CHARS) + text.length,
+  };
+};
+
 const withVerdict = (
   row: OutreachEphemeralPerson,
   verdict: SourcingJudgement,
@@ -339,6 +362,7 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
     private readonly sourcingJudgeService: SourcingJudgeService,
     private readonly sourcingEnrichPassesService: SourcingEnrichPassesService,
     private readonly projectSourcingMandateService: ProjectSourcingMandateService,
+    private readonly outreachTabService: OutreachTabService,
   ) {}
 
   async check(
@@ -501,7 +525,6 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
 
   // Judges chunk after chunk until the scope is done or the worker restarts
   async run(input: RejudgeInput): Promise<RejudgeRun | undefined> {
-    watchForShutdown();
     let total: RejudgeRun | undefined;
     // Rows the model skipped are tried once per call, not over and over
     const tried = new Set<string>();
@@ -574,6 +597,11 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
       .slice(0, ROWS_PER_CHUNK);
 
     batch.forEach((row) => tried.add(row.id));
+    const answers = await this.outreachTabService.getAiColumnAnswers(
+      workspaceId,
+      projectId,
+      everyone,
+    );
     const verdicts = new Map<
       string,
       { verdict: SourcingJudgement; stage: JudgedStage }
@@ -583,7 +611,9 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
       const judged = await this.sourcingJudgeService.judge({
         workspaceId,
         entity: 'people',
-        subjects: batch.filter((row) => stageOf(row) === stage).map(toSubject),
+        subjects: batch
+          .filter((row) => stageOf(row) === stage)
+          .map((row) => withAnswers(toSubject(row), answers.get(row.id))),
         spec: criteria.spec,
         stage,
         ...(criteria.request !== undefined && { request: criteria.request }),
@@ -729,8 +759,12 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
     }
 
     const selected = new Set(rowIds);
-    const rows = (await this.peopleOf(workspaceId, projectId)).filter((row) =>
-      selected.has(row.id),
+    const everyone = await this.peopleOf(workspaceId, projectId);
+    const rows = everyone.filter((row) => selected.has(row.id));
+    const answers = await this.outreachTabService.getAiColumnAnswers(
+      workspaceId,
+      projectId,
+      everyone,
     );
     const stages = (['snapshot', 'profile'] as const).filter((stage) =>
       rows.some((row) => stageOf(row) === stage),
@@ -740,7 +774,9 @@ export class RejudgePeopleService implements OutreachJudgeRunner {
       preview: this.sourcingJudgeService.preview({
         workspaceId,
         entity: 'people',
-        subjects: rows.filter((row) => stageOf(row) === stage).map(toSubject),
+        subjects: rows
+          .filter((row) => stageOf(row) === stage)
+          .map((row) => withAnswers(toSubject(row), answers.get(row.id))),
         spec: criteria.spec,
         stage,
         ...(criteria.request !== undefined && { request: criteria.request }),

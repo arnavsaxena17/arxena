@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
+import { isNonEmptyString } from '@sniptt/guards';
 import { type PersonCandidateDraft } from 'twenty-shared';
 
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
@@ -12,6 +13,7 @@ import {
   naukriSandboxPagingKey,
 } from 'src/engine/core-modules/sourcing/enrich/sourcing-enrich-passes.constants';
 import {
+  SourcingLookOnlyResult,
   SourcingQueryRefusedError,
   type SourcingPage,
   type SourcingPageRequest,
@@ -27,6 +29,9 @@ import {
 } from 'src/engine/core-modules/sourcing/sources/utils/resdex-search.util';
 
 export const NAUKRI_PAGE_SIZE = 160;
+// Longer lists go without links, or the result is too large to show the agent
+const LINKED_PEOPLE_MAX = 40;
+const PERSON_LINE_MAX_CHARS = 80;
 
 type NaukriVariant = 'resdex' | 'hiring';
 
@@ -164,7 +169,11 @@ export const resdexSearchFailureMessage = ({
   offered?: string[];
   steps?: string[];
 }): string => {
-  const hint = RESDEX_FIELD_HINTS[error];
+  // With no options read, the dropdown did not open: the value is not at fault
+  const hint =
+    error === 'ACTIVE_IN_OPTION_NOT_FOUND' && !offered?.length
+      ? undefined
+      : RESDEX_FIELD_HINTS[error];
   const choices =
     offered !== undefined && offered.length > 0
       ? ` Naukri offered: ${offered.join(' | ')}. Pass one of them as written.`
@@ -355,8 +364,12 @@ export class NaukriSource {
     const total = result.totalResumes;
 
     if (search.countOnly === true) {
-      throw new SourcingQueryRefusedError(
-        `countOnly: the search matches ${total ?? 'an unknown number of'} profiles (${result.url}). Nobody was read. Run it again without countOnly to read it, or narrow it first.`,
+      throw await this.lookOnly(
+        total ?? null,
+        result.url,
+        searchGroup,
+        sessionId,
+        request,
       );
     }
 
@@ -371,6 +384,69 @@ export class NaukriSource {
     }
 
     return searchGroup;
+  }
+
+  // Who a countOnly search matched, first page only
+  private async lookOnly(
+    matches: number | null,
+    searchUrl: string,
+    searchGroup: string | undefined,
+    sessionId: string | undefined,
+    request: SourcingPageRequest,
+  ): Promise<SourcingLookOnlyResult> {
+    const counted = `The search matches ${matches ?? 'an unknown number of'} profiles. Nobody was saved.`;
+
+    if (matches === 0 || (matches ?? 0) > RESDEX_LARGE_POOL) {
+      return new SourcingLookOnlyResult(
+        matches === 0
+          ? counted
+          : `${counted} Too many to list: narrow the search to see names.`,
+        { matches, searchUrl },
+      );
+    }
+
+    try {
+      const page = await this.fetchPageWithRetries(
+        'resdex',
+        1,
+        searchGroup,
+        sessionId,
+        request,
+      );
+      const { rows } = page.normalized;
+      const withLinks = rows.length <= LINKED_PEOPLE_MAX;
+
+      return new SourcingLookOnlyResult(
+        `${counted} ${
+          rows.length < (matches ?? 0)
+            ? `people lists the first ${rows.length}: someone missing here may be further down, so narrow the search.`
+            : 'people lists every one: someone missing here is not in this search.'
+        } Looking for a particular person: check employer and title, then open only their profile${withLinks ? ' (profileUrl)' : ' from the results open in the browser'}. Sourcing new people: run it again with countOnly: false.`,
+        {
+          matches,
+          searchUrl,
+          people: rows.map((row) => {
+            const years = row.otherFields?.inferredYearsExperience;
+            const person = [row.name, row.title, row.companyName, row.location]
+              .filter(isNonEmptyString)
+              .join(' | ')
+              .slice(0, PERSON_LINE_MAX_CHARS);
+            const line =
+              typeof years === 'number' ? `${person} | ${years} yrs` : person;
+
+            return withLinks
+              ? { person: line, profileUrl: row.otherFields?.profileUrl }
+              : line;
+          }),
+        },
+      );
+    } catch (error) {
+      // The count is still an answer when the list cannot be read
+      return new SourcingLookOnlyResult(
+        `${counted} The names could not be read (${error instanceof Error ? error.message : String(error)}). The results are open in the browser: read them with computer.`,
+        { matches, searchUrl },
+      );
+    }
   }
 
   // shortcut: polls the cache; a real lock would need Redis SET NX, worth it

@@ -4,64 +4,47 @@ import {
   Inject,
   Injectable,
 } from '@nestjs/common';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
 import {
-  CandidateCreateInput,
-  PersonCreateInput,
   buildCandidateFlagsPatchUpdate,
   buildOtherFieldsFromUnmapped,
   CANDIDATE_BOOLEAN_FLAG_KEYS,
+  CandidateCreateInput,
   CandidatesEdge,
   collectOtherFieldKeys,
   CreateManyCandidates,
-  getGraphqlToFindManyProjectsWithCandidateValues,
   getAttachmentDownloadUrl,
-  graphqlToFetchAllCandidateData,
+  getGraphqlToFindManyProjectsWithCandidateValues,
   graphQLtoCreateOneAttachmentFromFilePath,
+  graphqlToFetchAllCandidateData,
   graphQltoUpdateOneCandidate,
-  Project,
   mutationToUpdateOnePerson,
   PageInfo,
+  PersonCandidateDraft,
+  PersonCreateInput,
   PersonNode,
+  Project,
   questionTextToKey,
   resolveIsOrgChartEnabledFromWorkspace,
   toOtherFieldsKey,
-  PersonCandidateDraft,
 } from 'twenty-shared';
 import { NameProcessor } from '../../workspace-modifications/object-apis/data/nameProcessor';
 
 import { isNonEmptyString } from '@sniptt/guards';
-import {
-  getStoredNumberVariants,
-  isDefined,
-  isValidCountryCode,
-  parsePhoneInput,
-  toPhonesField,
-  toWhatsappDigits,
-} from 'twenty-shared/utils';
 import { DataProcessingUtils } from 'src/engine/core-modules/candidate-data-sources/utils/data-processing.utils';
+import {
+  CRM_PERSON_ID_KEY,
+  readCrmPersonId,
+} from 'src/engine/core-modules/candidate-sourcing/utils/crm-person-id.util';
 import {
   generateCompleteMappings,
   mapArxCandidateToPersonNode,
   processArxCandidate,
 } from 'src/engine/core-modules/candidate-sourcing/utils/data-transformation-utility';
-import {
-  buildOutreachQueuedCreateFields,
-  isOutreachSourcingEnrollment,
-  type LinkedinEnrollmentSignals,
-} from 'src/engine/core-modules/outreach-command/utils/outreach-queued-enrollment.util';
-import {
-  assignOutreachExperimentVariant,
-  readProjectExperimentConfig,
-} from 'src/engine/core-modules/outreach-command/utils/outreach-experiment.util';
-import { extractLinkedinProfileId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-profile-id.util';
-import {
-  CRM_PERSON_ID_KEY,
-  readCrmPersonId,
-} from 'src/engine/core-modules/candidate-sourcing/utils/crm-person-id.util';
 import { normalizeLinkedInUrl } from 'src/engine/core-modules/candidate-sourcing/utils/linkedin-url.utils';
 import {
   CandidateUploadLookup,
@@ -81,6 +64,25 @@ import {
   buildMissingCandidatePatch,
   buildMissingPersonPatch,
 } from 'src/engine/core-modules/candidate-sourcing/utils/upload-profile-fill-missing.utils';
+import { extractLinkedinProfileId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-profile-id.util';
+import {
+  assignOutreachExperimentVariant,
+  readProjectExperimentConfig,
+} from 'src/engine/core-modules/outreach-command/utils/outreach-experiment.util';
+import {
+  buildOutreachQueuedCreateFields,
+  isOutreachSourcingEnrollment,
+  type LinkedinEnrollmentSignals,
+} from 'src/engine/core-modules/outreach-command/utils/outreach-queued-enrollment.util';
+import {
+  getStoredNumberVariants,
+  isDefined,
+  isValidCountryCode,
+  parsePhoneInput,
+  toPhonesField,
+  toWhatsappDigits,
+} from 'twenty-shared/utils';
+import { FileFolder } from 'twenty-shared/types';
 import { v4 } from 'uuid';
 
 import axios from 'axios';
@@ -88,6 +90,7 @@ import axios from 'axios';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
+import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { JwtWrapperService } from 'src/engine/core-modules/jwt/services/jwt-wrapper.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -97,14 +100,14 @@ import {
   canIdentifyPerson,
   normalizePersonIdentity,
 } from 'src/modules/person-link/utils/normalize-person-identity.util';
-import { ProcessCandidatesService } from '../jobs/process-candidates.service';
-import { CandidateWorkspaceGraphQLService } from './candidate-workspace-graphql.service';
-import { OtherFieldsService } from './other-fields.service';
-import { PersonService } from './person.service';
 import {
   CANDIDATE_CONVERSATION_STATUS_LABELS,
   CANDIDATE_CONVERSATION_STATUS_VALUES,
 } from 'twenty-shared/arx';
+import { ProcessCandidatesService } from '../jobs/process-candidates.service';
+import { CandidateWorkspaceGraphQLService } from './candidate-workspace-graphql.service';
+import { OtherFieldsService } from './other-fields.service';
+import { PersonService } from './person.service';
 
 // Forward reference type to avoid circular dependency
 type ProcessCandidatesServiceRef = ProcessCandidatesService;
@@ -155,9 +158,15 @@ interface ProcessingContext {
 
 const CV_ATTACHMENT_CLAIM_MS = 10 * 60 * 1000;
 
+export type SavedCvAttachment = {
+  attachmentId: string;
+  fileId: string;
+  name: string;
+  alreadySaved: boolean;
+};
+
 @Injectable()
 export class CandidateService {
-  private processingContexts = new Map<string, ProcessingContext>();
   private processingStats: {
     totalCandidates: number;
     duplicatesRemoved: number;
@@ -180,33 +189,22 @@ export class CandidateService {
     private readonly processCandidatesService: ProcessCandidatesServiceRef,
     private readonly attachmentProcessing: AttachmentProcessingService,
     private readonly personResolverService: PersonResolverService,
+    private readonly fileService: FileService,
   ) {}
 
   private async getWorkspaceIdFromToken(apiToken: string): Promise<string> {
     try {
       console.log('Going to get workpsace Id from token');
-      // Try to verify as API key first
       let payload;
       try {
-        payload = this.jwtWrapperService.verifyWorkspaceToken(
-          apiToken,
-          'API_KEY',
+        payload = await this.jwtWrapperService.verifyJwtToken(apiToken);
+      } catch (verifyError: any) {
+        console.warn(
+          'Token verification failed, falling back to decode:',
+          verifyError.message,
         );
-      } catch (apiKeyError) {
-        try {
-          // Try to verify as ACCESS token
-          payload = this.jwtWrapperService.verifyWorkspaceToken(
-            apiToken,
-            'ACCESS',
-          );
-        } catch (accessError) {
-          console.warn(
-            'Token verification failed, falling back to decode:',
-            accessError.message,
-          );
-          // Fallback to decode method
-          payload = this.jwtWrapperService.decode(apiToken, { json: true });
-        }
+        // Fallback to decode method
+        payload = this.jwtWrapperService.decode(apiToken, { json: true });
       }
 
       if (!payload?.workspaceId) {
@@ -216,7 +214,7 @@ export class CandidateService {
       const workspaceId = payload.workspaceId;
       console.log('REceived workspace id from payload:', workspaceId);
       return workspaceId;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error getting workspace ID from token:', error);
       throw new Error(
         `Failed to get workspace ID from token: ${error.message}`,
@@ -613,7 +611,7 @@ export class CandidateService {
         apiToken,
         existingCandidatesLookup,
       );
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error in processCandidatesBatch:', error);
       throw error;
     }
@@ -632,7 +630,7 @@ export class CandidateService {
     if (recruiterId) {
       try {
         await this.refreshTableData(recruiterId, apiToken);
-      } catch (error) {
+      } catch (error: any) {
         console.log('Error in refreshTableData:', error);
       }
     }
@@ -672,7 +670,7 @@ export class CandidateService {
               console.log(
                 `Successfully uploaded CV for candidate ${candidateId}`,
               );
-            } catch (error) {
+            } catch (error: any) {
               console.error(
                 `Error uploading CV for candidate ${candidateId}:`,
                 error,
@@ -685,7 +683,7 @@ export class CandidateService {
           }
         }
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error processing CV uploads for candidates:', error);
       // Don't throw - we don't want to fail the whole batch if CV upload fails
     }
@@ -786,7 +784,7 @@ export class CandidateService {
           createdCandidateIds = rateLimitResult.createdCandidateIds ?? [];
           failedProfiles = rateLimitResult.failedProfiles;
           success = true;
-        } catch (error) {
+        } catch (error: any) {
           console.log('error has been thrown and will do this in another shot');
           if (attempt >= MAX_ATTEMPTS) {
             throw error; // Re-throw on final attempt
@@ -801,7 +799,7 @@ export class CandidateService {
       // Add delay between GraphQL requests to avoid overloading the API
       await new Promise((resolve) => setTimeout(resolve, 1000));
       return { candidateIds: createdCandidateIds, failedProfiles };
-    } catch (error) {
+    } catch (error: any) {
       console.error(
         `Error processing mini-chunk in chunk ${chunkNumber}:`,
         error,
@@ -880,7 +878,7 @@ export class CandidateService {
         createdCandidateIds,
         failedProfiles: tracking.failedProfiles,
       };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error in profile processing:', error);
       throw error;
     }
@@ -983,7 +981,7 @@ export class CandidateService {
               linkedinIdentities,
               apiToken,
             );
-        } catch (error) {
+        } catch (error: any) {
           console.log(
             'Error during LinkedIn person pre-check:',
             (error as any)?.message || error,
@@ -1090,7 +1088,7 @@ export class CandidateService {
             );
             peopleToSkip++;
           }
-        } catch (error) {
+        } catch (error: any) {
           console.warn(
             `Skipping person profile ${key} after error:`,
             (error as { message?: string })?.message || error,
@@ -1123,7 +1121,7 @@ export class CandidateService {
         'Final tracking.personIdMap size:',
         tracking.personIdMap.size,
       );
-    } catch (error) {
+    } catch (error: any) {
       console.log('Error processing people batch1:', error.data);
       console.log('Error processing people batch2:', error.message);
     }
@@ -1177,7 +1175,7 @@ export class CandidateService {
         `Filled missing person fields for ${personId}:`,
         Object.keys(patch),
       );
-    } catch (error) {
+    } catch (error: any) {
       console.log(
         `Error filling missing person fields for ${personId}:`,
         (error as any)?.message || error,
@@ -1214,7 +1212,7 @@ export class CandidateService {
           `Filled missing candidate fields for ${existingCandidate.id}:`,
           Object.keys(candidatePatch),
         );
-      } catch (error) {
+      } catch (error: any) {
         console.log(
           `Error filling missing candidate fields for ${existingCandidate.id}:`,
           (error as any)?.message || error,
@@ -1280,7 +1278,7 @@ export class CandidateService {
             emails,
             apiToken,
           );
-      } catch (error) {
+      } catch (error: any) {
         console.log(
           'Error during email pre-check before createPeople:',
           (error as any)?.message || error,
@@ -1296,7 +1294,7 @@ export class CandidateService {
             linkedinIdentities,
             apiToken,
           );
-      } catch (error) {
+      } catch (error: any) {
         console.log(
           'Error during LinkedIn pre-check before createPeople:',
           (error as any)?.message || error,
@@ -1484,7 +1482,7 @@ export class CandidateService {
         'Bulk createPeople returned no data and no errors, treating as failure',
       );
       return false;
-    } catch (error) {
+    } catch (error: any) {
       console.log(
         'Bulk createPeople threw an error:',
         (error as any)?.message || error,
@@ -1538,7 +1536,7 @@ export class CandidateService {
           tracking,
           apiToken,
         );
-      } catch (error) {
+      } catch (error: any) {
         console.log(
           `Error creating person individually for key ${key}:`,
           (error as any)?.message || error,
@@ -1612,7 +1610,7 @@ export class CandidateService {
           `No existing person found for ${key} after creation failure`,
         );
       }
-    } catch (error) {
+    } catch (error: any) {
       console.log(
         `Error finding existing person for ${key}:`,
         (error as any)?.message || error,
@@ -1781,7 +1779,7 @@ export class CandidateService {
                 },
                 apiToken,
               );
-            } catch (error) {
+            } catch (error: any) {
               console.warn(
                 `Failed linking existing candidate ${existingCandidate.id} to person ${personId}:`,
                 error?.message || error,
@@ -1877,7 +1875,7 @@ export class CandidateService {
             );
             tracking.candidateIdMap.set(key, existingCandidate?.id);
           }
-        } catch (error) {
+        } catch (error: any) {
           console.warn(
             `Skipping candidate profile ${key} after error:`,
             (error as { message?: string })?.message || error,
@@ -1901,7 +1899,7 @@ export class CandidateService {
 
         if (response?.data?.data?.createCandidates) {
           response.data.data.createCandidates.forEach(
-            (candidate: { id: any }, idx: string | number) => {
+            (candidate: { id: any }, idx: any) => {
               console.log(
                 `Setting candidateId for key ${candidateKeys[idx]}: ${candidate?.id}`,
               );
@@ -1962,7 +1960,7 @@ export class CandidateService {
           'No candidates to create - candidatesToCreate array is empty',
         );
       }
-    } catch (error) {
+    } catch (error: any) {
       console.log('Error processing candidates batch:1', error.data);
       console.log('Error processing candidates batch:2', error);
       console.log('Error processing candidates batch:3', error?.response?.data);
@@ -2073,7 +2071,7 @@ export class CandidateService {
       );
 
       return response;
-    } catch (error) {
+    } catch (error: any) {
       console.log('Error in creating candidates1', error?.data);
       console.log('Error in creating candidates2', error?.message);
       console.log('Error in creating candidates3', error);
@@ -2108,7 +2106,7 @@ export class CandidateService {
       );
 
       return { success: true, otherFields: merged };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating candidate field value:', error);
       throw error;
     }
@@ -2176,7 +2174,7 @@ export class CandidateService {
       );
 
       return { success: true };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating phone number fields:', error);
       throw error;
     }
@@ -2272,7 +2270,7 @@ export class CandidateService {
       }
 
       return { success: true };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating phone number with structure:', error);
       throw error;
     }
@@ -2318,7 +2316,7 @@ export class CandidateService {
           'Person email update response:',
           personResponse?.data?.data,
         );
-      } catch (error) {
+      } catch (error: any) {
         console.error('Error updating person email with structure:', error);
         if (
           error.message &&
@@ -2336,7 +2334,7 @@ export class CandidateService {
       }
 
       return { success: true };
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating email with structure:', error);
       throw error;
     }
@@ -2406,7 +2404,7 @@ export class CandidateService {
             },
             apiToken,
           );
-        } catch (error) {
+        } catch (error: any) {
           console.error('Error updating person email:', error);
           if (
             error.message &&
@@ -2666,7 +2664,7 @@ export class CandidateService {
       }
 
       return response?.data;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating candidate field:', error);
       throw error;
     }
@@ -2712,7 +2710,7 @@ export class CandidateService {
       );
 
       return Array.from(new Set([...fieldKeys, ...questionKeys]));
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching candidate fields by job ID:', error);
       throw error;
     }
@@ -2764,7 +2762,7 @@ export class CandidateService {
       }
 
       console.log('Contact data processed successfully');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error processing contact data:', error);
       throw error;
     }
@@ -2809,7 +2807,7 @@ export class CandidateService {
 
       try {
         workspaceId = await this.getWorkspaceIdFromToken(apiToken);
-      } catch (workspaceError) {
+      } catch (workspaceError: any) {
         console.warn(
           'Could not resolve workspace ID for resume archival:',
           workspaceError.message,
@@ -2852,7 +2850,7 @@ export class CandidateService {
           await this.cleanupTemporaryFile(localFilePath);
         }
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error processing resume data:', error);
       // Don't throw - continue with other processing
     }
@@ -2912,7 +2910,7 @@ export class CandidateService {
             targetProjectId = job.id;
             console.log(`Found job by name, projectId: ${targetProjectId}`);
           }
-        } catch (error) {
+        } catch (error: any) {
           console.warn(
             `Could not find job by name "${targetJobName}":`,
             error.message,
@@ -3022,7 +3020,7 @@ export class CandidateService {
           'Candidate queued for creation with phone, email, and profile info - will be processed in queue',
         );
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating Resdex profile info:', error);
       throw error;
     }
@@ -3097,7 +3095,7 @@ export class CandidateService {
           'Candidate queued for creation with phone/email - will be processed in queue',
         );
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating generic profile info:', error);
       throw error;
     }
@@ -3151,7 +3149,7 @@ export class CandidateService {
             projectId = job.id;
             console.log(`Found job by name, projectId: ${projectId}`);
           }
-        } catch (error) {
+        } catch (error: any) {
           console.warn(
             `Could not find job by name "${jobName}":`,
             error.message,
@@ -3173,7 +3171,7 @@ export class CandidateService {
             projectId = job.id;
             console.log(`Found default_job, projectId: ${projectId}`);
           }
-        } catch (error) {
+        } catch (error: any) {
           console.warn('Could not find default_job:', error.message);
         }
       }
@@ -3201,7 +3199,7 @@ export class CandidateService {
             process.env.SERVER_BASE_URL || 'http://localhost:3000',
           );
           actualRecruiterId = currentUser?.workspaceMember?.id || '';
-        } catch (error) {
+        } catch (error: any) {
           console.warn('Could not get recruiter ID:', error.message);
         }
       }
@@ -3294,7 +3292,7 @@ export class CandidateService {
       }
 
       console.log('Successfully queued candidate for creation');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error creating candidate from contact data:', error);
       // Don't throw - we don't want to fail the whole update process
     }
@@ -3317,7 +3315,7 @@ export class CandidateService {
 
     try {
       await fs.promises.unlink(filePath);
-    } catch (error) {
+    } catch (error: any) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         console.warn(`Failed to clean up temporary file ${filePath}:`, error);
       }
@@ -3338,7 +3336,7 @@ export class CandidateService {
     await this.fileStorageService.write({
       file: params.file,
       name: params.fileName,
-      mimeType: params.mimeType,
+      mimeType: params.mimeType || 'application/octet-stream',
       folder: `workspace-${params.workspaceId}/candidate_cv_archives/${params.folderName}`,
     });
   }
@@ -3432,11 +3430,13 @@ export class CandidateService {
         } else {
           // Fallback to content-type
           const contentType = response.headers['content-type'];
-          if (contentType?.includes('pdf')) {
+          const contentTypeStr =
+            typeof contentType === 'string' ? contentType : '';
+          if (contentTypeStr.includes('pdf')) {
             fileExtension = 'pdf';
-          } else if (contentType?.includes('wordprocessingml')) {
+          } else if (contentTypeStr.includes('wordprocessingml')) {
             fileExtension = 'docx';
-          } else if (contentType?.includes('msword')) {
+          } else if (contentTypeStr.includes('msword')) {
             fileExtension = 'doc';
           } else {
             fileExtension = 'pdf'; // Default
@@ -3464,7 +3464,10 @@ export class CandidateService {
         workspaceId,
         folderName: 'all_resumes',
         fileName,
-        mimeType: response.headers['content-type'],
+        mimeType:
+          typeof response.headers['content-type'] === 'string'
+            ? response.headers['content-type']
+            : undefined,
         file: responseBuffer,
       });
 
@@ -3479,7 +3482,7 @@ export class CandidateService {
 
       console.log('Successfully downloaded CV to:', filePath);
       return filePath;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error downloading CV:', error);
       return '';
     }
@@ -3578,7 +3581,7 @@ export class CandidateService {
 
       console.log('Successfully converted HTML CV to PDF:', outputFile);
       return outputFile;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error converting HTML CV to PDF:', error);
       return '';
     }
@@ -3647,7 +3650,7 @@ export class CandidateService {
             apiToken,
           );
           console.log('Successfully uploaded CV for candidate:', candidateId);
-        } catch (error) {
+        } catch (error: any) {
           console.error(
             'Error uploading CV for candidate:',
             candidateId,
@@ -3658,7 +3661,7 @@ export class CandidateService {
       }
 
       console.log('CV upload process completed for all candidates');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error in uploadCVToTwent yWithFallback:', error);
       throw error;
     }
@@ -3723,7 +3726,7 @@ export class CandidateService {
 
       console.log('Found candidates by unique key or URL:', candidates.length);
       return candidates;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error finding candidates by unique key or URL:', error);
       return [];
     }
@@ -3748,7 +3751,7 @@ export class CandidateService {
 
       const candidate = response?.data?.data?.candidates?.edges?.[0]?.node;
       return candidate;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error getting candidate with person ID:', error);
       return null;
     }
@@ -3783,7 +3786,7 @@ export class CandidateService {
         );
       }
       // Add other field updates as needed
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating candidate profile:', error);
       throw error;
     }
@@ -3837,7 +3840,7 @@ export class CandidateService {
             'Successfully updated phone number for candidate:',
             candidate.id,
           );
-        } catch (error) {
+        } catch (error: any) {
           console.error(
             'Error updating phone number for candidate:',
             candidate.id,
@@ -3845,7 +3848,7 @@ export class CandidateService {
           );
         }
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating candidate by phone number:', error);
       throw error;
     }
@@ -3891,7 +3894,7 @@ export class CandidateService {
             'Successfully updated email for candidate:',
             candidate.id,
           );
-        } catch (error) {
+        } catch (error: any) {
           console.error(
             'Error updating email for candidate:',
             candidate.id,
@@ -3899,7 +3902,7 @@ export class CandidateService {
           );
         }
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating candidate by email:', error);
       throw error;
     }
@@ -3936,7 +3939,7 @@ export class CandidateService {
         if (contactData.json_data) {
           try {
             jsonData = JSON.parse(contactData.json_data);
-          } catch (error) {
+          } catch (error: any) {
             console.warn('Error parsing json_data:', error);
           }
         }
@@ -3970,7 +3973,7 @@ export class CandidateService {
       );
 
       console.log('Successfully uploaded CV to Twenty');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error in processCvUploadToTwenty:', error);
       throw error;
     }
@@ -4086,7 +4089,7 @@ export class CandidateService {
         'No candidates found with any URL search method, trying email/phone fallback',
       );
       return await this.getCandidateNodeByEmailOrPhone(contactData, apiToken);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error getting person from contact data:', error);
       return null;
     }
@@ -4199,7 +4202,7 @@ export class CandidateService {
         .filter(Boolean);
       console.log('Found candidates:', candidateList.length);
       return candidateList;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error finding candidates by profile URL:', error);
       return [];
     }
@@ -4247,7 +4250,7 @@ export class CandidateService {
         if (contactData?.json_data) {
           try {
             jsonData = JSON.parse(contactData.json_data);
-          } catch (error) {
+          } catch (error: any) {
             console.warn('Error parsing json_data:', error);
           }
         }
@@ -4295,7 +4298,7 @@ export class CandidateService {
             'Extracted phone from contact data for update:',
             phoneToUpdate,
           );
-        } catch (error) {
+        } catch (error: any) {
           console.error(
             'Error parsing json_data for contact extraction:',
             error,
@@ -4339,7 +4342,7 @@ export class CandidateService {
               'Successfully updated email for candidate:',
               candidateId,
             );
-          } catch (error) {
+          } catch (error: any) {
             console.error(
               'Error updating email for candidate:',
               candidateId,
@@ -4381,7 +4384,7 @@ export class CandidateService {
                 phoneToUpdate,
               );
             }
-          } catch (error) {
+          } catch (error: any) {
             console.error(
               'Error updating phone for candidate:',
               candidateId,
@@ -4393,7 +4396,7 @@ export class CandidateService {
       }
 
       console.log('Successfully uploaded CV for all candidates');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error uploading CV file to Twenty:', error);
       throw error;
     }
@@ -4443,7 +4446,7 @@ export class CandidateService {
 
       console.log('Found candidate IDs:', candidateIds);
       return candidateIds;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error getting candidate IDs by unique string key:', error);
       return [];
     }
@@ -4497,7 +4500,7 @@ export class CandidateService {
             ? JSON.parse(contactData.json_data)
             : contactData.json_data;
         collectFrom(jsonData);
-      } catch (error) {
+      } catch (error: any) {
         console.warn(
           'extractContactIdentifiers: failed to parse json_data',
           error,
@@ -4637,7 +4640,7 @@ export class CandidateService {
         uniqueIds,
       );
       return uniqueIds;
-    } catch (error) {
+    } catch (error: any) {
       console.error(
         'findCandidateIdsByEmailOrPhone: error matching by email/phone',
         error,
@@ -4687,7 +4690,7 @@ export class CandidateService {
           jsonData.candidate_profile ||
           ''
         );
-      } catch (error) {
+      } catch (error: any) {
         console.warn('extractProfileUrl: failed to parse json_data', error);
       }
     }
@@ -4750,7 +4753,7 @@ export class CandidateService {
     return ids;
   }
 
-  private async getCandidateDetails(
+  async getCandidateDetails(
     candidateId: string,
     apiToken: string,
   ): Promise<any> {
@@ -4784,7 +4787,7 @@ export class CandidateService {
       const candidate = candidates.edges[0]?.node;
       console.log('Found candidate details:', candidate?.id);
       return candidate;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error getting candidate details:', error);
       return null;
     }
@@ -4903,7 +4906,7 @@ export class CandidateService {
           console.log(
             `replicateCvAttachments: created attachment on candidate ${cid} for ${dedupKey}`,
           );
-        } catch (error) {
+        } catch (error: any) {
           console.error(
             `replicateCvAttachments: failed to create attachment on candidate ${cid}`,
             error,
@@ -4949,6 +4952,7 @@ export class CandidateService {
       file?: Array<{
         fileId?: string | null;
         label?: string | null;
+        url?: string | null;
       } | null> | null;
       fullPath?: string | null;
     },
@@ -5241,7 +5245,9 @@ export class CandidateService {
               },
             ),
           )
-          .filter((dedupKey): dedupKey is string => Boolean(dedupKey)),
+          .filter((dedupKey: string | null): dedupKey is string =>
+            Boolean(dedupKey),
+          ),
       );
       for (const [dedupKey, meta] of attachmentByPath) {
         if (existing.has(dedupKey)) {
@@ -5264,7 +5270,7 @@ export class CandidateService {
           console.log(
             `bulkBackfillCvAttachments: attached ${dedupKey} to candidate ${member.id}`,
           );
-        } catch (error) {
+        } catch (error: any) {
           console.error(
             `bulkBackfillCvAttachments: failed to attach ${dedupKey} to candidate ${member.id}`,
             error,
@@ -5472,76 +5478,93 @@ export class CandidateService {
 
   private static readonly cvAttachmentClaims = new Map<string, number>();
 
-  private async hasCvAttachment(
+  // Compared by content: a real CV can carry the same name as an older file
+  private async findSameCvAttachment(
     candidateId: string,
-    fileName: string,
+    content: Buffer,
     apiToken: string,
-  ): Promise<boolean> {
-    try {
-      const response = await this.staticGraphQLService.executeGraphQL(
-        `query FindCvAttachment($filter: AttachmentFilterInput) {
-          attachments(filter: $filter, first: 1) { edges { node { id } } }
-        }`,
-        {
-          filter: {
-            targetCandidateId: { eq: candidateId },
-            name: { eq: fileName },
-          },
-        },
+  ): Promise<SavedCvAttachment | null> {
+    const workspaceId = await this.getWorkspaceIdFromToken(apiToken);
+    const attachments =
+      await this.attachmentProcessing.fetchAttachmentsByTarget(
+        { targetCandidateId: candidateId },
         apiToken,
       );
 
-      return (response?.data?.attachments?.edges?.length ?? 0) > 0;
-    } catch (error) {
-      console.error('CV attachment lookup failed:', error);
+    for (const attachment of attachments) {
+      const fileId = attachment.file?.[0]?.fileId;
 
-      return false;
+      if (!fileId || !/\.(pdf|docx?)$/i.test(attachment.name)) {
+        continue;
+      }
+
+      const saved = await this.fileService.getFileContentById({
+        fileId,
+        workspaceId,
+        fileFolder: FileFolder.FilesField,
+      });
+
+      if (saved?.buffer.equals(content)) {
+        return {
+          attachmentId: attachment.id,
+          fileId,
+          name: attachment.name,
+          alreadySaved: true,
+        };
+      }
     }
+
+    return null;
   }
 
-  private async createCvAttachment(
+  async createCvAttachment(
     filePath: string,
     candidateId: string,
     _origin: string,
     apiToken: string,
-  ): Promise<void> {
+    personId?: string,
+  ): Promise<SavedCvAttachment | null> {
+    if (!filePath || !candidateId) {
+      console.error('Missing required parameters for CV attachment');
+
+      return null;
+    }
+
+    const fileName = filePath.split('/').pop() || 'resume.pdf';
+    const { localPath, cleanup } = await this.resolveCvFileToLocalPath(
+      filePath,
+      fileName,
+    );
+
     try {
-      console.log('Creating CV attachment for candidate:', candidateId);
-
-      if (!filePath || !candidateId) {
-        console.error('Missing required parameters for CV attachment');
-        return;
-      }
-
-      const fileName = filePath.split('/').pop() || 'resume.pdf';
+      const content = await fs.promises.readFile(localPath);
 
       // arx-crx posts the same CV more than once per profile (direct and
       // fallback paths), often under a second apart
-      const claimKey = `${candidateId}|${fileName}`;
+      const claimKey = `${candidateId}|${createHash('sha256').update(content).digest('hex')}`;
       const claimedAt = CandidateService.cvAttachmentClaims.get(claimKey);
 
       if (
         isDefined(claimedAt) &&
         Date.now() - claimedAt < CV_ATTACHMENT_CLAIM_MS
       ) {
-        console.log('CV attachment already being created:', claimKey);
+        console.log('CV attachment already being created:', fileName);
 
-        return;
+        return await this.findSameCvAttachment(candidateId, content, apiToken);
       }
       CandidateService.cvAttachmentClaims.set(claimKey, Date.now());
 
-      if (await this.hasCvAttachment(candidateId, fileName, apiToken)) {
-        console.log('CV attachment already exists:', claimKey);
-
-        return;
-      }
-
-      const { localPath, cleanup } = await this.resolveCvFileToLocalPath(
-        filePath,
-        fileName,
-      );
-
       try {
+        const existing = await this.findSameCvAttachment(
+          candidateId,
+          content,
+          apiToken,
+        );
+
+        if (existing) {
+          return existing;
+        }
+
         const uploaded = await this.attachmentProcessing.uploadAttachmentFile(
           localPath,
           apiToken,
@@ -5549,11 +5572,10 @@ export class CandidateService {
         );
 
         if (!uploaded?.fileId) {
-          console.error('Failed to upload CV file to FILES field');
-          return;
+          throw new Error('Failed to upload CV file to FILES field');
         }
 
-        const attachmentResponse =
+        const response =
           await this.attachmentProcessing.createAttachmentFromUploadedFile(
             {
               input: {
@@ -5561,28 +5583,35 @@ export class CandidateService {
                 file: [{ fileId: uploaded.fileId, label: fileName }],
                 fileCategory: 'TEXT_DOCUMENT',
                 targetCandidateId: candidateId,
+                ...(personId ? { targetPersonId: personId } : {}),
               },
             },
             apiToken,
           );
+        const attachmentId = response?.data?.data?.createAttachment?.id;
 
-        console.log(
-          'Successfully created CV attachment:',
-          attachmentResponse?.data?.data?.createAttachment,
-        );
-      } finally {
-        if (cleanup) {
-          try {
-            fs.unlinkSync(localPath);
-            fs.rmdirSync(path.dirname(localPath));
-          } catch {
-            // temp cleanup best-effort
-          }
+        if (!attachmentId) {
+          throw new Error('Failed to create the CV attachment record');
         }
+
+        return {
+          attachmentId,
+          fileId: uploaded.fileId,
+          name: fileName,
+          alreadySaved: false,
+        };
+      } catch (error) {
+        // A failed save must not block the next try
+        CandidateService.cvAttachmentClaims.delete(claimKey);
+        console.error('Error creating CV attachment:', error);
+        throw error;
       }
-    } catch (error) {
-      console.error('Error creating CV attachment:', error);
-      throw error;
+    } finally {
+      if (cleanup) {
+        await fs.promises
+          .rm(path.dirname(localPath), { recursive: true, force: true })
+          .catch(() => undefined);
+      }
     }
   }
 
@@ -5637,7 +5666,7 @@ export class CandidateService {
       // 3. Trigger any necessary data synchronization
 
       console.log('Table data updated successfully');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating table data:', error);
       throw error;
     }

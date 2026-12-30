@@ -1,4 +1,8 @@
+import { type CandidateNode, type Project } from 'twenty-shared';
+
 import { PromptingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/prompting-agents';
+import { type StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { type WorkspaceCompanyProfile } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import {
   CANDIDATE_CHAT_GUARDRAILS,
   CANDIDATE_CHAT_PROMPT,
@@ -8,6 +12,7 @@ import {
   resolveCandidateChatPrompt,
   resolveProjectPrompt,
 } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
+import { type WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 describe('project prompts', () => {
   it('should fall back to the default when the project has no override', () => {
@@ -84,61 +89,96 @@ describe('project prompts', () => {
 });
 
 describe('rendering the merged prompt', () => {
-  const agents = new PromptingAgents({} as never, {} as never);
-
   const render = (
-    stage: typeof CANDIDATE_CHAT_STAGE,
-    variables: Record<string, unknown>,
+    workspaceCompany: WorkspaceCompanyProfile,
+    linkedCompany: { name: string } | null = { name: 'Acme' },
+    prompts?: Project['prompts'],
   ) => {
-    const stageValues = {
-      stageObjective: agents.replaceTemplateVariables(
-        stage.objective,
-        variables,
-      ),
-      stageInstructions: agents.replaceTemplateVariables(
-        stage.instructions,
-        variables,
-      ),
-      firstMessage: agents.replaceTemplateVariables(
-        stage.firstMessage,
-        variables,
-      ),
-      stagePromptName: stage.promptName,
-    };
-
-    return agents.replaceTemplateVariables(CANDIDATE_CHAT_PROMPT, {
-      ...variables,
-      ...stageValues,
-    });
-  };
-
-  const variables = {
-    candidate: { firstName: 'Asha' },
-    workspaceMember: {
+    const workspaceMember = {
+      id: 'recruiter-id',
       name: { firstName: 'Ravi' },
       jobTitle: 'Consultant',
-      userEmail: 'ravi@huntmoksha.com',
-    },
-    workspaceCompany: { companyName: 'Huntmoksha', summary: 'We hire' },
-    jobProfile: {
+      userEmail: 'ravi@example.com',
+    };
+    const project = {
+      id: 'project-id',
       name: 'Plant Head',
-      companyDetails: 'Acme',
+      recruiterId: workspaceMember.id,
+      companyDetails: 'Manufacturing business',
       jobLocation: 'Pune',
-      company: { name: 'Acme' },
-    },
-    candidate_conversation_summary: 'Asha said she is interested.',
-    screeningPlan: '- Notice period?',
-    dayText: 'today',
-    primary_available_slots: '2026-12-15T11:00:00+05:30',
-    videoInterview: '',
+      company: linkedCompany,
+      prompts,
+    } as Project;
+    const candidate = { name: 'Asha', project } as CandidateNode;
+    const agents = new PromptingAgents(
+      {
+        getWorkspaceIdFromToken: jest.fn().mockResolvedValue(undefined),
+      } as unknown as WorkspaceQueryService,
+      {
+        getCurrentUser: jest
+          .fn()
+          .mockResolvedValue({ currentWorkspace: workspaceCompany }),
+        executeGraphQL: jest.fn().mockResolvedValue({
+          data: {
+            data: { workspaceMembers: { edges: [{ node: workspaceMember }] } },
+          },
+        }),
+      } as unknown as StaticGraphQLService,
+    );
+
+    return agents.getCandidateChatPrompt(candidate, project, 'test-token');
   };
 
-  it('should render the goal, the questions and the first message', () => {
-    const rendered = render(CANDIDATE_CHAT_STAGE, variables);
+  it('should render the goal and confirmed company details', async () => {
+    const rendered = await render({
+      companyName: 'Arxena',
+      summary: 'We work on leadership hiring.',
+    });
 
     expect(rendered).toContain('interested and a good fit');
-    expect(rendered).toContain('Hey Asha,');
-    expect(rendered).toContain('- Notice period?');
+    expect(rendered).toContain(
+      "I'm Ravi, Consultant at Arxena. We work on leadership hiring.",
+    );
+    expect(rendered).toContain(
+      "I'm hiring for a Plant Head role for Acme based out of Pune.",
+    );
     expect(rendered).not.toContain('${');
+  });
+
+  it('should open with a brief introduction and a single ask when the summary is blank', async () => {
+    jest.setSystemTime(new Date('2026-12-28T14:00:00Z'));
+
+    expect(await render({ companyName: 'Arxena', summary: ' ' })).toContain(
+      [
+        'Hey Asha,',
+        "I'm Ravi, Consultant at Arxena.",
+        "I'm hiring for a Plant Head role for Acme based out of Pune.",
+        'Would you be available for a short call sometime tomorrow?',
+      ].join('\n\n'),
+    );
+  });
+
+  it('should omit missing company names without using project notes as a name', async () => {
+    const rendered = await render({ companyName: null, summary: null }, null);
+
+    expect(rendered).toContain("I'm Ravi, Consultant.\n\n");
+    expect(rendered).toContain(
+      "I'm hiring for a Plant Head role based out of Pune.",
+    );
+    expect(rendered).not.toContain('${');
+  });
+
+  it('should require the JD before screening even with a project prompt override', async () => {
+    const rendered = await render({ companyName: null, summary: null }, null, {
+      CANDIDATE_CHAT_PROMPT: 'Custom recruiting prompt.',
+    });
+
+    expect(rendered).toContain('Custom recruiting prompt.');
+    expect(rendered).toContain(
+      'When the candidate first shows interest in the role or agrees to a call about it, call "share_jd" in that turn',
+    );
+    expect(rendered).toContain(
+      'Only ask for a CV or start screening after the JD has been shared successfully.',
+    );
   });
 });

@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 
 import { OutreachRecordTable } from '@/outreach-home/components/record-table/OutreachRecordTable';
 import { type OutreachColumnFilter } from '@/outreach-home/utils/outreachColumnFilter';
@@ -131,5 +131,59 @@ describe('OutreachRecordTable column menu', () => {
     await userEvent.click(menu.getByText('Sort Z to A'));
 
     expect(getNames()).toEqual(['Ada', 'Ben', 'Cy', 'Di']);
+  });
+});
+
+describe('OutreachRecordTable default sort', () => {
+  const defaultSort = { columnId: 'score', direction: 'desc' } as const;
+  const scoreByRowId: Record<string, number> = { '1': 9, '2': 100, '4': 88 };
+  const scoreColumn = {
+    id: 'score',
+    label: 'Score',
+    width: 100,
+    sortValue: (row: Row) => scoreByRowId[row.id] ?? null,
+    render: () => null,
+  };
+
+  const renderTable = ({
+    columns: tableColumns = columns,
+    externalSort,
+  }: Partial<ComponentProps<typeof OutreachRecordTable<Row>>>) => (
+    <OutreachRecordTable
+      rows={rows}
+      columns={tableColumns}
+      getRowId={(row) => row.id}
+      selectedRowIds={[]}
+      onSelectedRowIdsChange={() => undefined}
+      defaultSort={defaultSort}
+      externalSort={externalSort}
+    />
+  );
+
+  it('should sort by the default once its column is available', () => {
+    const { rerender } = render(renderTable({}));
+    expect(getNames()).toEqual(['Ada', 'Ben', 'Cy', 'Di']);
+
+    rerender(renderTable({ columns: [...columns, scoreColumn] }));
+    expect(getNames()).toEqual(['Ben', 'Di', 'Ada', 'Cy']);
+  });
+
+  it('should prefer an external sort and return to the default when it clears', () => {
+    const withScore = [...columns, scoreColumn];
+    const { rerender } = render(
+      renderTable({
+        columns: withScore,
+        externalSort: { columnId: 'name', direction: 'desc', key: 'a' },
+      }),
+    );
+    expect(getNames()).toEqual(['Di', 'Cy', 'Ben', 'Ada']);
+
+    rerender(
+      renderTable({
+        columns: withScore,
+        externalSort: { columnId: '', direction: 'asc', key: 'b' },
+      }),
+    );
+    expect(getNames()).toEqual(['Ben', 'Di', 'Ada', 'Cy']);
   });
 });

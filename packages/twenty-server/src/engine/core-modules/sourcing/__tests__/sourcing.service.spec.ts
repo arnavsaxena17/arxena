@@ -20,7 +20,6 @@ jest.mock(
   'src/engine/core-modules/sourcing/utils/worker-shutdown.util',
   () => ({
     isShuttingDown: jest.fn(() => false),
-    watchForShutdown: jest.fn(),
   }),
 );
 

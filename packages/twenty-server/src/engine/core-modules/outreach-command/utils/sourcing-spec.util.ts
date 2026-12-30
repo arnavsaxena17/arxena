@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'util';
+
 import { isNonEmptyString } from '@sniptt/guards';
 import {
   parseSourcingConstraints,
@@ -259,6 +261,69 @@ export const resolveJudgeRequest = (
 
   return who.trim() === '' ? undefined : who.trim();
 };
+
+// The project's requirement under this thread's run settings: what a new brief
+// is merged over, so a chat that states no requirement (a CV fetch) keeps the
+// project's
+export const briefOnMandate = (
+  brief: SourcingBrief | undefined,
+  mandate: SourcingMandate,
+): SourcingBrief => ({
+  requestType: 'named_role',
+  target: null,
+  criteria: [],
+  assumptions: [],
+  ...brief,
+  who: mandate.who,
+  geography: mandate.geography,
+  persona: mandate.persona,
+  spec: {
+    target: { count: null },
+    ...brief?.spec,
+    hard: mandate.hard,
+    soft: mandate.soft,
+    exclusions: mandate.exclusions,
+    normalized: mandate.normalized,
+    scoring: mandate.scoring,
+  },
+});
+
+// The requirement a draft states, prose included: a stored spec outranks the
+// criteria and exclusions text, so over a mandate they would be ignored
+export const specOfDraft = (
+  draft: Partial<SourcingBrief>,
+): SourcingSpecDraft => {
+  const { hard, soft, exclusions } = resolveSourcingSpec({
+    ...draft,
+    spec: undefined,
+  } as SourcingBrief);
+
+  return {
+    ...(hard.length > 0 && { hard }),
+    ...(soft.length > 0 && { soft }),
+    ...(exclusions.length > 0 && { exclusions }),
+    ...draft.spec,
+    // Partial, as every draft's spec is: mergeSourcingSpec fills the rest
+  } as SourcingSpecDraft;
+};
+
+const MANDATE_REQUIREMENT_KEYS = [
+  'who',
+  'hard',
+  'soft',
+  'exclusions',
+  'scoring',
+  'geography',
+  'persona',
+] as const;
+
+export const changedMandateParts = (
+  previous: SourcingMandate,
+  next: SourcingMandate,
+): string[] =>
+  MANDATE_REQUIREMENT_KEYS.filter(
+    (key) => !isDeepStrictEqual(previous[key], next[key]),
+  );
 
 // The requirement half of a brief, as the project keeps it
 export const mandateFromBrief = (

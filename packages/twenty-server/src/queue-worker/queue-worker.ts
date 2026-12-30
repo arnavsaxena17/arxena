@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 
 import { ExceptionHandlerService } from 'src/engine/core-modules/exception-handler/exception-handler.service';
 import { LoggerService } from 'src/engine/core-modules/logger/logger.service';
+import { watchForShutdown } from 'src/engine/core-modules/sourcing/utils/worker-shutdown.util';
 import { shouldCaptureException } from 'src/engine/utils/global-exception-handler.util';
 import 'src/instrument';
 import { QueueWorkerModule } from 'src/queue-worker/queue-worker.module';
@@ -22,6 +23,7 @@ async function bootstrap() {
     app.useLogger(loggerService ?? false);
 
     app.enableShutdownHooks();
+    watchForShutdown();
   } catch (err) {
     loggerService?.error(err?.message, err?.name);
 

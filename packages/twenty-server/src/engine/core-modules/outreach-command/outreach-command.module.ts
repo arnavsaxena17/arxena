@@ -8,6 +8,7 @@ import { UnipileCompanyService } from 'src/engine/core-modules/arx-chat/services
 import { UnipilePoolModule } from 'src/engine/core-modules/arx-chat/unipile-pool.module';
 import { LinkedinProfileRuntimeModule } from 'src/engine/core-modules/linkedin-profile-runtime/linkedin-profile-runtime.module';
 import { ApiKeyModule } from 'src/engine/core-modules/api-key/api-key.module';
+import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { JudgeModule } from 'src/engine/core-modules/judge/judge.module';
 import { BrightDataModule } from 'src/engine/core-modules/bright-data/bright-data.module';
 import { CandidateSearchModule } from 'src/engine/core-modules/candidate-search/candidate-search.module';
@@ -156,6 +157,7 @@ import { OutreachCacheRealtimeModule } from 'src/engine/core-modules/outreach-co
     OutreachCacheRealtimeModule,
     BrightDataModule,
     JudgeModule,
+    MeteredLlmModule,
     PersonLinkModule,
     LinkedinProfileRuntimeModule,
   ],

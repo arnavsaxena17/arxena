@@ -85,11 +85,12 @@ describe('BrightDataSerpService', () => {
         }),
     }) as unknown as typeof fetch;
 
-    const result = await new BrightDataSerpService().requestSerpGoogleJsonInZone(
-      'https://www.google.com/search?q=Head+of+Procurement+Acme',
-      'serp_ai_overview',
-      { timeoutMs: 1_000 },
-    );
+    const result =
+      await new BrightDataSerpService().requestSerpGoogleJsonInZone(
+        'https://www.google.com/search?q=Head+of+Procurement+Acme',
+        'serp_ai_overview',
+        { timeoutMs: 1_000 },
+      );
 
     expect(result.ai_overview).toBeDefined();
     expect(fetch).toHaveBeenCalledWith(
@@ -254,6 +255,20 @@ describe('BrightDataSerpService', () => {
     ).rejects.toThrow('non-JSON reply: The request was rejected');
   });
 
+  it('requestSerpGoogleJson throws when the wrapped body is plain text', async () => {
+    process.env.BRIGHT_DATA_API_KEY = 'test-key';
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      text: async () =>
+        JSON.stringify({ status_code: 200, body: 'The request was rejected' }),
+    }) as unknown as typeof fetch;
+
+    await expect(
+      service.requestSerpGoogleJson('https://www.google.com/search?q=test'),
+    ).rejects.toThrow('non-JSON reply');
+  });
+
   it('requestSerpGoogleJson unwraps stringified body when present', async () => {
     process.env.BRIGHT_DATA_API_KEY = 'test-key';
 
@@ -357,11 +372,13 @@ describe('BrightDataSerpService', () => {
     });
 
     it('should not resend a query Bright Data answered with a 429', async () => {
-      const api = jest.fn().mockRejectedValue(
-        new Error(
-          'Bright Data SERP failed: HTTP 429 This query recently failed and cannot be attempted at this time',
-        ),
-      );
+      const api = jest
+        .fn()
+        .mockRejectedValue(
+          new Error(
+            'Bright Data SERP failed: HTTP 429 This query recently failed and cannot be attempted at this time',
+          ),
+        );
       const proxy = jest.fn().mockResolvedValue(answer);
 
       await expect(

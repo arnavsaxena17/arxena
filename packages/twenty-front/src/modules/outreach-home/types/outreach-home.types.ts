@@ -74,6 +74,8 @@ export type OutreachPersonRow = {
   /** Active outreach workflow run status (RUNNING, STOPPED, …). */
   workflowRunStatus?: string | null;
   email: string;
+  contactEmail?: string;
+  contactPhone?: string;
   locationName?: string;
   connectionDegree?: number;
   personaPriorityScore?: number;

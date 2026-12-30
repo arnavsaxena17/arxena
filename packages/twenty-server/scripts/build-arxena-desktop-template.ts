@@ -1,13 +1,11 @@
 // Builds the E2B desktop template used by the computer tool: the stock desktop
-// plus the Arxena Chrome extension policy and the Naukri Launcher.
+// plus the Naukri Launcher.
 //
 // Run: E2B_API_KEY=... npx tsx packages/twenty-server/scripts/build-arxena-desktop-template.ts
 
 import { Template, defaultBuildLogger } from 'e2b';
 
-const EXTENSION_ID = 'dhoknlmmllpjeginebedikkanghoonoo';
 const CHROME_DESKTOP_FILE = '/usr/share/applications/google-chrome.desktop';
-const POLICY_DIR = '/etc/opt/chrome/policies/managed';
 
 // Naukri's own update server. www.naukri.com rejects non-browser downloads.
 const NAUKRI_FEED = 'https://static.naukimg.com/s/7/111/linux/x64';
@@ -27,21 +25,11 @@ const NAUKRI_ENTRY = [
   'Categories=Office;',
 ].join('\n');
 
-const policy = JSON.stringify({
-  ExtensionSettings: {
-    [EXTENSION_ID]: {
-      installation_mode: 'force_installed',
-      update_url: 'https://clients2.google.com/service/update2/crx',
-      toolbar_pin: 'force_pinned',
-    },
-  },
-});
-
 // The launcher opens the logged-in recruiter portal by shelling out to
 // `google-chrome "<url>"`. Without this wrapper that call starts a second
 // Chrome with the default profile, which the driver's CDP port cannot see.
 const chromeWrapper = `#!/bin/bash
-exec /usr/bin/google-chrome --user-data-dir=/tmp/computer-profile --remote-debugging-port=9222 --remote-allow-origins=* --no-first-run --no-default-browser-check --no-sandbox "$@"
+exec /usr/bin/google-chrome --disable-extensions --disable-component-extensions-with-background-pages --disable-blink-features=AutomationControlled --lang=en-IN --window-size=1280,800 --user-data-dir=/tmp/computer-profile --remote-debugging-port=9222 --remote-allow-origins=* --no-first-run --no-default-browser-check --no-sandbox "$@"
 `;
 
 // The launcher is an Electron app, so it exposes its own CDP port. The driver
@@ -54,16 +42,11 @@ export const template = Template()
   .fromTemplate('desktop')
   .runCmd(
     [
-      // Chrome reads machine policy from here on Linux.
-      `mkdir -p ${POLICY_DIR}`,
-      `echo '${policy}' > ${POLICY_DIR}/arxena.json`,
-      `chmod 644 ${POLICY_DIR}/arxena.json`,
-      // E2B's stock launcher starts Chrome with --disable-extensions. Remove it.
+      // Route the desktop icon through the same Chrome wrapper as the launcher.
       `sed -i 's/ --disable-extensions//g' ${CHROME_DESKTOP_FILE}`,
+      `sed -i -E 's|^Exec=[^ ]+|Exec=${CHROME_WRAPPER}|' ${CHROME_DESKTOP_FILE}`,
       // The stock launcher also ignores the URL in desktop.launch('google-chrome', url).
       `sed -i -E '/^Exec=/{/%U/!s/$/ %U/}' ${CHROME_DESKTOP_FILE}`,
-      // Fail the build if the launcher still disables extensions.
-      `! grep -q -- '--disable-extensions' ${CHROME_DESKTOP_FILE}`,
     ],
     { user: 'root' },
   )

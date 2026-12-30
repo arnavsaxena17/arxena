@@ -1,3 +1,4 @@
+import { SUBAGENT_ONLY_TOOL_NAME_SET } from 'src/engine/core-modules/tool-provider/constants/sourcing-tool-names.const';
 import { CHAT_SYSTEM_PROMPTS } from 'src/engine/metadata-modules/ai/ai-chat/constants/chat-system-prompts.const';
 
 describe('CHAT_SYSTEM_PROMPTS.CORE', () => {
@@ -27,6 +28,20 @@ describe('CHAT_SYSTEM_PROMPTS.CORE', () => {
     expect(core).toContain(
       'When the user names the sources, pass their guides as `skillSections`',
     );
+  });
+
+  it('should only tell the main agent to read with tools it can call', () => {
+    const paragraph = CHAT_SYSTEM_PROMPTS.CORE.split('\n').find((line) =>
+      line.startsWith('**Reading what is already there**'),
+    );
+    const toolNames = paragraph?.match(/(?:read|get)_[a-z_]+/g) ?? [];
+
+    expect(toolNames).toHaveLength(4);
+    expect(
+      toolNames.filter((name) => SUBAGENT_ONLY_TOOL_NAME_SET.has(name)),
+    ).toEqual([]);
+    // It also writes the brief and the spend caps
+    expect(SUBAGENT_ONLY_TOOL_NAME_SET.has('get_sourcing_ledger')).toBe(true);
   });
 });
 

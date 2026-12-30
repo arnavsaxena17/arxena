@@ -2,7 +2,7 @@
 
 You have a real desktop with a browser in a sandbox, driven by the `computer` tool. Use it for a site a person would click through: a login, a search form, a page that needs JavaScript. When an API or `research` can answer, use that instead: the desktop is slow and costs money while it runs.
 
-The browser has the Arxena Chrome extension. On first launch it opens its own tabs (LinkedIn login, Arxena welcome page); leave them open and work in the tab you opened.
+Chrome opens with extensions disabled by default. For Naukri, use the preinstalled Launcher to sign in and the portal's own controls to work through profiles and download resumes.
 
 The sandbox cannot reach the recruiter's own Arxena app or anything on `localhost`: never open CRM record URLs in it; read CRM data with the CRM tools.
 
@@ -19,7 +19,9 @@ Accounts with MFA show a QR in the launcher that the recruiter scans with the Na
 3. Send the full `scanUrl` to the recruiter with `notify_recruiter` immediately. They open it on their phone and scan with the Naukri Recruiter app logged in as the same account. If notification is unavailable, return the link and pending status to the parent immediately so it can relay the link and resume this run.
 4. Call `check_naukri_mfa_login` (with the `shareToken`, or no argument to use the latest session in this conversation). It waits up to 20 s and returns `PENDING`, `SUCCESS`, or an expiry error.
 5. On `SUCCESS` the tool opens the logged-in recruiter portal in the sandbox Chrome. Work in that browser tab from then on.
-6. On `EXPIRED` or `SESSION_TIMEOUT`, call `start_naukri_mfa_login` again for a fresh code.
+6. On `EXPIRED` or `SESSION_TIMEOUT`, stop and ask the recruiter to say when they have the phone in hand. Only then call `start_naukri_mfa_login` once more.
+
+**Never more than 2 logins in a row.** Naukri locks the account for about an hour after repeated attempts. Every `start_naukri_mfa_login` counts, whether the code expired, the password was wrong or the login was refused, and so does the launcher's own form. While a link is `PENDING`, keep checking it; do not start another. After a wrong password, do not retry it: ask for the right one with `request_credential`. After the second failure, or when Naukri says "too many attempts", stop, tell the recruiter what happened and how long to wait, and do not work around it with another tool or subagent.
 
 ### Several Naukri accounts
 
@@ -37,7 +39,7 @@ Every action returns the frontmost window's text. Read it before you screenshot.
 
 | Action | Use it for |
 | --- | --- |
-| `open` | Load a URL. Opens a new tab when the desktop is already running. |
+| `open` | Load a URL in a new tab. A URL that is already open is switched to, not reloaded: press `F5` for fresh content. |
 | `launch` | Start a desktop app by name, e.g. `app: "naukri-launcher"`. |
 | `snapshot` | List the page's controls. `selector` limits it to one part of a big page. |
 | `read_text` | Re-read the screen after something changed on its own. |
@@ -56,31 +58,24 @@ Each call costs a full turn, so do as much as you know in one.
 - A suggestion list (skills, city) appears only after typing: `type`, `wait_for` or `wait_ms` 800, `click` the option as `text=…`, then read back that it was added.
 - When a step fails, the ones after it did not run. Fix that step and send the rest; do not repeat the ones that worked.
 - Submitting something public or paid goes in its own call, after you have checked the values on the page.
-- If a control is not listed, use `eval`. `click` and `move` take pixels on the 1280x800 screen: last resort, from a `screenshot`.
+- If a control is not listed, use `eval` to read the DOM. Never call `.click()` or `dispatchEvent()` from `eval`: those are `isTrusted:false` and the driver refuses them. To activate a control use `run_steps` (`click`/`check`/`select`), or `click` at its coordinates on the 1280x800 screen (last resort, from a `screenshot`).
 - `key` with `['ctrl', 'l']` focuses the address bar. Scroll with a negative `amount` to go down.
 
-## Reading extension storage from the page
+## Batch clicks across Chrome tabs
 
-`eval` runs in the page's main world, so it cannot call `chrome.storage.local` or `chrome.runtime.sendMessage` directly. The Arxena extension content script bridges `window.postMessage` to the background:
+Run `snapshot` once to install the browser helper. Set `browser` as below and run `"$browser" --session cdp-9222 --cdp 9222 tab --json` in `exec` to list tab IDs and titles. Submit one pair per verified tab, up to five. Match the button name on each tab. `--bail` stops after a failed switch or click. Resume only the unfinished steps.
 
-1. On a Naukri page, page `eval` posts `{ type: 'ARX::GET_STORAGE', requestId, keys: ['naukri_url_data'] }` with `window.postMessage(msg, window.location.origin)`.
-2. The content script reads only `naukri_url_data` from `chrome.storage.local` and posts `{ type: 'ARX::GET_STORAGE_RESULT', requestId, ok, items, error }` back to the page.
-
-```js
-await new Promise((resolve) => {
-  const requestId = 'req-' + Date.now();
-  const onMessage = (event) => {
-    if (event.source !== window) return;
-    if (event.data?.type !== 'ARX::GET_STORAGE_RESULT' || event.data.requestId !== requestId) return;
-    window.removeEventListener('message', onMessage);
-    resolve(event.data);
-  };
-  window.addEventListener('message', onMessage);
-  window.postMessage({ type: 'ARX::GET_STORAGE', requestId, keys: ['naukri_url_data'] }, window.location.origin);
-});
+```sh
+browser=$(find /tmp -maxdepth 1 -type f -executable -name 'agent-browser-[0-9]*' | sort -V | tail -n 1)
+test -n "$browser" && "$browser" --session cdp-9222 --cdp 9222 batch --bail --omit-command --json <<'JSON'
+[
+  ["tab", "t2"], ["find", "role", "button", "click", "--name", "Download Resume"],
+  ["tab", "t4"], ["find", "role", "button", "click", "--name", "Download Resume"]
+]
+JSON
 ```
 
-The page bridge is limited to Naukri hosts and the `naukri_url_data` key; do not request all keys. `items` is the result from `chrome.storage.local.get`; `ok` is false with `error` when the read fails. If `ok` is false with neither, the extension did not answer: retry once, then report it. It cannot be fixed from the page, so do not probe the DOM, `window.chrome` or other tabs. Return only the fields you need from `eval` — the driver appends the full page text to every `eval` result.
+Check for completed downloads after submitting the clicks. Export verified PDFs or Word files by printing one `ARX_OUTPUT_FILE:` line per absolute path in `~/Downloads`, up to five files totaling 50 MB per `exec` call.
 
 ## The desktop persists
 

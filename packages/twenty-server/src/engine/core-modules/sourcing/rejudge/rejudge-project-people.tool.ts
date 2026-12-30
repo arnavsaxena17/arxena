@@ -40,7 +40,7 @@ const RejudgeProjectPeopleInputZodSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "With run. true judges every row in the scope again, including rows already judged under the current must-haves: use after the rows' evidence changed (headline, skills, last active filled in), or the brief's scoring dimensions, anchors or preferences did, not the must-haves. Costs a model call per row; check first and tell the recruiter how many rows it covers.",
+      "With run. true judges every row in the scope again, including rows already judged under the current must-haves: use after the rows' evidence changed (headline, skills, last active or an AI column filled in), or the brief's scoring dimensions, anchors or preferences did, not the must-haves. Costs a model call per row; check first and tell the recruiter how many rows it covers.",
     ),
   savePasses: z
     .boolean()
@@ -226,7 +226,7 @@ Uses the evidence already on the tab: no search, no Naukri credits. currentPasse
 
     if (isDefined(active) && !isDefined(active.judge)) {
       return {
-        error: `An AI column ("${active.filter.name}") is running on this project (${active.done}/${active.total}). Wait for it with get_ai_column_run_status, then judge.`,
+        error: `An AI column ("${active.filter.name}") is running on this project (${active.done}/${active.total}). Wait for it with get_ai_column_run_status, then judge, so the grades can use its answers.`,
       };
     }
 

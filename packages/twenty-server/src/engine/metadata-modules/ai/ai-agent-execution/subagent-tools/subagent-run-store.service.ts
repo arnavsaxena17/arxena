@@ -5,6 +5,7 @@ import { type ModelMessage } from 'ai';
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
+import { AgentChatStreamHeartbeatService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-stream-heartbeat.service';
 
 // Follow-ups to a delegated job usually land within the working day; after
 // that the page, the ledger and the brief have moved on, and a fresh run with
@@ -26,6 +27,23 @@ export type SubagentRun = {
   updatedAt: string;
 };
 
+// A subagent that is working now. Kept per recruiter, not per thread: the same
+// person writes from a home chat and from project chats, and only the task text
+// says which project a home-chat job is about.
+export type LiveSubagent = {
+  id: string;
+  name: string;
+  task: string;
+  workspaceId: string;
+  userWorkspaceId: string;
+  threadId: string;
+  streamId: string;
+  startedAt: number;
+  replacedBy?: string;
+};
+
+type LiveSubagentOwner = Pick<LiveSubagent, 'workspaceId' | 'userWorkspaceId'>;
+
 export type SubagentRunStore = {
   get: (params: {
     workspaceId: string;
@@ -33,6 +51,9 @@ export type SubagentRunStore = {
     runId: string;
   }) => Promise<SubagentRun | undefined>;
   save: (run: SubagentRun) => Promise<void>;
+  listLive: (owner: LiveSubagentOwner) => Promise<LiveSubagent[]>;
+  setLive: (subagent: LiveSubagent) => Promise<void>;
+  removeLive: (subagent: LiveSubagent) => Promise<void>;
 };
 
 // Runs are scoped to the chat thread that started them, so a run ID from one
@@ -47,11 +68,15 @@ const buildKey = ({
   runId: string;
 }) => `${workspaceId}:${threadId}:${runId}`;
 
+const buildLiveKey = ({ workspaceId, userWorkspaceId }: LiveSubagentOwner) =>
+  `live:${workspaceId}:${userWorkspaceId}`;
+
 @Injectable()
 export class SubagentRunStoreService implements SubagentRunStore {
   constructor(
     @InjectCacheStorage(CacheStorageNamespace.EngineSubagentRuns)
     private readonly cacheStorageService: CacheStorageService,
+    private readonly streamHeartbeatService: AgentChatStreamHeartbeatService,
   ) {}
 
   async get(params: {
@@ -68,5 +93,35 @@ export class SubagentRunStoreService implements SubagentRunStore {
       run,
       SUBAGENT_RUN_TTL_MS,
     );
+  }
+
+  // A killed worker never removes its entry, so the turn's heartbeat decides
+  async listLive(owner: LiveSubagentOwner): Promise<LiveSubagent[]> {
+    const subagents = (
+      await this.cacheStorageService.hashGetValues(buildLiveKey(owner))
+    ).map((value) => JSON.parse(value) as LiveSubagent);
+    const alive = await Promise.all(
+      subagents.map(({ streamId }) =>
+        this.streamHeartbeatService.isAlive(streamId),
+      ),
+    );
+
+    return subagents.filter((_, index) => alive[index]);
+  }
+
+  async setLive(subagent: LiveSubagent): Promise<void> {
+    await this.cacheStorageService.hashSetWithExpire({
+      key: buildLiveKey(subagent),
+      field: subagent.id,
+      value: JSON.stringify(subagent),
+      ttlMs: SUBAGENT_RUN_TTL_MS,
+    });
+  }
+
+  async removeLive(subagent: LiveSubagent): Promise<void> {
+    await this.cacheStorageService.hashDelete({
+      key: buildLiveKey(subagent),
+      field: subagent.id,
+    });
   }
 }

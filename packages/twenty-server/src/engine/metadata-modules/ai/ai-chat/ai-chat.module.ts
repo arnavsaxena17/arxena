@@ -49,6 +49,7 @@ import { ServiceAgreementStatusService } from 'src/engine/core-modules/service-a
 import { ClientAccessService } from 'src/engine/core-modules/client-agent/services/client-access.service';
 import { ProjectFactsService } from './services/project-facts.service';
 import { ProjectThreadContextService } from './services/project-thread-context.service';
+import { RecruiterSteeringService } from './services/recruiter-steering.service';
 import { SystemPromptBuilderService } from './services/system-prompt-builder.service';
 
 import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent-execution/subagent-tools/subagent-run-store.service';
@@ -97,6 +98,7 @@ import { SubagentRunStoreService } from 'src/engine/metadata-modules/ai/ai-agent
     MessagePruningService,
     ProjectFactsService,
     ProjectThreadContextService,
+    RecruiterSteeringService,
     // Here and not in ClientAgentModule, which imports this module
     ClientAccessService,
     // Here for the same reason: the project brief shows the agreement status

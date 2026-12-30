@@ -277,6 +277,7 @@ export class WhatsappWebhook {
               phoneNumber: inboundSenderPhone,
               phoneNumberId,
               text: inboundText,
+              replyToMessageId: value?.messages?.[0]?.context?.id,
               ...(inboundProjectId ? { projectId: inboundProjectId } : {}),
               ...(isChatSimulationContextActive()
                 ? { scanAllWorkspaces: true }

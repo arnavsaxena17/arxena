@@ -41,7 +41,7 @@ import { ExceptionHandlerService } from 'src/engine/core-modules/exception-handl
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { CLIENT_AGENT_TOOL_NAMES } from 'src/engine/core-modules/tool-provider/constants/client-agent-tool-names.const';
 import { getPreloadToolNames } from 'src/engine/core-modules/tool-provider/constants/common-preload-tools.const';
-import { SOURCING_TOOL_NAME_SET } from 'src/engine/core-modules/tool-provider/constants/sourcing-tool-names.const';
+import { SUBAGENT_ONLY_TOOL_NAME_SET } from 'src/engine/core-modules/tool-provider/constants/sourcing-tool-names.const';
 import { ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import {
   EXECUTE_TOOL_TOOL_NAME,
@@ -100,6 +100,7 @@ import { OUTREACH_ACTION_RULES } from 'src/engine/metadata-modules/ai/ai-chat/co
 import { WHATSAPP_MAX_WAIT_MINUTES } from 'src/engine/metadata-modules/ai/ai-chat/constants/whatsapp-max-wait-minutes.constant';
 import { MessagePruningService } from 'src/engine/metadata-modules/ai/ai-chat/services/message-pruning.service';
 import { ProjectThreadContextService } from 'src/engine/metadata-modules/ai/ai-chat/services/project-thread-context.service';
+import { RecruiterSteeringService } from 'src/engine/metadata-modules/ai/ai-chat/services/recruiter-steering.service';
 import { SystemPromptBuilderService } from 'src/engine/metadata-modules/ai/ai-chat/services/system-prompt-builder.service';
 import { type ExtractedFile } from 'src/engine/metadata-modules/ai/ai-chat/types/extracted-file.type';
 import {
@@ -186,6 +187,7 @@ export class ChatExecutionService {
     private readonly twentyConfigService: TwentyConfigService,
     private readonly projectThreadContextService: ProjectThreadContextService,
     private readonly subagentRunStoreService: SubagentRunStoreService,
+    private readonly recruiterSteeringService: RecruiterSteeringService,
   ) {}
 
   async streamChat({
@@ -327,10 +329,10 @@ export class ChatExecutionService {
       getDisabledSearchToolNames(searchToolsConfig),
     );
     // Sourcing runs in the sourcing subagent, so the main agent cannot learn,
-    // execute or browse the sourcing tools itself
+    // execute or browse those tools itself, apart from a few plain reads
     const mainAgentExcludedToolNames = new Set([
       ...disabledSearchToolNames,
-      ...SOURCING_TOOL_NAME_SET,
+      ...SUBAGENT_ONLY_TOOL_NAME_SET,
     ]);
     const preloadedToolNameList = isClientLane
       ? []
@@ -504,6 +506,23 @@ export class ChatExecutionService {
       browsingContext?.type,
     );
 
+    const steering =
+      isWhatsappChannel &&
+      !isClientLane &&
+      isDefined(threadId) &&
+      isDefined(streamId) &&
+      isDefined(turnId)
+        ? this.recruiterSteeringService.forTurn({
+            workspaceId: workspace.id,
+            threadId,
+            streamId,
+            turnId,
+            userWorkspaceId,
+            messages,
+            abortSignal,
+          })
+        : undefined;
+
     const activeTools: ToolSet = isClientLane
       ? {
           [ASK_QUESTION_TOOL_NAME]: createAskQuestionTool(),
@@ -549,6 +568,10 @@ export class ChatExecutionService {
           // so a long narrow job does not spend this conversation's context
           [RUN_SUBAGENT_TOOL_NAME]: createRunSubagentTool({
             subagentRunStore: this.subagentRunStoreService,
+            streamId,
+            steering,
+            relateJobs: (running, next) =>
+              this.recruiterSteeringService.relateJobs(running, next),
             toolRegistry: this.toolRegistry,
             toolContext,
             skillService: this.skillService,
@@ -1018,7 +1041,15 @@ export class ChatExecutionService {
           ),
         promptCacheKey: threadId,
       }),
-      prepareStep: ({ messages: stepMessages }) => {
+      prepareStep: async ({ messages: inputMessages, stepNumber }) => {
+        // A subagent stops for a new recruiter message; this is where the main
+        // agent takes that message in. Not on the first step, where it would
+        // hold every reply back to wait for a possible second message.
+        const stepMessages =
+          isDefined(steering) && stepNumber > 0
+            ? (await steering.prepare(inputMessages, 'main agent')).messages
+            : inputMessages;
+
         stepStartedAt = performance.now();
         // const nextStepIndex = stepIndex + 1;
 

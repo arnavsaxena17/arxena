@@ -2,9 +2,8 @@ import { Module } from '@nestjs/common';
 
 import { CandidateDataSourcesModule } from 'src/engine/core-modules/candidate-data-sources/candidate-data-sources.module';
 import { UnipilePoolModule } from 'src/engine/core-modules/arx-chat/unipile-pool.module';
-import { TokenModule } from 'src/engine/core-modules/auth/token/token.module';
-import { ExtensionBridgeModule } from 'src/engine/core-modules/extension-bridge/extension-bridge.module';
 import { ArxWebSearchModule } from 'src/engine/core-modules/arx-web-search/arx-web-search.module';
+import { TokenModule } from 'src/engine/core-modules/auth/token/token.module';
 import { BrightDataModule } from 'src/engine/core-modules/bright-data/bright-data.module';
 import { JudgeModule } from 'src/engine/core-modules/judge/judge.module';
 import { LinkedInSearchModule } from 'src/engine/core-modules/linkedin-search/linkedin-search.module';
@@ -35,7 +34,8 @@ import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-bi
 
 @Module({
   imports: [
-    // JwtAuthGuard on JudgeSelectedController reads the workspace cache
+    // JwtAuthGuard on JudgeSelectedController needs both services
+    TokenModule,
     WorkspaceCacheStorageModule,
     AiBillingModule,
     // SourcingJudgeService, the one judge every search uses
@@ -53,11 +53,8 @@ import { AiBillingModule } from 'src/engine/metadata-modules/ai/ai-billing/ai-bi
     // The Naukri transformers (NaukriSource); NaukriSandboxBrowserService
     // comes from ToolModule
     CandidateDataSourcesModule,
-    // Enrichment of passes: Unipile profile reads, the member token and the
-    // sandbox extension's socket room
+    // Enrichment of LinkedIn passes
     UnipilePoolModule,
-    TokenModule,
-    ExtensionBridgeModule,
     // An expired Naukri session is logged back in from the stored login
     NaukriMfaModule,
     CredentialVaultModule,

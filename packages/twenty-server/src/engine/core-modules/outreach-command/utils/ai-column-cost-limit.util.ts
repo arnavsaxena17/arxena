@@ -17,18 +17,30 @@ export const getAiColumnAutoRunMaxUsd = (
 };
 
 // The cost of the rows a run will touch. A run limited to N rows costs at most
-// N rows' worth, whatever the estimate for the whole table was.
+// N rows' worth, whatever the estimate for the whole table was. A run given its
+// own row ids is priced on those: the preview may have covered fewer.
 export const estimateRunCostUsd = ({
   estimatedRunCostUsd,
   estimatedPerRowUsd,
   rowLimit,
+  rowIdCount,
 }: {
   estimatedRunCostUsd: number | null | undefined;
   estimatedPerRowUsd: number | null | undefined;
   rowLimit?: number;
+  rowIdCount?: number;
 }): number | null => {
   if (estimatedRunCostUsd === null || estimatedRunCostUsd === undefined) {
     return null;
+  }
+
+  if (
+    rowIdCount !== undefined &&
+    rowIdCount > 0 &&
+    estimatedPerRowUsd !== null &&
+    estimatedPerRowUsd !== undefined
+  ) {
+    return estimatedPerRowUsd * Math.min(rowIdCount, rowLimit ?? rowIdCount);
   }
 
   return rowLimit !== undefined &&

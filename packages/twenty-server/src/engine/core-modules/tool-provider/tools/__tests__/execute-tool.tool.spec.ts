@@ -104,12 +104,13 @@ describe('execute_tool toModelOutput', () => {
     });
   });
 
-  it('keeps the summary and result for a ToolOutput', async () => {
+  it('keeps a partial lookup result and its field warning visible to the model', async () => {
     const tool = buildTool(jest.fn());
     const output = {
       success: true,
       message: 'Found 1 record',
       result: { id: 'record-1' },
+      warnings: ["Field 'phone' not found on person. Did you mean: 'phones'?"],
     };
 
     const modelOutput = await tool.toModelOutput!({
@@ -119,7 +120,10 @@ describe('execute_tool toModelOutput', () => {
     expect(modelOutput).toEqual({
       type: 'content',
       value: [
-        { type: 'text', text: 'Found 1 record' },
+        {
+          type: 'text',
+          text: "Found 1 record\nField 'phone' not found on person. Did you mean: 'phones'?",
+        },
         { type: 'text', text: JSON.stringify({ id: 'record-1' }) },
       ],
     });

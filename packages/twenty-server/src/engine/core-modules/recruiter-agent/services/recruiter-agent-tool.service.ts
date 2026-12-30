@@ -130,6 +130,14 @@ const notifyRecruiterSchema = z.object({
     .describe('Project thread to send on; omit for the project of this chat'),
 });
 
+const saveCandidateCvSchema = z.object({
+  candidateId: z.string().uuid().describe('The Candidate the CV belongs to'),
+  fileId: z
+    .string()
+    .min(1)
+    .describe('The fileId computer returned for the downloaded CV'),
+});
+
 const readAttachmentTextSchema = z.object({
   fileId: z
     .string()
@@ -1269,6 +1277,37 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
             };
           } catch (error) {
             return failure('notify_recruiter failed', error);
+          }
+        },
+      },
+      save_candidate_cv: {
+        description:
+          'Save a downloaded CV (PDF, DOC, DOCX) on a candidate and their linked person. Checks that it is the original file, names it, skips an identical copy and verifies the saved file. Returns the start of the CV text and the CRM contact details: compare them, and tell the recruiter about a different person, phone or email. Empty cvText means the text could not be read. A CV, phone and email are saved together: the message names any contact the person still lacks, and the candidate is not done until it is saved.',
+        inputSchema: saveCandidateCvSchema,
+        execute: async (input: z.infer<typeof saveCandidateCvSchema>) => {
+          try {
+            const result = await this.documentSharingService.saveCandidateCv({
+              workspaceId: context.workspaceId,
+              userId: context.userId,
+              candidateId: input.candidateId,
+              fileId: input.fileId,
+            });
+
+            return {
+              success: true,
+              message: `${
+                result.alreadySaved
+                  ? `The candidate already has this exact CV as "${result.name}".`
+                  : `Saved "${result.name}".`
+              }${
+                result.missingContacts.length > 0
+                  ? ` NOT DONE: the CRM has no ${result.missingContacts.join(' or ')} for this person, so there is nothing to match the CV against. Read it from the open Naukri profile, save it on the Person with update_one_person, then call save_candidate_cv again to confirm. If the profile does not show it, tell the recruiter it is missing.`
+                  : ''
+              }`,
+              result,
+            };
+          } catch (error) {
+            return failure('save_candidate_cv failed', error);
           }
         },
       },

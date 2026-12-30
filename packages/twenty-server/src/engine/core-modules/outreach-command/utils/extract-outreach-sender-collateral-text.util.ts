@@ -1,3 +1,4 @@
+import { convert } from 'html-to-text';
 import * as mammoth from 'mammoth';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -58,6 +59,24 @@ export const extractOutreachSenderCollateralText = async ({
     const result = await mammoth.extractRawText({ buffer: fileBuffer });
 
     return (result.value ?? '').trim();
+  }
+
+  // Some saved .doc files are really web pages, such as CV previews
+  if (
+    extension === '.doc' &&
+    /^\s*<[a-z!]/i.test(fileBuffer.subarray(0, 1024).toString('utf8'))
+  ) {
+    const text = convert(fileBuffer.toString('utf8'), {
+      wordwrap: false,
+      // Embedded images would come out as base64 text
+      selectors: [{ selector: 'img', format: 'skip' }],
+    }).trim();
+
+    if (text.length === 0) {
+      throw new Error('Could not extract text from the Word .doc file.');
+    }
+
+    return text;
   }
 
   if (extension === '.doc') {

@@ -51,7 +51,7 @@ Clients and candidates are only reached through the lane tools.
 | Agreement open | Load `service-agreement` | 2 days |
 | Sourcing running | Compare qualified people with the plan. Report counts, the best few and what is limiting the search | Check a wave in 5–7 days |
 | Sourcing stopped | Say why. Propose the next wave, a changed brief, or starting chats | Remind the recruiter after 1 day |
-| Good people, not contacted | Name them, ask to start chats: `start_candidate_stage` with what the chat should achieve | Remind the recruiter after 1 day |
+| Good people, not contacted | Name them, ask to start chats: `start_candidate_stage` to ask for a short call | Remind the recruiter after 1 day |
 | Candidate asked something | Answer from the brief if it is there, else ask the recruiter, then pass it on with `message_candidate_chat`. If that takes more than a few hours, tell them it is being checked | Same day: a waiting candidate cools fast |
 | Candidate silent | One chaser with `message_candidate_chat`, or later with `set_reminder` (`who: "candidate_chat"`). The candidate chat plans its own too: check `get_candidate_lane_state` first | After two unanswered messages, leave them and close the chat with that reason |
 | CV arrived | `rescore_candidates_from_screening` with stage `cv`, then say only what changed your view | |

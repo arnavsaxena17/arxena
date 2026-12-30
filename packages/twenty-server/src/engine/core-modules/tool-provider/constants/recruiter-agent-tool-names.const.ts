@@ -21,6 +21,7 @@ export const RECRUITER_AGENT_TOOL_NAMES = [
   'message_client',
   'get_client_project_state',
   'share_document',
+  'save_candidate_cv',
   'list_documents',
   'record_candidate_stage',
   'notify_recruiter',

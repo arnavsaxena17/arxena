@@ -1,9 +1,13 @@
+import { CLOSE_DOWNLOADED_PROFILE_TABS_PYTHON } from 'src/engine/core-modules/computer/drivers/utils/close-downloaded-profile-tabs.util';
+
 // Python run inside the computer sandbox. It drives the Naukri tab over the
 // Chrome debugging port (the same port the computer tool uses) and prints one
 // `ARX_RESULT:{json}` line. Listing bodies are written to a sandbox file, never
 // printed: exec stdout is capped at 8 KB and a 160-row Resdex page is ~800 KB.
 //
 // Modes (JSON args, base64 encoded, in argv[1]):
+//   open_profile { profileUrl }
+//     Opens a paid or free profile in the selected recruiter desktop for the agent.
 //   set_page_size  { portal, size, tabUrlContains?, openUrl?, reload? }
 //     Opens the page-size dropdown with real mouse events and picks `size`,
 //     then checks the listing reloaded at that size. `openUrl` is opened when
@@ -25,8 +29,8 @@
 // Every click is Input.dispatchMouseEvent at an element's centre, which the
 // page sees as isTrusted: true. Never element.click() or dispatchEvent.
 export const NAUKRI_SANDBOX_BROWSER_SCRIPT = String.raw`
-import base64, json, random, re, sys, time, urllib.parse, urllib.request
-
+import base64, json, random, re, subprocess, sys, time, urllib.parse, urllib.request
+${CLOSE_DOWNLOADED_PROFILE_TABS_PYTHON}
 def out(payload):
     print("ARX_RESULT:" + json.dumps(payload))
     sys.exit(0)
@@ -51,71 +55,58 @@ try:
 except Exception as error:
     out({"ok": False, "error": "CDP_UNAVAILABLE", "detail": str(error)[:200]})
 
-# seed_extension: log arx-crx in as the workspace member and switch it to agent
-# mode. Runs in the extension's own context (its service worker, or its popup
-# page when the worker is asleep), the only place chrome.storage can be set.
-if mode == "seed_extension":
-    extension_dir = args.get("extensionDir") or "/tmp/arx-extension"
+# The agent takes over the tab after the credit-controlled open.
+if mode == "open_profile":
+    profile_url = args.get("profileUrl", "")
+    profile = urllib.parse.urlsplit(profile_url)
+    if (profile.scheme != "https" or profile.netloc not in (*HOSTS.values(), "rms.naukri.com")
+            or (profile.hostname == HOSTS["resdex"] and profile.path != "/v3/preview")
+            or profile.path in ("", "/")):
+        out({"ok": False, "error": "INVALID_PROFILE_LINK"})
+    def activate_profile(target_id):
+        urllib.request.urlopen("http://127.0.0.1:9222/json/activate/" + target_id, timeout=5).close()
+        windows = subprocess.run(["xdotool", "search", "--onlyvisible", "--class", "chrome"],
+                                 capture_output=True, text=True, timeout=5).stdout.splitlines()
+        if windows:
+            subprocess.run(["xdotool", "windowactivate", windows[-1]], capture_output=True, timeout=5)
 
-    def rpc(connection, message_id, method, params=None):
-        connection.send(json.dumps({"id": message_id, "method": method, "params": params or {}}))
-        while True:
-            message = json.loads(connection.recv())
-            if message.get("id") == message_id:
-                if "error" in message:
-                    raise RuntimeError(method + ": " + json.dumps(message["error"])[:300])
-                return message.get("result", {})
-
-    try:
-        version = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json/version", timeout=5))
-        browser = websocket.create_connection(version["webSocketDebuggerUrl"], timeout=30, suppress_origin=True)
-        listed = rpc(browser, 1, "Extensions.getExtensions").get("extensions", [])
-    except Exception as error:
-        out({"ok": False, "error": "CDP_UNAVAILABLE", "detail": str(error)[:200]})
-    extension_id = next((item.get("id") for item in listed if item.get("path") == extension_dir), None)
-    if not extension_id:
-        out({"ok": False, "error": "NO_EXTENSION", "detail": "arx-crx is not loaded from " + extension_dir})
-    prefix = "chrome-extension://" + extension_id + "/"
-
-    def extension_target(listing, wanted_id=None):
-        for target in listing:
-            if wanted_id is not None and target.get("id") == wanted_id:
-                return target
-            if wanted_id is None and target.get("type") == "service_worker" and target.get("url", "").startswith(prefix):
-                return target
-        return None
-
-    worker = extension_target(targets)
     opened = None
-    if worker is None:
-        try:
-            with open(extension_dir + "/manifest.json", encoding="utf-8") as handle:
-                manifest = json.load(handle)
-            page = (manifest.get("action") or {}).get("default_popup") or "manifest.json"
-            opened = rpc(browser, 2, "Target.createTarget", {"url": prefix + page.lstrip("/"), "background": True}).get("targetId")
-            time.sleep(2.0)
-            listing = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json/list", timeout=5))
-            worker = extension_target(listing) or extension_target(listing, opened)
-        except Exception as error:
-            out({"ok": False, "error": "EXTENSION_ASLEEP", "detail": str(error)[:200]})
-    if worker is None or not worker.get("webSocketDebuggerUrl"):
-        out({"ok": False, "error": "EXTENSION_ASLEEP", "detail": "No extension context to write storage from"})
-
-    expression = "chrome.storage.local.set(" + json.dumps(args.get("storage") or {}) + ").then(() => 'ok')"
     try:
-        context = websocket.create_connection(worker["webSocketDebuggerUrl"], timeout=30, suppress_origin=True)
-        result = rpc(context, 1, "Runtime.evaluate", {"expression": expression, "awaitPromise": True, "returnByValue": True})
-        context.close()
-    except Exception as error:
-        out({"ok": False, "error": "SEED_FAILED", "detail": str(error)[:200]})
-    if opened:
-        try:
-            rpc(browser, 3, "Target.closeTarget", {"targetId": opened})
-        except Exception:
-            pass
-    if result.get("result", {}).get("value") != "ok":
-        out({"ok": False, "error": "SEED_FAILED", "detail": json.dumps(result)[:200]})
-    out({"ok": True, "extensionId": extension_id})
+        existing = next((target for target in targets if target.get("type") == "page" and target.get("url") == profile_url), None)
+        if existing:
+            activate_profile(existing["id"])
+            out({"ok": True})
+        # A person does not open five profiles in two minutes with identical
+        # gaps; pace the tab opens so the load events are not evenly spaced.
+        time.sleep(1.2 + random.random() * 2.3)
+        request = urllib.request.Request(
+            "http://127.0.0.1:9222/json/new?" + urllib.parse.quote(profile_url, safe=""), method="PUT")
+        opened = json.load(urllib.request.urlopen(request, timeout=5))
+        close_downloaded_profile_tabs(9222)
+        deadline = time.monotonic() + 10
+        stable = False
+        while time.monotonic() < deadline:
+            time.sleep(0.5)
+            pages = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json/list", timeout=5))
+            target = next((page for page in pages if page.get("id") == opened["id"]), None)
+            if target:
+                current = urllib.parse.urlsplit(target.get("url", ""))
+                if current.hostname == "www.naukri.com" or "login" in current.path.lower():
+                    out({"ok": False, "error": "LOGIN_REQUIRED"})
+                if "errcode=linkUnavailable" in current.query:
+                    out({"ok": False, "error": "LINK_EXPIRED"})
+                matches = current.hostname == profile.hostname and current.path == profile.path and bool(target.get("title"))
+                if stable and matches:
+                    activate_profile(opened["id"])
+                    out({"ok": True})
+                stable = matches
+        # The navigation was accepted. An uncertain result may have spent a view.
+        activate_profile(opened["id"])
+        out({"ok": True})
+    except Exception:
+        if opened:
+            out({"ok": True})
+        out({"ok": False, "error": "PROFILE_OPEN_FAILED"})
 
 host = HOSTS.get(portal, HOSTS["resdex"])
 host_tabs = [
@@ -207,14 +198,30 @@ class Cdp:
             self.send("Input.dispatchKeyEvent", {"type": event_type, "key": name, "code": name, "windowsVirtualKeyCode": codes.get(name, 0)})
         time.sleep(0.15)
 
+    def select_all(self):
+        for event_type in ("keyDown", "keyUp"):
+            self.send("Input.dispatchKeyEvent", {"type": event_type, "key": "a", "code": "KeyA", "windowsVirtualKeyCode": 65, "modifiers": 2})
+        time.sleep(0.1)
 
-def wait_for_listing(cdp, marker, timeout_seconds, accept=None):
+    def insert_text(self, text):
+        # Input.insertText fires a trusted input event, unlike a script-set value
+        self.send("Input.insertText", {"text": text})
+        time.sleep(0.15)
+
+
+def wait_for_listing(cdp, marker, timeout_seconds, accept=None, stop=None):
     # The listing XHR for the page. Other scripts running in the same tab call
-    # the same endpoint, so accept() filters to the response this action caused
+    # the same endpoint, so accept() filters to the response this action caused.
+    # stop() is asked about once a second and ends the wait early
     deadline = time.time() + timeout_seconds
     pending = {}
+    next_check = time.time() + 1
     while time.time() < deadline:
-        event = cdp.next_event(deadline)
+        if stop is not None and time.time() >= next_check:
+            if stop():
+                break
+            next_check = time.time() + 1
+        event = cdp.next_event(deadline if stop is None else min(deadline, next_check))
         if event is None:
             continue
         method = event.get("method")
@@ -461,19 +468,15 @@ if mode == "capture_resdex_page":
 
 # run_resdex_search: fills the advanced search form from the typed spec and
 # presses Search, the way the sourcing skill describes doing it by hand. Text
-# inputs take the native value setter (React reads it); checkboxes, options and
-# the Search button get trusted clicks at their centres.
-SET_VALUE_JS = r"""
-((selector, value) => {
+# inputs are focused and typed with trusted key events (Input.insertText), so
+# the page sees isTrusted:true; checkboxes, options and the Search button get
+# trusted clicks at their centres.
+FOCUS_JS = r"""
+((selector) => {
   const element = document.querySelector(selector);
   if (!element) return JSON.stringify({ ok: false });
-  const proto = element.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
   element.scrollIntoView({ block: 'center' });
   element.focus();
-  setter.call(element, value);
-  element.dispatchEvent(new Event('input', { bubbles: true }));
-  element.dispatchEvent(new Event('change', { bubbles: true }));
   return JSON.stringify({ ok: true, value: element.value });
 })
 """
@@ -529,11 +532,9 @@ SECTION_JS = r"""
 ((title) => {
   const heading = [...document.querySelectorAll('h2.naukri-collapser-heading')].find((item) => (item.innerText || '').toLowerCase().includes(title.toLowerCase()));
   if (!heading) return JSON.stringify({ found: false });
-  const body = heading.nextElementSibling;
-  const r0 = body ? body.getBoundingClientRect() : null;
   heading.scrollIntoView({ block: 'center' });
   const r = heading.getBoundingClientRect();
-  return JSON.stringify({ found: true, open: !!(r0 && r0.height > 0), x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  return JSON.stringify({ found: true, open: heading.closest('[aria-expanded]')?.getAttribute('aria-expanded') === 'true', x: r.left + r.width / 2, y: r.top + r.height / 2 });
 })
 """
 
@@ -546,8 +547,9 @@ ACTIVE_IN_PICK_JS = r"""
   const options = [...document.querySelectorAll('[role=option]')];
   const option = options.find((item) => (item.getAttribute('title') || (item.innerText || '').trim()) === value);
   if (!option) return JSON.stringify({ ok: false, options: options.map((item) => item.getAttribute('title') || (item.innerText || '').trim()).filter(Boolean).slice(0, 12) });
-  option.click();
-  return JSON.stringify({ ok: true });
+  option.scrollIntoView({ block: 'nearest' });
+  const r = option.getBoundingClientRect();
+  return JSON.stringify({ ok: true, x: r.left + r.width / 2, y: r.top + r.height / 2 });
 })
 """
 
@@ -562,6 +564,24 @@ PAGE_ERRORS_JS = r"""
     .filter((element) => visible(element) && (element.innerText || '').trim())
     .map((element) => (element.innerText || '').trim().slice(0, 160))
     .slice(0, 4);
+})()
+"""
+
+# Naukri's reason for refusing a search: an alert that closes itself within
+# seconds, found by its "Close error alert" button
+ERROR_ALERT_JS = r"""
+(() => {
+  const label = /close error alert/i;
+  const visible = (element) => { const r = element.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const close = [...document.querySelectorAll('button, [role=button]')]
+    .find((item) => visible(item) && label.test((item.getAttribute('aria-label') || '') + ' ' + (item.innerText || '')));
+  const icon = close ? (close.innerText || '').trim() : '';
+  let element = close ? close.parentElement : null;
+  for (let depth = 0; depth < 4 && element; depth += 1, element = element.parentElement) {
+    const text = (element.innerText || '').trim();
+    if (text && text !== icon) return text.replace(label, '').trim().slice(0, 160);
+  }
+  return null;
 })()
 """
 
@@ -591,9 +611,11 @@ def box(selector, text=""):
 
 
 def set_text(selector, value, code):
-    result = json.loads(js_call(SET_VALUE_JS, selector, value) or "{}")
+    result = json.loads(js_call(FOCUS_JS, selector) or "{}")
     if not result.get("ok"):
         fail(code, "No " + selector + " on the form")
+    cdp.select_all()
+    cdp.insert_text(value)
     time.sleep(0.3)
     steps.append(selector + "=" + str(value)[:60])
 
@@ -612,9 +634,11 @@ def set_checkbox(selector, wanted, code):
 
 
 def pick_suggestion(selector, value, code, allow_free_text):
-    result = json.loads(js_call(SET_VALUE_JS, selector, value) or "{}")
+    result = json.loads(js_call(FOCUS_JS, selector) or "{}")
     if not result.get("ok"):
         fail(code, "No " + selector + " on the form")
+    cdp.select_all()
+    cdp.insert_text(value)
     options = []
     for _ in range(8):
         time.sleep(0.5)
@@ -629,7 +653,9 @@ def pick_suggestion(selector, value, code, allow_free_text):
         cdp.key("Enter")
     else:
         # Clear what was typed so the next search does not inherit it
-        js_call(SET_VALUE_JS, selector, "")
+        js_call(FOCUS_JS, selector)
+        cdp.select_all()
+        cdp.insert_text("")
         fail(code, value, offered=[option.get("text", "") for option in options])
     time.sleep(0.8)
     left = js_call(VALUE_JS, selector)
@@ -645,6 +671,8 @@ def open_section(title):
     if not section.get("open"):
         cdp.click(section["x"], section["y"])
         time.sleep(0.8)
+        if not json.loads(js_call(SECTION_JS, title) or "{}").get("open"):
+            fail("SECTION_NOT_OPENED", title)
     steps.append("section:" + title)
 
 
@@ -703,6 +731,7 @@ if mode == "run_resdex_search":
         picked = json.loads(js_call(ACTIVE_IN_PICK_JS, search["activeIn"]) or "{}")
         if not picked.get("ok"):
             fail("ACTIVE_IN_OPTION_NOT_FOUND", search["activeIn"], offered=picked.get("options") or [])
+        cdp.click(picked["x"], picked["y"])
         time.sleep(0.6)
         shown = cdp.evaluate(ACTIVE_IN_READ_JS) or ""
         if search["activeIn"].lower() not in shown.lower():
@@ -731,7 +760,7 @@ if mode == "run_resdex_search":
     if search.get("designation"):
         set_checkbox("#booleanDesignationsSearch", True, "BOOLEAN_DESIGNATION_TOGGLE")
         time.sleep(0.5)
-        set_text('input[name="designation"]', search["designation"], "DESIGNATION_INPUT_MISSING")
+        set_text('input[name="designationBool"]', search["designation"], "DESIGNATION_INPUT_MISSING")
 
     if search.get("noticePeriod"):
         radio = box(".employment-details label, .employment-details span", search["noticePeriod"])
@@ -742,7 +771,7 @@ if mode == "run_resdex_search":
 
     form = {
         "keywords": js_call(VALUE_JS, 'input[name="boolKeywords"]'),
-        "designation": js_call(VALUE_JS, 'input[name="designation"]'),
+        "designation": js_call(VALUE_JS, 'input[name="designationBool"]'),
         "minExp": js_call(VALUE_JS, 'input[name="minExp"]'),
         "maxExp": js_call(VALUE_JS, 'input[name="maxExp"]'),
         "minCtc": js_call(VALUE_JS, 'input[name="minCtc"]'),
@@ -759,7 +788,21 @@ if mode == "run_resdex_search":
     before_tabs = tab_ids()
     cdp.events.clear()
     cdp.click(button["x"], button["y"])
-    _, parsed = wait_for_listing(cdp, RESDEX_LISTING, 45)
+    refusals = []
+
+    def naukri_refused():
+        # next_event leaves a short timeout on the socket
+        cdp.ws.settimeout(60)
+        try:
+            text = cdp.evaluate(ERROR_ALERT_JS)
+        except RuntimeError:
+            # The page is moving on to the results
+            return False
+        if text:
+            refusals.append(text)
+        return bool(text)
+
+    _, parsed = wait_for_listing(cdp, RESDEX_LISTING, 45, stop=naukri_refused)
     current_url = cdp.evaluate("location.href") or ""
     result_tab = None
     if "/v3/search" not in current_url:
@@ -770,7 +813,7 @@ if mode == "run_resdex_search":
                 current_url = url
                 break
     if "/v3/search" not in current_url:
-        fail("SEARCH_DID_NOT_RUN", " | ".join(cdp.evaluate(PAGE_ERRORS_JS) or []) or None, form=form)
+        fail("SEARCH_DID_NOT_RUN", " | ".join(refusals or cdp.evaluate(PAGE_ERRORS_JS) or []) or None, form=form)
     total = parsed.get("totalResumes") if isinstance(parsed, dict) else None
     if total is None and result_tab is None:
         for _ in range(20):

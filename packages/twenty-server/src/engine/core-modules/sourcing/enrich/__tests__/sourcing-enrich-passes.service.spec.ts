@@ -33,8 +33,7 @@ const setup = ({
   busyDesktops?: string[];
 }) => {
   const append = jest.fn();
-  const registerSandboxToken = jest.fn().mockResolvedValue(true);
-  const emitToSandbox = jest.fn().mockResolvedValue(true);
+  const openProfile = jest.fn().mockResolvedValue({ ok: true });
   const repositories: Record<string, unknown[]> = {
     person: people.map(({ id }) => ({
       id: `person-${id}`,
@@ -60,7 +59,7 @@ const setup = ({
       ),
       set: jest.fn(),
       del: jest.fn(),
-      acquireLock: jest.fn().mockResolvedValue(true),
+      setIfAbsent: jest.fn().mockResolvedValue(true),
     } as never,
     {
       read: jest.fn().mockResolvedValue([
@@ -82,17 +81,8 @@ const setup = ({
     {} as never,
     {
       isEnabled: () => true,
-      seedExtension: jest.fn().mockResolvedValue({ ok: true }),
+      openProfile,
     } as never,
-    {
-      generateAccessToken: jest.fn().mockResolvedValue({ token: 'token' }),
-    } as never,
-    {
-      hasSandboxExtension: jest.fn().mockResolvedValue(true),
-      emitToSandbox,
-      registerSandboxToken,
-    } as never,
-    { get: jest.fn().mockReturnValue('https://server.test') } as never,
     {
       executeInWorkspaceContext: (callback: () => unknown) => callback(),
       getRepository: jest.fn(async (_workspaceId: string, name: string) => ({
@@ -101,6 +91,7 @@ const setup = ({
       })),
     } as never,
     {
+      markSignedOut: jest.fn(),
       resolve: async ({ accountId }: { accountId?: string }) =>
         accountId === undefined
           ? { outcome: 'NONE' }
@@ -110,7 +101,7 @@ const setup = ({
     } as never,
   );
 
-  return { service, append, emitToSandbox };
+  return { service, append, openProfile };
 };
 
 const job = {
@@ -118,6 +109,7 @@ const job = {
   projectId: 'project',
   workspaceMemberId: 'member',
   userId: 'user',
+  openNaukri: true,
 };
 
 const openedEvent = (id: string) => ({
@@ -133,13 +125,16 @@ const openedEvent = (id: string) => ({
 
 describe('SourcingEnrichPassesService', () => {
   it('tells the agent when a selected ID cannot be opened from the People tab', async () => {
-    const { service, emitToSandbox } = setup({
+    const { service, openProfile } = setup({
       people: [resdexRow('tab-row', 1)],
       credits: 1,
     });
     const enqueue = jest.spyOn(service, 'enqueue');
 
-    const result = await new OpenPassedProfilesTool(service).execute(
+    const result = await new OpenPassedProfilesTool(
+      service,
+      {} as never,
+    ).execute(
       { action: 'open', projectId: job.projectId, rowIds: ['crm-candidate'] },
       job as never,
     );
@@ -147,20 +142,103 @@ describe('SourcingEnrichPassesService', () => {
     expect(result.success).toBe(false);
     expect(result.error).toContain('People-tab row ID');
     expect(enqueue).not.toHaveBeenCalled();
-    expect(emitToSandbox).not.toHaveBeenCalled();
+    expect(openProfile).not.toHaveBeenCalled();
+  });
+
+  it('builds a search for a CRM candidate that has no tab row', async () => {
+    const { service } = setup({ people: [] });
+    const getRowsByIds = jest.fn().mockResolvedValue([
+      {
+        id: 'crm-candidate',
+        source: 'crm',
+        title: 'Plant Head',
+        companyName: 'Acme Ltd',
+        otherFields: { inferred_years_experience: 20 },
+      },
+    ]);
+
+    const result = await new OpenPassedProfilesTool(service, {
+      getRowsByIds,
+    } as never).execute(
+      {
+        action: 'find_again',
+        projectId: job.projectId,
+        rowIds: ['crm-candidate'],
+      },
+      job as never,
+    );
+
+    expect(result).toMatchObject({
+      success: true,
+      result: { searches: [{ keywords: '"Acme"', people: 1 }] },
+    });
+  });
+
+  it('should save search passes without opening their Naukri profiles', async () => {
+    const { service, append, openProfile } = setup({
+      people: [resdexRow('fresh', 1)],
+      credits: 1,
+    });
+
+    await service.run({ ...job, rowKeys: ['fresh'], openNaukri: false });
+
+    expect(openProfile).not.toHaveBeenCalled();
+    expect(append.mock.calls[0][2]).toMatchObject({
+      savedToCrm: ['fresh'],
+      naukriOpened: [],
+      resdexCredits: 0,
+    });
+  });
+
+  it('should not count a profile that redirected to the recruiter login', async () => {
+    const { service, append, openProfile } = setup({
+      people: [resdexRow('fresh', 1)],
+      credits: 1,
+    });
+    openProfile.mockResolvedValueOnce({ ok: false, error: 'LOGIN_REQUIRED' });
+
+    await service.run({ ...job, rowKeys: ['fresh'] });
+
+    expect(append.mock.calls[0][2]).toMatchObject({
+      naukriOpened: [],
+      resdexCredits: 0,
+      pending: ['fresh'],
+      note: expect.stringContaining('Sign in'),
+    });
+  });
+
+  it('should open the rest without a charge or retry when Naukri refuses one link as expired', async () => {
+    const { service, append, openProfile } = setup({
+      people: [resdexRow('refused', 1), resdexRow('fresh', 1)],
+      credits: 2,
+    });
+    const enqueue = jest.spyOn(service, 'enqueue');
+
+    openProfile.mockResolvedValueOnce({ ok: false, error: 'LINK_EXPIRED' });
+
+    await service.run({ ...job, rowKeys: ['refused', 'fresh'] });
+
+    expect(append.mock.calls[0][2]).toMatchObject({
+      naukriOpened: ['fresh'],
+      resdexCredits: 1,
+      pending: ['refused'],
+      note: expect.stringContaining('run their search again'),
+    });
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it('should not spend a credit on a Resdex link that has expired', async () => {
-    const { service, append, emitToSandbox } = setup({
+    const { service, append, openProfile } = setup({
       people: [resdexRow('fresh', 1), resdexRow('stale', 60)],
       credits: 10,
     });
 
     await service.run({ ...job, rowKeys: ['fresh', 'stale'] });
 
-    expect(emitToSandbox.mock.calls[0][2].urls).toEqual([
+    expect(openProfile).toHaveBeenCalledWith(
       'https://resdex.test/fresh/new',
-    ]);
+      'workspace:member',
+    );
     expect(append.mock.calls[0][2]).toMatchObject({
       naukriOpened: ['fresh'],
       resdexCredits: 1,
@@ -169,13 +247,13 @@ describe('SourcingEnrichPassesService', () => {
   });
 
   it('should open no Resdex profile when no credits were agreed', async () => {
-    const { service, append, emitToSandbox } = setup({
+    const { service, append, openProfile } = setup({
       people: [resdexRow('fresh', 1)],
     });
 
     await service.run({ ...job, rowKeys: ['fresh'] });
 
-    expect(emitToSandbox).not.toHaveBeenCalled();
+    expect(openProfile).not.toHaveBeenCalled();
     expect(append.mock.calls[0][2]).toMatchObject({
       naukriOpened: [],
       resdexCredits: 0,
@@ -200,7 +278,7 @@ describe('SourcingEnrichPassesService', () => {
   });
 
   it('should not reopen a profile that already has its phone and CV', async () => {
-    const { service, append, emitToSandbox } = setup({
+    const { service, append, openProfile } = setup({
       people: [resdexRow('done', 1)],
       credits: 10,
       events: [openedEvent('done')],
@@ -209,12 +287,12 @@ describe('SourcingEnrichPassesService', () => {
 
     await service.run({ ...job, rowKeys: [], refreshKeys: ['done'] });
 
-    expect(emitToSandbox).not.toHaveBeenCalled();
+    expect(openProfile).not.toHaveBeenCalled();
     expect(append).not.toHaveBeenCalled();
   });
 
   it('should reopen only paid profiles, up to the limit, at the credit cap', async () => {
-    const { service, append, emitToSandbox } = setup({
+    const { service, append, openProfile } = setup({
       people: [
         resdexRow('paid', 1),
         resdexRow('paidToo', 1),
@@ -234,7 +312,7 @@ describe('SourcingEnrichPassesService', () => {
       paidLimit: 1,
     });
 
-    expect(emitToSandbox.mock.calls).toHaveLength(1);
+    expect(openProfile.mock.calls).toHaveLength(1);
     expect(append.mock.calls[0][2]).toMatchObject({
       naukriOpened: ['paid'],
       pending: ['waiting'],
@@ -242,21 +320,16 @@ describe('SourcingEnrichPassesService', () => {
   });
 
   it('should open each profile in the account that found it', async () => {
-    const { service, append, emitToSandbox } = setup({
+    const { service, append, openProfile } = setup({
       people: [resdexRow('one', 1, 'a'), resdexRow('two', 1, 'b')],
       credits: 10,
     });
 
     await service.run({ ...job, rowKeys: ['one', 'two'] });
 
-    expect(
-      emitToSandbox.mock.calls.map(([, , payload, accountId]) => [
-        accountId,
-        payload.urls,
-      ]),
-    ).toEqual([
-      ['a', ['https://resdex.test/one/new']],
-      ['b', ['https://resdex.test/two/new']],
+    expect(openProfile.mock.calls).toEqual([
+      ['https://resdex.test/one/new', 'workspace:member:a'],
+      ['https://resdex.test/two/new', 'workspace:member:b'],
     ]);
     expect(append.mock.calls[0][2]).toMatchObject({ resdexCredits: 2 });
   });

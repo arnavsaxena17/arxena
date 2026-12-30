@@ -19,7 +19,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 @Injectable()
 export class CheckNaukriMfaLoginTool implements Tool {
   description =
-    'Wait for the recruiter to approve the Naukri login by scanning the QR in the Naukri Recruiter app. Polls the session started by start_naukri_mfa_login for up to waitSeconds (default 20). On SUCCESS it opens the logged-in recruiter portal in the sandbox browser and returns the result. On PENDING it returns waiting; call it again to keep waiting. On EXPIRED or SESSION_TIMEOUT, call start_naukri_mfa_login again for a fresh code.';
+    'Wait for the recruiter to approve the Naukri login by scanning the QR in the Naukri Recruiter app. Polls the session started by start_naukri_mfa_login for up to waitSeconds (default 20). On SUCCESS it opens the logged-in recruiter portal in the sandbox browser and returns the result. On PENDING it returns waiting; call it again to keep waiting. On EXPIRED or SESSION_TIMEOUT, call start_naukri_mfa_login once more, only when the recruiter says they are ready to scan.';
   inputSchema = CheckNaukriMfaLoginToolInputZodSchema;
 
   constructor(
@@ -111,8 +111,8 @@ export class CheckNaukriMfaLoginTool implements Tool {
           success: false,
           message:
             session.status === 'EXPIRED' || session.status === 'SESSION_TIMEOUT'
-              ? 'The Naukri QR expired before it was scanned. Call start_naukri_mfa_login for a fresh code.'
-              : 'Naukri rejected the MFA request. Call start_naukri_mfa_login for a fresh code.',
+              ? 'The Naukri QR expired before it was scanned. Ask the recruiter if they are ready to scan before calling start_naukri_mfa_login again: only 2 logins in a row are allowed.'
+              : 'Naukri rejected the MFA request. Tell the recruiter before calling start_naukri_mfa_login again: only 2 logins in a row are allowed.',
           error: session.status.toLowerCase(),
           result: { status: session.status },
         };

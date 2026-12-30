@@ -293,8 +293,11 @@ type OutreachRecordTableProps<TRow> = {
   onColumnLayoutChange?: (layout: OutreachTableColumnLayout[]) => void;
   columnFilters?: OutreachColumnFilter[];
   onColumnFiltersChange?: (filters: OutreachColumnFilter[]) => void;
+  // The sort on load. It has no effect while its column is not in the table.
+  // Pass a stable reference.
+  defaultSort?: OutreachSortLevel;
   // A sort set from outside (the agent). A new key applies it; an empty
-  // columnId clears the sort.
+  // columnId goes back to the default sort.
   externalSort?: {
     columnId: string;
     direction: 'asc' | 'desc';
@@ -315,27 +318,23 @@ export const OutreachRecordTable = <TRow,>({
   onColumnLayoutChange,
   columnFilters = [],
   onColumnFiltersChange,
+  defaultSort,
   externalSort = null,
 }: OutreachRecordTableProps<TRow>) => {
   const isMobile = useIsMobile();
   const [sortLevels, setSortLevels] = useState<OutreachSortLevel[]>([]);
 
   useEffect(() => {
-    if (!externalSort) {
-      return;
-    }
+    const nextSort =
+      isDefined(externalSort) && externalSort.columnId !== ''
+        ? {
+            columnId: externalSort.columnId,
+            direction: externalSort.direction,
+          }
+        : defaultSort;
 
-    setSortLevels(
-      externalSort.columnId === ''
-        ? []
-        : [
-            {
-              columnId: externalSort.columnId,
-              direction: externalSort.direction,
-            },
-          ],
-    );
-  }, [externalSort]);
+    setSortLevels(isDefined(nextSort) ? [nextSort] : []);
+  }, [defaultSort, externalSort]);
   const [openMenuColumnId, setOpenMenuColumnId] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
   const [addMenuOpen, setAddMenuOpen] = useState(false);

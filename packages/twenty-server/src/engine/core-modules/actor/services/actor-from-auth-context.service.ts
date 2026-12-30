@@ -115,14 +115,9 @@ export class ActorFromAuthContextService {
         ).fieldIdByName
       : {};
 
-    this.logger.log(
-      `Object metadata found with fields: ${Object.keys(fieldIdByName)}`,
-    );
+
 
     if (!isDefined(fieldIdByName[fieldName])) {
-      this.logger.log(
-        `${fieldName} field not found in object metadata, skipping injection`,
-      );
 
       return records;
     }

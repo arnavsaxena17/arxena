@@ -8,9 +8,12 @@ import { isDefined } from 'twenty-shared/utils';
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
+import { employerFactsModel } from 'src/engine/core-modules/judge/ai-filter-engine/employer-facts.util';
+import { isWebSearchModel } from 'src/engine/core-modules/llm-chat-model/utils/open-router.util';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
+import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import {
   type OutreachAiColumnFilter,
   type OutreachAiColumnRowResult,
@@ -46,9 +49,19 @@ import {
   type OutreachJudgeRunner,
 } from 'src/engine/core-modules/outreach-command/types/outreach-judge-runner.types';
 import { type AiColumnRowScope } from 'src/engine/core-modules/outreach-command/types/ai-column-row-scope.type';
-import { isAiColumnFilled } from 'src/engine/core-modules/outreach-command/utils/ai-column-filled.util';
+import {
+  isAiColumnFailed,
+  isAiColumnFilled,
+  isPassedRow,
+  NO_PASSED_ROWS_MESSAGE,
+} from 'src/engine/core-modules/outreach-command/utils/ai-column-filled.util';
+import {
+  type AiColumnCourse,
+  decideAiColumnCourse,
+} from 'src/engine/core-modules/outreach-command/utils/decide-ai-column-course.util';
 import { type OutreachTableTab } from 'src/engine/core-modules/outreach-command/utils/outreach-cache-realtime.constants';
 import { ProjectFitmentRubricService } from 'src/engine/core-modules/recruiter-agent/services/project-fitment-rubric.service';
+import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/services/decisions.service';
 
 export const OUTREACH_AI_COLUMN_CHUNK_JOB_NAME =
   'ProcessOutreachAiColumnChunkJob';
@@ -92,6 +105,8 @@ type RunState = {
     newlyPassedPeople?: string[];
   };
   error?: string;
+  // What happened when the run changed model partway
+  note?: string;
   startedAt: string;
   // Last time a chunk finished; a run that stops moving is stalled
   updatedAt?: string;
@@ -111,6 +126,7 @@ const UNITS_PER_CHUNK = 20;
 const JUDGE_ROWS_PER_CHUNK = 100;
 const JUDGE_RUN_LABEL = 'Judging';
 const MAX_NEW_PASSES_KEPT = 60;
+const MAX_FAILURES_REPORTED = 10;
 const isStalled = (state: RunState): boolean => isChunkedRunStalled(state);
 
 const isQuotaError = (message: string | undefined): boolean =>
@@ -140,6 +156,10 @@ export class OutreachAiColumnRunService {
     private readonly projectFitmentRubricService?: ProjectFitmentRubricService,
     @Optional()
     private readonly moduleRef?: ModuleRef,
+    @Optional()
+    private readonly meteredLlmService?: MeteredLlmService,
+    @Optional()
+    private readonly decisionsService?: DecisionsService,
   ) {}
 
   // Judges the selected people in the background, chunk by chunk, with the
@@ -294,16 +314,24 @@ export class OutreachAiColumnRunService {
       threadId,
       projectId,
       tab,
-      rowIds,
+      // Without its own row ids a run covers only what the preview priced
+      rowIds: isDefined(rowIds) && rowIds.length > 0 ? rowIds : preview.rowIds,
       rowScope,
     });
     const rowIdSet =
       isDefined(scopedRowIds) && scopedRowIds.length > 0
         ? new Set(scopedRowIds)
         : null;
-    const selectionMatched = isDefined(rowIdSet)
-      ? viewMatched.filter((row) => rowIdSet.has(row.id))
-      : viewMatched;
+    const passedOnly = rowScope === 'passed';
+    const selectionMatched = viewMatched.filter(
+      (row) =>
+        (!isDefined(rowIdSet) || rowIdSet.has(row.id)) &&
+        (!passedOnly || isPassedRow(row)),
+    );
+
+    if (passedOnly && selectionMatched.length === 0) {
+      throw new Error(NO_PASSED_ROWS_MESSAGE);
+    }
 
     if (isDefined(rowIdSet) && selectionMatched.length === 0) {
       throw new Error(
@@ -323,7 +351,14 @@ export class OutreachAiColumnRunService {
     const includeFilled = rerunAll === true || rowScope === 'all';
     const candidates = includeFilled
       ? selectionMatched
-      : selectionMatched.filter((row) => !isFilled(row));
+      : selectionMatched
+          .filter((row) => !isFilled(row))
+          // Rows that failed before go last, or they fill every limited run
+          .sort(
+            (left, right) =>
+              Number(isAiColumnFailed(left, columnKeys)) -
+              Number(isAiColumnFailed(right, columnKeys)),
+          );
     const all =
       isDefined(rowLimit) && rowLimit > 0
         ? candidates.slice(0, rowLimit)
@@ -520,13 +555,11 @@ export class OutreachAiColumnRunService {
     state.unitCursor += chunkUnits.length;
 
     for (const result of failed) {
-      if (state.failures.length < 10) {
-        state.failures.push({
-          id: result.id,
-          name: result.name,
-          error: result.error,
-        });
-      }
+      state.failures.push({
+        id: result.id,
+        name: result.name,
+        error: result.error,
+      });
     }
 
     // Out of credits: every further row would fail the same way.
@@ -545,8 +578,27 @@ export class OutreachAiColumnRunService {
       'journey',
     );
 
+    const course =
+      failed.length > 0
+        ? await this.decideCourse(state, answered.length, failed.length)
+        : 'continue';
+
     if (await this.keepStopped(state)) {
       return;
+    }
+
+    if (course === 'stop') {
+      await this.finish(
+        state,
+        'failed',
+        `${state.failed} of ${state.done} rows got no answer from ${state.filter.selectedModel} (last error: ${failed[failed.length - 1].error ?? 'none given'}). Running it again would fail the same way: take another approach.`,
+      );
+
+      return;
+    }
+
+    if (course === 'change_model') {
+      this.changeModel(state);
     }
 
     if (state.unitCursor >= state.units.length) {
@@ -557,6 +609,89 @@ export class OutreachAiColumnRunService {
 
     await this.saveAndEmit(state);
     await this.enqueueChunk(runId);
+  }
+
+  private async decideCourse(
+    state: RunState,
+    chunkAnswered: number,
+    chunkFailed: number,
+  ): Promise<AiColumnCourse> {
+    const { meteredLlmService, decisionsService } = this;
+
+    if (
+      !isDefined(meteredLlmService) ||
+      decisionsService?.isConfigured() !== true
+    ) {
+      return 'continue';
+    }
+
+    const alternativeModel = employerFactsModel();
+
+    try {
+      const course = await decideAiColumnCourse({
+        evaluate: (request) =>
+          meteredLlmService.evaluateDecision(
+            { workspaceId: state.workspaceId, feature: 'AI_FILTERING' },
+            decisionsService,
+            request,
+          ),
+        // Drafted messages do not use the column's model
+        alternativeModel:
+          isDefined(state.filter.sampleMessage) ||
+          state.filter.selectedModel === alternativeModel
+            ? undefined
+            : alternativeModel,
+        facts: {
+          task: state.filter.prompt,
+          model: state.filter.selectedModel,
+          searchesTheWeb: isWebSearchModel(state.filter.selectedModel),
+          lastChunk: { answered: chunkAnswered, failed: chunkFailed },
+          runSoFar: {
+            answered: state.answered,
+            failed: state.failed,
+            total: state.total,
+          },
+          recentErrors: [
+            ...new Set(
+              state.failures
+                .slice(-chunkFailed)
+                .map((failure) => failure.error ?? 'no reason given'),
+            ),
+          ].slice(0, 5),
+        },
+      });
+
+      this.logger.log(
+        `AI column run ${state.runId} course=${course} model=${state.filter.selectedModel} chunk answered=${chunkAnswered} failed=${chunkFailed}`,
+      );
+
+      return course;
+    } catch (error) {
+      this.logger.warn(
+        `AI column run ${state.runId}: no decision on its course, carrying on: ${error instanceof Error ? error.message : String(error)}`,
+      );
+
+      return 'continue';
+    }
+  }
+
+  // The failed rows are asked again, after the ones still waiting
+  private changeModel(state: RunState): void {
+    const previousModel = state.filter.selectedModel;
+    const model = employerFactsModel();
+
+    state.note = `Changed from ${previousModel} to ${model} after ${state.failed} of ${state.done} rows got no answer. For more rows, preview with selectedModel "${model}" instead of reusing this previewId.`;
+    state.filter = {
+      ...state.filter,
+      selectedModel: model,
+      prompt: isWebSearchModel(previousModel)
+        ? `${state.filter.prompt}\n\nNo web search is available. Answer from the record and what you know about the company. Say unknown, or leave a number empty, rather than guess.`
+        : state.filter.prompt,
+    };
+    state.units.push(...state.failures.map(({ id }) => [id]));
+    state.done -= state.failures.length;
+    state.failed -= state.failures.length;
+    state.failures = [];
   }
 
   private async processJudgeChunk(
@@ -740,7 +875,8 @@ export class OutreachAiColumnRunService {
       columnKeys: state.filter.fields.map((field) => field.name),
       written: state.written,
       usage: state.usage,
-      failures: state.failures,
+      failures: state.failures.slice(0, MAX_FAILURES_REPORTED),
+      ...(isDefined(state.note) ? { note: state.note } : {}),
       ...(isDefined(state.judge)
         ? {
             judge: {

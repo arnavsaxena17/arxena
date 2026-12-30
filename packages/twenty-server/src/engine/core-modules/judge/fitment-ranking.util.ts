@@ -27,7 +27,7 @@ export const scoreFieldOf = (key: string): string => `score_${key}`;
 // Asked after the verdicts, so the model grades with them already written
 export const buildScorePrompt = (scoring: SourcingScoring): string =>
   [
-    `Then, only for a person who fails no must-have, grade each of these 1 to ${MAX_GRADE} from what is shown. Use the whole range: ${MAX_GRADE} is rare and 3 is ordinary; give 3 when a grade cannot be told. Grade the person against the mandate, never against the others in this batch. Leave every grade empty for a person who fails a must-have.`,
+    `Then, only for a person who fails no must-have, grade each of these 1 to ${MAX_GRADE} from what is shown. Use the whole range: ${MAX_GRADE} is rare and 3 is ordinary; when neither what is shown nor what you know of the employers can tell, give 2, or 3 where the 3 below allows for it not being shown, so people known to fit rank above people nothing is known about. Grade the person against the mandate, never against the others in this batch. Leave every grade empty for a person who fails a must-have.`,
     ...scoring.dimensions.map(
       (dimension) =>
         `- ${scoreFieldOf(dimension.key)}: ${MAX_GRADE} = ${dimension.anchors.high}; 3 = ${dimension.anchors.mid}; 1 = ${dimension.anchors.low}.`,

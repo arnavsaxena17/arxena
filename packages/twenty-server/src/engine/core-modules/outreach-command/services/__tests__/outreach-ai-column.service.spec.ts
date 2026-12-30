@@ -230,7 +230,8 @@ describe('fitment columns', () => {
     },
   ] as OutreachTabRow[];
 
-  const buildService = () => {
+  const buildService = (tabRows: OutreachTabRow[] = rows) => {
+    const set = jest.fn();
     const run = jest.fn(async (_records: unknown[], spec: FilterSpec) => ({
       verdicts: [
         {
@@ -269,16 +270,34 @@ describe('fitment columns', () => {
       },
     }));
     const service = new OutreachAiColumnService(
-      { set: jest.fn() } as never,
-      { getAll: jest.fn(async () => rows) } as never,
+      { set } as never,
+      { getAll: jest.fn(async () => tabRows) } as never,
       { run } as never,
       {} as never,
       passThroughKeyRegistry as never,
       {} as never,
     );
 
-    return { service, run };
+    return { service, run, set };
   };
+
+  it('should preview and remember only the people who passed when rowScope is passed', async () => {
+    const { service, set } = buildService([
+      { ...rows[0], otherFields: { fitmentOutcome: 'pass' } },
+      { ...rows[1], otherFields: { fitmentOutcome: 'fail' } },
+      rows[2],
+    ]);
+    const preview = await service.preview({
+      workspaceId: 'w',
+      projectId: 'p',
+      tab: 'people',
+      fitment: { stage: 'snapshot', criteria },
+      rowScope: 'passed',
+    });
+
+    expect(preview.total).toBe(1);
+    expect(set.mock.calls[0][1]).toMatchObject({ rowIds: ['p1'] });
+  });
 
   it('should build the column from the criteria without a design call', () => {
     const filter = buildFitmentFilter({ stage: 'snapshot', criteria });

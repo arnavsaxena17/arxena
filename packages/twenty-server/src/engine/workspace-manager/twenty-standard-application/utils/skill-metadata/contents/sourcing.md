@@ -82,7 +82,7 @@ Search results never come back as rows: every search writes the tab and returns 
 
 On Save to CRM, split by entity. **Companies:** `save_companies_to_crm` with `projectId` (omit `companyIds` to save the whole tab). **People:** `save_people_to_crm` with `projectId` (and `rowIds` for chosen rows; by default it saves rows the judge passed or could not judge, never the ones it failed). It creates the Person and the Candidate together, for every source, and keeps each row's source (`resdex_naukri`, `linkedin_search`, …), fields and fitment. Never re-send tab rows through `upload_profiles_to_crm` or `create_candidate`. Never save a Person alone (`create_one_person`, `create_many_people`): without a Candidate it has no thread.
 
-**Passes stay on the tab until you act.** Save the ones worth keeping with `save_people_to_crm`; open Naukri profiles for phone, email and CV with `open_passed_profiles`, within the credits the recruiter agreed. `savePasses: true` on a search does both for everyone who passes, in the background: use it when the recruiter asked for that. `open_passed_profiles` with `action: "status"` gives how many have a phone, an email and a CV and how many credits are left: read it for every contact count.
+**Passes stay on the tab until you act.** Save the ones worth keeping with `save_people_to_crm`, or use `savePasses: true` to save everyone who passes in the background. Open selected Naukri profiles with `open_passed_profiles` within the agreed credits. Follow the Naukri skill to collect each profile's phone, email and CV in `computer`. Use `open_passed_profiles` with `action: "status"` for contact counts and the remaining credits.
 
 ## Query planning
 

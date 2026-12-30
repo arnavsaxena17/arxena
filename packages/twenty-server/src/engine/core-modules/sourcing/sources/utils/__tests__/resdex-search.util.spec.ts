@@ -72,6 +72,15 @@ describe('resdexSearchRefusal', () => {
     ).toMatch(/at least 15 years/);
   });
 
+  it('should let a lookup go below the brief, since it saves nobody', () => {
+    expect(
+      resdexSearchRefusal(
+        { designation: 'plant head', minExperience: 14, countOnly: true },
+        specWithMinimumYears(15),
+      ),
+    ).toBeNull();
+  });
+
   it('should refuse Boolean in a company name', () => {
     expect(
       resdexSearchRefusal({

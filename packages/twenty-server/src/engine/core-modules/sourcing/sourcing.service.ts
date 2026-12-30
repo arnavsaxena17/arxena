@@ -55,6 +55,7 @@ import {
   type SourcingEnrichPassesJobData,
 } from 'src/engine/core-modules/sourcing/enrich/sourcing-enrich-passes.constants';
 import {
+  SourcingLookOnlyResult,
   SourcingQueryRefusedError,
   type SourcingPage,
   type SourcingPageReader,
@@ -65,10 +66,7 @@ import {
   decodeSourcingCursor,
   encodeSourcingCursor,
 } from 'src/engine/core-modules/sourcing/utils/sourcing-cursor.util';
-import {
-  isShuttingDown,
-  watchForShutdown,
-} from 'src/engine/core-modules/sourcing/utils/worker-shutdown.util';
+import { isShuttingDown } from 'src/engine/core-modules/sourcing/utils/worker-shutdown.util';
 import { matchRowsToTab } from 'src/engine/core-modules/sourcing/utils/match-rows-to-tab.util';
 import { readCurrentVerdicts } from 'src/engine/core-modules/sourcing/utils/read-current-verdicts.util';
 import { sourceRefusalForKey } from 'src/engine/core-modules/tool-provider/utils/sourcing-source-guard.util';
@@ -303,8 +301,6 @@ export class SourcingService {
     const { context, reader, toolName } = input;
     const projectId = context.projectId ?? '';
 
-    watchForShutdown();
-
     if (projectId === '') {
       return {
         error:
@@ -533,6 +529,14 @@ export class SourcingService {
         if (page === 0) {
           if (error instanceof SourcingQueryRefusedError) {
             return { error: error.message, refused: true };
+          }
+
+          if (error instanceof SourcingLookOnlyResult) {
+            return {
+              ...error.result,
+              note: error.message,
+              stopReason: 'count_only',
+            };
           }
 
           throw error;
@@ -1102,29 +1106,18 @@ export class SourcingService {
       }),
     });
 
-    // When the agent asked for it, passing people go to the CRM and get their
-    // full profile in the background, while the next page is fetched
+    // Save passing people while the next page is fetched. The agent opens
+    // selected Naukri profiles separately to collect contacts and resumes.
     const passKeys = uniqueRows
       .filter(
         (row) =>
           verdicts.get(row.key)?.outcome === 'pass' && !crmKeys.has(row.key),
       )
       .map((row) => row.key);
-    // Already-saved Resdex passes found again carry a fresh preview link; the
-    // enrich job reopens the ones whose earlier link expired unread
-    const refreshKeys = uniqueRows
-      .filter(
-        (row) =>
-          verdicts.get(row.key)?.outcome === 'pass' &&
-          crmKeys.has(row.key) &&
-          row.otherFields?.dataSource === 'resdex_naukri',
-      )
-      .map((row) => row.key);
-
     if (
       options.savePasses === true &&
       normalized.entity === 'people' &&
-      passKeys.length + refreshKeys.length > 0
+      passKeys.length > 0
     ) {
       await this.enrichQueue
         ?.add<SourcingEnrichPassesJobData>(
@@ -1133,7 +1126,6 @@ export class SourcingService {
             workspaceId,
             projectId,
             rowKeys: passKeys,
-            ...(refreshKeys.length > 0 && { refreshKeys }),
             ...(context.threadId !== undefined && {
               threadId: context.threadId,
             }),

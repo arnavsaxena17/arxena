@@ -7,10 +7,8 @@ export const NAUKRI_MFA_TOOL_NAMES: readonly string[] = [
 ];
 
 // The tools that source companies and people: search, profile fetch, scoring
-// columns, the project tab reads and the sourcing ledger. They belong to the
-// sourcing subagent only — the main agent delegates with run_subagent and never
-// calls them itself, so they are excluded from its learn_tools, execute_tool
-// and get_tool_catalog.
+// columns, the project tab reads and the sourcing ledger. The sourcing subagent
+// starts with all of them.
 export const SOURCING_TOOL_NAMES: readonly string[] = [
   ...NAUKRI_MFA_TOOL_NAMES,
   // Search
@@ -56,6 +54,19 @@ export const SOURCING_TOOL_NAMES: readonly string[] = [
   'get_project_costs',
 ];
 
-export const SOURCING_TOOL_NAME_SET: ReadonlySet<string> = new Set(
-  SOURCING_TOOL_NAMES,
+// Status questions the main agent answers itself. get_sourcing_ledger is not
+// here: despite its name it also saves the brief and the spend caps.
+const MAIN_AGENT_READ_TOOL_NAMES: readonly string[] = [
+  'read_project_people',
+  'read_project_companies',
+  'get_ai_column_run_status',
+  'get_project_costs',
+];
+
+// Excluded from the main agent's learn_tools, execute_tool and
+// get_tool_catalog: it delegates these with run_subagent
+export const SUBAGENT_ONLY_TOOL_NAME_SET: ReadonlySet<string> = new Set(
+  SOURCING_TOOL_NAMES.filter(
+    (toolName) => !MAIN_AGENT_READ_TOOL_NAMES.includes(toolName),
+  ),
 );

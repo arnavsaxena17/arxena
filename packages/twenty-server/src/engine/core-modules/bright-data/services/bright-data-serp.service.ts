@@ -74,7 +74,7 @@ export type BrightDataDatasetScrapeInput = {
 // and the fallback zone answered a fair share of those.
 const isRejectedSerpAnswer = (error: unknown): boolean =>
   error instanceof Error &&
-  /x-brd-error-code|captcha|expect_body|reject_body|redirect location was rejected|response body was rejected|Unexpected Status/i.test(
+  /x-brd-error-code|captcha|expect_body|reject_body|redirect location was rejected|response body was rejected|Unexpected Status|non-JSON reply/i.test(
     error.message,
   );
 
@@ -1614,8 +1614,10 @@ export class BrightDataSerpService {
         return obj as BrightDataSerpGoogleJson;
       }
     } catch (error) {
-      this.logger.warn(
-        `Bright Data SERP JSON parse failed: ${error instanceof Error ? error.message : String(error)}`,
+      // Returned as {} it read as a search with no results, and was cached
+      throw new Error(
+        `Bright Data SERP returned a non-JSON reply: ${trimmed.slice(0, 300)}`,
+        { cause: error },
       );
     }
 

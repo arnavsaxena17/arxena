@@ -1,6 +1,6 @@
 import { styled } from '@linaria/react';
 import { isNonEmptyString } from '@sniptt/guards';
-import { type MouseEvent } from 'react';
+import { type MouseEvent, type ReactNode } from 'react';
 import {
   Avatar,
   Chip,
@@ -40,6 +40,7 @@ type OutreachRecordChipCellProps = {
   avatarType: 'rounded' | 'squared';
   avatarUrl?: string | null;
   onClick?: () => void;
+  rightComponent?: ReactNode;
 };
 
 // Label identifier cell: same Chip + Avatar combo Twenty uses for the first
@@ -49,6 +50,7 @@ export const OutreachRecordChipCell = ({
   avatarType,
   avatarUrl,
   onClick,
+  rightComponent,
 }: OutreachRecordChipCellProps) => (
   <StyledStopPropagation
     onClick={(event) => {
@@ -64,6 +66,7 @@ export const OutreachRecordChipCell = ({
       label={name || 'Untitled'}
       variant={ChipVariant.Highlighted}
       clickable={onClick !== undefined}
+      rightComponent={rightComponent}
       leftComponent={
         <Avatar
           avatarUrl={avatarUrl}

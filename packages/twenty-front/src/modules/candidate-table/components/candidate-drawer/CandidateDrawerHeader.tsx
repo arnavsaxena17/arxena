@@ -1,3 +1,4 @@
+import { t } from '@lingui/core/macro';
 import { styled } from '@linaria/react';
 import { Link } from 'react-router-dom';
 import {
@@ -52,9 +53,25 @@ const StyledTopActions = styled.div`
 
 const StyledRole = styled.div`
   color: ${themeCssVariables.font.color.tertiary};
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+`;
+
+const StyledProfileDetails = styled.dl`
+  display: grid;
+  gap: ${themeCssVariables.spacing[2]};
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: ${themeCssVariables.spacing[2]} 0 0;
+
+  dt {
+    color: ${themeCssVariables.font.color.secondary};
+    font-size: ${themeCssVariables.font.size.sm};
+  }
+
+  dd {
+    color: ${themeCssVariables.font.color.primary};
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
 `;
 
 const StyledStatusLine = styled.div`
@@ -143,6 +160,18 @@ export const CandidateDrawerHeader = ({
   const role = [fields.jobTitle, fields.companyName]
     .filter((part) => part.length > 0)
     .join(' · ');
+  const profileDetails = [
+    { label: 'Location', value: fields.location },
+    { label: 'Salary', value: fields.salary },
+    {
+      label: 'Fitment score',
+      value:
+        fields.fitmentScore === undefined ? '' : `${fields.fitmentScore}/100`,
+    },
+    { label: 'Last active', value: fields.lastActive },
+    ...(fields.phone ? [{ label: t`Phone`, value: fields.phone }] : []),
+    ...(fields.email ? [{ label: t`Email`, value: fields.email }] : []),
+  ];
   const recruitingStatusLabel =
     CANDIDATE_CONVERSATION_STATUS_LABELS[fields.conversationStatus] ??
     fields.conversationStatus;
@@ -193,6 +222,14 @@ export const CandidateDrawerHeader = ({
         </StyledTopActions>
       </StyledTopRow>
       {role.length > 0 && <StyledRole title={role}>{role}</StyledRole>}
+      <StyledProfileDetails>
+        {profileDetails.map(({ label, value }) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value || '—'}</dd>
+          </div>
+        ))}
+      </StyledProfileDetails>
       {statusLine !== null && <StyledStatusLine>{statusLine}</StyledStatusLine>}
       <StyledControlsRow>
         {isEnrolled && (

@@ -1,3 +1,5 @@
+import { t } from '@lingui/core/macro';
+import { styled } from '@linaria/react';
 import { isNonEmptyString } from '@sniptt/guards';
 import { OUTREACH_CONVERSATION_STAGE_LABELS } from 'twenty-shared/arx';
 import { getLogoUrlFromDomainName } from 'twenty-shared/utils';
@@ -9,14 +11,17 @@ import {
   IconCalendar,
   IconDatabase,
   IconClock,
+  IconMail,
   IconMap,
   IconMessage,
   IconMessageCircle,
+  IconPhone,
   IconProgressCheck,
   IconSettingsAutomation,
   IconSparkles,
   IconUser,
 } from 'twenty-ui/icon';
+import { themeCssVariables } from 'twenty-ui/theme-constants';
 
 import {
   OutreachLinkCell,
@@ -42,6 +47,18 @@ import {
 } from '@/outreach-home/utils/outreachTagColors';
 import { resolveOutreachPersonSourceLabel } from '@/outreach-home/utils/resolveOutreachPersonSourceLabel';
 import { REACT_APP_SERVER_BASE_URL } from '~/config';
+
+const StyledContactIcons = styled.span`
+  align-items: center;
+  color: ${themeCssVariables.font.color.secondary};
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: ${themeCssVariables.spacing[1]};
+
+  > span {
+    display: flex;
+  }
+`;
 
 // messagesExchanged is a "[time] Sender: text" transcript, one line per message
 const getTranscriptLines = (person: OutreachPersonRow): string[] =>
@@ -97,13 +114,44 @@ export const getOutreachPeopleTableColumns = ({
     Icon: IconUser,
     width: 200,
     sortValue: (person) => person.name,
-    render: (person) => (
-      <OutreachRecordChipCell
-        name={person.name}
-        avatarType="rounded"
-        onClick={() => onOpenPerson(person)}
-      />
-    ),
+    render: (person) => {
+      const hasPhone = isNonEmptyString(person.contactPhone);
+      const hasEmail = isNonEmptyString(
+        person.contactEmail || person.email.trim(),
+      );
+
+      return (
+        <OutreachRecordChipCell
+          name={person.name}
+          avatarType="rounded"
+          onClick={() => onOpenPerson(person)}
+          rightComponent={
+            (hasPhone || hasEmail) && (
+              <StyledContactIcons>
+                {hasPhone && (
+                  <span
+                    role="img"
+                    aria-label={t`Phone number available`}
+                    title={t`Phone number available`}
+                  >
+                    <IconPhone size={12} aria-hidden="true" />
+                  </span>
+                )}
+                {hasEmail && (
+                  <span
+                    role="img"
+                    aria-label={t`Email address available`}
+                    title={t`Email address available`}
+                  >
+                    <IconMail size={12} aria-hidden="true" />
+                  </span>
+                )}
+              </StyledContactIcons>
+            )
+          }
+        />
+      );
+    },
   },
   {
     id: 'title',

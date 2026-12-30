@@ -6,12 +6,10 @@ import { In } from 'typeorm';
 
 import { UnipileSearchAccountResolver } from 'src/engine/core-modules/linkedin-search/services/unipile-search-account.resolver';
 import { LinkedinUnipileRequestService } from 'src/engine/core-modules/arx-chat/services/linkedin-unipile-request.service';
-import { AccessTokenService } from 'src/engine/core-modules/auth/token/services/access-token.service';
 import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decorators/cache-storage.decorator';
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
 import { buildComputerSessionId } from 'src/engine/core-modules/computer/utils/build-computer-session-id.util';
-import { ExtensionSocketGateway } from 'src/engine/core-modules/extension-bridge/extension-socket.gateway';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
@@ -34,8 +32,6 @@ import {
 } from 'src/engine/core-modules/outreach-command/utils/sourcing-ledger.util';
 import { NaukriAccountService } from 'src/engine/core-modules/naukri-mfa/services/naukri-account.service';
 import { NaukriSandboxBrowserService } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-sandbox-browser.service';
-import { AuthProviderEnum } from 'src/engine/core-modules/workspace/types/workspace.type';
-import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
 
@@ -45,10 +41,6 @@ const RETRY_DELAY_MS = 60_000;
 // Unipile pool accounts have daily profile-view limits; the rest wait for the
 // next page's job
 const LINKEDIN_FETCHES_PER_RUN = 25;
-const TABS_PER_BATCH = 10;
-const SANDBOX_CONNECT_WAIT_MS = 20_000;
-// Seconds the extension needs per opened profile, so paging waits for it
-const SECONDS_PER_OPENED_PROFILE = 12;
 // A Resdex preview link dies some time after its search page was read, and a
 // dead link still spends a credit from the cap
 const RESDEX_LINK_FRESH_MS = 20 * 60_000;
@@ -67,8 +59,7 @@ const dataSourceOf = (row: OutreachEphemeralPerson): string =>
 const isNaukriRow = (row: OutreachEphemeralPerson): boolean =>
   dataSourceOf(row).endsWith('_naukri');
 
-// The page the extension opens to read phone, email and CV: the Resdex
-// preview or the Hiring application
+// The Resdex preview or Hiring application the agent uses for the full profile.
 const naukriProfileUrl = (row: OutreachEphemeralPerson): string =>
   text(row.otherFields?.hiringNaukriUrl) || text(row.otherFields?.profileUrl);
 
@@ -123,8 +114,8 @@ export type PassedProfilesStatus = {
 // Passing rows: saved to the CRM through upload-profiles, then their full
 // profile fetched. LinkedIn rows read the profile from a Unipile pool account
 // and send it through upload-profiles again, which fills what the record is
-// missing. Naukri rows are opened by arx-crx in the recruiter's sandbox
-// browser, which reads phone, email and CV and posts them to update-contact.
+// missing. For Naukri, the agent collects contacts and the CV from the
+// profile opened in the recruiter's sandbox.
 @Injectable()
 export class SourcingEnrichPassesService {
   private readonly logger = new Logger(SourcingEnrichPassesService.name);
@@ -140,9 +131,6 @@ export class SourcingEnrichPassesService {
     private readonly unipileSearchAccountResolver: UnipileSearchAccountResolver,
     private readonly linkedinUnipileRequestService: LinkedinUnipileRequestService,
     private readonly naukriSandboxBrowserService: NaukriSandboxBrowserService,
-    private readonly accessTokenService: AccessTokenService,
-    private readonly extensionSocketGateway: ExtensionSocketGateway,
-    private readonly twentyConfigService: TwentyConfigService,
     private readonly globalWorkspaceOrmManager: GlobalWorkspaceOrmManager,
     private readonly naukriAccountService: NaukriAccountService,
   ) {}
@@ -167,13 +155,11 @@ export class SourcingEnrichPassesService {
     const lockKey = projectLockKey(workspaceId, projectId);
 
     // Two pages' jobs on one project would save and open the same rows twice
-    if (isDefined(await this.cache.get<string>(lockKey))) {
+    if (!(await this.cache.setIfAbsent(lockKey, 'running', 10 * 60_000))) {
       await this.enqueue(data, RETRY_DELAY_MS);
 
       return;
     }
-
-    await this.cache.set(lockKey, 'running', 10 * 60_000);
 
     try {
       await this.enrich(data);
@@ -204,13 +190,15 @@ export class SourcingEnrichPassesService {
     // Only a row this project opened before is reopened, and only through a
     // link it has not opened yet
     const refresh = new Set(
-      (data.refreshKeys ?? []).filter((key) => naukriDone.has(key)),
+      (data.openNaukri ? (data.refreshKeys ?? []) : []).filter((key) =>
+        naukriDone.has(key),
+      ),
     );
     // Rows an earlier run left waiting (no live sandbox, CRM save pending)
     const carried = enrichEvents.at(-1)?.pending ?? [];
     const isPaidOnly = data.paidLimit !== undefined;
     const wanted = new Set(
-      isPaidOnly ? refresh : [...data.rowKeys, ...refresh, ...carried],
+      isPaidOnly ? refresh : [...data.rowKeys, ...refresh],
     );
     const tab = await this.outreachPeopleCacheService.get(
       workspaceId,
@@ -268,6 +256,7 @@ export class SourcingEnrichPassesService {
       enrichEvents,
       rows.filter(
         (row) =>
+          data.openNaukri === true &&
           isNaukriRow(row) &&
           naukriProfileUrl(row) !== '' &&
           (!naukriDone.has(row.id) ||
@@ -277,13 +266,23 @@ export class SourcingEnrichPassesService {
       ),
     );
 
+    const pending =
+      data.openNaukri && !isPaidOnly
+        ? [
+            ...new Set([
+              ...carried.filter((key) => !wanted.has(key)),
+              ...naukri.pending,
+            ]),
+          ]
+        : carried;
     const last = enrichEvents.at(-1);
+    const note = data.openNaukri ? naukri.note : last?.note;
     // A retry that did nothing and left the same rows waiting is not news
     const isUnchanged =
       isDefined(last) &&
       toSave.length + linkedinFetched.length + naukri.opened.length === 0 &&
-      last.note === naukri.note &&
-      [...last.pending].sort().join() === [...naukri.pending].sort().join();
+      last.note === note &&
+      [...last.pending].sort().join() === [...pending].sort().join();
 
     if (!isUnchanged) {
       await this.sourcingLedgerService.append(workspaceId, projectId, {
@@ -296,23 +295,22 @@ export class SourcingEnrichPassesService {
           .filter((row) => naukri.opened.includes(row.id))
           .map(naukriProfileUrl),
         resdexCredits: naukri.resdexCredits,
-        // A paid-only run leaves the others waiting as they were
-        pending: isPaidOnly ? carried : naukri.pending,
-        ...(naukri.note !== undefined && { note: naukri.note }),
+        pending,
+        ...(note !== undefined && { note }),
       });
     }
 
     const attempt = data.attempt ?? 0;
 
-    // Every page queues a job and each carries all the waiting rows, so one
-    // retry covers them all
+    // Retry only the profiles requested by this job.
     if (
       naukri.retry &&
       naukri.pending.length > 0 &&
       attempt < MAX_ATTEMPTS &&
       (isPaidOnly ||
-        (await this.cache.acquireLock(
-          `sourcing-enrich-retry:${workspaceId}:${projectId}`,
+        (await this.cache.setIfAbsent(
+          `sourcing-enrich-retry:${workspaceId}:${projectId}:${naukri.pending.join(',')}`,
+          'retry',
           RETRY_DELAY_MS - 5_000,
         )))
     ) {
@@ -394,11 +392,10 @@ export class SourcingEnrichPassesService {
       return { ...idle, pending: [] };
     }
 
-    const { workspaceId, workspaceMemberId, userId } = data;
+    const { workspaceId, workspaceMemberId } = data;
 
     if (
       !isNonEmptyString(workspaceMemberId) ||
-      !isNonEmptyString(userId) ||
       !this.naukriSandboxBrowserService.isEnabled()
     ) {
       return {
@@ -479,7 +476,6 @@ export class SourcingEnrichPassesService {
       const result = await this.openInNaukriAccount({
         data,
         workspaceMemberId,
-        userId,
         rowAccountId,
         rows: accountRows,
       });
@@ -517,13 +513,11 @@ export class SourcingEnrichPassesService {
   private async openInNaukriAccount({
     data,
     workspaceMemberId,
-    userId,
     rowAccountId,
     rows,
   }: {
     data: SourcingEnrichPassesJobData;
     workspaceMemberId: string;
-    userId: string;
     // Absent on rows read before accounts were recorded
     rowAccountId: string | undefined;
     rows: OutreachEphemeralPerson[];
@@ -564,69 +558,63 @@ export class SourcingEnrichPassesService {
       return { opened: [], retry: false, note: 'no sandbox session' };
     }
 
-    // The paging script and the extension's tabs share one browser. Asked only
-    // when there is someone to open: with no credits left there is nothing to
-    // wait for.
+    // The paging script and profile opens share one browser.
     if (isDefined(await this.cache.get(naukriSandboxPagingKey(sessionId)))) {
       return { opened: [], retry: true, note: 'sandbox paging' };
     }
 
-    const connected = await this.connectSandboxExtension(
-      data,
-      sessionId,
-      workspaceMemberId,
-      userId,
-      accountId,
-    );
-
-    if (!connected) {
-      return {
-        opened: [],
-        retry: true,
-        note: /localhost|127\.0\.0\.1/.test(this.sandboxServerUrl())
-          ? `arx-crx is not connected in the sandbox browser: it is pointed at ${this.sandboxServerUrl()}, which the cloud sandbox cannot reach. Set COMPUTER_SANDBOX_SERVER_URL to a public URL of this server.`
-          : 'arx-crx is not connected in the sandbox browser',
-      };
+    const lock = naukriSandboxEnrichingKey(sessionId);
+    if (
+      !(await this.cache.setIfAbsent(lock, 'opening', rows.length * 60_000))
+    ) {
+      return { opened: [], retry: true, note: 'sandbox opening profiles' };
     }
-
-    await this.cache.set(
-      naukriSandboxEnrichingKey(sessionId),
-      'opening',
-      rows.length * SECONDS_PER_OPENED_PROFILE * 1000,
-    );
 
     const opened: string[] = [];
+    let expiredCount = 0;
 
-    for (let index = 0; index < rows.length; index += TABS_PER_BATCH) {
-      const batch = rows.slice(index, index + TABS_PER_BATCH);
-      const sent = await this.extensionSocketGateway.emitToSandbox(
-        workspaceMemberId,
-        'openAllTabsResdex',
-        {
-          urls: batch.map(naukriProfileUrl),
-          current_table_id: data.projectId,
-        },
-        accountId,
-      );
+    try {
+      for (const row of rows) {
+        const result = await this.naukriSandboxBrowserService.openProfile(
+          naukriProfileUrl(row),
+          sessionId,
+        );
 
-      if (!sent) {
-        break;
+        // One dead link says nothing about the next person's
+        if (!result.ok && result.error === 'LINK_EXPIRED') {
+          expiredCount += 1;
+          continue;
+        }
+
+        if (!result.ok) {
+          const loginRequired = result.error === 'LOGIN_REQUIRED';
+
+          if (loginRequired) {
+            await this.naukriAccountService.markSignedOut(sessionId);
+          }
+
+          return {
+            opened,
+            retry: !loginRequired && result.error !== 'INVALID_PROFILE_LINK',
+            note: loginRequired
+              ? 'Sign in to the selected Naukri account, then open the profile again'
+              : `Naukri profile could not be opened (${result.error})`,
+          };
+        }
+
+        opened.push(row.id);
       }
 
-      opened.push(...batch.map((row) => row.id));
+      return {
+        opened,
+        retry: false,
+        ...(expiredCount > 0 && {
+          note: `Naukri refused ${expiredCount} Resdex link(s) as expired; do not open them again, run their search again for fresh links`,
+        }),
+      };
+    } finally {
+      await this.cache.del(lock);
     }
-
-    return { opened, retry: opened.length < rows.length };
-  }
-
-  // Seeds arx-crx with a fresh member token (access tokens last 30 minutes,
-  // so every run reseeds) and waits for its socket in the sandbox room
-  // The cloud sandbox cannot reach a localhost server
-  private sandboxServerUrl(): string {
-    return (
-      this.twentyConfigService.get('COMPUTER_SANDBOX_SERVER_URL') ||
-      this.twentyConfigService.get('SERVER_URL')
-    );
   }
 
   // What the passes on a project still miss, and what may be opened now. The
@@ -787,97 +775,6 @@ export class SourcingEnrichPassesService {
     );
   }
 
-  // The token also tells the socket gateway which account's sandbox connects
-  private async sandboxToken(
-    workspaceId: string,
-    userId: string,
-    naukriAccountId: string | undefined,
-  ): Promise<string | undefined> {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const { token } = await this.accessTokenService.generateAccessToken({
-        userId,
-        workspaceId,
-        authProvider: AuthProviderEnum.Password,
-      });
-
-      if (
-        !isDefined(naukriAccountId) ||
-        (await this.extensionSocketGateway.registerSandboxToken(
-          token,
-          naukriAccountId,
-        ))
-      ) {
-        return token;
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-
-    return undefined;
-  }
-
-  private async connectSandboxExtension(
-    data: SourcingEnrichPassesJobData,
-    sessionId: string,
-    workspaceMemberId: string,
-    userId: string,
-    naukriAccountId: string | undefined,
-  ): Promise<boolean> {
-    const project = await this.projectOf(data.workspaceId, data.projectId);
-    const token = await this.sandboxToken(
-      data.workspaceId,
-      userId,
-      naukriAccountId,
-    );
-
-    if (!isDefined(token)) {
-      return false;
-    }
-
-    const seeded = await this.naukriSandboxBrowserService.seedExtension(
-      {
-        arx_agent_mode: true,
-        auth_token: token,
-        workspaceMemberId,
-        origin: this.sandboxServerUrl(),
-        popup_data: {
-          projectId: data.projectId,
-          job_id: data.projectId,
-          twenty_job_id: data.projectId,
-          job_name: project?.name ?? 'Project',
-          projectName: project?.name ?? 'Project',
-          recruiterId: workspaceMemberId,
-        },
-      },
-      sessionId,
-    );
-
-    if (!seeded.ok) {
-      this.logger.warn(
-        `enrich: could not seed arx-crx (${seeded.error}${seeded.detail !== undefined ? `: ${seeded.detail}` : ''})`,
-      );
-
-      return false;
-    }
-
-    const deadline = Date.now() + SANDBOX_CONNECT_WAIT_MS;
-
-    while (Date.now() < deadline) {
-      if (
-        await this.extensionSocketGateway.hasSandboxExtension(
-          workspaceMemberId,
-          naukriAccountId,
-        )
-      ) {
-        return true;
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-
-    return false;
-  }
-
   private async rowsWithCandidates(
     workspaceId: string,
     rows: OutreachEphemeralPerson[],
@@ -928,21 +825,5 @@ export class SourcingEnrichPassesService {
       },
       buildSystemAuthContext(workspaceId),
     );
-  }
-
-  private async projectOf(
-    workspaceId: string,
-    projectId: string,
-  ): Promise<{ name?: string | null } | null> {
-    return this.globalWorkspaceOrmManager
-      .executeInWorkspaceContext(async () => {
-        const repository = await this.globalWorkspaceOrmManager.getRepository<{
-          id: string;
-          name?: string | null;
-        }>(workspaceId, 'project', { shouldBypassPermissionChecks: true });
-
-        return repository.findOne({ where: { id: projectId } });
-      }, buildSystemAuthContext(workspaceId))
-      .catch(() => null);
   }
 }

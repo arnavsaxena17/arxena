@@ -36,6 +36,16 @@ describe('estimateRunCostUsd', () => {
     ).toBe(2);
   });
 
+  it('should price a run on its own row ids, not on the rows the preview covered', () => {
+    expect(
+      estimateRunCostUsd({
+        estimatedRunCostUsd: 0,
+        estimatedPerRowUsd: 0.02,
+        rowIdCount: 400,
+      }),
+    ).toBe(8);
+  });
+
   it('should keep the full estimate without a row limit', () => {
     expect(
       estimateRunCostUsd({ estimatedRunCostUsd: 40, estimatedPerRowUsd: 0.02 }),

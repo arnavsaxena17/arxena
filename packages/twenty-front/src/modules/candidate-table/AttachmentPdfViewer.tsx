@@ -2,6 +2,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 
+import { NodeDimension } from '@/ui/utilities/dimensions/components/NodeDimension';
+
 // Keep react-pdf out of Linaria-evaluated modules — wyw-in-js cannot parse
 // pdfjs-dist private fields (`#divider`).
 pdfjs.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.mjs`;
@@ -18,6 +20,7 @@ export const AttachmentPdfViewer = ({
   onRetry,
 }: AttachmentPdfViewerProps) => {
   const [numPages, setNumPages] = useState<number | null>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
   const [pdfLoadError, setPdfLoadError] = useState<string | null>(null);
 
   const file = useMemo(() => {
@@ -28,21 +31,11 @@ export const AttachmentPdfViewer = ({
     return { data: bytes };
   }, [fileData]);
 
-
   const options = useMemo(
     () => ({
       cMapUrl: 'cmaps/',
       cMapPacked: true,
     }),
-    [],
-  );
-
-  const pageWidth = useMemo(
-    () =>
-      Math.min(
-        typeof window !== 'undefined' ? window.innerWidth * 0.35 : 600,
-        800,
-      ),
     [],
   );
 
@@ -88,7 +81,7 @@ export const AttachmentPdfViewer = ({
   }
 
   return (
-    <>
+    <NodeDimension onDimensionChange={({ width }) => setContainerWidth(width)}>
       {numPages === null && (
         <div style={{ padding: 16, textAlign: 'center' }}>Loading PDF...</div>
       )}
@@ -99,16 +92,17 @@ export const AttachmentPdfViewer = ({
         options={options}
         loading=""
       >
-        {Array.from(new Array(numPages ?? 0), (_element, index) => (
-          <Page
-            key={`page_${index + 1}`}
-            pageNumber={index + 1}
-            renderTextLayer={false}
-            renderAnnotationLayer={false}
-            width={pageWidth}
-          />
-        ))}
+        {containerWidth > 0 &&
+          Array.from(new Array(numPages ?? 0), (_element, index) => (
+            <Page
+              key={`page_${index + 1}`}
+              pageNumber={index + 1}
+              renderTextLayer={false}
+              renderAnnotationLayer={false}
+              width={containerWidth}
+            />
+          ))}
       </Document>
-    </>
+    </NodeDimension>
   );
 };

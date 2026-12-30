@@ -440,7 +440,8 @@ export class WhatsappAgentService {
       text: turnText.slice(0, 120),
     });
 
-    await this.agentMessageLogService.log({
+    // Correlate only authenticated recruiter input with its queued message.
+    const inboundId = await this.agentMessageLogService.log({
       workspaceId: workspace.id,
       direction: 'in',
       recruiterId,
@@ -616,7 +617,7 @@ export class WhatsappAgentService {
         simulation: isChatSimulationEnabled(),
         phone: getChatSimulationPhone(),
       },
-      messageId: randomUUID(),
+      messageId: inboundId ?? randomUUID(),
       fileAttachments,
     });
 
@@ -627,12 +628,6 @@ export class WhatsappAgentService {
     });
 
     if (streamResult.queued) {
-      // The answer is delivered by the job that starts the queued message
-      await this.deliverReply({
-        ...deliveryTarget,
-        text: 'Got it. I am still on your earlier message and will do this next.',
-        isPlainText: true,
-      });
       await this.startQueueIfTurnDied({
         threadId,
         workspaceId: workspace.id,

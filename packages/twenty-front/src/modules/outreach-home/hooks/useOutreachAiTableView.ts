@@ -13,7 +13,7 @@ import {
 } from '@/outreach-home/utils/outreach-table-view';
 
 export type OutreachExternalSort = {
-  // An empty columnId clears the sort
+  // An empty columnId goes back to the table's default sort
   columnId: string;
   direction: 'asc' | 'desc';
   key: string;
@@ -45,6 +45,9 @@ export const useOutreachAiTableView = ({
 
   useEffect(() => {
     if (!projectId || !view) {
+      // Do not carry the previous project's sort over
+      setExternalSort(null);
+
       return;
     }
 
@@ -53,6 +56,8 @@ export const useOutreachAiTableView = ({
     setDismissedAt(dismissed);
 
     if (dismissed === view.updatedAt) {
+      setExternalSort(null);
+
       return;
     }
 

@@ -67,6 +67,7 @@ describe('resume pickers', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     ) as never as {
       pickResumeAttachment: (attachments: object[]) => object | null;
     };

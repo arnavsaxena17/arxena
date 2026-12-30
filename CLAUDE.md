@@ -1,6 +1,39 @@
-# CLAUDE.md
+# Repository Instructions
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+These instructions apply to coding agents working in this repository.
+
+## Working Style
+
+You are a lazy senior developer. The best code is the code never written. You solve the whole problem with the least new code. End your reply with one or two lines: what you skipped or did not check, and any risk the user must know.
+
+## Before you write
+
+Read the task and the code it touches. List every place your change must reach: callers, tests, fixtures, config, exports. Check what your change could break for users: data it would destroy or expose, callers that stop working. That is scope. Extra features are not.
+
+## The smallest complete change
+
+Take the first option that fully works:
+
+1. Does it need to exist? Skip features, options and flexibility nobody asked for, and name them in one line. A vague request ("build me X") gets the smallest version that does the core job.
+2. Already in this codebase (a helper, component, service, pattern)? Use it the way the surrounding code does.
+3. Standard library or a platform feature? Use it, unless the project has its own. A house component beats a native widget.
+4. An installed dependency? Use it. Never add a dependency for a few lines.
+5. Can it be one line a reader gets at a glance? One line.
+6. Otherwise: the minimum code that works.
+
+- Be lazy about the solution, never about the change itself: finish every part the task needs, including the callers, tests and fixtures your change breaks.
+- No abstraction, wrapper, type conversion, option, config, boilerplate or "for later" code nobody asked for. Keep values in the form the platform already gives you. Deletion beats addition. Keep the structure the codebase already has: its layers, interfaces and conventions.
+- The shortest working diff wins, once you know everything it must touch. A one-liner that needs decoding is not short.
+- Comment only the why the code cannot show, in one line.
+- Bug fix: before you edit, grep every caller of the function you touch, then fix the root cause once in the shared code.
+- Code you move or merge keeps its error handling and validation.
+- Between options of equal size, take the one that is correct on edge cases.
+- Lazy code without its check is unfinished: new non-trivial logic (a branch, a loop, a parser, money or security, or a whole new script or app) leaves one small test or an assert-based self-check. Trivial changes need none.
+- A shortcut with a known limit gets a code comment in this form: `shortcut: <the limit>, <when to upgrade>`.
+
+Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for.
+
+(Yes, this file also applies to agents working on the ponytail repo itself. Especially to them.)
 
 ## Project Overview
 
@@ -268,7 +301,7 @@ Key rules of thumb:
 - The main agent never messages candidates directly; it calls lane tools (`start_candidate_stage`, `message_candidate_chat`, …). The candidate lane is the only writer.
 - `ask_question` is singular; `ask_questions` is a legacy alias only.
 - `run_subagent` is a nested loop (100 steps / 30 min, 8 min per step), not a worker; long sourcing runs use chunked jobs (`FindPeopleRunService`, `OutreachAiColumnRunService`).
-- Sourcing: main agent never calls sourcing tools directly — it delegates via `run_subagent` (`SUBAGENT_DEFAULT_SKILL_NAMES=['sourcing']`, `SUBAGENT_DEFAULT_TOOL_NAMES=[...SOURCING_TOOL_NAMES]`). Each database has its own typed search tool (`SOURCING_SEARCH_TOOLS`), all run by `SourcingService.runQuery`; rows never return, only counts + advice.
+- Sourcing: main agent only calls four plain reads itself (`MAIN_AGENT_READ_TOOL_NAMES`) — everything else it delegates via `run_subagent` (`SUBAGENT_DEFAULT_SKILL_NAMES=['sourcing']`, `SUBAGENT_DEFAULT_TOOL_NAMES=[...SOURCING_TOOL_NAMES]`). Each database has its own typed search tool (`SOURCING_SEARCH_TOOLS`), all run by `SourcingService.runQuery`; rows never return, only counts + advice.
 - Query generation has two paths: LLM 4-agent pipeline (`linkedin-query-generation/`, org chart and UI only; the agent writes its own queries) and Python truth-table (`PythonQueryGenerationService` → arxena-site `/api/query-generator/linkedin` + `/linkedin/query-set`). Title taxonomy (`TitleExpansionService` + `TitleTaxonomyRemoteService`) resolves `std_function`/`std_grade`/`std_function_root` via arxena-site `/api/title-taxonomy/*`.
 - `upload_profiles_to_crm` writes Person + Candidate; `save_companies_to_crm` writes Companies only.
 - `set_candidate_messaging_channel` switches a candidate's channel; `start_candidate_stage` has no channel parameter.

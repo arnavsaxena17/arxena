@@ -2627,6 +2627,10 @@ export const graphqlToFetchAllCandidateData = `
             isActive
             googleSheetId
             recruiterId
+            company {
+              id
+              name
+            }
             createdBy {
               source
               workspaceMemberId
@@ -2719,11 +2723,13 @@ export const graphqlToFetchAllCandidateDataWithFieldValues = `
             jobCompanyName
             emails {
               primaryEmail
+              additionalEmails
             }
             phones {
               primaryPhoneNumber
               primaryPhoneCallingCode
               primaryPhoneCountryCode
+              additionalPhones
             }
             linkedinLink {
               primaryLinkUrl

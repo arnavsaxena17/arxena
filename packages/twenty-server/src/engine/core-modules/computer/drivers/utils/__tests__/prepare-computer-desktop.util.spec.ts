@@ -30,6 +30,7 @@ describe('randomizeComputerDeviceIdentity', () => {
       /sudo ip link set dev eth0 address 02(:[0-9a-f]{2}){5}/,
     );
     expect(command).toMatch(/sudo hostname arx-[0-9a-f]{8}/);
+    expect(command).toMatch(/echo \d+ > \/tmp\/computer-stealth-seed/);
   });
 
   it('gives each desktop a different identity', async () => {
@@ -66,6 +67,19 @@ describe('installChromeWrapper', () => {
     expect(wrapper).toContain('--user-data-dir=/tmp/computer-profile');
     expect(wrapper).toContain('--remote-debugging-port=9222');
     expect(wrapper).toContain('"$@"');
+    expect(wrapper).not.toContain('--disable-extensions');
+  });
+
+  it('launches Chrome with automation-control and locale flags', async () => {
+    const run = jest.fn().mockResolvedValue({ exitCode: 0, stdout: '' });
+    const sandbox = buildSandbox(run);
+
+    await installChromeWrapper(sandbox);
+
+    const wrapper = decodeWrapper(run.mock.calls[0][0] as string);
+
+    expect(wrapper).toContain('--disable-blink-features=AutomationControlled');
+    expect(wrapper).toContain('--lang=en-IN');
   });
 });
 
@@ -125,6 +139,22 @@ describe('installArxenaWallpaper', () => {
 });
 
 describe('prepareComputerDesktop', () => {
+  it('should clear the baked policy and disable extensions for launcher-opened Chrome', async () => {
+    const run = jest.fn().mockResolvedValue({ exitCode: 0, stdout: '' });
+
+    await prepareComputerDesktop(buildSandbox(run), false);
+
+    expect(run.mock.calls[0][0]).toContain(
+      '/etc/opt/chrome/policies/managed/arxena.json',
+    );
+    expect(decodeWrapper(run.mock.calls[0][0])).toBe('{}');
+    expect(decodeWrapper(run.mock.calls[2][0])).toContain(
+      '--disable-extensions',
+    );
+    expect(run.mock.calls[2][0]).toContain('Exec=/usr/local/bin/google-chrome');
+    expect(run.mock.calls[3][0]).toContain('/usr/local/bin/naukri-launcher');
+  });
+
   it('runs identity, chrome wrapper, launcher wrapper and wallpaper setup', async () => {
     const run = jest.fn().mockResolvedValue({ exitCode: 0, stdout: '' });
     const sandbox = buildSandbox(run);

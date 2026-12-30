@@ -33,4 +33,24 @@ describe('withTabVerdict', () => {
 
     expect(withTabVerdict(crm, {})).toEqual(crm);
   });
+
+  it('should show the current Resdex link and its age even when the saved verdict stays', () => {
+    const crm = {
+      fitmentOutcome: 'pass',
+      fitmentStage: 'cv',
+      profileUrl: 'old-link',
+    };
+    const link = {
+      profileUrl: 'new-link',
+      profileLinkReadAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    expect(
+      withTabVerdict(crm, {
+        ...link,
+        fitmentOutcome: 'fail',
+        fitmentStage: 'snapshot',
+      }),
+    ).toEqual({ ...crm, ...link });
+  });
 });

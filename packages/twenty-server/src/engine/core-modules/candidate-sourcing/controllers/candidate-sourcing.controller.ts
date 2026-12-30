@@ -36,7 +36,6 @@ import {
   graphqlToFetchAllCandidateDataWithFieldValues,
   graphQlTofindManyCandidateEnrichments,
   graphqlToFindManyProjects,
-  graphQltoUpdateOneCandidate,
   graphQLToUpdateOneWorkspaceMemberArx,
   mergeChatQuestionsPreservingOrder,
   mutations,
@@ -77,12 +76,12 @@ import {
   createProjectIdErrorResponse,
   validateAndExtractProjectId,
 } from 'src/engine/core-modules/candidate-sourcing/utils/project-id.utils';
-import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 import { FileStorageService } from 'src/engine/core-modules/file-storage/services/file-storage.service';
 import { FileService } from 'src/engine/core-modules/file/services/file.service';
 import { GoogleSheetsService } from 'src/engine/core-modules/google-sheets/google-sheets.service';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { FetchLinkedinProfileService } from 'src/engine/core-modules/linkedin-profile-runtime/services/fetch-linkedin-profile.service';
+import { RawFetchArchiveService } from 'src/engine/core-modules/raw-fetch-archive/raw-fetch-archive.service';
 import { PROJECT_PROMPTS_VERSION } from 'src/engine/core-modules/workspace-modifications/object-apis/data/prompts';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
@@ -798,15 +797,6 @@ export class CandidateSourcingController {
           message: 'No data provided',
         };
       }
-
-      console.log(
-        'Received upload profiles request data keys:',
-        Object.keys(data),
-      );
-      console.log('Data source:', data.data_source);
-      console.log('Popup data:', data.popup_data);
-      console.log('Job data:', data.job);
-      console.log('JSON data type:', typeof data.json_data);
 
       // Handle different data source formats similar to Python implementation
       let candidates: any[] = [];
@@ -3421,12 +3411,9 @@ export class CandidateSourcingController {
           body.limit,
           ...(currentCursor ? [new Date(currentCursor)] : []),
         ];
-        const batch =
-          await this.workspaceQueryService.executeWorkspaceRawQuery<any[]>(
-            sql,
-            params,
-            payload,
-          );
+        const batch = await this.workspaceQueryService.executeWorkspaceRawQuery<
+          any[]
+        >(sql, params, payload);
         lastBatchLength = batch.length;
         allResults = allResults.concat(batch);
         hasMorePages = batch.length === body.limit;
@@ -4248,10 +4235,7 @@ export class CandidateSourcingController {
       companyName: jobDetails.company_name || undefined,
       companyDetails: jobDetails.company_one_line_pitch || undefined,
       companyWebsiteUrl: jobDetails.company_website_url || undefined,
-      pathPosition: (jobDetails.company_industry || '').replace(
-        /[\s\-_]/g,
-        '',
-      ),
+      pathPosition: (jobDetails.company_industry || '').replace(/[\s\-_]/g, ''),
     };
   }
 

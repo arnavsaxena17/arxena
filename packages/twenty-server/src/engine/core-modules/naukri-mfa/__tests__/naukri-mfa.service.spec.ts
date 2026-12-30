@@ -10,6 +10,18 @@ const createCacheStorage = () => {
     set: jest.fn(async (key: string, value: unknown) => {
       store.set(key, value);
     }),
+    setIfAbsent: jest.fn(async (key: string, value: unknown) => {
+      if (store.has(key)) {
+        return false;
+      }
+
+      store.set(key, value);
+
+      return true;
+    }),
+    mdel: jest.fn(async (keys: string[]) => {
+      keys.forEach((key) => store.delete(key));
+    }),
   };
 };
 
@@ -239,6 +251,57 @@ describe('NaukriMfaService', () => {
     });
 
     expect(result.outcome).toBe('OTP_REQUIRED');
+  });
+
+  it('should stop before Naukri on the third login in a row and allow it again after a completed one', async () => {
+    const { service } = buildService();
+    const fetchMock = jest.fn(async () =>
+      jsonResponse(
+        {
+          error: {
+            customErrorCode: 1,
+            errorMessage: { DEFAULT: 'Incorrect username or password.' },
+          },
+        },
+        403,
+      ),
+    );
+
+    global.fetch = fetchMock as never;
+
+    const account = {
+      workspaceId: 'workspace-1',
+      workspaceMemberId: 'member-1',
+      naukriAccountId: 'account-a',
+    };
+    const login = (naukriAccountId = 'account-a') =>
+      service.startLogin({
+        ...account,
+        naukriAccountId,
+        threadId: 'thread-1',
+        username: 'arnav@arxena.com',
+        password: 'secret',
+      });
+
+    await login();
+    await login();
+    const third = await login();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(third).toEqual({
+      outcome: 'FAILED',
+      message: expect.stringContaining('possible in 60 minutes'),
+    });
+
+    await login('account-b');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    await service.openLoginUrlInSandbox({
+      ...account,
+      loginUrl: 'https://recruit.naukri.com/',
+    });
+    await login();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it('maps a SUCCESS status to the login URL and stores it', async () => {

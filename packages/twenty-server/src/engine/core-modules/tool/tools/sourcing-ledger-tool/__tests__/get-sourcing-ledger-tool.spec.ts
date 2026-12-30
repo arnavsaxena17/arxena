@@ -24,6 +24,7 @@ const build = (
     configure: jest.fn(async () => undefined),
     getStatus: jest.fn(async () => ({ spentUsd: 0, exhausted: false })),
   },
+  mandateService?: { read: jest.Mock; save: jest.Mock },
 ) => {
   const events: SourcingLedgerEvent[] = [
     {
@@ -68,6 +69,7 @@ const build = (
     { append, read: jest.fn(async () => events) } as never,
     { getAll: jest.fn(async () => rows) } as never,
     budget as never,
+    mandateService as never,
   );
 
   return { tool, append, budget };
@@ -261,5 +263,170 @@ describe('GetSourcingLedgerTool', () => {
     );
 
     expect(output.success).toBe(false);
+  });
+
+  describe('when the project has a saved mandate', () => {
+    const constraint = (field: string, userWords: string) => ({
+      field,
+      userWords,
+      normalized: [userWords.toLowerCase()],
+    });
+    const mandate = {
+      who: 'Nurse managers',
+      hard: [constraint('title', 'Runs a ward')],
+      soft: [
+        {
+          ...constraint('last_active', 'Recently active first'),
+          range: { max: 365, idealMax: 30, unit: 'days' },
+          weight: 40,
+        },
+      ],
+      exclusions: [constraint('function', 'Agency staff')],
+      normalized: { titles: ['ward manager'], industries: [] },
+      scoring: {
+        dimensions: [
+          {
+            key: 'ward_size',
+            weight: 60,
+            anchors: { high: '60 beds', mid: '30 beds', low: '10 beds' },
+          },
+        ],
+      },
+      geography: 'Leeds',
+      version: 4,
+      updatedAt: 't',
+    };
+    const buildWithMandate = () => {
+      const mandateService = {
+        read: jest.fn(async () => mandate),
+        save: jest.fn(),
+      };
+
+      return { ...build(undefined, mandateService), mandateService };
+    };
+    const newChat = { workspaceId: 'w', threadId: 'cv-fetch' } as never;
+
+    it('should leave the mandate alone when a new chat records a CV fetch', async () => {
+      const { tool, append, mandateService } = buildWithMandate();
+      const output = await tool.execute(
+        {
+          projectId: 'p1',
+          brief: {
+            target: 7,
+            naukriProfileCredits: 7,
+            assumptions: ['Open only the seven named profiles'],
+          },
+        },
+        newChat,
+      );
+
+      expect(output.success).toBe(true);
+      expect(mandateService.save).not.toHaveBeenCalled();
+      expect(append).toHaveBeenCalledWith(
+        'w',
+        'p1',
+        expect.objectContaining({
+          who: mandate.who,
+          target: 7,
+          naukriProfileCredits: 7,
+          spec: expect.objectContaining({
+            soft: mandate.soft,
+            scoring: mandate.scoring,
+          }),
+        }),
+      );
+    });
+
+    it.each([
+      ['soft', { spec: { soft: [] } }],
+      [
+        'exclusions',
+        {
+          spec: {
+            exclusions: [
+              ...mandate.exclusions,
+              constraint('other', 'Anybody outside the seven named people'),
+            ],
+          },
+        },
+      ],
+      ['who', { who: 'Seven named people' }],
+    ])(
+      'should refuse a brief that changes %s without the words of the recruiter',
+      async (part, brief) => {
+        const { tool, append, mandateService } = buildWithMandate();
+        const output = await tool.execute({ projectId: 'p1', brief }, newChat);
+
+        expect(output.success).toBe(false);
+        expect((output.result as { changed: string[] }).changed).toContain(
+          part,
+        );
+        expect(append).not.toHaveBeenCalled();
+        expect(mandateService.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should save only the changed part when the recruiter changed it', async () => {
+      const { tool, mandateService } = buildWithMandate();
+      const soft = [{ ...constraint('shift', 'Prefers nights'), weight: 20 }];
+
+      await tool.execute(
+        {
+          projectId: 'p1',
+          brief: { spec: { soft } },
+          criteriaChangeReason: 'Now rank by night shifts',
+        },
+        newChat,
+      );
+
+      expect(mandateService.save).toHaveBeenCalledWith({
+        workspaceId: 'w',
+        projectId: 'p1',
+        mandate: {
+          ...mandate,
+          soft,
+          version: 5,
+          updatedAt: expect.any(String),
+          threadId: 'cv-fetch',
+          changeReason: 'Now rank by night shifts',
+        },
+      });
+    });
+
+    it('should apply must-haves written as criteria text', async () => {
+      const { tool, mandateService } = buildWithMandate();
+
+      await tool.execute(
+        {
+          projectId: 'p1',
+          brief: {
+            criteria: [{ description: 'Runs two wards', mustHave: true }],
+          },
+          criteriaChangeReason: 'Must run two wards',
+        },
+        newChat,
+      );
+
+      const saved = mandateService.save.mock.calls[0][0].mandate;
+
+      expect(saved.hard[0].userWords).toBe('Runs two wards');
+      expect(saved.soft).toEqual(mandate.soft);
+    });
+
+    it('should keep a draft requirement off the project', async () => {
+      const { tool, append, mandateService } = buildWithMandate();
+      const output = await tool.execute(
+        {
+          projectId: 'p1',
+          brief: { spec: { soft: [] } },
+          keepAsDraft: true,
+        },
+        newChat,
+      );
+
+      expect(output.success).toBe(true);
+      expect(append).toHaveBeenCalled();
+      expect(mandateService.save).not.toHaveBeenCalled();
+    });
   });
 });

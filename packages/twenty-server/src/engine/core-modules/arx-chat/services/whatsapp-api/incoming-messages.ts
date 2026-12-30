@@ -1,3 +1,4 @@
+import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
 import {
   CandidateNode,
   chatMessageType,
@@ -9,7 +10,6 @@ import {
   WhatsAppBusinessAccount,
 } from 'twenty-shared';
 import { escapeForIlike, getStoredNumberVariants } from 'twenty-shared/utils';
-import { findPersonIdsByPhone } from 'src/engine/core-modules/arx-chat/utils/find-person-ids-by-phone.util';
 import { EntityManager } from 'typeorm';
 import { UnipileMessageWebhook } from '../../types/unipile-webhook.types';
 
@@ -17,23 +17,23 @@ import { EngagedCandidateQueueService } from 'src/engine/core-modules/arx-chat/s
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
+import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { resolveUseSystemMetaAccount } from 'src/engine/core-modules/arx-chat/utils/meta-whatsapp-account.util';
+import { shouldMatchLinkedinWebhookBySalesNavigatorProviderId } from 'src/engine/core-modules/arx-chat/utils/should-match-linkedin-webhook-by-sales-navigator-provider-id.util';
 import { buildIncomingAttachmentChatReply } from 'src/engine/core-modules/arx-chat/utils/unipile-attachment-message.util';
 import {
   classifyWhatsappSendFailure,
   isTemplateRetryableFailure,
   type WhatsappSendFailure,
 } from 'src/engine/core-modules/arx-chat/utils/whatsapp-send-failure.util';
-import { resolveUseSystemMetaAccount } from 'src/engine/core-modules/arx-chat/utils/meta-whatsapp-account.util';
-import { OutreachCommandMaterializeService } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
-import { LinkedinProviderIdStoreService } from 'src/engine/core-modules/linkedin-profile-runtime/services/linkedin-provider-id.store';
-import { shouldMatchLinkedinWebhookBySalesNavigatorProviderId } from 'src/engine/core-modules/arx-chat/utils/should-match-linkedin-webhook-by-sales-navigator-provider-id.util';
-import { OutreachInboundReplyWindowService } from 'src/engine/core-modules/outreach-command/jobs/outreach-inbound-reply-window.job';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { LinkedinProviderIdStoreService } from 'src/engine/core-modules/linkedin-profile-runtime/services/linkedin-provider-id.store';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
+import { OutreachInboundReplyWindowService } from 'src/engine/core-modules/outreach-command/jobs/outreach-inbound-reply-window.job';
+import { OutreachCommandMaterializeService } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
 import { EXCLUDE_AGENT_CHAT_MESSAGES_SQL } from 'src/engine/core-modules/whatsapp-agent/constants/agent-chat-message-types.constant';
-import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
@@ -832,40 +832,16 @@ export class IncomingWhatsappMessages {
       changeValue?.messages?.[0]?.from ||
       changeValue?.statuses?.[0]?.recipient_id;
 
-    console.log(
-      'This is the incomingSenderIdentifierId::',
-      incomingSenderIdentifierId,
-    );
+
     const incomingRecipientIdentifierId =
       changeValue?.metadata?.phone_number_id;
-    console.log(
-      'This is the incomingRecipientIdentifierId::',
-      incomingRecipientIdentifierId,
-    );
-    // const waId = requestBody?.entry[0]?.changes[0]?.value?.contacts?.[0]?.wa_id;
-    console.log(
-      'This is the requestBody in api key to use from phone number message received::',
-      requestBody,
-    );
 
-    console.log(
-      'This is the phone number to use and search:',
-      incomingSenderIdentifierId,
-    );
+    // const waId = requestBody?.entry[0]?.changes[0]?.value?.contacts?.[0]?.wa_id;
+
 
     if (!incomingSenderIdentifierId && !incomingRecipientIdentifierId) {
-      console.log(
-        'No sender/recipient phone identifiers on webhook; skipping API key lookup',
-      );
-
       return null;
     }
-
-    // Extract WhatsApp message ID for duplicate detection
-    const externalMessageId =
-      requestBody?.entry[0]?.changes[0]?.value?.messages?.[0]?.id;
-    const messageBody =
-      requestBody?.entry[0]?.changes[0]?.value?.messages?.[0]?.text?.body;
 
     // Narrow the candidate workspaces with one cheap query before scanning
     // tenant schemas. Without this every inbound message walks all workspaces.
@@ -877,9 +853,7 @@ export class IncomingWhatsappMessages {
         });
 
     if (candidateWorkspaceIds.length === 0) {
-      console.log(
-        'No workspace configured for this WhatsApp phone number; skipping',
-      );
+
 
       return null;
     }
@@ -887,8 +861,7 @@ export class IncomingWhatsappMessages {
     const results =
       await this.workspaceQueryService.executeQueryAcrossWorkspaces(
         async (workspaceId, dataSourceSchema) => {
-          console.log('Data source schema is::', dataSourceSchema);
-          console.log('id:', workspaceId);
+
 
           const workspaceKeys =
             await this.workspaceQueryService.getWorkspaceKeys(workspaceId);
@@ -929,7 +902,6 @@ export class IncomingWhatsappMessages {
             !matchesWhatsappWebRecipient &&
             !matchesWhatsappWebSender
           ) {
-            console.log('Workspace length is 0 for whatsapp web phone number');
             return null;
           }
 
@@ -943,22 +915,12 @@ export class IncomingWhatsappMessages {
             !matchesWhatsappWebRecipient &&
             matchesWhatsappWebSender
           ) {
-            console.log(
-              'It is a self message, so we will use the incomingRecipientIdentifierId',
-            );
+
             senderIdentifierForWorkspace = incomingRecipientIdentifierId;
           }
 
-          console.log(
-            'Whatsapp incoming incomingSenderIdentifierId::::',
-            senderIdentifierForWorkspace,
-          );
 
-          if (senderIdentifierForWorkspace.includes('linkedin')) {
-            console.log(
-              'This is a linkedin phone number, we will not use this phone number to send messages',
-            );
-          }
+
           let recentMessageQuery = '';
 
           if (senderIdentifierForWorkspace.includes('linkedin')) {
@@ -974,11 +936,7 @@ export class IncomingWhatsappMessages {
             ORDER BY "updatedAt" DESC
             LIMIT 1`;
           }
-          console.log(
-            'Recent message query and message data::',
-            recentMessageQuery,
-            messageData,
-          );
+
 
           const recentMessage =
             (await this.workspaceQueryService.executeWorkspaceRawQuery(
@@ -1008,19 +966,12 @@ export class IncomingWhatsappMessages {
             );
 
             if (isMessageDuplicate) {
-              console.log(
-                'Message already exists in database, skipping processing',
-              );
+
               return null;
             }
           }
 
           if (recentMessage.length === 0 && !isChatSimulationEnabled()) {
-            console.log(
-              'No messages found for this phone number in workspace so will return because incoming not worth it:',
-              workspaceId,
-            );
-
             return null;
           }
 
@@ -1056,7 +1007,6 @@ export class IncomingWhatsappMessages {
                   apiKeys[0].id,
                 );
 
-              console.log('This is the api key token::', apiKeyToken);
 
               if (apiKeyToken) {
                 return {
@@ -1348,14 +1298,6 @@ export class IncomingWhatsappMessages {
     const apiToken = apiTokenResult.token;
     const workspaceId = apiTokenResult.workspaceId;
 
-    console.log(
-      'This is the apiToken to use in receiving facebook messages:',
-      apiToken,
-    );
-    console.log(
-      'This is the workspaceId to use in receiving facebook messages:',
-      workspaceId,
-    );
     if (
       requestBody?.entry[0]?.changes[0]?.value?.statuses &&
       requestBody?.entry[0]?.changes[0]?.value?.statuses[0]?.status &&
@@ -1386,24 +1328,13 @@ export class IncomingWhatsappMessages {
         filter: { externalMessageId: { ilike: `%${messageId}%` } },
         orderBy: { position: 'AscNullsFirst' },
       };
-      const graphqlQueryObj = JSON.stringify({
-        query: graphQlToFetchChatMessages,
-        variables: variables,
-      });
+
       const response = await this.staticGraphQLService.executeGraphQL(
         graphQlToFetchChatMessages,
         variables,
         apiToken,
       );
 
-      console.log(
-        '-----------------This is the response from the query to find the message by WAMID::-------------------',
-      );
-      // debugger
-      console.log(
-        'Response to query on who sent the messages::',
-        response?.data?.data,
-      );
 
       if (response?.data?.data?.chatMessages?.edges.length === 0) {
         console.log('No message found with the given WAMID');
@@ -1643,12 +1574,12 @@ export class IncomingWhatsappMessages {
           const candidateJob: Project = candidateProfileData.project;
 
           console.log(
-            'This is the candiate who has sent us the message., we have to update the database that this message has been recemivged::',
+            'Candidate Reply::',
             chatReply,
           );
           console.log(
             'This is the candiate who has sent us candidateProfileData::',
-            candidateProfileData,
+            candidateProfileData.name
           );
           const replyObject = {
             chatReply: chatReply,

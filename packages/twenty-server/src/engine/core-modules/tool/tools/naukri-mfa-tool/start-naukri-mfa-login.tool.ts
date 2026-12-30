@@ -15,7 +15,7 @@ import { type Tool } from 'src/engine/core-modules/tool/types/tool.type';
 @Injectable()
 export class StartNaukriMfaLoginTool implements Tool {
   description =
-    'Start a Naukri recruiter login on the sandbox desktop using the stored vault credential. Each stored Naukri login has its own desktop, so several accounts can stay signed in; the account signed in here becomes the account of this chat. With several stored and none named it returns the list: ask the recruiter which one. If MFA is required, send the exact returned scanUrl to the recruiter with notify_recruiter or return it to the parent for immediate relay. Never screenshot the rotating QR. Call check_naukri_mfa_login to wait for approval.';
+    'Start a Naukri recruiter login on the sandbox desktop using the stored vault credential. Each stored Naukri login has its own desktop, so several accounts can stay signed in; the account signed in here becomes the account of this chat. With several stored and none named it returns the list: ask the recruiter which one. If MFA is required, send the exact returned scanUrl to the recruiter with notify_recruiter or return it to the parent for immediate relay. Never screenshot the rotating QR. Call check_naukri_mfa_login to wait for approval. At most 2 logins in a row without a completed one: Naukri locks the account after more, so further calls are refused for up to an hour.';
   inputSchema = StartNaukriMfaLoginToolInputZodSchema;
 
   constructor(

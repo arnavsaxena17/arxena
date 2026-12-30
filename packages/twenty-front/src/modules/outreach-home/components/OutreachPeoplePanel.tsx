@@ -74,6 +74,7 @@ import {
   resolveOutreachPeopleQueueRows,
   type OutreachPeopleQueueFilter,
 } from '@/outreach-home/utils/outreachPeopleQueueFilter';
+import { type OutreachSortLevel } from '@/outreach-home/utils/outreachTableSort';
 import { filterOutreachRows } from '@/outreach-home/utils/outreach-table-layout.util';
 import { useOutreachPersonCellEdit } from '@/outreach-home/hooks/useOutreachPersonCellEdit';
 import { downloadOutreachRowsAsCsv } from '@/outreach-home/utils/download-outreach-rows-as-csv.util';
@@ -81,6 +82,11 @@ import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
 import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
+
+const DEFAULT_PEOPLE_SORT: OutreachSortLevel = {
+  columnId: 'otherFields.fitmentScore',
+  direction: 'desc',
+};
 
 const StyledPanel = styled.div`
   display: flex;
@@ -830,6 +836,7 @@ export const OutreachPeoplePanel = ({
           value={{ instanceId: tableInstanceId }}
         >
           <OutreachRecordTable
+            key={projectId}
             rows={filteredPeople}
             columns={columns}
             getRowId={(person) => person.id}
@@ -842,6 +849,7 @@ export const OutreachPeoplePanel = ({
             onColumnLayoutChange={persistLayout}
             columnFilters={columnFilters}
             onColumnFiltersChange={persistFilters}
+            defaultSort={DEFAULT_PEOPLE_SORT}
             externalSort={externalSort}
           />
           <HotTableActionMenu tableId={tableInstanceId} />

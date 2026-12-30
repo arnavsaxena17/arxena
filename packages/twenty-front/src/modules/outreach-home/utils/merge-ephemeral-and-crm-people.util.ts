@@ -83,6 +83,12 @@ const withSourcedFields = (
     ...person,
     title: person.title || sourced.title,
     companyName: person.companyName || sourced.companyName,
+    contactEmail:
+      person.contactEmail ||
+      person.email ||
+      sourced.contactEmail ||
+      sourced.email,
+    contactPhone: person.contactPhone || sourced.contactPhone,
     otherFields: {
       ...sourcedFields,
       ...toFields(person.otherFields),

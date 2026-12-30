@@ -1,14 +1,11 @@
 // Starts one sandbox from the arxena-desktop template and checks the pieces the
-// computer tool relies on: the Arxena extension, the Naukri Launcher, the
+// computer tool relies on: extension-free Chrome, the Naukri Launcher, the
 // launcher's CDP port, and the Chrome wrapper the launcher uses to open the
 // logged-in portal.
 //
 // Run: E2B_API_KEY=... npx tsx packages/twenty-server/scripts/verify-arxena-desktop-template.ts
 
 import { Sandbox } from '@e2b/desktop';
-
-const EXTENSION_DIR =
-  '/home/user/.config/google-chrome/Default/Extensions/dhoknlmmllpjeginebedikkanghoonoo';
 
 async function waitFor(
   desktop: Sandbox,
@@ -44,10 +41,35 @@ async function main() {
   });
 
   try {
-    await desktop.launch('google-chrome', 'https://www.naukri.com/recruit/login');
+    await desktop.launch(
+      'google-chrome',
+      'https://www.naukri.com/recruit/login',
+    );
     report(
-      'Arxena extension installed',
-      await waitFor(desktop, () => desktop.files.exists(EXTENSION_DIR)),
+      'Chrome accepts CDP with extensions disabled',
+      await waitFor(desktop, async () => {
+        const result = await desktop.commands
+          .run(
+            "curl -fsS --max-time 3 http://127.0.0.1:9222/json/version && pgrep -a -x chrome | grep -- '--user-data-dir=/tmp/computer-profile' | grep -- '--disable-extensions'",
+          )
+          .catch(() => undefined);
+
+        return result?.stdout.includes('Browser') ?? false;
+      }),
+    );
+
+    const extensions = await desktop.commands
+      .run(
+        'targets=$(curl -fsS --max-time 3 http://127.0.0.1:9222/json/list) && test ! -s /etc/opt/chrome/policies/managed/arxena.json && test -z "$(find /tmp/computer-profile/Default/Extensions -mindepth 1 -maxdepth 1 -type d 2>/dev/null)" && ! printf "%s" "$targets" | grep -q chrome-extension://',
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+
+    report(
+      'No Chrome extension policy, installed extension or target',
+      extensions ? 0 : null,
     );
 
     await desktop.launch('naukri-launcher');

@@ -65,7 +65,7 @@ import { DecisionsService } from 'src/engine/metadata-modules/ai/ai-decisions/se
 
 // People per model call: every person adds several questions
 const BATCH_SIZE = 8;
-const EVIDENCE_MAX_CHARS = 1500;
+export const EVIDENCE_MAX_CHARS = 1500;
 const CONCURRENT_CALLS = 8;
 
 // Deciding whether an employer is an insulator maker or a hardware shop needs

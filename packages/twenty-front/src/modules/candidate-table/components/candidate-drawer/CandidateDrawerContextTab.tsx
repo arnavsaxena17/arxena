@@ -164,7 +164,7 @@ export const CandidateDrawerContextTab = ({
               <CandidateDrawerPropertyRow
                 Icon={IconCurrencyDollar}
                 label="Salary"
-                value={`${fields.salary}L`}
+                value={fields.salary}
               />
             )}
             {fields.industry.length > 0 && (
@@ -211,6 +211,7 @@ export const CandidateDrawerContextTab = ({
         <StyledEmbedded>
           <CandidateProfileTab
             candidateData={candidateData}
+            salary={fields.salary}
             isLoading={isCandidateDataLoading}
           />
         </StyledEmbedded>

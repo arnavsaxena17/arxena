@@ -1,4 +1,5 @@
 import { type OutreachPersonRow } from '@/outreach-home/types/outreach-home.types';
+import { readRawJsonValue } from '@/outreach-home/utils/outreach-table-layout.util';
 
 // Shape expected by the candidate drawer (CandidateChatDrawer and its
 // header) and the Cmd+K record actions, which read the selected
@@ -36,6 +37,8 @@ export const mapOutreachPersonToTableRow = (
     linkedinUrl: { primaryLinkUrl: linkedinUrl },
     phoneNumber: { primaryPhoneNumber: '' },
     email: { primaryEmail: person.email || '' },
+    contactPhone: person.contactPhone,
+    contactEmail: person.contactEmail,
     outreachSequenceStage: person.stage,
     outreachConversationStage: person.outreachConversationStage ?? 'NONE',
     workflowRunStatus: person.workflowRunStatus ?? '',
@@ -59,6 +62,11 @@ export const mapOutreachPersonToTableRow = (
     chatMessages: { edges: [] },
     emailMessages: { edges: [] },
     otherFields: {
+      inferredSalary: readRawJsonValue(person, 'otherFields.inferredSalary'),
+      fitmentScore: readRawJsonValue(person, 'otherFields.fitmentScore'),
+      lastActive: readRawJsonValue(person, 'otherFields.lastActive'),
+      lastActivity: readRawJsonValue(person, 'otherFields.lastActivity'),
+      activeOn: readRawJsonValue(person, 'otherFields.activeOn'),
       warmPath: person.warmPath,
       companyId: person.companyId,
       candidateId: person.candidateId,

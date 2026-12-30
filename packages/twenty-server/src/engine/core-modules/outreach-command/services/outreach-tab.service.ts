@@ -18,6 +18,7 @@ import { type OutreachTableTab } from 'src/engine/core-modules/outreach-command/
 import { stripAiColumnKeys } from 'src/engine/core-modules/outreach-command/utils/strip-ai-column-keys.util';
 import { dropStaleFitmentCriteria } from 'src/engine/core-modules/outreach-command/utils/drop-stale-fitment-criteria.util';
 import { buildTabRowFinder } from 'src/engine/core-modules/outreach-command/utils/find-tab-row.util';
+import { readAiColumnAnswers } from 'src/engine/core-modules/outreach-command/utils/read-ai-column-answers.util';
 import { withTabVerdict } from 'src/engine/core-modules/outreach-command/utils/with-tab-verdict.util';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
@@ -575,6 +576,35 @@ export class OutreachTabService {
     });
 
     return { updated: valuesByRowId.size };
+  }
+
+  // AI column answers by tab row id. A column run on a saved person writes to
+  // the CRM candidate only, so the tab row alone misses them.
+  async getAiColumnAnswers(
+    workspaceId: string,
+    projectId: string,
+    people: OutreachEphemeralPerson[],
+  ): Promise<Map<string, Record<string, unknown>>> {
+    const answers = new Map(
+      people.map((person) => [
+        person.id,
+        readAiColumnAnswers(person.otherFields),
+      ]),
+    );
+    const findTabRow = buildTabRowFinder(people);
+
+    for (const saved of await this.getCrmPeople(workspaceId, projectId)) {
+      const tabRow = findTabRow(saved);
+
+      if (isDefined(tabRow)) {
+        answers.set(tabRow.id, {
+          ...answers.get(tabRow.id),
+          ...readAiColumnAnswers(saved.otherFields),
+        });
+      }
+    }
+
+    return answers;
   }
 
   private async getPeople(

@@ -412,11 +412,13 @@ For sourcing a list pass fitment instead of description: { stage, criteria: [{ k
         rowScope: parsed.data.rowScope,
         threadId: context.threadId,
       });
+      const { scopedCount, tabTotal, unfilledForColumns } = preview.selection;
       const selectionNote =
-        preview.selection.chatUpsertedCount > 0 &&
-        preview.selection.chatUpsertedCount < preview.selection.tabTotal
-          ? ` Tab has ${preview.selection.tabTotal} rows; this chat upserted ${preview.selection.chatUpsertedCount}; ${preview.selection.unfilledForColumns} unfilled in scope. Ask once whether to score chat upserts only, unfilled too, or all (rerunAll).`
-          : '';
+        scopedCount < tabTotal
+          ? ` This covers ${scopedCount} of the ${tabTotal} rows on the tab; ${unfilledForColumns} of them are still empty.`
+          : parsed.data.tab === 'people'
+            ? ' This covers the whole tab, rejected people included. If the task is about the people who passed, preview again with rowScope passed instead of running this.'
+            : '';
 
       return {
         success: true,
@@ -439,7 +441,7 @@ For sourcing a list pass fitment instead of description: { stage, criteria: [{ k
 
 @Injectable()
 export class RunOutreachAiColumnTool implements Tool {
-  description = `Run a previewed AI column as a background job on the AI filtering queue; writes each answer into the row's otherFields (ephemeral + CRM) in chunks with a progress bar. Call after the preview. No confirmation is needed while the estimate is within the auto-run limit; above it the call is refused (cost_approval_required) until approvedCostUsd carries what the user approved. Pass rowLimit to touch only the first N unfilled rows (table order; filled rows are skipped before the cap) — required for tests / "first N" / regenerate-N. Omit rowLimit ONLY when the user explicitly asked to run for all rows. Without rowLimit, every unfilled row in scope is processed (rerunAll false still skips already-filled). Use rowScope chat_upserts (or rowIds) to limit to this chat's upserts; unfilled for the whole tab; all + rerunAll to re-score. Waits for the run (waitSeconds, default 150, max 240) and returns as soon as it is done; if it is still running, call get_ai_column_run_status ONCE with waitSeconds 120 and never check more often than once a minute: every check is a full model step. Same previewId again retries only missing/failed rows unless rerunAll is true.`;
+  description = `Run a previewed AI column as a background job on the AI filtering queue; writes each answer into the row's otherFields (ephemeral + CRM) in chunks with a progress bar. Call after the preview. No confirmation is needed while the estimate is within the auto-run limit; above it the call is refused (cost_approval_required) until approvedCostUsd carries what the user approved. Pass rowLimit to touch only the first N unfilled rows (table order; filled rows are skipped before the cap) — required for tests / "first N" / regenerate-N. Omit rowLimit ONLY when the user explicitly asked to run for all rows. Without rowLimit, every unfilled row in scope is processed (rerunAll false still skips already-filled); a preview made on rowIds, passed or chat_upserts keeps the run to those rows. rowScope passed is the people who passed. rowScope unfilled is the whole tab, rejected people included; chat_upserts is this chat's upserts; all + rerunAll re-scores. Waits for the run (waitSeconds, default 150, max 240) and returns as soon as it is done; if it is still running, call get_ai_column_run_status ONCE with waitSeconds 120 and never check more often than once a minute: every check is a full model step. Same previewId again retries only missing/failed rows unless rerunAll is true.`;
 
   inputSchema = RunOutreachAiColumnInputZodSchema;
 
@@ -537,6 +539,7 @@ export class RunOutreachAiColumnTool implements Tool {
         estimatedRunCostUsd: preview.estimatedRunCostUsd,
         estimatedPerRowUsd: preview.estimatedPerRowUsd,
         rowLimit: input.rowLimit,
+        rowIdCount: input.rowIds?.length,
       }) ?? undefined;
     // A column whose engine reports no cost never blocks, even when the run
     // cap is spent
@@ -593,13 +596,14 @@ const describeRun = (summary: {
   done: number;
   total: number;
   error?: string;
+  note?: string;
 }): string => {
   if (summary.status === 'completed') {
-    return `Column filled for ${summary.answered} of ${summary.total} row(s); ${summary.failed} failed (not "no": call run_ai_column again with the same previewId to retry only those).`;
+    return `Column filled for ${summary.answered} of ${summary.total} row(s); ${summary.failed} failed${summary.failed > 0 ? ' (not "no")' : ''}. ${summary.note ?? (summary.failed > 0 ? 'Call run_ai_column again with the same previewId to retry only those.' : '')}`.trim();
   }
 
   if (summary.status === 'failed') {
-    return `Run stopped: ${summary.error ?? 'unknown error'} (${summary.answered} of ${summary.total} filled so far). Call run_ai_column again with the same previewId once fixed.`;
+    return `Run stopped: ${summary.error ?? 'unknown error'} (${summary.answered} of ${summary.total} filled so far).`;
   }
 
   if (summary.status === 'cancelled') {

@@ -34,7 +34,14 @@ export const ResdexSearchZodSchema = z.object({
     .describe(
       'Boolean title expression matched on the current designation. Always fill it for a role search.',
     ),
-  minExperience: z.number().min(0).max(50).optional().describe('Years'),
+  minExperience: z
+    .number()
+    .min(0)
+    .max(50)
+    .optional()
+    .describe(
+      "Years. Required, and never below the brief's minimum, when the brief has one.",
+    ),
   maxExperience: z.number().min(0).max(50).optional().describe('Years'),
   locations: z
     .array(z.string())
@@ -56,12 +63,14 @@ export const ResdexSearchZodSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The Active in option as the form shows it, e.g. "6 months" (Naukri default), "1 year", "All resumes".',
+      'The Active in option exactly as the form shows it: "1 day", "3 days", "7 days", "15 days", "30 days", "2 months", "3 months", "6 months" (Naukri default), "1 year" or "All resumes".',
     ),
   companies: z
     .array(z.string())
     .optional()
-    .describe('Current companies, one name each (no Boolean)'),
+    .describe(
+      'Current companies, one name each (no Boolean). Not enough alone: send keywords or designation too.',
+    ),
   excludeCompanies: z
     .array(z.string())
     .optional()
@@ -73,7 +82,7 @@ export const ResdexSearchZodSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      'Run the search and return how many it matches, reading nobody. The search stays open in the browser.',
+      "Required with search fields. true: return how many match and who they are (name, title, employer, years; the profile link too for 40 or fewer), and save nobody. Always true when looking for particular people, for a CV or contacts. false: only to source new people; everyone on the page is judged and added to the project's People tab.",
     ),
   acceptLargePool: z
     .boolean()
@@ -186,7 +195,11 @@ export const resdexSearchRefusal = (
     );
   }
 
-  const minimumYears = isDefined(spec) ? briefMinimumYears(spec) : undefined;
+  // Looking someone up saves nobody, so the brief's minimum does not apply
+  const minimumYears =
+    isDefined(spec) && search.countOnly !== true
+      ? briefMinimumYears(spec)
+      : undefined;
 
   if (isDefined(minimumYears) && (search.minExperience ?? 0) < minimumYears) {
     problems.push(

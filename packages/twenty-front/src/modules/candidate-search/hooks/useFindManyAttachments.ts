@@ -25,6 +25,8 @@ export const useFindManyAttachments = () => {
       const result = await apolloCoreClient.query<RecordGqlOperationFindManyResult>(
         {
           query: findManyRecordsQuery,
+          // Signed file URLs expire and the server attaches CVs on its own.
+          fetchPolicy: 'network-only',
           variables: {
             filter: options.filter,
             orderBy: options.orderBy,

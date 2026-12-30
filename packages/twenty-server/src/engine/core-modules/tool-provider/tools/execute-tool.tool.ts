@@ -165,6 +165,7 @@ export const createExecuteToolTool = (
       const summary = [
         output.message,
         output.error ? `error: ${output.error}` : '',
+        ...(output.warnings ?? []),
       ]
         .filter(Boolean)
         .join('\n');

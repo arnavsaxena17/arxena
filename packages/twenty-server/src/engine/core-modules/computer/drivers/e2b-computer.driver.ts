@@ -29,6 +29,7 @@ import {
   UNPACKED_CHROME_EXTENSION_DIR,
   uploadChromeExtensionZip,
 } from 'src/engine/core-modules/computer/drivers/utils/load-unpacked-chrome-extension.util';
+import { openBrowserTab } from 'src/engine/core-modules/computer/drivers/utils/open-browser-tab.util';
 import { prepareComputerDesktop } from 'src/engine/core-modules/computer/drivers/utils/prepare-computer-desktop.util';
 import {
   readScreenText,
@@ -42,11 +43,13 @@ import {
 import { startComputerStream } from 'src/engine/core-modules/computer/drivers/utils/start-computer-stream.util';
 import { sweepExpiredComputerSandboxes } from 'src/engine/core-modules/computer/drivers/utils/sweep-expired-computer-sandboxes.util';
 import { extractFileInfoOrThrow } from 'src/engine/core-modules/file/utils/extract-file-info-or-throw.utils';
+import { getCvFileExtension } from 'src/engine/core-modules/file/utils/get-cv-file-extension.util';
 
 export type E2BComputerDriverOptions = {
   apiKey: string;
   timeoutMs: number;
   idleTimeoutMs: number;
+  chromeExtensionsEnabled: boolean;
   chromeExtensionIds?: string[];
   // Local path or http(s) URL to a built extension zip; when set, it is loaded
   // unpacked (developer mode) instead of force-installing from the Web Store.
@@ -63,12 +66,21 @@ const LAUNCHER_APP = 'naukri-launcher';
 // browser exits, which is longer than any command timeout.
 const launchChromeCommand = () =>
   `(setsid ${CHROME_BINARY} --remote-debugging-port=${CHROME_CDP_PORT} ` +
+  '--disable-blink-features=AutomationControlled --lang=en-IN ' +
   '--user-data-dir=/tmp/computer-profile --no-first-run ' +
   '--no-default-browser-check --no-sandbox --start-maximized ' +
   'about:blank >/tmp/computer-chrome.log 2>&1 &); echo launched';
 
+// Synthetic clicks (element.click(), dispatchEvent) are isTrusted:false and
+// sites like Naukri record them as automation. eval is for reading the page;
+// activation goes through run_steps or click, which use trusted input events.
+const SYNTHETIC_ACTIVATION_PATTERN =
+  /\.click\s*\(|dispatchEvent\s*\(|\.submit\s*\(/;
+
 const EVAL_PAGE_TEXT_MAX_CHARS = 1_200;
 const MAX_OPEN_TABS = 6;
+const MAX_EXPORTED_DOWNLOADS = 5;
+const MAX_EXPORTED_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const NAUKRI_SCRIPT_TIMEOUT_MS = 300_000;
 
 export class E2BComputerDriver implements ComputerDriver {
@@ -77,6 +89,10 @@ export class E2BComputerDriver implements ComputerDriver {
   // The desktop must outlive one action and the idle window before it pauses
   private readonly aliveTimeoutMs: number;
   private readonly sessionConnections: ComputerSessionConnections;
+  // Resdex preview links that already answered linkUnavailable, per session.
+  // Reopening one only adds another hit to the error endpoint; the agent must
+  // rerun the search for a fresh link instead.
+  private readonly expiredLinks = new Map<string, Set<string>>();
 
   constructor(private readonly options: E2BComputerDriverOptions) {
     this.aliveTimeoutMs = Math.max(options.timeoutMs, options.idleTimeoutMs);
@@ -96,8 +112,15 @@ export class E2BComputerDriver implements ComputerDriver {
     const sessionId = context?.sessionId;
 
     return sessionId
-      ? this.executeInSession(sessionId, request)
+      ? this.executeInSession(this.desktopSessionId(sessionId), request)
       : this.executeOnce(request);
+  }
+
+  private desktopSessionId(sessionId: string): string {
+    // Previously provisioned desktops can still have the extension installed.
+    return this.options.chromeExtensionsEnabled
+      ? sessionId
+      : `${sessionId}:extensions-disabled`;
   }
 
   // Looking the desktop up, connecting and refreshing its timeout are separate
@@ -114,7 +137,7 @@ export class E2BComputerDriver implements ComputerDriver {
       const startedAt = Date.now();
       const [refresh, action, stream] = await Promise.allSettled([
         connected.setTimeout(this.aliveTimeoutMs),
-        this.performAction(connected, request),
+        this.performAction(connected, request, sessionId),
         startComputerStream(connected),
       ]);
 
@@ -170,7 +193,10 @@ export class E2BComputerDriver implements ComputerDriver {
           },
         );
 
-        await prepareComputerDesktop(sandbox);
+        await prepareComputerDesktop(
+          sandbox,
+          this.options.chromeExtensionsEnabled,
+        );
 
         return sandbox;
       },
@@ -181,7 +207,7 @@ export class E2BComputerDriver implements ComputerDriver {
     const streamUrl = await startComputerStream(sandbox);
 
     return this.withStreamUrl(
-      await this.performAction(sandbox, request),
+      await this.performAction(sandbox, request, sessionId),
       streamUrl,
     );
   }
@@ -197,7 +223,10 @@ export class E2BComputerDriver implements ComputerDriver {
     });
 
     try {
-      await prepareComputerDesktop(sandbox);
+      await prepareComputerDesktop(
+        sandbox,
+        this.options.chromeExtensionsEnabled,
+      );
 
       return await this.performAction(sandbox, request);
     } finally {
@@ -215,6 +244,7 @@ export class E2BComputerDriver implements ComputerDriver {
   private async performAction(
     sandbox: Sandbox,
     request: ComputerActionRequest,
+    sessionId?: string,
   ): Promise<ComputerExecutionResult> {
     const { action } = request;
 
@@ -228,31 +258,46 @@ export class E2BComputerDriver implements ComputerDriver {
           };
         }
 
+        if (sessionId && this.expiredLinks.get(sessionId)?.has(request.url)) {
+          return {
+            summary: 'Refused to reopen an expired Resdex link',
+            files: [],
+            error:
+              'This Resdex link already answered linkUnavailable. Do not open it again: rerun the search that found the person to get a new link.',
+          };
+        }
+
         await this.ensureBrowser(sandbox);
 
         // A new tab, so an already-running browser keeps its cookies and logins
-        await sandbox.commands
-          .run(
-            `curl -s --max-time 10 -X PUT "http://127.0.0.1:${CHROME_CDP_PORT}/json/new?${encodeURIComponent(request.url)}" -o /dev/null`,
-            { timeoutMs: 15_000 },
-          )
-          .catch(() => undefined);
+        const { isReused, isLinkExpired } = await openBrowserTab(sandbox, {
+          port: CHROME_CDP_PORT,
+          url: request.url,
+          reuseOpenTab: request.reuseOpenTab ?? false,
+          settleMs: COMPUTER_NAVIGATE_SETTLE_MS,
+          maxOpenTabs: MAX_OPEN_TABS,
+        });
+        const screen = await this.describeScreen(
+          sandbox,
+          isReused
+            ? `${request.url} was already open: switched to its tab without reloading it. Press F5 only if you need fresh content`
+            : `Opened ${request.url}`,
+        );
 
-        await sandbox.wait(COMPUTER_NAVIGATE_SETTLE_MS);
+        if (isLinkExpired && sessionId) {
+          const expired = this.expiredLinks.get(sessionId) ?? new Set<string>();
 
-        // Every open is a new tab and nothing closed them: after a few runs
-        // the 4 GB desktop held 30+ tabs and Chrome stopped answering CDP.
-        // Keep the most recently used tabs (json/list puts them first).
-        await sandbox.commands
-          .run(
-            `curl -s --max-time 5 http://127.0.0.1:${CHROME_CDP_PORT}/json/list | python3 -c "import json,re,sys,subprocess
-pages=[t for t in json.load(sys.stdin) if t.get('type')=='page']
-for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview|chrome-extension:', t.get('url',''))]: subprocess.run(['curl','-s','--max-time','5','http://127.0.0.1:${CHROME_CDP_PORT}/json/close/'+t['id']],capture_output=True)"`,
-            { timeoutMs: 30_000 },
-          )
-          .catch(() => undefined);
+          expired.add(request.url);
+          this.expiredLinks.set(sessionId, expired);
+        }
 
-        return this.describeScreen(sandbox, `Opened ${request.url}`);
+        return isLinkExpired
+          ? {
+              ...screen,
+              error:
+                'This Resdex link has expired. Do not open it again: rerun the search that found the person to get a new link.',
+            }
+          : screen;
       }
 
       case 'click': {
@@ -360,8 +405,7 @@ for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview
           };
         }
 
-        // The Naukri scripts drive Chrome over CDP: make sure it is up, with
-        // the extension, before they run
+        // The Naukri scripts drive Chrome over CDP: make sure it is up first.
         const isNaukriScript = request.command.includes('arx-naukri');
 
         if (isNaukriScript) {
@@ -398,15 +442,28 @@ for t in [t for t in pages[${MAX_OPEN_TABS}:] if not re.search('/apply/|/preview
           outputPaths.length > 0
         ) {
           try {
-            if (outputPaths.length !== 1) {
-              throw new Error('Export one download per command');
+            if (outputPaths.length > MAX_EXPORTED_DOWNLOADS) {
+              throw new Error(
+                `Export at most ${MAX_EXPORTED_DOWNLOADS} downloads per command`,
+              );
             }
 
-            files.push(await this.exportDownload(sandbox, outputPaths[0]));
+            let bytesRemaining = MAX_EXPORTED_DOWNLOAD_BYTES;
+
+            for (const outputPath of new Set(outputPaths)) {
+              const file = await this.exportDownload(
+                sandbox,
+                outputPath,
+                bytesRemaining,
+              );
+
+              files.push(file);
+              bytesRemaining -= file.content.length;
+            }
           } catch (error) {
             return {
               summary: 'Could not export the browser download',
-              files: [],
+              files,
               error: error instanceof Error ? error.message : String(error),
             };
           }
@@ -517,6 +574,15 @@ connection.close()
           };
         }
 
+        if (SYNTHETIC_ACTIVATION_PATTERN.test(request.expression)) {
+          return {
+            summary: 'Refused a synthetic click from eval',
+            files: [],
+            error:
+              'eval cannot click or dispatch events: element.click() and dispatchEvent() are isTrusted:false and sites flag them. Use run_steps (click/check/select) or click at the control coordinates instead.',
+          };
+        }
+
         // Clicking by pixel is guesswork; evaluating a selector in the page is
         // exact. This is the reliable path for finding and activating elements.
         const evaluation = await this.evaluateInPage(
@@ -571,6 +637,8 @@ connection.close()
 
         if (app === LAUNCHER_APP) {
           await this.ensureLauncherRunning(sandbox);
+        } else if (app === CHROME_BINARY) {
+          await this.ensureBrowser(sandbox);
         } else {
           await sandbox.commands
             .run(
@@ -672,6 +740,7 @@ connection.close()
   private async exportDownload(
     sandbox: Sandbox,
     requestedPath: string,
+    bytesRemaining: number,
   ): Promise<ComputerOutputFile> {
     const encodedPath = Buffer.from(requestedPath).toString('base64');
     const { stdout } = await sandbox.commands
@@ -693,12 +762,14 @@ stat -c '%s' -- "$file"`,
     const [path, size] = stdout.trim().split('\n');
     const byteLength = Number(size);
 
-    if (
-      !Number.isSafeInteger(byteLength) ||
-      byteLength <= 0 ||
-      byteLength > 50 * 1024 * 1024
-    ) {
-      throw new Error('The download must be between 1 byte and 50 MB');
+    if (!Number.isSafeInteger(byteLength) || byteLength <= 0) {
+      throw new Error('The download must contain at least 1 byte');
+    }
+
+    if (byteLength > bytesRemaining) {
+      throw new Error(
+        'Downloads exported in one command must total at most 50 MB',
+      );
     }
 
     const content = Buffer.from(
@@ -716,19 +787,14 @@ stat -c '%s' -- "$file"`,
       filename,
     });
 
+    // Judged by content: sites name DOCX and RTF files .doc too
     if (
-      !(extension === '.pdf' && mimeType === 'application/pdf') &&
-      !(
-        extension === '.doc' &&
-        ['application/msword', 'application/x-cfb'].includes(mimeType)
-      ) &&
-      !(
-        extension === '.docx' &&
-        mimeType ===
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-      )
+      !['.pdf', '.doc', '.docx'].includes(extension) ||
+      !isDefined(getCvFileExtension(mimeType))
     ) {
-      throw new Error('The download must be a PDF or Word document');
+      throw new Error(
+        'The download must be the original PDF or Word file from the site, not a file built from page content',
+      );
     }
 
     return { filename, content, mimeType };
@@ -777,7 +843,7 @@ stat -c '%s' -- "$file"`,
     }
   }
 
-  // Chrome with its debugging port and the arx-crx extension, whatever state
+  // Chrome with its debugging port, whatever state
   // the desktop is in: a reused desktop, a Chrome that was closed, or one that
   // hung (its process still up but CDP silent, which a relaunch alone does not
   // fix because the new launch joins the hung process).
@@ -808,10 +874,13 @@ stat -c '%s' -- "$file"`,
       )
       .catch(() => undefined);
 
-    const extensionZipPath = this.options.chromeExtensionZipPath;
-    const extensionIds = extensionZipPath
-      ? []
-      : (this.options.chromeExtensionIds ?? []);
+    const extensionZipPath = this.options.chromeExtensionsEnabled
+      ? this.options.chromeExtensionZipPath
+      : undefined;
+    const extensionIds =
+      !this.options.chromeExtensionsEnabled || extensionZipPath
+        ? []
+        : (this.options.chromeExtensionIds ?? []);
 
     // The policy is only read when Chrome starts, so write it before the
     // first launch. A desktop reused from an older build may already have
@@ -1067,16 +1136,23 @@ except Exception as error:
   }
 
   async releaseSession(sessionId: string): Promise<void> {
-    this.sessionConnections.delete(sessionId);
-    await releaseComputerSandboxes(Sandbox, this.options.apiKey, sessionId);
+    const desktopSessionId = this.desktopSessionId(sessionId);
+    this.sessionConnections.delete(desktopSessionId);
+    this.expiredLinks.delete(desktopSessionId);
+    await releaseComputerSandboxes(
+      Sandbox,
+      this.options.apiKey,
+      desktopSessionId,
+    );
   }
 
   async extendSession(sessionId: string, timeoutMs: number): Promise<void> {
+    const desktopSessionId = this.desktopSessionId(sessionId);
     const paginator = Sandbox.list({
       apiKey: this.options.apiKey,
       query: {
         state: ['running', 'paused'],
-        metadata: { [COMPUTER_SESSION_METADATA_KEY]: sessionId },
+        metadata: { [COMPUTER_SESSION_METADATA_KEY]: desktopSessionId },
       },
     });
 
@@ -1090,7 +1166,8 @@ except Exception as error:
       sandboxes
         .filter(
           (sandbox) =>
-            sandbox.metadata?.[COMPUTER_SESSION_METADATA_KEY] === sessionId,
+            sandbox.metadata?.[COMPUTER_SESSION_METADATA_KEY] ===
+            desktopSessionId,
         )
         .map((sandbox) =>
           Sandbox.setTimeout(sandbox.sandboxId, timeoutMs, {

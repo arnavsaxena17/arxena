@@ -304,11 +304,11 @@ export class ToolExecutorService {
       };
     }
 
-    return provider.executeStaticTool(
-      descriptor.executionRef.toolId,
-      args,
-      context,
-    );
+    return provider.executeStaticTool(descriptor.executionRef.toolId, args, {
+      ...context,
+      authContext:
+        context.authContext ?? (await this.buildOptionalAuthContext(context)),
+    });
   }
 
   private async dispatchLogicFunction(
@@ -337,7 +337,22 @@ export class ToolExecutorService {
     };
   }
 
-  // Build authContext on demand for database CRUD operations
+  // Most static tools run without a member, so a missing one must not fail them
+  private async buildOptionalAuthContext(
+    context: ToolProviderContext,
+  ): Promise<WorkspaceAuthContext | undefined> {
+    try {
+      return await this.buildAuthContext(context);
+    } catch (error) {
+      if (error instanceof AuthException) {
+        return undefined;
+      }
+
+      throw error;
+    }
+  }
+
+  // Build authContext on demand for database CRUD operations and static tools
   private async buildAuthContext(
     context: ToolProviderContext,
   ): Promise<WorkspaceAuthContext> {

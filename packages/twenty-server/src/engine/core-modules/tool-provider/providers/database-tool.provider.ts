@@ -211,7 +211,15 @@ export class DatabaseToolProvider implements ToolProvider {
             this.i18nService,
             context.locale,
           ),
-          description: `Retrieve a single ${objectMetadata.labelSingular} by ID.`,
+          description: [
+            `Retrieve a single ${objectMetadata.labelSingular} by ID. Select only needed fields using their exact names.`,
+            objectMetadata.nameSingular === 'person' &&
+              'For a linked Candidate, pass its peopleId as id. Profile fields include jobTitle, jobCompanyName, locationName, phones, emails, and linkedinLink (read primaryLinkUrl from its result). The preferred channel is outreachPreferredChannel.',
+            objectMetadata.nameSingular === 'candidate' &&
+              'Select messagingChannel for the active channel and candConversationStatus for conversation status. For profile details or the preferred outreach channel, select peopleId and pass it to find_one_person.',
+          ]
+            .filter(Boolean)
+            .join(' '),
           category: ToolCategory.DATABASE_CRUD,
           ...(shouldIncludeSchema(`find_one_${snakeSingular}`) && {
             inputSchema: toToolJsonSchema(FindOneToolInputSchema),

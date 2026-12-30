@@ -746,9 +746,8 @@ export class LinkedinUnipileMessagingService {
             apiToken,
             messagingChannel: MessagingChannel.LINKEDIN_CONNECT,
             companyId:
-              candidate.project?.company.companyId ??
-              (candidate.project as { company?: { id?: string } } | undefined)
-                ?.company?.id,
+              candidate.project?.company?.companyId ??
+              candidate.project?.company?.id,
           });
         }
       }

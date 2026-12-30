@@ -38,6 +38,9 @@ export type ComputerStep = {
 export type ComputerActionRequest = {
   action: ComputerAction;
   url?: string;
+  // For action=open: switch to a tab already on this url instead of loading it
+  // again. Left off for logins, which must load.
+  reuseOpenTab?: boolean;
   x?: number;
   y?: number;
   text?: string;

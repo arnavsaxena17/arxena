@@ -37,6 +37,28 @@ describe('extractOutreachSenderCollateralText', () => {
     ).rejects.toThrow('Could not extract text from the Word .doc file');
   });
 
+  it('should extract text without embedded images when a .doc file is really HTML', async () => {
+    const text = await extractOutreachSenderCollateralText({
+      fileName: 'resume.doc',
+      fileBuffer: Buffer.from(
+        '<span class="highlight"><h1>Plant Head</h1><img src="data:image/png;base64,AAAA"><p>Work experience</p></span>',
+      ),
+    });
+
+    expect(text).toMatch(/plant head/i);
+    expect(text).toContain('Work experience');
+    expect(text).not.toContain('base64');
+  });
+
+  it('should reject an HTML .doc file with no text', async () => {
+    await expect(
+      extractOutreachSenderCollateralText({
+        fileName: 'resume.doc',
+        fileBuffer: Buffer.from('<html><body></body></html>'),
+      }),
+    ).rejects.toThrow('Could not extract text from the Word .doc file');
+  });
+
   it('should reject PowerPoint with a clear message', async () => {
     await expect(
       extractOutreachSenderCollateralText({

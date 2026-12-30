@@ -1,10 +1,8 @@
 import axios from 'axios';
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  getCandidateCustomField,
-  phonesFieldToE164,
-} from 'twenty-shared/utils';
+import { normalizeFitmentScore } from 'twenty-shared/arx';
+import { getCandidateCustomField } from 'twenty-shared/utils';
 
 import { currentProjectIdState } from '@/arx-ai-filtering/states/arxEnrichModalOpenState';
 import { tokenPairState } from '@/auth/states/tokenPairState';
@@ -16,7 +14,9 @@ import {
   tableStateAtom,
 } from '@/candidate-table/states/states';
 import { getCandidateProfileUrl } from '@/candidate-table/utils/getCandidateProfileUrl';
+import { readPersonContactDetails } from '@/candidate-table/utils/readPersonContactDetails';
 import { useStartChats } from '@/object-record/hooks/useStartChats';
+import { readRawJsonValue } from '@/outreach-home/utils/outreach-table-layout.util';
 import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { REACT_APP_SERVER_BASE_URL } from '~/config';
@@ -98,6 +98,7 @@ const getFieldValue = (
 
 export const useCandidateDrawerRecord = (
   propCandidateData: CandidateDrawerData,
+  selectedTableRow: Record<string, unknown> | undefined,
 ) => {
   const selectedCandidateId = useAtomStateValue(selectedCandidateIdState);
   const tokenPair = useAtomStateValue(tokenPairState);
@@ -232,6 +233,21 @@ export const useCandidateDrawerRecord = (
     }
   };
 
+  const matchingTableRow =
+    selectedTableRow?.isOutreachHomeRow === true &&
+    typeof candidateData?.id === 'string' &&
+    (selectedTableRow.id === candidateData.id ||
+      selectedTableRow.candidateId === candidateData.id)
+      ? selectedTableRow
+      : undefined;
+
+  const readProfileField = (columnId: string) =>
+    readRawJsonValue(matchingTableRow ?? {}, columnId) ??
+    readRawJsonValue(candidateData ?? {}, columnId);
+
+  const salary = readProfileField('otherFields.inferredSalary');
+  const contact = readPersonContactDetails(candidateData?.people);
+
   const fields =
     candidateData !== null && candidateData !== undefined
       ? {
@@ -242,19 +258,33 @@ export const useCandidateDrawerRecord = (
             asString(candidateData.jobTitle),
           companyName:
             getFieldValue(candidateData, 'job_company_name') ||
-            asString(candidateData.jobCompanyName),
+            asString(candidateData.people?.jobCompanyName) ||
+            asString(candidateData.jobCompanyName) ||
+            asString(matchingTableRow?.jobCompanyName),
           location:
+            asString(matchingTableRow?.locationName) ||
+            asString(candidateData.people?.locationName) ||
             getFieldValue(candidateData, 'location_name') ||
             asString(candidateData.locationName),
           experience: getFieldValue(candidateData, 'inferred_years_experience'),
-          salary: getFieldValue(candidateData, 'inferred_salary'),
+          salary:
+            typeof salary === 'number' && Number.isFinite(salary)
+              ? salary.toLocaleString('en-US', { maximumFractionDigits: 2 })
+              : asString(salary).trim(),
+          fitmentScore: normalizeFitmentScore(
+            readProfileField('otherFields.fitmentScore'),
+          ),
+          lastActive:
+            asString(readProfileField('otherFields.lastActive')).trim() ||
+            asString(readProfileField('otherFields.lastActivity')).trim() ||
+            asString(readProfileField('otherFields.activeOn')).trim(),
           industry: getFieldValue(candidateData, 'industry'),
-          phone:
-            phonesFieldToE164(candidateData.people?.phones) ??
-            asString(candidateData.people?.phones?.primaryPhoneNumber),
+          phone: contact.phone || asString(matchingTableRow?.contactPhone),
           email:
-            asString(candidateData.people?.emails?.primaryEmail) ||
-            asString(candidateData.email?.primaryEmail),
+            contact.email ||
+            asString(matchingTableRow?.contactEmail) ||
+            asString(candidateData.email?.primaryEmail).trim() ||
+            asString(asRecord(matchingTableRow?.email)?.primaryEmail).trim(),
           avatarUrl: asString(candidateData.people?.avatarUrl),
           profileUrl: getCandidateProfileUrl(candidateData),
           conversationStatus: asString(candidateData.candConversationStatus),

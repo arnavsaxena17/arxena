@@ -1,4 +1,5 @@
 import { NaukriSource } from 'src/engine/core-modules/sourcing/sources/naukri.source';
+import { SourcingLookOnlyResult } from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
 
 // No login in the vault: the member's own desktop, as before accounts
 const noStoredLogin = {
@@ -300,25 +301,88 @@ describe('NaukriSource typed Resdex search', () => {
     expect(captureResdexPage).not.toHaveBeenCalled();
   });
 
-  it('should return only the count for countOnly', async () => {
-    const runResdexSearch = jest.fn().mockResolvedValue({
-      ok: true,
-      url,
-      sid: '9',
-      sidGroupId: 'plant-heads',
-      totalResumes: 300,
-      form: {},
-      steps: [],
-    });
-    const { source, captureResdexPage } = build(runResdexSearch);
+  describe('countOnly', () => {
+    const search = (totalResumes: number) =>
+      jest.fn().mockResolvedValue({
+        ok: true,
+        url,
+        sid: '9',
+        sidGroupId: 'plant-heads',
+        totalResumes,
+        form: {},
+        steps: [],
+      });
+    const lookOnly = (source: NaukriSource) =>
+      source
+        .fetchPage({
+          ...request,
+          query: { resdex: { ...request.query.resdex, countOnly: true } },
+        } as never)
+        .catch((error: unknown) => error);
 
-    await expect(
-      source.fetchPage({
-        ...request,
-        query: { resdex: { ...request.query.resdex, countOnly: true } },
-      } as never),
-    ).rejects.toThrow(/matches 300 profiles/);
-    expect(captureResdexPage).not.toHaveBeenCalled();
+    it('should list who matched, with their links', async () => {
+      const { source } = build(search(1));
+
+      jest.spyOn(source as never, 'fetchPageWithRetries').mockResolvedValue({
+        normalized: {
+          rows: [
+            {
+              name: 'Asha Verma',
+              title: 'Plant Head',
+              companyName: 'Kiln Works',
+              otherFields: {
+                inferredYearsExperience: 20,
+                profileUrl: 'https://resdex.test/asha',
+              },
+            },
+          ],
+        },
+      } as never);
+
+      const result = await lookOnly(source);
+
+      expect(result).toBeInstanceOf(SourcingLookOnlyResult);
+      expect(result).toMatchObject({
+        message: expect.stringMatching(/Nobody was saved.*lists every one/),
+        result: {
+          matches: 1,
+          people: [
+            {
+              person: 'Asha Verma | Plant Head | Kiln Works | 20 yrs',
+              profileUrl: 'https://resdex.test/asha',
+            },
+          ],
+        },
+      });
+    });
+
+    it('should say when the list is not everyone', async () => {
+      const { source } = build(search(300));
+
+      expect(await lookOnly(source)).toMatchObject({
+        message: expect.stringContaining('may be further down'),
+      });
+    });
+
+    it('should still count when the names cannot be read', async () => {
+      const { source, captureResdexPage } = build(search(12));
+
+      captureResdexPage.mockResolvedValue({ ok: false, error: 'NO_TAB' });
+
+      expect(await lookOnly(source)).toMatchObject({
+        message: expect.stringContaining('could not be read'),
+        result: { matches: 12 },
+      });
+    });
+
+    it('should not read a pool over 1,000', async () => {
+      const { source, captureResdexPage } = build(search(1311));
+
+      expect(await lookOnly(source)).toMatchObject({
+        message: expect.stringContaining('Too many to list'),
+      });
+      expect(captureResdexPage).not.toHaveBeenCalled();
+    });
   });
 
   it('should pass on the suggestions Naukri offered for a city it did not take', async () => {
@@ -332,6 +396,41 @@ describe('NaukriSource typed Resdex search', () => {
 
     await expect(source.fetchPage(request as never)).rejects.toThrow(
       /Naukri offered: Bhopalpattnam \| Bhopal Division/,
+    );
+  });
+
+  it("should pass on Naukri's own reason for refusing a search", async () => {
+    const { source } = build(
+      jest.fn().mockResolvedValue({
+        ok: false,
+        error: 'SEARCH_DID_NOT_RUN',
+        detail: 'Searching candidates with personal details is restricted',
+      }),
+    );
+
+    await expect(source.fetchPage(request as never)).rejects.toThrow(
+      /personal details is restricted/,
+    );
+  });
+
+  it('should not blame the Active in value when the dropdown did not open', async () => {
+    const failure = {
+      ok: false,
+      error: 'ACTIVE_IN_OPTION_NOT_FOUND',
+      detail: 'All resumes',
+    };
+    const unopened = build(
+      jest.fn().mockResolvedValue({ ...failure, offered: [] }),
+    );
+    const opened = build(
+      jest.fn().mockResolvedValue({ ...failure, offered: ['6 months'] }),
+    );
+
+    await expect(unopened.source.fetchPage(request as never)).rejects.toThrow(
+      /Retry once/,
+    );
+    await expect(opened.source.fetchPage(request as never)).rejects.toThrow(
+      /no such option.*Naukri offered: 6 months/,
     );
   });
 });

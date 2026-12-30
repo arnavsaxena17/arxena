@@ -62,7 +62,7 @@ export const buildNaukriSearchTools = (
     {
       name: 'search_naukri_resdex',
       description:
-        "Read the naukri section of the sourcing skill before your first call. Fill the Resdex search form in the recruiter's logged-in Naukri, run it and read the result, 160 people a page. With no search fields it reads the Resdex search already open in the computer browser. Free; writes the People tab and returns counts, never rows. Log in first.",
+        "Read the naukri section of the sourcing skill before your first call. Fill the Resdex search form in the recruiter's logged-in Naukri, run it and read the result, 160 people a page. With no search fields it reads the Resdex search already open in the computer browser. Free; writes everyone on the page to the People tab and returns counts, never rows. To find particular people, for a CV or contacts, get the search from open_passed_profiles find_again and set countOnly: true: it lists who matched and adds nobody. Log in first.",
       inputSchema: NaukriResdexInputZodSchema,
       reader: {
         ...shared,
@@ -76,6 +76,15 @@ export const buildNaukriSearchTools = (
       },
       buildQuery: ({ openTab: url, naukriAccountId: accountId, ...search }) => {
         const hasSearch = Object.keys(search).length > 0;
+
+        // A resumed subagent repeats its old searches, so leaving it out must
+        // not mean saving a whole page of people nobody asked for
+        if (hasSearch && url === undefined && search.countOnly === undefined) {
+          return {
+            refusal:
+              'Set countOnly. true when looking for particular people (a CV, phone or email): nobody is saved, and the result lists who matched. false only to source new people: everyone on the page is judged and added to the project.',
+          };
+        }
 
         return hasSearch && url !== undefined
           ? {

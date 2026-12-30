@@ -18,7 +18,8 @@ Every document the recruiter agent handles is an attachment row tagged to a cand
 
 1. **Check what is already tagged** with `list_documents` (`candidateId`, `projectId` or `clientContactId`). Do not re-tag or re-send a document that is already there.
    To read a saved CV, call `read_attachment_text` with the document's `file[].fileId` and filename. The tool can read PDF, Word, plain text and Markdown files.
-2. **Tag and send** with `share_document`:
+   If you need a filtered CRM attachment lookup with `find_many_attachments`, use `orderBy: [{"createdAt": "DescNullsLast"}]` for newest first. Sort directions are case-sensitive. If the tool says a scalar field requires a direction value, replace `desc` or `asc` with the matching enum and retry with the same filters. Use `AscNullsLast` for oldest first.
+2. **Save a downloaded CV** with `save_candidate_cv`. Always save the phone and email from the same profile on the Person too, with `update_one_person`. **Tag and send** anything else with `share_document`:
    - `fileId` — the AgentChat file id from the `[Attached file: ... fileId=...]` line, or the file you generated with `code_interpreter`.
    - `name` — e.g. `"CV"`, `"Offer Letter"`, `"Salary Slip"`, `"Joining Letter"`.
    - `fileCategory` — `TEXT_DOCUMENT` for PDFs/DOCX, `IMAGE` for photos.

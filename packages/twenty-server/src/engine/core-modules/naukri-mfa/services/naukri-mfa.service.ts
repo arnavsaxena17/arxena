@@ -5,7 +5,9 @@ import { CacheStorageService } from 'src/engine/core-modules/cache-storage/servi
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
 import { ComputerService } from 'src/engine/core-modules/computer/computer.service';
 import {
+  NAUKRI_LOGIN_ATTEMPT_WINDOW_MS,
   NAUKRI_LOGIN_BASE_URL,
+  NAUKRI_LOGIN_MAX_ATTEMPTS,
   NAUKRI_USER_BASE_URL,
   NAUKRI_MFA_DEFAULT_APP_VERSION,
   NAUKRI_MFA_LAUNCHER_CONFIG_PATH,
@@ -200,6 +202,13 @@ export class NaukriMfaService {
       };
     }
 
+    if (!(await this.claimLoginAttempt(sessionId))) {
+      return {
+        outcome: 'FAILED',
+        message: await this.loginLimitMessage(sessionId),
+      };
+    }
+
     const login = await this.requestDesktopLogin({
       username,
       password,
@@ -351,8 +360,47 @@ export class NaukriMfaService {
 
     await this.computerService.extendDesktop(sessionId);
     await this.naukriAccountService.markSignedIn(sessionId);
+    await this.cacheStorage.mdel(this.loginAttemptKeys(sessionId));
 
     return { opened: true };
+  }
+
+  // One key per allowed attempt, so parallel runs cannot claim the same one
+  private async claimLoginAttempt(sessionId: string): Promise<boolean> {
+    for (const key of this.loginAttemptKeys(sessionId)) {
+      if (
+        await this.cacheStorage.setIfAbsent(
+          key,
+          Date.now(),
+          NAUKRI_LOGIN_ATTEMPT_WINDOW_MS,
+        )
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private async loginLimitMessage(sessionId: string): Promise<string> {
+    const attemptedAt = await Promise.all(
+      this.loginAttemptKeys(sessionId).map((key) =>
+        this.cacheStorage.get<number>(key),
+      ),
+    );
+    const nextAttemptAt =
+      Math.min(...attemptedAt.map((time) => time ?? Date.now())) +
+      NAUKRI_LOGIN_ATTEMPT_WINDOW_MS;
+    const waitMinutes = Math.ceil((nextAttemptAt - Date.now()) / 60_000);
+
+    return `Stopped before contacting Naukri: ${NAUKRI_LOGIN_MAX_ATTEMPTS} logins in a row were not completed, and more would lock the account. Do not try again in this run. Tell the recruiter; the next login is possible in ${waitMinutes} minutes.`;
+  }
+
+  private loginAttemptKeys(sessionId: string): string[] {
+    return Array.from(
+      { length: NAUKRI_LOGIN_MAX_ATTEMPTS },
+      (_, index) => `login-attempt:${sessionId}:${index}`,
+    );
   }
 
   // Never the thread's desktop: a login belongs to a member

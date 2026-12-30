@@ -25,10 +25,14 @@ const setup = ({
   rows,
   evaluate,
   judgeChunk,
+  course,
+  previewRowIds,
 }: {
   rows: OutreachTabRow[];
   evaluate?: jest.Mock;
   judgeChunk?: jest.Mock;
+  course?: { choice: string; probability: number };
+  previewRowIds?: string[];
 }) => {
   const store = new Map<string, unknown>();
   const cache = {
@@ -49,6 +53,7 @@ const setup = ({
       tab: 'people',
       filter: FILTER,
       previewedRows: {},
+      ...(previewRowIds ? { rowIds: previewRowIds } : {}),
     })),
     evaluateRows:
       evaluate ??
@@ -83,6 +88,16 @@ const setup = ({
     notifyAiColumnProgress: jest.fn(),
     notifyProjectCacheUpdated: jest.fn(),
   };
+  const evaluateDecision = jest.fn(async () => ({
+    model: 'jev',
+    answers: {
+      course: {
+        type: 'choice',
+        choice: course?.choice,
+        probabilities: { [course?.choice ?? '']: course?.probability },
+      },
+    },
+  }));
   const service = new OutreachAiColumnRunService(
     cache as never,
     queue as never,
@@ -94,9 +109,20 @@ const setup = ({
     undefined,
     undefined,
     { get: jest.fn(() => ({ judgeChunk })) } as never,
+    { evaluateDecision } as never,
+    { isConfigured: () => course !== undefined } as never,
   );
 
-  return { service, queue, tab, realtime, column, store, tableView };
+  return {
+    evaluateDecision,
+    service,
+    queue,
+    tab,
+    realtime,
+    column,
+    store,
+    tableView,
+  };
 };
 
 describe('OutreachAiColumnRunService', () => {
@@ -438,6 +464,176 @@ describe('OutreachAiColumnRunService', () => {
 
     expect(finished?.status).toBe('failed');
     expect(finished?.error).toContain('invalid input syntax');
+  });
+
+  it('should run only the rows the preview covered when no row ids are passed', async () => {
+    const { service } = setup({
+      rows: [buildRow('a'), buildRow('b'), buildRow('c')],
+      previewRowIds: ['b'],
+    });
+
+    const state = await service.startRun({
+      workspaceId: 'ws',
+      projectId: 'project',
+      tab: 'people',
+      previewId: 'preview-1',
+    });
+
+    expect(state.units.flat()).toEqual(['b']);
+  });
+
+  it('should run only the people who passed when rowScope is passed', async () => {
+    const rows = [
+      buildRow('a', { fitmentOutcome: 'pass' }),
+      buildRow('b', { fitmentOutcome: 'fail' }),
+      buildRow('c'),
+      buildRow('d', { fitmentOutcome: 'pass' }),
+    ];
+    const input = {
+      workspaceId: 'ws',
+      projectId: 'project',
+      tab: 'people' as const,
+      previewId: 'preview-1',
+      rowScope: 'passed' as const,
+    };
+
+    const everyPass = await setup({ rows }).service.startRun(input);
+    const withinGroup = await setup({ rows }).service.startRun({
+      ...input,
+      rowIds: ['a', 'b'],
+    });
+
+    expect(everyPass.units.flat()).toEqual(['a', 'd']);
+    expect(withinGroup.units.flat()).toEqual(['a']);
+    await expect(
+      setup({ rows: [buildRow('b')] }).service.startRun(input),
+    ).rejects.toThrow('has passed yet');
+  });
+
+  it('should take rows never tried before rows that failed', async () => {
+    const { service } = setup({
+      rows: [
+        buildRow('a', { aiColumns: { isCeo: { status: 'failed' } } }),
+        buildRow('b'),
+      ],
+    });
+
+    const state = await service.startRun({
+      workspaceId: 'ws',
+      projectId: 'project',
+      tab: 'people',
+      previewId: 'preview-1',
+      rowLimit: 1,
+    });
+
+    expect(state.units.flat()).toEqual(['b']);
+  });
+
+  describe('deciding the course after failures', () => {
+    // Every row fails until the column's model is changed
+    const failUntilModelChanges = () =>
+      jest.fn(
+        async (
+          chunkRows: OutreachTabRow[],
+          _tab: string,
+          filter: typeof FILTER,
+        ) => ({
+          results: chunkRows.map((row) => ({
+            id: row.id,
+            name: row.name,
+            ...(filter.selectedModel === FILTER.selectedModel
+              ? { status: 'failed', values: {}, error: 'No answer' }
+              : { status: 'answered', values: { isCeo: true } }),
+          })),
+          usage: { estimatedCostUsd: 0.001 },
+        }),
+      );
+    const rows = Array.from({ length: 30 }, (_, index) =>
+      buildRow(`p${index}`),
+    );
+    const start = async (course: { choice: string; probability: number }) => {
+      const context = setup({
+        rows,
+        evaluate: failUntilModelChanges(),
+        course,
+      });
+      const { runId } = await context.service.startRun({
+        workspaceId: 'ws',
+        projectId: 'project',
+        tab: 'people',
+        previewId: 'preview-1',
+      });
+
+      await context.service.processChunk(runId);
+
+      return { ...context, runId };
+    };
+
+    it('should ask the failed and remaining rows with the other model', async () => {
+      const { service, runId } = await start({
+        choice: 'change_model',
+        probability: 0.9,
+      });
+
+      expect(await service.getRun(runId)).toMatchObject({
+        status: 'running',
+        done: 0,
+        failed: 0,
+      });
+
+      await service.processChunk(runId);
+      await service.processChunk(runId);
+
+      const finished = await service.getRun(runId);
+
+      expect(finished).toMatchObject({
+        status: 'completed',
+        done: 30,
+        answered: 30,
+        failed: 0,
+      });
+      expect(finished?.note).toContain('Changed from decisions to');
+    });
+
+    it('should end the run and free the project when told to stop', async () => {
+      const { service, runId, queue } = await start({
+        choice: 'stop',
+        probability: 0.9,
+      });
+      const stopped = await service.getRun(runId);
+
+      expect(stopped?.status).toBe('failed');
+      expect(stopped?.error).toContain('20 of 20 rows got no answer');
+      expect(queue.add).toHaveBeenCalledTimes(1);
+      expect(await service.getActiveRun('ws', 'project')).toBeUndefined();
+    });
+
+    it('should carry on when the decision is uncertain', async () => {
+      const { service, runId, queue } = await start({
+        choice: 'stop',
+        probability: 0.5,
+      });
+
+      expect((await service.getRun(runId))?.status).toBe('running');
+      expect(queue.add).toHaveBeenCalledTimes(2);
+    });
+
+    it('should not ask when every row is answered', async () => {
+      const { service, evaluateDecision } = setup({
+        rows: [buildRow('a')],
+        course: { choice: 'stop', probability: 0.9 },
+      });
+      const { runId } = await service.startRun({
+        workspaceId: 'ws',
+        projectId: 'project',
+        tab: 'people',
+        previewId: 'preview-1',
+      });
+
+      await service.processChunk(runId);
+
+      expect(evaluateDecision).not.toHaveBeenCalled();
+    });
   });
 
   describe('judge mode', () => {

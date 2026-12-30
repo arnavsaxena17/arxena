@@ -13,7 +13,7 @@ import {
   resolveCandidateDrawerStageLabel,
 } from '@/candidate-table/utils/candidateDrawerStatus';
 import { useOpenAskAiPageWithPreprompt } from '@/ai/hooks/useOpenAskAiPageWithPreprompt';
-import { AppPath } from 'twenty-shared/types';
+import { AppPath, CoreObjectNameSingular } from 'twenty-shared/types';
 import {
   findSelectedTableRow,
   isUUID,
@@ -33,6 +33,7 @@ import { useOutreachDecisions } from '@/outreach-today/hooks/useOutreachDecision
 import { preferredOpenDecision } from '@/outreach-today/utils/group-outreach-decisions.util';
 import { useStopOutreach } from '@/outreach-home/hooks/useStopOutreach';
 import { outreachContextState } from '@/outreach-home/states/outreachContextState';
+import { useFindManyRecords } from '@/object-record/hooks/useFindManyRecords';
 import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
 import { TabList } from '@/ui/layout/tab-list/components/TabList';
 import { activeTabIdComponentState } from '@/ui/layout/tab-list/states/activeTabIdComponentState';
@@ -61,6 +62,7 @@ import {
 import { graphqlToFetchAllCandidateDataWithFieldValues } from 'twenty-shared/graphql';
 import {
   IconAlertTriangle,
+  IconFileText,
   IconMessage,
   IconSend,
   IconSettingsAutomation,
@@ -314,15 +316,6 @@ export const CandidateChatDrawer = React.memo(() => {
     tabListId,
   );
 
-  const tabs = useMemo(
-    () => [
-      { id: 'conversation', title: 'Conversation', Icon: IconMessage },
-      { id: 'context', title: 'Context', Icon: IconUser },
-      { id: 'activity', title: 'Activity', Icon: IconSettingsAutomation },
-    ],
-    [],
-  );
-
   const selectedTableRow = useMemo(() => {
     return findSelectedTableRow(selectedCandidateId, [
       ...searchResults,
@@ -362,6 +355,25 @@ export const CandidateChatDrawer = React.memo(() => {
           : null;
   }, [chatLookupIds.candidateId, selectedTableRow]);
 
+  const { records: cvAttachments } = useFindManyRecords({
+    objectNameSingular: CoreObjectNameSingular.Attachment,
+    filter: { targetCandidateId: { eq: enrolledCandidateId ?? '' } },
+    limit: 1,
+    skip: enrolledCandidateId === null,
+    fetchPolicy: 'cache-and-network',
+  });
+  const hasCv = cvAttachments.length > 0;
+
+  const tabs = useMemo(
+    () => [
+      { id: 'conversation', title: 'Conversation', Icon: IconMessage },
+      { id: 'context', title: 'Context', Icon: IconUser },
+      { id: 'cv', title: 'CV', Icon: IconFileText, hide: !hasCv },
+      { id: 'activity', title: 'Activity', Icon: IconSettingsAutomation },
+    ],
+    [hasCv],
+  );
+
   const {
     journey: outreachJourney,
     isLoading: isOutreachJourneyLoading,
@@ -396,7 +408,7 @@ export const CandidateChatDrawer = React.memo(() => {
   const openDecision = preferredOpenDecision(openDecisions);
   const [wasDecisionJustResolved, setWasDecisionJustResolved] = useState(false);
 
-  const record = useCandidateDrawerRecord(candidateData);
+  const record = useCandidateDrawerRecord(candidateData, selectedTableRow);
 
   const primaryRun = outreachJourney?.activeRuns[0] ?? null;
   const pendingFormDraft =
@@ -721,7 +733,11 @@ export const CandidateChatDrawer = React.memo(() => {
                 prev.name === candidate.name &&
                 prev.candConversationStatus ===
                   candidate.candConversationStatus &&
-                prev.updatedAt === candidate.updatedAt
+                prev.updatedAt === candidate.updatedAt &&
+                JSON.stringify(prev.people?.phones) ===
+                  JSON.stringify(candidate.people?.phones) &&
+                JSON.stringify(prev.people?.emails) ===
+                  JSON.stringify(candidate.people?.emails)
               ) {
                 return prev;
               }
@@ -799,7 +815,7 @@ export const CandidateChatDrawer = React.memo(() => {
   }, [selectedCandidateId, chatLookupIds.candidateId, chatLookupIds.personId]); // Only depend on selectedCandidateId - callbacks are stable via useCallback
 
   // Older sessions stored the previous six tab ids; fold them into the
-  // Conversation / Context / Activity tabs.
+  // current tabs.
   useEffect(() => {
     const legacyTabMap: Record<string, string> = {
       journey: 'conversation',
@@ -807,7 +823,7 @@ export const CandidateChatDrawer = React.memo(() => {
       conversation: 'conversation',
       profile: 'context',
       'warm-path': 'context',
-      cv: 'context',
+      cv: 'cv',
       context: 'context',
       'workflow-runs': 'activity',
       activity: 'activity',
@@ -1103,7 +1119,9 @@ export const CandidateChatDrawer = React.memo(() => {
       <AttachmentPanel
         isOpen={true}
         onClose={() => setActiveTabId('context')}
-        candidateId={selectedCandidateId || ''}
+        // Outreach rows select by person id, but CVs are attached to the candidate.
+        key={enrolledCandidateId}
+        candidateId={enrolledCandidateId ?? ''}
         candidateName={candidateName}
         PanelContainer={StyledInlineAttachmentContainer}
       />
@@ -1308,6 +1326,7 @@ export const CandidateChatDrawer = React.memo(() => {
                   renderCv={renderCv}
                 />
               )}
+              {activeTabId === 'cv' && hasCv && renderCv()}
               {activeTabId === 'activity' && (
                 <CandidateDrawerActivityTab
                   journey={outreachJourney}

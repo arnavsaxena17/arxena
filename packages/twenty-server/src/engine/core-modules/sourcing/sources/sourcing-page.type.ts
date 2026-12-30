@@ -86,3 +86,14 @@ export type SourcingPageReader = {
 // A query the source will not run as written: no usable filter, no connected
 // account, a name it does not know. The message says how to fix it.
 export class SourcingQueryRefusedError extends Error {}
+
+// A search that was only looked at: what it matched, with nothing saved,
+// judged or recorded
+export class SourcingLookOnlyResult extends Error {
+  constructor(
+    message: string,
+    readonly result: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+}

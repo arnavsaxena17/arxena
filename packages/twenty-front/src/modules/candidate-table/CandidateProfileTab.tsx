@@ -8,6 +8,7 @@ import { themeCssVariables } from 'twenty-ui/theme-constants';
 
 type CandidateProfileTabProps = {
   candidateData: any;
+  salary: string;
   isLoading?: boolean;
 };
 
@@ -102,7 +103,11 @@ const StyledLoadingContainer = styled.div`
   justify-content: center;
 `;
 
-export const CandidateProfileTab = ({ candidateData, isLoading }: CandidateProfileTabProps) => {
+export const CandidateProfileTab = ({
+  candidateData,
+  salary,
+  isLoading,
+}: CandidateProfileTabProps) => {
   const getFieldValue = (fieldName: string) => {
     const value = getCandidateCustomField(candidateData, fieldName);
     if (value === null || value === undefined) {
@@ -215,13 +220,13 @@ export const CandidateProfileTab = ({ candidateData, isLoading }: CandidateProfi
           </StyledField>
         )}
 
-        {getFieldValue('inferred_salary') && (
+        {salary.length > 0 && (
           <StyledField>
             <StyledIconWrapper>
               <IconCurrencyRupee size={16} />
             </StyledIconWrapper>
             <StyledFieldLabel>Current CTC:</StyledFieldLabel>
-            <StyledFieldValue>{getFieldValue('inferred_salary')} LPA</StyledFieldValue>
+            <StyledFieldValue>{salary}</StyledFieldValue>
           </StyledField>
         )}
 

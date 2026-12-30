@@ -398,7 +398,15 @@ describe('run_subagent tool', () => {
       const get = jest.fn().mockResolvedValue(storedRun);
       const save = jest.fn().mockResolvedValue(undefined);
 
-      return { store: { get, save } as SubagentRunStore, get, save };
+      const store: SubagentRunStore = {
+        get,
+        save,
+        listLive: jest.fn(),
+        setLive: jest.fn(),
+        removeLive: jest.fn(),
+      };
+
+      return { store, get, save };
     };
 
     const responseMessages = [
@@ -536,6 +544,81 @@ describe('run_subagent tool', () => {
           resumeCount: 1,
           createdAt: storedRun.createdAt,
         }),
+      );
+    });
+
+    it('gives a resumed run the skills it loaded itself, without saving them twice', async () => {
+      const storedRun: SubagentRun = {
+        runId: 'run-1',
+        name: 'naukri-sourcer',
+        workspaceId: WORKSPACE_ID,
+        threadId: THREAD_ID,
+        modelId: 'openrouter/deepseek/deepseek-v4.1-flash-1214',
+        systemPrompt: 'STORED SYSTEM PROMPT',
+        grantedToolNames: ['computer'],
+        messages: [
+          { role: 'user', content: 'Find ops heads' },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'loadSkills',
+                input: { skillNames: ['sourcing'], sections: ['naukri'] },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call-1',
+                toolName: 'loadSkills',
+                output: { type: 'text', value: 'Sour… [trimmed]' },
+              },
+            ],
+          },
+        ],
+        resumeCount: 0,
+        createdAt: '2026-12-19T00:00:00.000Z',
+        updatedAt: '2026-12-19T00:00:00.000Z',
+      };
+      const { store, save } = buildStore(storedRun);
+
+      generateText.mockResolvedValue({
+        text: 'done',
+        usage: { inputTokens: 1, outputTokens: 1 },
+        steps: [],
+        response: { messages: [] },
+      });
+
+      await execute(
+        buildTool({
+          subagentRunStore: store,
+          threadId: THREAD_ID,
+          skillService: buildSkillService(
+            jest.fn().mockResolvedValue([
+              {
+                name: 'sourcing',
+                label: 'Sourcing',
+                content:
+                  'HEAD\n<!-- skill-section:naukri -->\nNAUKRI GUIDE\n<!-- skill-section:web -->\nWEB GUIDE',
+              },
+            ]),
+          ),
+        }),
+        { name: 'x', task: 'Go on', resumeRunId: 'run-1' },
+      );
+
+      const { system } = generateText.mock.lastCall[0];
+
+      expect(system).toContain('STORED SYSTEM PROMPT');
+      expect(system).toContain('NAUKRI GUIDE');
+      expect(system).not.toContain('WEB GUIDE');
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ systemPrompt: 'STORED SYSTEM PROMPT' }),
       );
     });
 

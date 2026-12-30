@@ -1,3 +1,5 @@
+import { basename } from 'path';
+
 import { DocumentSharingService } from 'src/engine/core-modules/recruiter-agent/services/document-sharing.service';
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
@@ -31,6 +33,20 @@ const buildService = () => {
     sendClientFile: jest.fn().mockResolvedValue({ sent: true, threadId: 't' }),
   };
   const findRecordsService = { execute: jest.fn() };
+  const candidateService = {
+    getCandidateDetails: jest.fn().mockResolvedValue({
+      id: CANDIDATE_ID,
+      name: 'Jane Doe',
+      peopleId: 'person-1',
+      people: { emails: { primaryEmail: 'jane@example.com' } },
+    }),
+    createCvAttachment: jest.fn(async (filePath: string) => ({
+      attachmentId: 'att-1',
+      fileId: 'saved-1',
+      name: basename(filePath),
+      alreadySaved: false,
+    })),
+  };
 
   return {
     service: new DocumentSharingService(
@@ -40,12 +56,14 @@ const buildService = () => {
       candidateLaneService as never,
       clientOutboundService as never,
       findRecordsService as never,
+      candidateService as never,
     ),
     staticGraphQLService,
     candidateLaneService,
     clientOutboundService,
     fileService,
     findRecordsService,
+    candidateService,
   };
 };
 
@@ -121,6 +139,54 @@ describe('DocumentSharingService', () => {
       }),
       expect.anything(),
     );
+  });
+
+  it('saves a downloaded CV under its real type on the candidate and person', async () => {
+    const { service, fileService, candidateService } = buildService();
+    const buffer = Buffer.from('{\\rtf1\\ansi Work experience}');
+
+    fileService.getFileContentById.mockResolvedValue({
+      buffer,
+      mimeType: 'application/octet-stream',
+    });
+
+    const result = await service.saveCandidateCv({
+      workspaceId: WORKSPACE_ID,
+      candidateId: CANDIDATE_ID,
+      fileId: 'file-1',
+    });
+
+    expect(candidateService.createCvAttachment).toHaveBeenCalledWith(
+      expect.stringMatching(/\/Jane Doe - CV\.doc$/),
+      CANDIDATE_ID,
+      '',
+      'token',
+      'person-1',
+    );
+    expect(result).toMatchObject({
+      attachmentId: 'att-1',
+      personId: 'person-1',
+      missingContacts: ['phone'],
+      crm: { emails: { primaryEmail: 'jane@example.com' } },
+    });
+  });
+
+  it('refuses a web page passed as a CV', async () => {
+    const { service, fileService, candidateService } = buildService();
+
+    fileService.getFileContentById.mockResolvedValue({
+      buffer: Buffer.from('<html><body>Copied profile</body></html>'),
+      mimeType: 'application/msword',
+    });
+
+    await expect(
+      service.saveCandidateCv({
+        workspaceId: WORKSPACE_ID,
+        candidateId: CANDIDATE_ID,
+        fileId: 'file-1',
+      }),
+    ).rejects.toThrow('not a real PDF or Word file');
+    expect(candidateService.createCvAttachment).not.toHaveBeenCalled();
   });
 
   it('extracts the text of an attachment', async () => {
