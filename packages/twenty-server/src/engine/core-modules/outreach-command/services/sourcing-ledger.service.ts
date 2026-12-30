@@ -137,6 +137,34 @@ export class SourcingLedgerService {
     projectId: string,
     event: SourcingLedgerEvent,
   ): Promise<void> {
+    await this.change(workspaceId, projectId, (events) => [...events, event]);
+  }
+
+  // Adds another workspace's copy of this project's events, each kept once.
+  // The copy's own order stands unless this ledger has events it lacks.
+  async merge(
+    workspaceId: string,
+    projectId: string,
+    incoming: SourcingLedgerEvent[],
+  ): Promise<void> {
+    const known = new Set(incoming.map((event) => JSON.stringify(event)));
+
+    await this.change(workspaceId, projectId, (events) => {
+      const own = events.filter((event) => !known.has(JSON.stringify(event)));
+
+      return own.length === 0
+        ? incoming
+        : [...own, ...incoming].sort((first, second) =>
+            first.at.localeCompare(second.at),
+          );
+    });
+  }
+
+  private async change(
+    workspaceId: string,
+    projectId: string,
+    apply: (events: SourcingLedgerEvent[]) => SourcingLedgerEvent[],
+  ): Promise<void> {
     const key = this.key(workspaceId, projectId);
     const previous = this.queues.get(key) ?? Promise.resolve();
     const next = previous
@@ -144,7 +172,7 @@ export class SourcingLedgerService {
       .then(async () => {
         const updated = await this.withLock(key, async () => {
           const events = await this.read(workspaceId, projectId);
-          const trimmed = trimLedgerEvents([...events, event]);
+          const trimmed = trimLedgerEvents(apply(events));
 
           await this.cache.set(key, trimmed, LEDGER_TTL_MS);
 

@@ -12,6 +12,7 @@ import { JudgeModule } from 'src/engine/core-modules/judge/judge.module';
 import { MeteredLlmModule } from 'src/engine/core-modules/metered-llm/metered-llm.module';
 import { OutreachCommandModule } from 'src/engine/core-modules/outreach-command/outreach-command.module';
 import { RecordCrudModule } from 'src/engine/core-modules/record-crud/record-crud.module';
+import { ProjectTransferController } from 'src/engine/core-modules/recruiter-agent/controllers/project-transfer.controller';
 import { ScreeningPlanController } from 'src/engine/core-modules/recruiter-agent/controllers/screening-plan.controller';
 import { AgentTaskWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/agent-task-wake.job';
 import { CandidateWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/candidate-wake.job';
@@ -35,6 +36,7 @@ import { ProjectFitmentRubricService } from 'src/engine/core-modules/recruiter-a
 import { ProjectReviewService } from 'src/engine/core-modules/recruiter-agent/services/project-review.service';
 import { RecruiterAgentToolServiceImpl } from 'src/engine/core-modules/recruiter-agent/services/recruiter-agent-tool.service';
 import { RecruiterJobStatusService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-job-status.service';
+import { ProjectTransferService } from 'src/engine/core-modules/recruiter-agent/services/project-transfer.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { ReminderService } from 'src/engine/core-modules/recruiter-agent/services/reminder.service';
 import { ScreeningPlanService } from 'src/engine/core-modules/recruiter-agent/services/screening-plan.service';
@@ -86,7 +88,7 @@ import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
     PersonLinkModule,
     TypeOrmModule.forFeature([UserWorkspaceEntity, WorkspaceEntity]),
   ],
-  controllers: [ScreeningPlanController],
+  controllers: [ScreeningPlanController, ProjectTransferController],
   providers: [
     RecruiterApiTokenService,
     WhatsappLeadHandoffService,
@@ -103,6 +105,7 @@ import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
     CandidateWakeRecoveryService,
     HiringPlanService,
     ProjectReviewService,
+    ProjectTransferService,
     ProjectFitmentRubricService,
     ScreeningPlanService,
     DocumentSharingService,

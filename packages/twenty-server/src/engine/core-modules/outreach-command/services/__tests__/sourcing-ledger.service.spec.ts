@@ -36,6 +36,24 @@ const becauseOf = (event: SourcingLedgerEvent): string =>
   event.kind === 'stop' ? event.because : '';
 
 describe('SourcingLedgerService', () => {
+  it('should add another copy of the events once, in time order', async () => {
+    const service = new SourcingLedgerService(buildCache() as never);
+    const at = (time: string, because: string): SourcingLedgerEvent => ({
+      ...stop(because),
+      at: time,
+    });
+
+    await service.append('w', 'p', at('3', 'ours'));
+    await service.append('w', 'p', at('2', 'both'));
+    await service.merge('w', 'p', [at('1', 'theirs'), at('2', 'both')]);
+
+    expect((await service.read('w', 'p')).map(becauseOf)).toEqual([
+      'theirs',
+      'both',
+      'ours',
+    ]);
+  });
+
   it('should keep every event when appends overlap', async () => {
     const service = new SourcingLedgerService(buildCache() as never);
 
