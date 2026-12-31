@@ -1,0 +1,24 @@
+# Routes opened from links (or EventSource) that carry a token in the URL.
+# Without this block they fall through to the SPA `location /`, which
+# redirects signed-in users to their default record page.
+#
+# Insert in twenty.conf before `location /`. Deploy on app.arxena.com:
+#   sudo nginx -t && sudo systemctl reload nginx
+#
+# Verify (expect 404 from Nest, not the SPA's 200):
+#   curl -si https://app.arxena.com/naukri-mfa/invalid
+
+    location ~ ^/(credential-vault|naukri-mfa|workflow-approval|emailing/unsubscribe|application-registration-claim|linkedin-xray-progress)(/|$) {
+        # The URL contains a live token.
+        access_log off;
+
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        # linkedin-xray-progress is an SSE stream.
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }

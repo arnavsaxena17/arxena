@@ -1,0 +1,8 @@
+# API prefixes missing from the catch-all regex location in twenty.conf
+# (`location ~ ^/(client-config|...|outreach-mock)(/.*)?$`), so they returned
+# the SPA. Append inside the group, after `outreach-mock`:
+
+|app/billing|apps/connections|arxena-tools|bright-data|builtwith|company-api|crunchbase|elasticsearch-search|export-or-dedupe-project-tab|harvest-search|jobs-api|linkedin-xray|local-business-data|posts-api|public-assets|serp-company-search|sourcing|theofficialboard|theorg|whatsapp-agent|wikidata|workflow-form-whatsapp
+
+# Left out on purpose: these controllers have no auth guard. Add a guard first.
+#   api/websocket, whatsapp-media, unipile-attachments, visitor-company-resolution
