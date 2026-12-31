@@ -207,6 +207,18 @@ describe('WorkspaceQueryService.findWorkspaceIdsByWhatsappIdentifiers', () => {
     expect(params).toEqual(['%407894769081859%']);
   });
 
+  it('excludes deleted workspaces from every identifier match', async () => {
+    const { service, metadataDataSource } = buildService();
+
+    await service.findWorkspaceIdsByWhatsappIdentifiers({
+      phoneNumberId: '407894769081859',
+    });
+
+    const [query] = metadataDataSource.query.mock.calls[0];
+
+    expect(query).toMatch(/WHERE "deletedAt" IS NULL AND \(.* OR .*\)$/);
+  });
+
   it('does not include system-account workspaces for a different number', async () => {
     const { service, metadataDataSource } = buildService();
 

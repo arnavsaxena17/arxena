@@ -241,7 +241,7 @@ export class WhatsappLaneIdentityService {
 
   private async getWorkspaceIds(): Promise<string[]> {
     const rows: Array<{ id: string }> = await this.dataSource.query(
-      `SELECT id FROM core."workspace"`,
+      `SELECT id FROM core."workspace" WHERE "deletedAt" IS NULL`,
     );
 
     return rows.map((row) => row.id);

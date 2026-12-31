@@ -904,7 +904,8 @@ export class WorkspaceQueryService {
     }
 
     const rows = await this.metadataDataSource.query<Array<{ id: string }>>(
-      `SELECT "id" FROM core."workspace" WHERE ${queryParts.join(' OR ')}`,
+      // Deleted workspaces are skipped by upgrades, so their schemas are stale
+      `SELECT "id" FROM core."workspace" WHERE "deletedAt" IS NULL AND (${queryParts.join(' OR ')})`,
       params,
     );
 
