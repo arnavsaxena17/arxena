@@ -244,26 +244,6 @@ export const mapArxCandidateToCandidateNode = (
   whatsapp_key: string,
 ) => {
   const dataSource = draft?.dataSource || '';
-  // Use LinkedIn messaging channel for any LinkedIn-derived data source
-  const isLinkedInSource =
-    dataSource === 'linkedin' ||
-    dataSource === 'linkedin_premium' ||
-    dataSource === 'linkedin_search' ||
-    (typeof dataSource === 'string' && dataSource.startsWith('linkedin_'));
-  if (
-    isLinkedInSource ||
-    draft?.linkedinUrl?.includes('linkedin') ||
-    draft?.profileUrl?.includes('linkedin')
-  ) {
-    whatsapp_key = 'linkedin';
-  }
-  if (dataSource?.includes('naukri') || draft?.profileUrl?.includes('naukri')) {
-    whatsapp_key = process.env.DEFAULT_WHATSAPP_CLIENT || 'whatsapp-unipile';
-  }
-  if (dataSource?.includes('whatsapp-unipile')) {
-    whatsapp_key = process.env.DEFAULT_WHATSAPP_CLIENT || 'whatsapp-unipile';
-  }
-
   const firstName = draft?.firstName || '';
   const lastName = draft?.lastName || '';
 

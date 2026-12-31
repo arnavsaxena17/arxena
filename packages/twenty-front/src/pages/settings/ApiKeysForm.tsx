@@ -4,7 +4,13 @@ import { useLingui } from '@lingui/react/macro';
 
 import { useApiKeysState } from '@/arx-jd-upload/hooks/useApiKeysState';
 import { type ApiKey } from '@/arx-jd-upload/states/apiKeysState';
+import { Select } from '@/ui/input/components/Select';
 import { SettingsTextInput } from '@/ui/input/components/SettingsTextInput';
+import {
+  MESSAGING_CHANNEL_LABELS,
+  toMessagingChannelTransportKey,
+  WHATSAPP_MESSAGING_CHANNELS,
+} from 'twenty-shared/arx';
 import { IconPencil } from 'twenty-ui/icon';
 import { Button, Toggle } from 'twenty-ui/input';
 import { Section } from 'twenty-ui/layout';
@@ -47,13 +53,17 @@ type ApiKeyFieldConfig = {
   label: string;
 };
 
+const WHATSAPP_CLIENT_OPTIONS = WHATSAPP_MESSAGING_CHANNELS.map((channel) => ({
+  label: MESSAGING_CHANNEL_LABELS[channel],
+  value: toMessagingChannelTransportKey(channel) ?? '',
+}));
+
 const AI_FIELDS: ApiKeyFieldConfig[] = [
   { field: 'openaikey', label: 'OpenAI API Key' },
   { field: 'anthropic_key', label: 'Anthropic Key' },
 ];
 
 const MESSAGING_FIELDS: ApiKeyFieldConfig[] = [
-  { field: 'whatsapp_key', label: 'WhatsApp Key' },
   {
     field: 'whatsapp_unipile_account_id',
     label: 'WhatsApp Unipile Account ID',
@@ -171,6 +181,21 @@ export const ApiKeysForm = () => {
     </Section>
   );
 
+  const renderWhatsappClientSelect = () => (
+    <Select
+      dropdownId="workspace-default-whatsapp-client"
+      label={t`Default WhatsApp client`}
+      value={toMessagingChannelTransportKey(keys.whatsapp_key) ?? ''}
+      options={[
+        { label: t`Use server default`, value: '' },
+        ...WHATSAPP_CLIENT_OPTIONS,
+      ]}
+      onChange={handleChange('whatsapp_key')}
+      disabled={!isEditing}
+      fullWidth
+    />
+  );
+
   const renderSystemMetaAccountToggle = () => (
     <StyledToggleRow>
       <Toggle
@@ -203,7 +228,10 @@ export const ApiKeysForm = () => {
         t`Messaging`,
         t`WhatsApp Unipile, web, and Meta Business API credentials.`,
         MESSAGING_FIELDS,
-        renderSystemMetaAccountToggle(),
+        <>
+          {renderWhatsappClientSelect()}
+          {renderSystemMetaAccountToggle()}
+        </>,
       )}
       {renderGroup(
         t`Twilio`,

@@ -101,6 +101,7 @@ import {
   normalizePersonIdentity,
 } from 'src/modules/person-link/utils/normalize-person-identity.util';
 import {
+  MessagingChannel,
   CANDIDATE_CONVERSATION_STATUS_LABELS,
   CANDIDATE_CONVERSATION_STATUS_VALUES,
 } from 'twenty-shared/arx';
@@ -1838,6 +1839,10 @@ export class CandidateService {
               ...candidateNode,
               peopleId: personId,
               otherFields,
+              // Sales outreach to LinkedIn leads runs and reports on LinkedIn
+              ...(enrollOutreach && linkedinProfileIdForVariant
+                ? { messagingChannel: MessagingChannel.LINKEDIN_CONNECT }
+                : {}),
               ...(enrollOutreach
                 ? buildOutreachQueuedCreateFields({
                     ...(profile as PersonCandidateDraft &

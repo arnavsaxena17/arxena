@@ -85,7 +85,24 @@ describe('processArxCandidate', () => {
     expect(personNode.uniqueStringKey).toBe('jigneshpatelfalcor');
     expect(personNode.linkedinProfileId).toBe('jignesh-patel');
     expect(candidateNode.projectId).toBe('project-1');
-    expect(candidateNode.messagingChannel).toBe('LINKEDIN_CONNECT');
     expect(candidateNode).not.toHaveProperty('linkedinProfileId');
   });
+
+  it.each(['linkedin_search', 'naukri', 'whatsapp-unipile', 'cv'])(
+    'should start a new %s candidate on the given WhatsApp client',
+    async (dataSource) => {
+      const { candidateNode } = await processArxCandidate(
+        {
+          firstName: 'Jignesh',
+          uniqueStringKey: 'jigneshpatelfalcor',
+          dataSource,
+          linkedinUrl: 'https://www.linkedin.com/in/jignesh-patel',
+        },
+        { id: 'project-1' },
+        'whatsapp-official',
+      );
+
+      expect(candidateNode.messagingChannel).toBe('WHATSAPP_OFFICIAL');
+    },
+  );
 });
