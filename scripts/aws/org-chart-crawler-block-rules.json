@@ -1,0 +1,164 @@
+[
+  {
+    "Name": "label-bots",
+    "Priority": 0,
+    "Statement": {
+      "ManagedRuleGroupStatement": {
+        "VendorName": "AWS",
+        "Name": "AWSManagedRulesBotControlRuleSet",
+        "ScopeDownStatement": {
+          "OrStatement": {
+            "Statements": [
+              {
+                "ByteMatchStatement": {
+                  "SearchString": "/org-chart/",
+                  "FieldToMatch": {
+                    "UriPath": {}
+                  },
+                  "TextTransformations": [
+                    {
+                      "Priority": 0,
+                      "Type": "URL_DECODE"
+                    },
+                    {
+                      "Priority": 1,
+                      "Type": "NORMALIZE_PATH"
+                    },
+                    {
+                      "Priority": 2,
+                      "Type": "LOWERCASE"
+                    }
+                  ],
+                  "PositionalConstraint": "STARTS_WITH"
+                }
+              },
+              {
+                "ByteMatchStatement": {
+                  "SearchString": "/org/",
+                  "FieldToMatch": {
+                    "UriPath": {}
+                  },
+                  "TextTransformations": [
+                    {
+                      "Priority": 0,
+                      "Type": "URL_DECODE"
+                    },
+                    {
+                      "Priority": 1,
+                      "Type": "NORMALIZE_PATH"
+                    },
+                    {
+                      "Priority": 2,
+                      "Type": "LOWERCASE"
+                    }
+                  ],
+                  "PositionalConstraint": "STARTS_WITH"
+                }
+              }
+            ]
+          }
+        },
+        "ManagedRuleGroupConfigs": [
+          {
+            "AWSManagedRulesBotControlRuleSet": {
+              "InspectionLevel": "COMMON"
+            }
+          }
+        ]
+      }
+    },
+    "OverrideAction": {
+      "Count": {}
+    },
+    "VisibilityConfig": {
+      "SampledRequestsEnabled": true,
+      "CloudWatchMetricsEnabled": true,
+      "MetricName": "label-bots"
+    }
+  },
+  {
+    "Name": "captcha-org-chart-pages",
+    "Priority": 1,
+    "Statement": {
+      "AndStatement": {
+        "Statements": [
+          {
+            "OrStatement": {
+              "Statements": [
+                {
+                  "ByteMatchStatement": {
+                    "SearchString": "/org-chart/",
+                    "FieldToMatch": {
+                      "UriPath": {}
+                    },
+                    "TextTransformations": [
+                      {
+                        "Priority": 0,
+                        "Type": "URL_DECODE"
+                      },
+                      {
+                        "Priority": 1,
+                        "Type": "NORMALIZE_PATH"
+                      },
+                      {
+                        "Priority": 2,
+                        "Type": "LOWERCASE"
+                      }
+                    ],
+                    "PositionalConstraint": "STARTS_WITH"
+                  }
+                },
+                {
+                  "ByteMatchStatement": {
+                    "SearchString": "/org/",
+                    "FieldToMatch": {
+                      "UriPath": {}
+                    },
+                    "TextTransformations": [
+                      {
+                        "Priority": 0,
+                        "Type": "URL_DECODE"
+                      },
+                      {
+                        "Priority": 1,
+                        "Type": "NORMALIZE_PATH"
+                      },
+                      {
+                        "Priority": 2,
+                        "Type": "LOWERCASE"
+                      }
+                    ],
+                    "PositionalConstraint": "STARTS_WITH"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "NotStatement": {
+              "Statement": {
+                "LabelMatchStatement": {
+                  "Scope": "LABEL",
+                  "Key": "awswaf:managed:aws:bot-control:bot:verified"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Action": {
+      "Captcha": {}
+    },
+    "CaptchaConfig": {
+      "ImmunityTimeProperty": {
+        "ImmunityTime": 3600
+      }
+    },
+    "VisibilityConfig": {
+      "SampledRequestsEnabled": true,
+      "CloudWatchMetricsEnabled": true,
+      "MetricName": "captcha-org-chart-pages"
+    }
+  }
+]
