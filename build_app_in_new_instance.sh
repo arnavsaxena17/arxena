@@ -1326,6 +1326,9 @@ maybe_stream_component() {
       ensure_prod_yarn
       echo "Generating twenty-website static sitemaps on production"
       cd "$REPO_DIR/packages/twenty-website"
+      # twenty-server may have just been restarted and takes about a minute to listen
+      curl -s -o /dev/null --retry 60 --retry-delay 2 --retry-max-time 120 --retry-connrefused \
+        "http://127.0.0.1:3000/org-chart/companies/sitemap-batch-params?batchIndex=0" || true
       if yarn generate-sitemaps; then
         echo "Static sitemaps generated successfully."
       else

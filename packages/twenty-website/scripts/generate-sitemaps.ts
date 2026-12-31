@@ -118,7 +118,9 @@ async function removeExistingSitemaps() {
           (entry.name === 'sitemap-index.xml' ||
             entry.name === SITEMAP_INDEX_FILENAME ||
             /^sitemap-\d{3}\.xml$/.test(entry.name) ||
-            new RegExp(`^${SITEMAP_CHILD_PREFIX}\\d{3}\\.xml$`).test(entry.name)),
+            new RegExp(`^${SITEMAP_CHILD_PREFIX}\\d{3}\\.xml$`).test(
+              entry.name,
+            )),
       )
       .map((entry) => rm(path.join(publicDir, entry.name))),
   );
@@ -129,7 +131,7 @@ async function generateChildSitemap(
   baseUrl: string,
   serverBaseUrl: string,
   generatedAt: Date,
-) {
+): Promise<string> {
   const entries: string[] = [];
 
   if (batchIndex === 0) {
@@ -183,13 +185,10 @@ async function generateChildSitemap(
     }
   }
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${entries.join('\n')}
 </urlset>`;
-
-  const fileName = formatSitemapId(batchIndex);
-  await writeFile(path.join(publicDir, fileName), xml, 'utf8');
 }
 
 async function generateSitemapIndex(
@@ -222,12 +221,28 @@ async function main() {
   const generatedAt = new Date();
 
   console.log(`Generating ${count} sitemap batch(es) from ${serverBaseUrl}`);
-  await removeExistingSitemaps();
 
+  const childSitemaps: string[] = [];
   for (let batchIndex = 0; batchIndex < count; batchIndex += 1) {
-    await generateChildSitemap(batchIndex, baseUrl, serverBaseUrl, generatedAt);
+    childSitemaps.push(
+      await generateChildSitemap(
+        batchIndex,
+        baseUrl,
+        serverBaseUrl,
+        generatedAt,
+      ),
+    );
   }
 
+  // Delete only after every fetch succeeded, so a failed run keeps the live sitemaps
+  await removeExistingSitemaps();
+  for (const [batchIndex, xml] of childSitemaps.entries()) {
+    await writeFile(
+      path.join(publicDir, formatSitemapId(batchIndex)),
+      xml,
+      'utf8',
+    );
+  }
   await generateSitemapIndex(baseUrl, count, generatedAt);
 
   console.log(
