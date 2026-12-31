@@ -143,6 +143,26 @@
                 }
               }
             }
+          },
+          {
+            "NotStatement": {
+              "Statement": {
+                "RegexMatchStatement": {
+                  "RegexString": "^(https://((www|app)\\.)?arxena\\.com|https://www\\.google\\.[a-z]{2,3}(\\.[a-z]{2})?|android-app://com\\.google\\.android\\.googlequicksearchbox)(/|$)",
+                  "FieldToMatch": {
+                    "SingleHeader": {
+                      "Name": "referer"
+                    }
+                  },
+                  "TextTransformations": [
+                    {
+                      "Priority": 0,
+                      "Type": "LOWERCASE"
+                    }
+                  ]
+                }
+              }
+            }
           }
         ]
       }
@@ -152,7 +172,7 @@
     },
     "CaptchaConfig": {
       "ImmunityTimeProperty": {
-        "ImmunityTime": 3600
+        "ImmunityTime": 86400
       }
     },
     "VisibilityConfig": {
