@@ -829,12 +829,12 @@ export class ConfigVariables {
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.COMPUTER_CONFIG,
     description:
-      'Maximum age in milliseconds a reused desktop is kept before garbage collection reclaims it (default: 3600000, one hour, well under the E2B sandbox lifetime cap)',
+      'How long in milliseconds an unused desktop, including its signed-in browser, is kept after it pauses before garbage collection reclaims it (default: 604800000, one week)',
     type: ConfigVariableType.NUMBER,
   })
   @IsOptional()
   @CastToPositiveNumber()
-  COMPUTER_SESSION_MAX_AGE_MS = 3_600_000;
+  COMPUTER_SESSION_MAX_AGE_MS = 604_800_000;
 
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.COMPUTER_CONFIG,

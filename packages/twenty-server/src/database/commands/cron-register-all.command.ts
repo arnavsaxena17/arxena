@@ -7,6 +7,8 @@ import { MarketplaceCatalogSyncCronCommand } from 'src/engine/core-modules/appli
 import { StaleRegistrationCleanupCronCommand } from 'src/engine/core-modules/application/application-oauth/stale-registration-cleanup/commands/stale-registration-cleanup.cron.command';
 import { ApplicationVersionCheckCronCommand } from 'src/engine/core-modules/application/application-upgrade/crons/commands/application-version-check.cron.command';
 import { BillingReminderCronCommand } from 'src/engine/core-modules/billing/reminders/crons/commands/billing-reminder.cron.command';
+import { CodeInterpreterSessionCleanupCronCommand } from 'src/engine/core-modules/code-interpreter/crons/commands/code-interpreter-session-cleanup.cron.command';
+import { ComputerSessionCleanupCronCommand } from 'src/engine/core-modules/computer/crons/commands/computer-session-cleanup.cron.command';
 import { EnterpriseKeyValidationCronCommand } from 'src/engine/core-modules/enterprise/cron/command/enterprise-key-validation.cron.command';
 import { EventLogCleanupCronCommand } from 'src/engine/core-modules/event-logs/cleanup/commands/event-log-cleanup.cron.command';
 import { PendingFileCleanupCronCommand } from 'src/engine/core-modules/file/file-upload/crons/commands/pending-file-cleanup.cron.command';
@@ -72,6 +74,8 @@ export class CronRegisterAllCommand extends CommandRunner {
     private readonly applicationVersionCheckCronCommand: ApplicationVersionCheckCronCommand,
     private readonly staleRegistrationCleanupCronCommand: StaleRegistrationCleanupCronCommand,
     private readonly pendingFileCleanupCronCommand: PendingFileCleanupCronCommand,
+    private readonly codeInterpreterSessionCleanupCronCommand: CodeInterpreterSessionCleanupCronCommand,
+    private readonly computerSessionCleanupCronCommand: ComputerSessionCleanupCronCommand,
     private readonly billingReminderCronCommand: BillingReminderCronCommand,
     private readonly twentyConfigService: TwentyConfigService,
   ) {
@@ -205,6 +209,14 @@ export class CronRegisterAllCommand extends CommandRunner {
       {
         name: 'PendingFileCleanup',
         command: this.pendingFileCleanupCronCommand,
+      },
+      {
+        name: 'CodeInterpreterSessionCleanup',
+        command: this.codeInterpreterSessionCleanupCronCommand,
+      },
+      {
+        name: 'ComputerSessionCleanup',
+        command: this.computerSessionCleanupCronCommand,
       },
       {
         name: 'BillingReminder',
