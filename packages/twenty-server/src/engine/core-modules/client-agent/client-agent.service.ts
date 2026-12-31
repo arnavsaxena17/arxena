@@ -777,6 +777,10 @@ export class ClientAgentService {
   }): Promise<void> {
     const sentChunks = await this.whatsappCloudSenderService.sendText(to, body);
 
+    if (sentChunks.length > 0 && replyToMessageId) {
+      void this.whatsappCloudSenderService.markAsRead(replyToMessageId);
+    }
+
     for (const chunk of sentChunks) {
       await this.agentMessageLogService.log({
         workspaceId,

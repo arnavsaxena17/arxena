@@ -2,6 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { getSystemMetaWhatsappEnvCredentials } from 'src/engine/core-modules/arx-chat/utils/meta-whatsapp-account.util';
 import { markWhatsappMessageAsRead } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
+import { Process } from 'src/engine/core-modules/message-queue/decorators/process.decorator';
+import { Processor } from 'src/engine/core-modules/message-queue/decorators/processor.decorator';
+import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
+import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 // Meta expects the webhook to be acknowledged quickly, so the read receipt is
@@ -9,6 +14,16 @@ import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modific
 // fail inbound processing.
 const MARK_AS_READ_DEADLINE_MS = 2_500;
 const MARK_AS_READ_REQUEST_TIMEOUT_MS = 2_000;
+
+// A sent reply marks the message as read sooner. This covers messages that get
+// no reply, so they do not stay unread forever.
+const UNANSWERED_READ_DELAY_MS = 3 * 60 * 1000;
+const MARK_WHATSAPP_MESSAGE_READ_JOB = 'MarkWhatsappMessageReadJob';
+
+type InboundMessageReference = {
+  phoneNumberId?: string | null;
+  messageId?: string | null;
+};
 
 const isNonEmpty = (value?: string | null): value is string =>
   typeof value === 'string' && value.trim().length > 0;
@@ -52,22 +67,40 @@ const withDeadline = async <TData>(
 };
 
 @Injectable()
+@Processor(MessageQueue.delayedJobsQueue)
 export class WhatsappReadReceiptService {
   private readonly logger = new Logger(WhatsappReadReceiptService.name);
 
-  constructor(private readonly workspaceQueryService: WorkspaceQueryService) {}
+  constructor(
+    private readonly workspaceQueryService: WorkspaceQueryService,
+    @InjectMessageQueue(MessageQueue.delayedJobsQueue)
+    private readonly delayedQueue: MessageQueueService,
+  ) {}
 
-  // Turns the sender's message blue before we start processing it. Meta marks
+  async scheduleMarkInboundAsRead(
+    message: InboundMessageReference,
+  ): Promise<void> {
+    await this.delayedQueue.add<InboundMessageReference>(
+      MARK_WHATSAPP_MESSAGE_READ_JOB,
+      message,
+      { delay: UNANSWERED_READ_DELAY_MS },
+    );
+  }
+
+  @Process(MARK_WHATSAPP_MESSAGE_READ_JOB)
+  async handle(message: InboundMessageReference): Promise<void> {
+    await this.markInboundAsRead(message);
+  }
+
+  // Turns the sender's message blue. Meta marks
   // earlier messages in the conversation as read too, so one call per inbound
   // message is enough.
   async markInboundAsRead({
     phoneNumberId,
     messageId,
-  }: {
-    phoneNumberId?: string | null;
-    messageId?: string | null;
-  }): Promise<boolean> {
-    if (!isNonEmpty(phoneNumberId) || !isNonEmpty(messageId)) {
+  }: InboundMessageReference): Promise<boolean> {
+    // Lab, Unipile and placeholder ids are unknown to Meta
+    if (!isNonEmpty(phoneNumberId) || !messageId?.startsWith('wamid.')) {
       return false;
     }
 

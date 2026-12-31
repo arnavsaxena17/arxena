@@ -4,5 +4,6 @@
 
 |app/billing|apps/connections|arxena-tools|bright-data|builtwith|company-api|crunchbase|elasticsearch-search|export-or-dedupe-project-tab|harvest-search|jobs-api|linkedin-xray|local-business-data|posts-api|public-assets|serp-company-search|sourcing|theofficialboard|theorg|whatsapp-agent|wikidata|workflow-form-whatsapp
 
-# Left out on purpose: these controllers have no auth guard. Add a guard first.
+# Left out on purpose: nothing calls these over HTTP. Proxy them only if a
+# caller appears (websocket is admin-only, the file routes are per workspace).
 #   api/websocket, whatsapp-media, unipile-attachments, visitor-company-resolution

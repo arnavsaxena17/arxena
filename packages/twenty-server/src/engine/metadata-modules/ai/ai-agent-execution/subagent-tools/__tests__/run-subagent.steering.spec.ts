@@ -103,12 +103,14 @@ const buildStore = () => {
 const run = ({
   threadId = 'project-chat',
   name = 'grader',
+  toolNames,
   runColumn = async () => ({ success: true }),
   doGenerate,
   ...dependencies
 }: {
   threadId?: string;
   name?: string;
+  toolNames?: string[];
   runColumn?: () => Promise<unknown>;
   doGenerate: () => Promise<
     ReturnType<typeof callsTool> | ReturnType<typeof answers>
@@ -154,7 +156,7 @@ const run = ({
     getProviderOptions: () => undefined,
     streamId: `stream-${threadId}`,
     ...dependencies,
-  }).execute({ name, task: 'Grade the passing people' });
+  }).execute({ name, task: 'Grade the passing people', toolNames });
 
 describe('run_subagent while the recruiter keeps writing', () => {
   beforeEach(() => {
@@ -269,4 +271,30 @@ describe('run_subagent while the recruiter keeps writing', () => {
       expect(live.size).toBe(0);
     },
   );
+
+  it('should leave the running job alone when the new run is missing a tool', async () => {
+    const { store, live } = buildStore();
+
+    await store.setLive({
+      id: 'running',
+      name: 'grader',
+      task: 'Grade the passing people',
+      workspaceId: 'workspace',
+      userWorkspaceId: 'recruiter',
+      threadId: 'desk-chat',
+      streamId: 'stream-desk-chat',
+      startedAt: Date.now() - 1000,
+    });
+
+    const output = await run({
+      doGenerate: async () => answers(),
+      toolNames: ['computer'],
+      subagentRunStore: store,
+      relateJobs: async () => 'REPLACE',
+    });
+
+    expect(output.success).toBe(false);
+    expect([...live.keys()]).toEqual(['running']);
+    expect(live.get('running')?.replacedBy).toBeUndefined();
+  });
 });

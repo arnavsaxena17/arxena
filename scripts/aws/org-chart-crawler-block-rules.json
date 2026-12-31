@@ -137,9 +137,33 @@
           {
             "NotStatement": {
               "Statement": {
-                "LabelMatchStatement": {
-                  "Scope": "LABEL",
-                  "Key": "awswaf:managed:aws:bot-control:bot:verified"
+                "AndStatement": {
+                  "Statements": [
+                    {
+                      "LabelMatchStatement": {
+                        "Scope": "LABEL",
+                        "Key": "awswaf:managed:aws:bot-control:bot:verified"
+                      }
+                    },
+                    {
+                      "OrStatement": {
+                        "Statements": [
+                          {
+                            "LabelMatchStatement": {
+                              "Scope": "LABEL",
+                              "Key": "awswaf:managed:aws:bot-control:bot:category:search_engine"
+                            }
+                          },
+                          {
+                            "LabelMatchStatement": {
+                              "Scope": "LABEL",
+                              "Key": "awswaf:managed:aws:bot-control:bot:category:social_media"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
                 }
               }
             }

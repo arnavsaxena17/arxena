@@ -251,6 +251,19 @@ describe('run_subagent tool', () => {
     expect(generateText.mock.calls[0][0].tools).toHaveProperty('find_people');
   });
 
+  it('refuses to start when a requested tool does not exist', async () => {
+    const result = (await execute(buildTool(), {
+      name: 'naukri-credits-check',
+      task: 'Read the Resdex credits',
+      toolNames: ['computer', 'learn_tools'],
+    })) as { success: boolean; message: string; error: string };
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('missing tools computer');
+    expect(result.error).not.toContain('learn_tools');
+    expect(generateText).not.toHaveBeenCalled();
+  });
+
   it('returns only the subagent text plus the tools it called', async () => {
     generateText.mockResolvedValue({
       text: 'Found 12 CTOs.',

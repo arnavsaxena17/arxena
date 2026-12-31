@@ -316,7 +316,6 @@ export class IncomingWhatsappMessages {
       return;
     }
 
-    console.log('Received WhatsApp Unipile message:', payload);
 
     const { message, sender, account_info, message_id, timestamp, chat_id } =
       payload;

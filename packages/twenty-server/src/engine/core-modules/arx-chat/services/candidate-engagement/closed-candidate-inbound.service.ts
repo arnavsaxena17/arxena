@@ -155,6 +155,10 @@ export class ClosedCandidateInboundService {
       : FALLBACK_REPLY;
     const sent = await this.whatsappCloudSenderService.sendText(digits, reply);
 
+    if (sent.length > 0 && message.id) {
+      void this.whatsappCloudSenderService.markAsRead(message.id);
+    }
+
     for (const part of sent) {
       await this.logMessage({
         candidate,

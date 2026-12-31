@@ -1,8 +1,21 @@
 // websocket/websocket.controller.ts
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+
+import { AdminPanelGuard } from 'src/engine/guards/admin-panel-guard';
+import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
+import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
+import { WorkspaceAuthGuard } from 'src/engine/guards/workspace-auth.guard';
+
 import { WebSocketService } from './websocket.service';
 
+// Messages reach users in every workspace, so a plain login is not enough.
 @Controller('api/websocket')
+@UseGuards(
+  JwtAuthGuard,
+  WorkspaceAuthGuard,
+  AdminPanelGuard,
+  NoPermissionGuard,
+)
 export class WebSocketController {
   constructor(private readonly webSocketService: WebSocketService) {}
 

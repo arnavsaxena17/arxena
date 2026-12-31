@@ -28,14 +28,22 @@ export class OutreachDeferredResumeCronService {
       const workspaceIds = await this.workspaceQueryService.getWorkspaces();
 
       for (const workspaceId of workspaceIds) {
-        const { resumed } =
-          await this.outreachDeferredResumeService.resumeDueCandidates({
-            workspaceId,
-          });
+        // One broken workspace must not stop the ones after it
+        try {
+          const { resumed } =
+            await this.outreachDeferredResumeService.resumeDueCandidates({
+              workspaceId,
+            });
 
-        if (resumed > 0) {
-          this.logger.log(
-            `Resumed ${resumed} deferred outreach candidates in workspace ${workspaceId}`,
+          if (resumed > 0) {
+            this.logger.log(
+              `Resumed ${resumed} deferred outreach candidates in workspace ${workspaceId}`,
+            );
+          }
+        } catch (error) {
+          this.logger.error(
+            `Failed to resume deferred outreach candidates in workspace ${workspaceId}`,
+            error,
           );
         }
       }

@@ -5,9 +5,16 @@ import {
     HttpStatus,
     Param,
     Res,
+    UseGuards,
 } from '@nestjs/common';
 
 import { Response } from 'express';
+
+import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
+import { AuthWorkspace } from 'src/engine/decorators/auth/auth-workspace.decorator';
+import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
+import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
+import { WorkspaceAuthGuard } from 'src/engine/guards/workspace-auth.guard';
 
 import { WhatsappMediaStorageService } from '../services/whatsapp-media-storage.service';
 import {
@@ -16,6 +23,7 @@ import {
 } from '../whatsapp-media.constants';
 
 @Controller('whatsapp-media')
+@UseGuards(JwtAuthGuard, WorkspaceAuthGuard, NoPermissionGuard)
 export class WhatsappMediaController {
   constructor(
     private readonly whatsappMediaStorageService: WhatsappMediaStorageService,
@@ -28,7 +36,12 @@ export class WhatsappMediaController {
     @Param('mediaType') mediaType: string,
     @Param('fileName') fileName: string,
     @Res() res: Response,
+    @AuthWorkspace() workspace: WorkspaceEntity,
   ) {
+    if (workspaceId !== workspace.id) {
+      throw new HttpException('Media not found', HttpStatus.NOT_FOUND);
+    }
+
     if (!workspaceId || !candidateId) {
       throw new HttpException('Invalid media path', HttpStatus.BAD_REQUEST);
     }

@@ -209,10 +209,12 @@ export class ProjectThreadContextService {
         // A project with no recruiter cannot start a candidate chat: the chat
         // resolves its sender from recruiterId and fails with "Workspace member
         // not found for job". Stamp the member who triggered the turn.
+        // The actor names are NOT NULL without a default in some workspaces.
         const created: Array<{ id: string }> = await manager.query(
           `INSERT INTO "${schema}"."_project"
-             (name, description, "isActive", "recruiterId", "createdBySource", "updatedBySource")
-           VALUES ($1, $2, true, $3, 'AGENT', 'AGENT')
+             (name, description, "isActive", "recruiterId",
+              "createdBySource", "updatedBySource", "createdByName", "updatedByName")
+           VALUES ($1, $2, true, $3, 'AGENT', 'AGENT', 'Arxena agent', 'Arxena agent')
            RETURNING id`,
           [DESK_PROJECT_NAME, DESK_PROJECT_DESCRIPTION, recruiterId ?? null],
         );

@@ -21,7 +21,9 @@ describe('AdminPanelGuard', () => {
       .spyOn(GqlExecutionContext, 'create')
       .mockReturnValue(mockContext as any);
 
-    const mockExecutionContext = {} as ExecutionContext;
+    const mockExecutionContext = {
+      getType: () => 'graphql',
+    } as unknown as ExecutionContext;
 
     const result = await guard.canActivate(mockExecutionContext);
 
@@ -43,10 +45,25 @@ describe('AdminPanelGuard', () => {
       .spyOn(GqlExecutionContext, 'create')
       .mockReturnValue(mockContext as any);
 
-    const mockExecutionContext = {} as ExecutionContext;
+    const mockExecutionContext = {
+      getType: () => 'graphql',
+    } as unknown as ExecutionContext;
 
     const result = await guard.canActivate(mockExecutionContext);
 
     expect(result).toBe(false);
+  });
+
+  it.each([
+    [{ canAccessFullAdminPanel: true }, true],
+    [{ canAccessFullAdminPanel: false }, false],
+    [undefined, false],
+  ])('should check the user of a REST request: %p -> %p', (user, expected) => {
+    const httpContext = {
+      getType: () => 'http',
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+    } as unknown as ExecutionContext;
+
+    expect(guard.canActivate(httpContext)).toBe(expected);
   });
 });

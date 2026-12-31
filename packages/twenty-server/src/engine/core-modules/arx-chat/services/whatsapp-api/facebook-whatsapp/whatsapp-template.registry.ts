@@ -99,9 +99,13 @@ const dayTextParam: WhatsappTemplateParam = {
 const recruiterIntroParams: WhatsappTemplateParam[] = [
   { key: 'candidateFirstName', fallback: SPACE },
   { key: 'recruiterName', fallback: SPACE },
-  { key: 'recruiterJobTitle', fallback: SPACE },
-  { key: 'recruiterCompanyName', fallback: SPACE },
-  { key: 'recruiterCompanyDescription', fallback: SPACE },
+  // A blank here reads as a broken introduction, so unset profiles go out as Arxena
+  { key: 'recruiterJobTitle', fallback: 'Director' },
+  { key: 'recruiterCompanyName', fallback: 'Arxena Inc' },
+  {
+    key: 'recruiterCompanyDescription',
+    fallback: 'a US based recruitment firm',
+  },
 ];
 
 const application03EightParams: WhatsappTemplateParam[] = [

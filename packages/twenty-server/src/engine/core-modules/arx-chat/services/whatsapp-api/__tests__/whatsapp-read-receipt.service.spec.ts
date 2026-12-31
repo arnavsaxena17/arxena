@@ -16,6 +16,8 @@ const markAsReadMock = markWhatsappMessageAsRead as jest.MockedFunction<
 const PHONE_NUMBER_ID = '407894769081859';
 const MESSAGE_ID = 'wamid.TEST.1';
 
+const addJob = jest.fn();
+
 const buildService = ({
   workspaceIds = [] as string[],
   workspaceCredentials = {} as Record<
@@ -39,7 +41,10 @@ const buildService = ({
     ),
   };
 
-  return new WhatsappReadReceiptService(workspaceQueryService as never);
+  return new WhatsappReadReceiptService(
+    workspaceQueryService as never,
+    { add: addJob } as never,
+  );
 };
 
 describe('WhatsappReadReceiptService', () => {
@@ -131,6 +136,29 @@ describe('WhatsappReadReceiptService', () => {
     });
 
     expect(marked).toBe(false);
+  });
+
+  it('waits three minutes before marking an unanswered message', async () => {
+    const message = { phoneNumberId: PHONE_NUMBER_ID, messageId: MESSAGE_ID };
+
+    await buildService().scheduleMarkInboundAsRead(message);
+
+    expect(addJob).toHaveBeenCalledWith(expect.any(String), message, {
+      delay: 180_000,
+    });
+    expect(markAsReadMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores ids that did not come from Meta', async () => {
+    process.env.FACEBOOK_WHATSAPP_PHONE_NUMBER_ID = PHONE_NUMBER_ID;
+    process.env.FACEBOOK_WHATSAPP_API_TOKEN = 'system-token';
+
+    await buildService().markInboundAsRead({
+      phoneNumberId: PHONE_NUMBER_ID,
+      messageId: 'lab_in_1',
+    });
+
+    expect(markAsReadMock).not.toHaveBeenCalled();
   });
 
   it('does nothing without a message id', async () => {

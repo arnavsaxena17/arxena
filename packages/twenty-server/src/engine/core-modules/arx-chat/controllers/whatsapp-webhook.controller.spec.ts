@@ -3,7 +3,7 @@ import { WhatsappWebhook } from './whatsapp-webhook.controller';
 const AGENT_PHONE_NUMBER_ID = '407894769081859';
 
 const buildController = ({
-  inboundLane = 'recruiter' as 'candidate' | 'recruiter',
+  inboundLane = 'recruiter' as 'candidate' | 'client' | 'recruiter',
   isAgentNumber = true,
   statusBelongsToCandidateLane = false,
   leadIntake = undefined as
@@ -26,6 +26,7 @@ const buildController = ({
   };
   const whatsappReadReceiptService = {
     markInboundAsRead: jest.fn().mockResolvedValue(true),
+    scheduleMarkInboundAsRead: jest.fn().mockResolvedValue(undefined),
   };
   const workflowFormWhatsappDecisionService = {
     handleButtonPayload: jest.fn().mockResolvedValue(false),
@@ -47,7 +48,7 @@ const buildController = ({
     workflowFormWhatsappDecisionService as never,
     whatsappAgentService as never,
     whatsappCloudSenderService as never,
-    {} as never,
+    { handleInbound: jest.fn().mockResolvedValue(undefined) } as never,
     whatsappReadReceiptService as never,
     {} as never,
     candidateLaneInboundService as never,
@@ -62,6 +63,7 @@ const buildController = ({
     controller,
     whatsappAgentService,
     candidateLaneInboundService,
+    whatsappReadReceiptService,
     workspaceQueryService,
     whatsappCloudSenderService,
   };
@@ -133,6 +135,38 @@ describe('WhatsappWebhook agent vs candidate lane routing', () => {
 
     expect(whatsappAgentService.handleInbound).toHaveBeenCalled();
     expect(response.sendStatus).toHaveBeenCalledWith(200);
+  });
+
+  it.each(['candidate', 'client'] as const)(
+    'does not mark a %s message as read on arrival',
+    async (inboundLane) => {
+      const { controller, whatsappReadReceiptService } = buildController({
+        inboundLane,
+      });
+
+      await controller.create(buildRequest(), buildResponse());
+
+      expect(
+        whatsappReadReceiptService.markInboundAsRead,
+      ).not.toHaveBeenCalled();
+      expect(
+        whatsappReadReceiptService.scheduleMarkInboundAsRead,
+      ).toHaveBeenCalledWith({
+        phoneNumberId: AGENT_PHONE_NUMBER_ID,
+        messageId: 'wamid.TEST.1',
+      });
+    },
+  );
+
+  it('still marks a recruiter message as read on arrival', async () => {
+    const { controller, whatsappReadReceiptService } = buildController();
+
+    await controller.create(buildRequest(), buildResponse());
+
+    expect(whatsappReadReceiptService.markInboundAsRead).toHaveBeenCalled();
+    expect(
+      whatsappReadReceiptService.scheduleMarkInboundAsRead,
+    ).not.toHaveBeenCalled();
   });
 
   it('does not consult the candidate lane for a non-agent number', async () => {

@@ -89,6 +89,7 @@ const stageStart = {
 
 describe('EngagedCandidateProcessor at night', () => {
   const add = jest.fn();
+  const markInboundAsRead = jest.fn();
   let processor: EngagedCandidateProcessor;
 
   beforeEach(() => {
@@ -102,6 +103,7 @@ describe('EngagedCandidateProcessor at night', () => {
       {
         getWorkspaceIdFromToken: async () => 'workspace-1',
         getDataSourceSchema: () => 'schema',
+        getMetaWhatsappCredentials: async () => ({ phoneNumberId: 'phone-1' }),
         getApiKeys: async () => [{ id: 'key-1' }],
         apiKeyService: {
           generateApiKeyToken: async () => ({ token: 'workspace-token' }),
@@ -111,6 +113,7 @@ describe('EngagedCandidateProcessor at night', () => {
       {} as never,
       {} as never,
       { add } as never,
+      { markInboundAsRead } as never,
     );
   });
 
@@ -118,6 +121,38 @@ describe('EngagedCandidateProcessor at night', () => {
     jest.useRealTimers();
     delete process.env.CHAT_SIMULATION;
   });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    'should mark the candidate message as read only when the reply was sent (%s)',
+    async (sent, times) => {
+      candidateDetails.mockResolvedValue({
+        ...buildCandidate({ startChat: true }),
+        startChat: true,
+      });
+      processCandidate.mockResolvedValue({ sent });
+
+      await processor.handle({
+        candidateId: 'candidate-1',
+        workspaceId: 'workspace-1',
+        timestamp: 0,
+        messageId: 'wamid.IN.1',
+        isIncomingMessage: true,
+      });
+
+      expect(processCandidate).toHaveBeenCalledTimes(1);
+      expect(markInboundAsRead).toHaveBeenCalledTimes(times);
+
+      if (sent) {
+        expect(markInboundAsRead).toHaveBeenCalledWith({
+          phoneNumberId: 'phone-1',
+          messageId: 'wamid.IN.1',
+        });
+      }
+    },
+  );
 
   it('should hold a message we start until 07:00 without writing to the chat', async () => {
     await processor.handle(stageStart);

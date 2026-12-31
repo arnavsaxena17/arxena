@@ -52,7 +52,11 @@ const buildService = (rows: unknown[]) => {
           callback(),
         getRepository: async () => ({ save }),
       } as never,
-      { sendText, getAgentPhoneNumberId: () => 'agent' } as never,
+      {
+        sendText,
+        markAsRead: jest.fn(),
+        getAgentPhoneNumberId: () => 'agent',
+      } as never,
       {
         setIfAbsent: async (key: string) =>
           keys.has(key) ? false : Boolean(keys.add(key)),

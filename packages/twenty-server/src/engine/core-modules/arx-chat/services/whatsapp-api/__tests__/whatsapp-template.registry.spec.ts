@@ -97,6 +97,26 @@ describe('resolveTemplateParams', () => {
     expect(params[9]).toBe('tomorrow');
   });
 
+  it('should introduce the recruiter with the Arxena defaults when the profile is unset', () => {
+    const entry = getWhatsappTemplateEntry(
+      'application_any_source_passive_chat_any_company',
+    );
+    const params = resolveTemplateParams(
+      entry!,
+      buildContext({
+        recruiterJobTitle: '',
+        recruiterCompanyName: '  ',
+        recruiterCompanyDescription: '',
+      }),
+    );
+
+    expect(params.slice(2, 5)).toEqual([
+      'Director',
+      'Arxena Inc',
+      'a US based recruitment firm',
+    ]);
+  });
+
   it('should never send an empty parameter, which Meta rejects', () => {
     const entry = getWhatsappTemplateEntry('application03_chat_tomorrow');
     const params = resolveTemplateParams(

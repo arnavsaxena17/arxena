@@ -69,4 +69,16 @@ describe('DataSourceTransformerFactoryService fitment carry-over', () => {
     expect(draft).not.toHaveProperty('fitmentScore');
     expect(draft).not.toHaveProperty('fitmentReason');
   });
+
+  it('should store no photo when the people are only looked at', async () => {
+    const drafts = await factory.transformCandidatesBatch(
+      [hit],
+      'linkedin_search',
+      context,
+      false,
+    );
+
+    expect(drafts).toHaveLength(1);
+    expect(avatarStorage.ingestUserProfileImages).not.toHaveBeenCalled();
+  });
 });

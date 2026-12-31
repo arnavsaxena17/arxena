@@ -28,10 +28,6 @@ type AttachmentListItem = {
   file?: Array<{ url?: string | null } | null> | null;
 };
 
-type DocHandlerResult = {
-  value: string;
-};
-
 const getContentTypeFromExtension = (extension?: string): string => {
   switch (extension) {
     case 'pdf':
@@ -56,26 +52,21 @@ const getContentTypeFromExtension = (extension?: string): string => {
   }
 };
 
-const handleDocFile = async (
+// Browsers cannot read the old binary .doc format, so the server extracts its text
+const fetchLegacyDocText = async (
   arrayBuffer: ArrayBuffer,
-): Promise<DocHandlerResult> => {
-  try {
-    const uint8Array = new Uint8Array(arrayBuffer);
-    let text = '';
-    for (let i = 0; i < uint8Array.length; i++) {
-      const char = String.fromCharCode(uint8Array[i]);
-      if (char.match(/[\x20-\x7E]/)) {
-        text += char;
-      }
-    }
-    return { value: `<pre>${text}</pre>` };
-  } catch (error) {
-    console.error('Error processing .doc file:', error);
-    return {
-      value:
-        '<p>Unable to read .doc file content. The file may be corrupt or use unsupported features.</p>',
-    };
-  }
+  accessToken?: string,
+): Promise<string> => {
+  const formData = new FormData();
+  formData.append('resume', new Blob([arrayBuffer]), 'resume.doc');
+
+  const response = await axios.post<{ text: string }>(
+    `${REACT_APP_SERVER_BASE_URL}/resume-upload/doc-text`,
+    formData,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+
+  return response.data.text;
 };
 
 const isPdfArrayBuffer = (buffer: ArrayBuffer): boolean => {
@@ -208,6 +199,10 @@ const DocViewer = styled.div`
 
   li {
     margin: 4px 0;
+  }
+
+  img {
+    max-width: 100%;
   }
 
   table {
@@ -613,7 +608,12 @@ const AttachmentPanel: React.FC<AttachmentPanelProps> = ({
           contentType = extensionContentType;
         }
 
-        if (contentType.includes('pdf') || isPdfByName) {
+        // Some CVs saved as .doc are really PDFs
+        if (
+          contentType.includes('pdf') ||
+          isPdfByName ||
+          (isDocByName && isPdfArrayBuffer(responseBuffer))
+        ) {
           if (!isPdfArrayBuffer(responseBuffer)) {
             setError(
               'Downloaded file is not a valid PDF. The storage URL may be expired or incorrect.',
@@ -626,34 +626,25 @@ const AttachmentPanel: React.FC<AttachmentPanelProps> = ({
           // Pass bytes directly — blob: URLs get revoked by Strict Mode cleanup
           setFileContent(responseBuffer);
         } else if (
-          contentType.includes('word') ||
-          contentType.includes('doc') ||
-          contentType.includes('docx') ||
           contentType.includes('msword') ||
-          contentType.includes(
-            'openxmlformats-officedocument.wordprocessingml.document',
-          ) ||
+          contentType.includes('wordprocessingml') ||
           isDocByName
         ) {
           try {
-            let result: DocHandlerResult;
+            // Go by the bytes: names and content types often mix up .doc and .docx
+            const documentContent = isZipArrayBuffer(responseBuffer)
+              ? (await mammoth.convertToHtml({ arrayBuffer: responseBuffer }))
+                  .value
+              : await fetchLegacyDocText(
+                  responseBuffer,
+                  tokenPair?.accessOrWorkspaceAgnosticToken?.token,
+                );
 
-            if (
-              (contentType.includes('doc') && !contentType.includes('docx')) ||
-              fileExtension === 'doc'
-            ) {
-              result = await handleDocFile(responseBuffer);
-            } else {
-              if (!isZipArrayBuffer(responseBuffer)) {
-                throw new Error('Response is not a DOCX/ZIP archive');
-              }
-
-              result = await mammoth.convertToHtml({
-                arrayBuffer: responseBuffer,
-              });
+            if (!documentContent) {
+              throw new Error('Document has no readable content');
             }
 
-            setFileContent(result.value);
+            setFileContent(documentContent);
           } catch (conversionError) {
             console.error('Document conversion failed:', conversionError);
             const blob = new Blob([responseBuffer], {

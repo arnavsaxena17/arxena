@@ -838,6 +838,11 @@ export class NaukriSource {
     rows: Record<string, unknown>[],
     meta: Record<string, unknown>,
   ): Promise<void> {
+    // Looking for one person must not store everyone else on the page
+    if (request.query.resdex?.countOnly === true) {
+      return;
+    }
+
     await this.rawFetchArchiveService?.archive({
       provider: 'naukri',
       endpoint,
@@ -868,6 +873,7 @@ export class NaukriSource {
           userId: request.context.workspaceMemberId ?? '',
           timestamp: new Date().toISOString(),
         },
+        request.query.resdex?.countOnly !== true,
       );
 
     return drafts.filter((draft) => (draft.fullName ?? '').trim().length > 0);

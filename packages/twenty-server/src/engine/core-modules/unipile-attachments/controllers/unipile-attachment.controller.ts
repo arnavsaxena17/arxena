@@ -5,9 +5,16 @@ import {
     HttpStatus,
     Param,
     Res,
+    UseGuards,
 } from '@nestjs/common';
 
 import { Response } from 'express';
+
+import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
+import { AuthWorkspace } from 'src/engine/decorators/auth/auth-workspace.decorator';
+import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
+import { NoPermissionGuard } from 'src/engine/guards/no-permission.guard';
+import { WorkspaceAuthGuard } from 'src/engine/guards/workspace-auth.guard';
 
 import { UnipileAttachmentStorageService } from '../services/unipile-attachment-storage.service';
 import {
@@ -16,6 +23,7 @@ import {
 } from '../unipile-attachment.constants';
 
 @Controller('unipile-attachments')
+@UseGuards(JwtAuthGuard, WorkspaceAuthGuard, NoPermissionGuard)
 export class UnipileAttachmentController {
   constructor(
     private readonly unipileAttachmentStorageService: UnipileAttachmentStorageService,
@@ -27,7 +35,12 @@ export class UnipileAttachmentController {
     @Param('senderIdentifier') senderIdentifier: string,
     @Param('fileName') fileName: string,
     @Res() res: Response,
+    @AuthWorkspace() workspace: WorkspaceEntity,
   ) {
+    if (workspaceId !== workspace.id) {
+      throw new HttpException('Attachment not found', HttpStatus.NOT_FOUND);
+    }
+
     if (!workspaceId || !senderIdentifier) {
       throw new HttpException('Invalid attachment path', HttpStatus.BAD_REQUEST);
     }

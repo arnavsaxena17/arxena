@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto';
 
 import {
   DEFAULT_WHATSAPP_GRAPH_VERSION,
+  markWhatsappMessageAsRead,
   postWhatsappMessage,
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
@@ -14,6 +15,7 @@ import { isWhatsappSendSimulated } from 'src/engine/core-modules/arx-chat/utils/
 
 const MAX_WHATSAPP_TEXT_LENGTH = 4000;
 const MEDIA_UPLOAD_TIMEOUT_MS = 60_000;
+const MARK_AS_READ_TIMEOUT_MS = 2_000;
 
 const isNonEmpty = (value?: string | null): value is string =>
   typeof value === 'string' && value.trim().length > 0;
@@ -154,6 +156,32 @@ export class WhatsappCloudSenderService {
     }
 
     return sent;
+  }
+
+  // Best-effort and never throws, so callers need not wait for it
+  async markAsRead(messageId: string): Promise<void> {
+    // Lab ids are unknown to Meta
+    if (!this.isConfigured() || !messageId.startsWith('wamid.')) {
+      return;
+    }
+
+    try {
+      await markWhatsappMessageAsRead({
+        credentials: {
+          phoneNumberId: this.agentPhoneNumberId,
+          apiToken: this.apiToken,
+          graphVersion: this.graphVersion,
+        },
+        messageId,
+        timeoutMs: MARK_AS_READ_TIMEOUT_MS,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to mark WhatsApp message ${messageId} as read: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   // Meta only allows a template once it is APPROVED; checking first avoids

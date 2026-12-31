@@ -6,14 +6,16 @@ import {
     Logger,
     Post,
     Req,
+    UploadedFile,
     UploadedFiles,
     UseGuards,
     UseInterceptors,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
 
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
+import { extractOutreachSenderCollateralText } from 'src/engine/core-modules/outreach-command/utils/extract-outreach-sender-collateral-text.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { ProcessResumeUploadsService } from '../jobs/process-resume-uploads.service';
 import { ResumeReadParseUploadService } from '../services/resume-read-parse-upload.service';
@@ -33,6 +35,32 @@ export class ResumeUploadController {
     private readonly processResumeUploadsService: ProcessResumeUploadsService,
     private readonly staticGraphQLService: StaticGraphQLService,
   ) {}
+
+  // For the CV viewer: browsers cannot read the old binary .doc format
+  @Post('doc-text')
+  @UseInterceptors(FileInterceptor('resume'))
+  async extractDocText(
+    @UploadedFile() file?: Express.Multer.File,
+  ): Promise<{ text: string }> {
+    if (!file) {
+      throw new HttpException('No file uploaded', HttpStatus.BAD_REQUEST);
+    }
+
+    try {
+      return {
+        text: await extractOutreachSenderCollateralText({
+          fileName: 'resume.doc',
+          fileBuffer: file.buffer,
+        }),
+      };
+    } catch (error) {
+      this.logger.warn(`Could not read .doc file: ${error.message}`);
+      throw new HttpException(
+        'Could not read the .doc file',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+  }
 
   @Post()
   @UseInterceptors(FilesInterceptor('resume', 10)) // Allow up to 10 files

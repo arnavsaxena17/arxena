@@ -27,8 +27,7 @@ const TABLE_NAME = 'visitor_company_resolution';
  *
  * GDPR note: this stores visitor IPs + resolved companies. The caller (e.g. the
  * marketing site) is responsible for obtaining consent before firing this for
- * EU traffic. This service is intentionally unauthenticated when exposed via
- * the controller because it is a tracking call from a public page.
+ * EU traffic.
  */
 @Injectable()
 export class VisitorCompanyResolutionService {

@@ -221,6 +221,7 @@ export class OutreachInboundReplyWindowService {
           candidateId,
           workspaceId,
           timestamp: Date.now(),
+          messageId: turns.at(-1)?.externalMessageId,
           apiToken,
           isIncomingMessage: true,
           processImmediately: true,

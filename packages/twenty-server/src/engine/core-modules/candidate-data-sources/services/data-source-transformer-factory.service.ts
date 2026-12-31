@@ -217,6 +217,8 @@ export class DataSourceTransformerFactoryService {
     candidatesData: any[],
     dataSource: string,
     context: Omit<TransformationContext, 'dataSource'>,
+    // false for people who are only looked at, never saved
+    storeImages = true,
   ): Promise<PersonCandidateDraft[]> {
     const transformer = this.getTransformer(dataSource);
 
@@ -239,13 +241,17 @@ export class DataSourceTransformerFactoryService {
           transformationContext,
         );
         if (transformed) {
+          const draft = carryCrmPersonIdOntoDraft(
+            carryFitmentOntoDraft(transformed, candidateData),
+            candidateData,
+          );
+
           transformedCandidates.push(
-            await this.candidateAvatarStorageService.ingestUserProfileImages(
-              carryCrmPersonIdOntoDraft(
-                carryFitmentOntoDraft(transformed, candidateData),
-                candidateData,
-              ),
-            ),
+            storeImages
+              ? await this.candidateAvatarStorageService.ingestUserProfileImages(
+                  draft,
+                )
+              : draft,
           );
         }
       } catch (error) {

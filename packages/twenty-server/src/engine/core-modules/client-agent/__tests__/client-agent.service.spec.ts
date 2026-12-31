@@ -53,6 +53,7 @@ const buildService = ({
   const whatsappCloudSenderService = {
     sendText: jest.fn().mockResolvedValue([{ text: 'sent', messageId: 'm-1' }]),
     sendMedia: jest.fn(),
+    markAsRead: jest.fn().mockResolvedValue(undefined),
   };
   const clientAgentRouterService = {
     route: jest.fn().mockResolvedValue({
@@ -266,6 +267,34 @@ describe('ClientAgentService replies', () => {
       '919999999999',
       'Checked reply',
     );
+  });
+
+  it('should mark the message as read only once the reply is sent', async () => {
+    const { service, whatsappCloudSenderService } = buildService({
+      queued: false,
+    });
+
+    await service.handleInbound(inbound);
+
+    expect(whatsappCloudSenderService.markAsRead).toHaveBeenCalledWith(
+      'wamid-1',
+    );
+    expect(
+      whatsappCloudSenderService.sendText.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      whatsappCloudSenderService.markAsRead.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('should not mark the message as read when the send fails', async () => {
+    const { service, whatsappCloudSenderService } = buildService({
+      queued: false,
+    });
+    whatsappCloudSenderService.sendText.mockResolvedValue([]);
+
+    await service.handleInbound(inbound);
+
+    expect(whatsappCloudSenderService.markAsRead).not.toHaveBeenCalled();
   });
 
   it('should send nothing when another waiting message already sent the reply', async () => {

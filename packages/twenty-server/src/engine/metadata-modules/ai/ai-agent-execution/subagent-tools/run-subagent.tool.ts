@@ -14,6 +14,9 @@ import { z } from 'zod';
 import { SOURCING_TOOL_NAMES } from 'src/engine/core-modules/tool-provider/constants/sourcing-tool-names.const';
 import { type ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import { buildCoreToolSet } from 'src/engine/core-modules/tool-provider/tools/build-core-tool-set.util';
+import { EXECUTE_TOOL_TOOL_NAME } from 'src/engine/core-modules/tool-provider/tools/execute-tool.tool';
+import { LEARN_TOOLS_TOOL_NAME } from 'src/engine/core-modules/tool-provider/tools/learn-tools.tool';
+import { LOAD_SKILL_TOOL_NAME } from 'src/engine/core-modules/tool-provider/tools/load-skill.tool';
 import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/tool-context.type';
 import { type ToolOutput } from 'src/engine/core-modules/tool/types/tool-output.type';
 import { UsageOperationType } from 'src/engine/core-modules/usage/enums/usage-operation-type.enum';
@@ -81,6 +84,13 @@ export const SUBAGENT_DEFAULT_TOOL_NAMES: readonly string[] = [
   'notify_recruiter',
   'send_whatsapp_file',
 ];
+
+// Every subagent has these, under camelCase keys
+const SUBAGENT_META_TOOL_NAMES: ReadonlySet<string> = new Set([
+  LEARN_TOOLS_TOOL_NAME,
+  EXECUTE_TOOL_TOOL_NAME,
+  LOAD_SKILL_TOOL_NAME,
+]);
 
 // A delegated answer is a summary the parent re-reads in its own context, so a
 // runaway transcript is clipped rather than replayed whole. Upgrade path: spill
@@ -412,41 +422,6 @@ export const createRunSubagentTool = ({
           : undefined;
 
       try {
-        if (isDefined(live) && isDefined(subagentRunStore) && relateJobs) {
-          // Registered before looking, so of two simultaneous starts the later
-          // one always sees the earlier
-          await subagentRunStore.setLive(live);
-
-          const otherChatSubagents = (
-            await subagentRunStore.listLive(live)
-          ).filter(
-            (other) =>
-              other.threadId !== threadId &&
-              other.startedAt < live.startedAt &&
-              !isDefined(other.replacedBy),
-          );
-
-          for (const other of otherChatSubagents) {
-            const relation = await relateJobs(other.task, live.task);
-
-            subagentLogger.log(
-              `[SUBAGENT ${name}] ${relation} vs running ${other.name} (thread ${other.threadId})`,
-            );
-
-            if (relation === 'SAME') {
-              return {
-                success: false,
-                message: `Subagent "${name}" was not started: this job is already running`,
-                error: `"${other.name}" has been doing this job since ${new Date(other.startedAt).toISOString()}, started from another chat with this recruiter. Its task: ${clip(other.task, 1500)}\n\nTell the recruiter it is still running and will report in that chat. If they want it done differently or stopped, call run_subagent with a task that says what changes: it takes the job over from "${other.name}".`,
-              };
-            }
-
-            if (relation === 'REPLACE') {
-              await subagentRunStore.setLive({ ...other, replacedBy: name });
-            }
-          }
-        }
-
         const model = await resolveModel(
           parameters.modelId ?? storedRun?.modelId ?? SUBAGENT_DEFAULT_MODEL_ID,
         ).catch((error) => {
@@ -505,6 +480,56 @@ export const createRunSubagentTool = ({
           })),
           ...nativeTools,
         };
+
+        const missingToolNames = (toolNames ?? []).filter(
+          (toolName) =>
+            !(toolName in tools) && !SUBAGENT_META_TOOL_NAMES.has(toolName),
+        );
+
+        // Before the takeover below, so a refused run never stops a working one
+        if (missingToolNames.length > 0) {
+          return {
+            success: false,
+            message: `Subagent "${name}" was not started: missing tools ${missingToolNames.join(', ')}`,
+            error: `These tools do not exist or are not enabled in this workspace: ${missingToolNames.join(', ')}. A subagent has no tools beyond this workspace's, so another run or another name will not find them. If the job needs them, tell the recruiter it cannot be done right now; otherwise call again without them.`,
+          };
+        }
+
+        if (isDefined(live) && isDefined(subagentRunStore) && relateJobs) {
+          // Registered before looking, so of two simultaneous starts the later
+          // one always sees the earlier
+          live.startedAt = Date.now();
+          await subagentRunStore.setLive(live);
+
+          const otherChatSubagents = (
+            await subagentRunStore.listLive(live)
+          ).filter(
+            (other) =>
+              other.threadId !== threadId &&
+              other.startedAt < live.startedAt &&
+              !isDefined(other.replacedBy),
+          );
+
+          for (const other of otherChatSubagents) {
+            const relation = await relateJobs(other.task, live.task);
+
+            subagentLogger.log(
+              `[SUBAGENT ${name}] ${relation} vs running ${other.name} (thread ${other.threadId})`,
+            );
+
+            if (relation === 'SAME') {
+              return {
+                success: false,
+                message: `Subagent "${name}" was not started: this job is already running`,
+                error: `"${other.name}" has been doing this job since ${new Date(other.startedAt).toISOString()}, started from another chat with this recruiter. Its task: ${clip(other.task, 1500)}\n\nTell the recruiter it is still running and will report in that chat. If they want it done differently or stopped, call run_subagent with a task that says what changes: it takes the job over from "${other.name}".`,
+              };
+            }
+
+            if (relation === 'REPLACE') {
+              await subagentRunStore.setLive({ ...other, replacedBy: name });
+            }
+          }
+        }
 
         let hasNoMoreAvailableCredits = false;
 

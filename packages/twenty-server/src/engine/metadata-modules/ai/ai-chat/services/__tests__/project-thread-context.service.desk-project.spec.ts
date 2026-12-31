@@ -63,6 +63,9 @@ describe('ProjectThreadContextService desk project', () => {
     );
 
     expect(insertCall).toBeDefined();
+    // NOT NULL without a default in some workspaces
+    expect(insertCall?.[0]).toContain('"createdByName"');
+    expect(insertCall?.[0]).toContain('"updatedByName"');
     expect(insertCall?.[1]).toEqual([
       'Desk',
       expect.stringContaining('ad-hoc searches'),

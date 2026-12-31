@@ -562,7 +562,7 @@ describe('NaukriSource raw page archive', () => {
 
       return null;
     });
-    const transformCandidatesBatch = jest.fn(async () => {
+    const transformCandidatesBatch = jest.fn(async (..._args: unknown[]) => {
       steps.push('transform');
 
       return [];
@@ -582,7 +582,7 @@ describe('NaukriSource raw page archive', () => {
 
     source.waitBetweenPages = async () => undefined;
 
-    return { source, archive, steps };
+    return { source, archive, steps, transformCandidatesBatch };
   };
 
   it('should archive the untouched Resdex tuples before converting them', async () => {
@@ -619,6 +619,50 @@ describe('NaukriSource raw page archive', () => {
       response: tuples,
     });
   });
+
+  it.each([
+    [true, 0, false],
+    [false, 1, true],
+  ])(
+    'should store photos and the raw page only when sourcing (countOnly: %s)',
+    async (countOnly, archivedPages, storeImages) => {
+      const url =
+        'https://resdex.naukri.com/v3/search?sid=1&sidGroupId=group-1';
+      const { source, archive, transformCandidatesBatch } = buildSource({
+        runResdexSearch: jest.fn().mockResolvedValue({
+          ok: true,
+          url,
+          sid: '1',
+          sidGroupId: 'group-1',
+          totalResumes: 1,
+        }),
+        setPageSize: jest.fn().mockResolvedValue({ ok: true, url }),
+        captureResdexPage: jest.fn().mockResolvedValue({
+          ok: true,
+          tuples: [{ jsUserName: 'Asha Verma' }],
+          totalResumes: 1,
+          sid: '1',
+          sidGroupId: 'group-1',
+        }),
+      });
+
+      await source
+        .fetchPage({
+          entity: 'people',
+          variant: 'resdex',
+          query: { resdex: { keywords: 'kiln', countOnly } },
+          context,
+        } as never)
+        .catch((error: unknown) => {
+          if (!(error instanceof SourcingLookOnlyResult)) {
+            throw error;
+          }
+        });
+
+      expect(archive).toHaveBeenCalledTimes(archivedPages);
+      expect(transformCandidatesBatch.mock.calls[0][3]).toBe(storeImages);
+    },
+  );
 
   it('should archive a Hiring page even when its columns are not recognised', async () => {
     const rows = [{ 'Unknown column': 'value' }];

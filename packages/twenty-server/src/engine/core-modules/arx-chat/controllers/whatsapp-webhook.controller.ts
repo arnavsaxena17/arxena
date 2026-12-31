@@ -239,19 +239,6 @@ export class WhatsappWebhook {
     const hasStatuses =
       Array.isArray(value?.statuses) && value.statuses.length > 0;
 
-    const markInboundAsRead = () =>
-      this.whatsappReadReceiptService.markInboundAsRead({
-        phoneNumberId: value?.metadata?.phone_number_id as string | undefined,
-        messageId: value?.messages?.[0]?.id as string | undefined,
-      });
-
-    // Blue ticks before any processing starts. Dispatched, not awaited: the
-    // receipt is bounded and best-effort, so it must never delay the webhook
-    // ack or the message handling below.
-    if (hasMessages && !isChatSimulationContextActive()) {
-      void markInboundAsRead();
-    }
-
     // The agent number is shared by the Ask-AI recruiter lane and the candidate
     // lane, and the same phone can be a recruiter, a client and a candidate.
     // An open candidate conversation owns the inbound message, so the recruiter
@@ -294,6 +281,31 @@ export class WhatsappWebhook {
               return 'recruiter' as const;
             })
         : 'recruiter';
+
+    // Blue ticks: at once for the recruiter's assistant. Candidates and clients
+    // get them when the reply is sent, or after a few minutes without one.
+    // Dispatched, not awaited, so it never delays the webhook ack.
+    if (hasMessages && !isChatSimulationContextActive()) {
+      const inboundReference = {
+        phoneNumberId,
+        messageId: value?.messages?.[0]?.id as string | undefined,
+      };
+
+      if (isAgentNumber && inboundLane === 'recruiter') {
+        void this.whatsappReadReceiptService.markInboundAsRead(
+          inboundReference,
+        );
+      } else {
+        void this.whatsappReadReceiptService
+          .scheduleMarkInboundAsRead(inboundReference)
+          .catch((error) => {
+            this.logger.error(
+              'Could not schedule WhatsApp read receipt',
+              error as Error,
+            );
+          });
+      }
+    }
 
     // Statuses carry the wamid of the sent message, not the sender's phone, so
     // the row that owns the wamid decides the lane.

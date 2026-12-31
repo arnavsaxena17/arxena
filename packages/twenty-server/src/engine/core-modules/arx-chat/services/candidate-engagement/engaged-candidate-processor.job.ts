@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { CandidateEngagementArx } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
+import { WhatsappReadReceiptService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-read-receipt.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
@@ -73,6 +74,7 @@ export class EngagedCandidateProcessor {
     private readonly calendarEmailService: CalendarEmailService,
     @InjectMessageQueue(MessageQueue.engagedCandidateProcessingQueue)
     private readonly messageQueueService: MessageQueueService,
+    private readonly whatsappReadReceiptService: WhatsappReadReceiptService,
   ) {
     this.logger.log('EngagedCandidateProcessor initialized');
   }
@@ -564,6 +566,28 @@ export class EngagedCandidateProcessor {
     }
   }
 
+  // The reply is already out: a throw here would retry the job and send it twice
+  private async markInboundAsRead(
+    workspaceId: string,
+    messageId?: string,
+  ): Promise<void> {
+    try {
+      const { phoneNumberId } =
+        await this.workspaceQueryService.getMetaWhatsappCredentials(
+          workspaceId,
+        );
+
+      await this.whatsappReadReceiptService.markInboundAsRead({
+        phoneNumberId,
+        messageId,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Could not mark message ${messageId} as read: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   private async processCandidateEngagement(
     candidateId: string,
     workspaceId: string,
@@ -661,12 +685,16 @@ export class EngagedCandidateProcessor {
         );
 
         // Process the candidate with the determined chat control
-        await candidateEngagement.processCandidate(
+        const outcome = await candidateEngagement.processCandidate(
           candidate,
           job,
           activeChatControl,
           apiToken,
         );
+
+        if (outcome.sent && isIncomingMessage) {
+          await this.markInboundAsRead(workspaceId, jobData.messageId);
+        }
       };
 
       // Race between processing and timeout
