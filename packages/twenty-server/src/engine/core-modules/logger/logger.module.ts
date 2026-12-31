@@ -1,5 +1,4 @@
 import {
-  ConsoleLogger,
   type DynamicModule,
   Global,
   type LogLevel,
@@ -7,6 +6,7 @@ import {
 } from '@nestjs/common';
 
 import { LoggerDriverType } from 'src/engine/core-modules/logger/interfaces';
+import { IstConsoleLogger } from 'src/engine/core-modules/logger/ist-console-logger';
 import { LOGGER_DRIVER } from 'src/engine/core-modules/logger/logger.constants';
 import {
   type ASYNC_OPTIONS_TYPE,
@@ -26,7 +26,7 @@ export class LoggerModule extends ConfigurableModuleClass {
       provide: LOGGER_DRIVER,
       useValue:
         options.type === LoggerDriverType.CONSOLE
-          ? new ConsoleLogger()
+          ? new IstConsoleLogger()
           : undefined,
     };
     const dynamicModule = super.forRoot(options);
@@ -52,7 +52,7 @@ export class LoggerModule extends ConfigurableModuleClass {
 
         const logger =
           config?.type === LoggerDriverType.CONSOLE
-            ? new ConsoleLogger()
+            ? new IstConsoleLogger()
             : undefined;
 
         logger?.setLogLevels(logLevels as LogLevel[]);

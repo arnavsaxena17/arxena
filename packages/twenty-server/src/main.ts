@@ -13,6 +13,7 @@ import { NodeEnvironment } from 'src/engine/core-modules/twenty-config/interface
 
 import { setPgDateTypeParser } from 'src/database/pg/set-pg-date-type-parser';
 import { ExceptionHandlerService } from 'src/engine/core-modules/exception-handler/exception-handler.service';
+import { IstConsoleLogger } from 'src/engine/core-modules/logger/ist-console-logger';
 import { LoggerService } from 'src/engine/core-modules/logger/logger.service';
 import { getSessionStorageOptions } from 'src/engine/core-modules/session-storage/session-storage.module-factory';
 import { TwentyConfigService } from 'src/engine/core-modules/twenty-config/twenty-config.service';
@@ -37,6 +38,7 @@ const bootstrap = async () => {
     cors: (req, callback) => {
       callback(null, getCorsOptionsForRequest(req.headers.origin));
     },
+    logger: new IstConsoleLogger(),
     bufferLogs: process.env.LOGGER_IS_BUFFER_ENABLED === 'true',
     rawBody: true,
     snapshot: process.env.NODE_ENV === NodeEnvironment.DEVELOPMENT,

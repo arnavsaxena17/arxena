@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 
 import { ExceptionHandlerService } from 'src/engine/core-modules/exception-handler/exception-handler.service';
+import { IstConsoleLogger } from 'src/engine/core-modules/logger/ist-console-logger';
 import { LoggerService } from 'src/engine/core-modules/logger/logger.service';
 import { watchForShutdown } from 'src/engine/core-modules/sourcing/utils/worker-shutdown.util';
 import { shouldCaptureException } from 'src/engine/utils/global-exception-handler.util';
@@ -13,6 +14,7 @@ async function bootstrap() {
 
   try {
     const app = await NestFactory.createApplicationContext(QueueWorkerModule, {
+      logger: new IstConsoleLogger(),
       bufferLogs: process.env.LOGGER_IS_BUFFER_ENABLED === 'true',
     });
 
