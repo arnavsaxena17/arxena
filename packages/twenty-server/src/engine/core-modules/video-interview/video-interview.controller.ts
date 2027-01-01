@@ -504,7 +504,7 @@ export class VideoInterviewController {
   private async getWorkspaceTokenForInterview(interviewId: string) {
     const results =
       await this.workspaceQueryService.executeQueryAcrossWorkspaces(
-        async (workspaceId, dataSourceSchema, transactionManager) => {
+        async (workspaceId, dataSourceSchema) => {
           // Query to find the interview status
           const videoInterview =
             await this.workspaceQueryService.executeWorkspaceRawQuery(

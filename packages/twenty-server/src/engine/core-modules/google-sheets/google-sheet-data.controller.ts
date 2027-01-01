@@ -93,7 +93,7 @@ export class GoogleSheetsDataController {
   private async getWorkspaceTokenForGoogleSheet(spreadsheetId: string) {
     console.log("gpong to get workspace token for google sheet with id :", spreadsheetId);
     const results = await this.workspaceQueryService.executeQueryAcrossWorkspaces(
-      async (workspaceId, _dataSourceSchema, _transactionManager) => {
+      async (workspaceId) => {
         console.log("workspaceId:", workspaceId);
         return this.workspaceQueryService.executeInWorkspaceContext(
           workspaceId,

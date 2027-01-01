@@ -639,7 +639,6 @@ export class WorkspaceQueryService {
     queryCallback: (
       workspaceId: string,
       dataSourceSchema: string,
-      transactionManager?: EntityManager,
     ) => Promise<T>,
     options: {
       stopOnFirstResult?: boolean;
@@ -654,15 +653,13 @@ export class WorkspaceQueryService {
       workspaceIds?: string[];
     } = { stopOnFirstResult: true },
   ): Promise<T[]> {
-    const queryRunner = this.metadataDataSource.createQueryRunner();
-    await queryRunner.connect();
     const results: T[] = [];
     const stopOnFirstResult = options.stopOnFirstResult ?? true;
     const requiredTable = options.requiredTable;
 
+    // Hold no connection here: the callbacks take their own from the same pool,
+    // so as many calls at once as the pool has connections would wait forever
     try {
-      await queryRunner.startTransaction();
-      const transactionManager = queryRunner.manager;
       const workspaceIds =
         options.workspaceIds && options.workspaceIds.length > 0
           ? options.workspaceIds
@@ -687,15 +684,10 @@ export class WorkspaceQueryService {
         }
 
         try {
-          const result = await queryCallback(
-            workspaceId,
-            dataSourceSchema,
-            transactionManager,
-          );
+          const result = await queryCallback(workspaceId, dataSourceSchema);
           if (result) {
             results.push(result);
             if (stopOnFirstResult) {
-              await queryRunner.commitTransaction();
               return results;
             }
           }
@@ -705,21 +697,9 @@ export class WorkspaceQueryService {
         }
       }
 
-      await queryRunner.commitTransaction();
       return results;
     } catch (error) {
       console.error('Error executing query across workspaces:', error);
-      if (queryRunner.isTransactionActive) {
-        await queryRunner.rollbackTransaction();
-      }
-    } finally {
-      try {
-        if (!queryRunner.isReleased) {
-          await queryRunner.release();
-        }
-      } catch (releaseError) {
-        console.error('Error releasing query runner:', releaseError);
-      }
     }
 
     return [];
