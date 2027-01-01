@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpException, HttpStatus, Logger, Post, Req, Re
 import { randomUUID } from 'crypto';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
+import { isUUID } from 'class-validator';
 import { DataSource, Repository } from 'typeorm';
 
 import { WhatsappWebhookSignatureGuard } from 'src/engine/core-modules/arx-chat/guards/whatsapp-webhook-signature.guard';
@@ -11,6 +12,7 @@ import { CandidateLaneInboundService } from 'src/engine/core-modules/arx-chat/se
 import { ClosedCandidateInboundService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/closed-candidate-inbound.service';
 import { IncomingWhatsappMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/incoming-messages';
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
+import { CandidateChatSimulatorService } from 'src/engine/core-modules/arx-chat/services/candidate-chat-simulator.service';
 import { WhatsappReadReceiptService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-read-receipt.service';
 import {
   describeChatKillSwitch,
@@ -30,7 +32,10 @@ import {
   isChatSimulationContextActive,
   runInChatSimulation,
 } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
-import { LAB_MEDIA_ID_PREFIX } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import {
+  isChatSimulationEnabled,
+  LAB_MEDIA_ID_PREFIX,
+} from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { WhatsappLeadIntakeService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-lead-intake.service';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
@@ -51,6 +56,7 @@ export class WhatsappWebhook {
     private readonly whatsappReadReceiptService: WhatsappReadReceiptService,
     private readonly whatsappReengagementService: WhatsappReengagementService,
     private readonly candidateLaneInboundService: CandidateLaneInboundService,
+    private readonly candidateChatSimulatorService: CandidateChatSimulatorService,
     @InjectDataSource() private readonly dataSource: DataSource,
     @InjectRepository(UserWorkspaceEntity)
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
@@ -447,6 +453,31 @@ export class WhatsappWebhook {
     }
     console.log('Response 200 sent to whatsapp webhook for message:');
     response.sendStatus(200);
+  }
+
+  // Dev-only and unauthenticated like the rest of the lab, so it also needs the
+  // simulation flag: a tunnel to a normal dev server cannot wipe a chat.
+  @Post('lab/reset-candidate')
+  async labResetCandidate(
+    @Body() body: { workspaceId?: unknown; candidateId?: unknown },
+  ) {
+    if (!isChatSimulationEnabled()) {
+      throw new HttpException('Not found', HttpStatus.NOT_FOUND);
+    }
+
+    const { workspaceId, candidateId } = body ?? {};
+
+    if (!isUUID(workspaceId) || !isUUID(candidateId)) {
+      throw new HttpException(
+        'workspaceId and candidateId are required',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    return this.candidateChatSimulatorService.resetCandidateChat({
+      workspaceId: workspaceId as string,
+      candidateId: candidateId as string,
+    });
   }
 
   // Conversation Lab: dev-only, unauthenticated. The lab is the transport, so

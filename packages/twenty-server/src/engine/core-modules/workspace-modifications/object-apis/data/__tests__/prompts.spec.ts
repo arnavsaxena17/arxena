@@ -1,5 +1,6 @@
 import { type CandidateNode, type Project } from 'twenty-shared';
 
+import { LANE_TOOL_DEFINITIONS } from 'src/engine/core-modules/arx-chat/services/llm-agents/lane-tool-definitions';
 import { PromptingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/prompting-agents';
 import { type StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { type WorkspaceCompanyProfile } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
@@ -80,7 +81,49 @@ describe('project prompts', () => {
   });
 
   it('should never let the candidate chat claim to be human', () => {
-    expect(CANDIDATE_CHAT_GUARDRAILS).toContain('never claim to be human');
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain('Never claim to be human');
+    expect(DEFAULT_PROJECT_PROMPTS.OUTREACH_SALES_CHAT_PROMPT).toContain(
+      'never claim to be human',
+    );
+  });
+
+  it('should keep answering after promising to get back', () => {
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain(
+      'Still answer anything new they ask or tell you',
+    );
+  });
+
+  it('should ask screening questions one at a time', () => {
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain(
+      'Ask the screening questions one at a time',
+    );
+    expect(CANDIDATE_CHAT_GUARDRAILS).not.toContain('in a single message');
+  });
+
+  it('should chase a missing CV once, then tell the recruiter', () => {
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain(
+      'Whenever you ask for the CV, always call "set_reminder"',
+    );
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain(
+      '"set_conversation_status" with NEEDS_RECRUITER',
+    );
+  });
+
+  it('should call the budget flexible unless the recruiter said otherwise', () => {
+    expect(CANDIDATE_CHAT_STAGE.instructions).toContain(
+      'flexible depending on their experience',
+    );
+  });
+
+  it('should only name tools the candidate chat has', () => {
+    const toolNames = Object.keys(LANE_TOOL_DEFINITIONS);
+    const named =
+      `${CANDIDATE_CHAT_GUARDRAILS}${CANDIDATE_CHAT_STAGE.instructions}`.match(
+        /(?<=")[a-z]+(?:_[a-z]+)+(?=")/g,
+      );
+
+    expect(named).toContain('save_cv');
+    expect(toolNames).toEqual(expect.arrayContaining(named ?? []));
   });
 
   it('should stamp a version so a stale copy is visible', () => {

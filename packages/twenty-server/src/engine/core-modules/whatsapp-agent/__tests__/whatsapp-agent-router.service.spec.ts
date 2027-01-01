@@ -150,6 +150,37 @@ describe('WhatsappAgentRouterService', () => {
     expect(messageLog.findOutboundByExternalMessageId).toHaveBeenCalled();
   });
 
+  it('should run a command in the project of the message it replies to', async () => {
+    const { service } = buildService({
+      agentMessageLogService: {
+        findOutboundByExternalMessageId: jest.fn().mockResolvedValue({
+          projectId: 'project-a',
+        }),
+      },
+      dataSource: {
+        query: jest.fn(async (sql: string, args: string[] = []) => {
+          // Another project has an open question, which used to win
+          if (sql.includes('pendingToolCallId')) {
+            return [{ id: 'pending-thread-id', projectId: 'project-b' }];
+          }
+
+          return sql.includes('WHERE id = $1')
+            ? projectRows.filter((row) => row.id === args[0])
+            : [];
+        }),
+      },
+    });
+
+    const route = await service.resolveCommandThread({
+      workspaceId,
+      userWorkspace,
+      recruiterId: 'recruiter-id',
+      replyToMessageId: 'wamid-1',
+    });
+
+    expect(route.project?.id).toBe('project-a');
+  });
+
   it('routes to a pending question thread before any decision call', async () => {
     const { service, decisions } = buildService({
       dataSource: {

@@ -33,6 +33,7 @@ import { UpdateManyRecordsService } from 'src/engine/core-modules/record-crud/se
 import { UpdateRecordService } from 'src/engine/core-modules/record-crud/services/update-record.service';
 import { UpsertManyRecordsService } from 'src/engine/core-modules/record-crud/services/upsert-many-records.service';
 import { type FindRecordsParams } from 'src/engine/core-modules/record-crud/types/find-records-params.type';
+import { normalizeOrderByDirections } from 'src/engine/core-modules/record-crud/utils/normalize-order-by-directions.util';
 import { TOOL_PROVIDERS } from 'src/engine/core-modules/tool-provider/constants/tool-providers.token';
 import { type ToolProvider } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider.interface';
 import { type ToolDescriptor } from 'src/engine/core-modules/tool-provider/types/tool-descriptor.type';
@@ -150,7 +151,9 @@ export class ToolExecutorService {
         return this.findRecordsService.execute({
           objectName: ref.objectNameSingular,
           filter,
-          orderBy: orderBy as FindRecordsParams['orderBy'],
+          orderBy: normalizeOrderByDirections(
+            orderBy,
+          ) as FindRecordsParams['orderBy'],
           limit: limit as number | undefined,
           offset: offset as number | undefined,
           select: select as string[],

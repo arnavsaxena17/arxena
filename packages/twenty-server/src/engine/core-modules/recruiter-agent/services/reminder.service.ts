@@ -13,6 +13,7 @@ import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 const MAX_TITLE_LENGTH = 120;
+const MAX_LISTED_REMINDERS = 10;
 
 // Marks the reminders the client chat set, so a new one replaces only its own
 // and never one the main agent set about the same client
@@ -193,6 +194,25 @@ export class ReminderService {
         dueAt: at,
       });
     }
+  }
+
+  // The recruiter's own open reminders, the one due closest to now first
+  async listOpenReminders({
+    workspaceId,
+    recruiterMemberId,
+  }: {
+    workspaceId: string;
+    recruiterMemberId: string;
+  }): Promise<Array<{ id: string; title: string; dueAt: Date | null }>> {
+    return this.dataSource.query(
+      `SELECT id, title, "dueAt" FROM "${getWorkspaceSchemaName(workspaceId)}"."task"
+       WHERE "deletedAt" IS NULL AND "createdBySource" = 'AGENT'
+         AND "assigneeId" IS NULL AND status::text = 'TODO'
+         AND "createdByWorkspaceMemberId" = $1
+       ORDER BY ABS(EXTRACT(EPOCH FROM ("dueAt" - now()))) NULLS LAST
+       LIMIT ${MAX_LISTED_REMINDERS}`,
+      [recruiterMemberId],
+    );
   }
 
   // The body repeats nothing the title already says in full

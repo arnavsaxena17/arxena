@@ -14,7 +14,7 @@ import {
 const { want: _want, ...NAUKRI_RUN_FIELDS } = SEARCH_RUN_FIELDS;
 
 const openTab = z.string().optional();
-const naukriAccountId = z
+export const naukriAccountId = z
   .string()
   .uuid()
   .optional()
@@ -62,7 +62,7 @@ export const buildNaukriSearchTools = (
     {
       name: 'search_naukri_resdex',
       description:
-        "Read the naukri section of the sourcing skill before your first call. Fill the Resdex search form in the recruiter's logged-in Naukri, run it and read the result, 160 people a page. With no search fields it reads the Resdex search already open in the computer browser. Free; writes everyone on the page to the People tab and returns counts, never rows. To find particular people, for a CV or contacts, get the search from open_passed_profiles find_again and set countOnly: true: it lists who matched and adds nobody. Log in first.",
+        "Read the naukri section of the sourcing skill before your first call. Fill the Resdex search form in the recruiter's logged-in Naukri, run it and read the result, 160 people a page. With no search fields it reads the Resdex search already open in the computer browser. Free; writes everyone on the page to the People tab and returns counts, never rows. To bring back people already on the tab or in the CRM, for a CV, contacts or a fresh link, do not use this tool: open_passed_profiles find_again runs those searches itself. countOnly: true shows who a new search matches and adds nobody. Log in first.",
       inputSchema: NaukriResdexInputZodSchema,
       reader: {
         ...shared,
@@ -82,7 +82,7 @@ export const buildNaukriSearchTools = (
         if (hasSearch && url === undefined && search.countOnly === undefined) {
           return {
             refusal:
-              'Set countOnly. true when looking for particular people (a CV, phone or email): nobody is saved, and the result lists who matched. false only to source new people: everyone on the page is judged and added to the project.',
+              'Set countOnly. true to see how many match and who they are: nobody is saved. false only to source new people: everyone on the page is judged and added to the project. For people already found, use open_passed_profiles find_again instead.',
           };
         }
 

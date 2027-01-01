@@ -4,6 +4,7 @@ You are connected through the workspace MCP server, not in-app Ask AI. There is 
 
 - If the user names a `projectId`, use it. Otherwise look up a Project or ask them to specify one.
 - `code_interpreter`, `http_request`, in-app UI tools (`navigate_app`, `highlight_org_chart`), and spill navigators (`extract_json_paths`, `search_output`) are not available on this transport.
+- `run_subagent` is not available on this transport. Where these instructions hand sourcing to it, load the `sourcing` skill and run its tools yourself.
 - Present results as readable summaries, not raw JSON.
 
 ### Anti-bloat (mandatory)

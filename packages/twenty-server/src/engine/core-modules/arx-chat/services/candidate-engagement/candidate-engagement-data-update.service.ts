@@ -18,6 +18,7 @@ import {
   workspaceMemberDisplayName,
   workspaceMemberEmail,
 } from 'twenty-shared';
+import { type CandidateFlags } from 'twenty-shared/arx';
 import { v4 as uuidv4 } from 'uuid';
 import { FilterCandidates } from './filter-candidates';
 
@@ -310,6 +311,29 @@ export class CandidateEngagementDataUpdateService {
     }
   }
 
+  // The candidate was loaded when the turn began. Writing those flags back
+  // would undo what the turn's tools saved since: reminders, answers, a stop.
+  private async readCurrentFlags(
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<{ candidateFlags: CandidateFlags | null }> {
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+    const rows = await this.workspaceQueryService.executeWorkspaceRawQuery<
+      { candidateFlags: CandidateFlags | null }[]
+    >(
+      `SELECT "candidateFlags" FROM "${this.workspaceQueryService.getDataSourceSchema(workspaceId)}"."_candidate" WHERE id = $1`,
+      [candidate.id],
+      workspaceId,
+    );
+
+    if (!rows[0]) {
+      throw new Error(`Candidate ${candidate.id} not found`);
+    }
+
+    return rows[0];
+  }
+
   async updateCandidateEngagementStatus(
     candidate: CandidateNode,
     whatappUpdateMessageObj: whatappUpdateMessageObjType,
@@ -328,15 +352,18 @@ export class CandidateEngagementDataUpdateService {
       'for candidate id::',
       candidate?.id,
     );
-    const updateCandidateObjectVariables = {
-      idToUpdate: candidate?.id,
-      input: buildCandidateFlagsPatchUpdate(candidate, {
-        engagementStatus: candidateEngagementStatus,
-        lastEngagementChatControl:
-          whatappUpdateMessageObj.lastEngagementChatControl,
-      }),
-    };
     try {
+      const updateCandidateObjectVariables = {
+        idToUpdate: candidate?.id,
+        input: buildCandidateFlagsPatchUpdate(
+          await this.readCurrentFlags(candidate, apiToken),
+          {
+            engagementStatus: candidateEngagementStatus,
+            lastEngagementChatControl:
+              whatappUpdateMessageObj.lastEngagementChatControl,
+          },
+        ),
+      };
       const response = await this.staticGraphQLService.executeGraphQL(
         graphQltoUpdateOneCandidate,
         updateCandidateObjectVariables,

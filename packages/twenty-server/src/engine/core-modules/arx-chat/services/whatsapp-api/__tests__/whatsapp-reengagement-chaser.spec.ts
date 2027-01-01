@@ -11,10 +11,14 @@ const recover = async ({
   messageNames = ['botMessage', 'candidateMessage'],
   approved = [CHASER],
   chaserStatus = 'sent',
+  followUpTemplate = CHASER,
+  candidate = {},
 }: {
   messageNames?: string[];
   approved?: string[];
   chaserStatus?: 'sent' | 'failed';
+  followUpTemplate?: string;
+  candidate?: Record<string, unknown>;
 } = {}) => {
   jest
     .spyOn(FilterCandidates.prototype, 'getCandidateDetailsById')
@@ -34,6 +38,7 @@ const recover = async ({
       chatMessages: {
         edges: messageNames.map((name) => ({ node: { name } })),
       },
+      ...candidate,
     } as never);
 
   const record = jest
@@ -53,9 +58,11 @@ const recover = async ({
       .mockResolvedValue({ status: 'sent', messageId: 'wamid.fallback' }),
   };
   const selector = {
-    select: jest
-      .fn()
-      .mockResolvedValue({ templateName: NAUKRI_TEMPLATE, rationale: '' }),
+    select: jest.fn(async ({ purpose }: { purpose: string }) => ({
+      templateName:
+        purpose === 'replied_follow_up' ? followUpTemplate : NAUKRI_TEMPLATE,
+      rationale: '',
+    })),
   };
   const result = await new WhatsappReengagementService(
     {
@@ -107,6 +114,34 @@ describe('WhatsappReengagementService chaser', () => {
     expect(record.mock.calls[0][1].externalMessageId).toBe('wamid.chaser');
     expect(JSON.stringify(record.mock.calls[0][1])).toContain(
       'are you still interested in the role?',
+    );
+  });
+
+  it('should ask for a referral with its own template once they have replied', async () => {
+    const { sender } = await recover({ followUpTemplate: 'ask_references' });
+
+    expect(sender.sendWithParameters).not.toHaveBeenCalled();
+    expect(sender.sendTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({ templateName: 'ask_references' }),
+      'token',
+    );
+  });
+
+  it('should open with who recommended a referred candidate', async () => {
+    const { sender } = await recover({
+      messageNames: ['botMessage'],
+      candidate: {
+        source: 'referral',
+        otherFields: { referred_by: 'Asha Rao' },
+      },
+    });
+
+    expect(sender.sendTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        templateName: 'reference_introduction_template',
+        context: expect.objectContaining({ referrerName: 'Asha Rao' }),
+      }),
+      'token',
     );
   });
 

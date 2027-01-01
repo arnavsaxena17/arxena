@@ -332,7 +332,7 @@ export class PromptingAgents {
             plan: screening.plan,
             answeredQuestionIds: screening.answeredQuestionIds,
           })
-        : 'Nothing is set. Find out only what the goal needs.',
+        : 'Nothing is set. Find out what the goal needs, and the basics: current and expected pay, notice period, and whether the location works.',
       dayText: this.getCallAvailabilityDayText(),
       videoInterview: videoInterviewTemplate
         ? '- This role has a short recorded video interview (about 15 minutes, 3-5 general questions on experience, motivation and interests). "share_interview_link" emails the link. Send it when the conversation is ready for it, now or later with "set_reminder".'

@@ -1,3 +1,4 @@
+import { isLinkedinSendSimulated } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import axios from 'axios';
 import FormData from 'form-data';
 import {
@@ -24,6 +25,11 @@ import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-gra
 import { materializeCandidateEventWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
 import { isValidLinkedInProviderId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-attendee-id.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
+
+// Every lookup counts against the account's daily profile limit, and a chat used
+// to make one per message.
+// shortcut: kept per process and never evicted, store it on the person if chats grow
+const providerIdByPublicIdentifier = new Map<string, string>();
 
 /**
  * Truncates LinkedIn invitation message to under 300 characters
@@ -229,6 +235,11 @@ export class LinkedinUnipileMessagingService {
   ): Promise<any> {
     // Convert all attendee IDs to proper provider_ids if needed
     const convertedAttendeesIds: string[] = [];
+
+    if (attendeesIds.some((attendeeId) => isLinkedinSendSimulated(attendeeId))) {
+      throw new Error('CHAT_SIMULATION is on and this LinkedIn profile is not allowed');
+    }
+
     for (let i = 0; i < attendeesIds.length; i++) {
       const attendeeId = attendeesIds[i];
       const convertedId = await this.getProviderId(accountId, attendeeId);
@@ -350,6 +361,12 @@ export class LinkedinUnipileMessagingService {
       console.log('Treating as public identifier to which we are getting the provider id!!!', providerIdOrUrl);
     }
 
+    const cachedProviderId = providerIdByPublicIdentifier.get(providerIdOrUrl);
+
+    if (cachedProviderId) {
+      return cachedProviderId;
+    }
+
     // If it's neither, assume it's a public identifier and try to get the profile
     console.log('Treating as public identifier:', providerIdOrUrl);
     try {
@@ -367,6 +384,11 @@ export class LinkedinUnipileMessagingService {
       );
 
       if (response && (response as any).provider_id) {
+        providerIdByPublicIdentifier.set(
+          providerIdOrUrl,
+          (response as any).provider_id,
+        );
+
         return (response as any).provider_id;
       } else {
         throw new Error('Failed to get provider_id from profile');
@@ -408,6 +430,10 @@ export class LinkedinUnipileMessagingService {
     message: string,
     actualProviderId?: string,
   ): Promise<any> {
+    if (isLinkedinSendSimulated(providerId)) {
+      throw new Error('CHAT_SIMULATION is on and this LinkedIn profile is not allowed');
+    }
+
     try {
       // Use the provided actualProviderId if available, otherwise get it
       const finalProviderId = actualProviderId || await this.getProviderId(accountId, providerId);
@@ -550,6 +576,11 @@ export class LinkedinUnipileMessagingService {
   ): Promise<{ status: 'success' | 'failed'; message?: string; method?: 'message' | 'invitation' }> {
     // Convert all attendee IDs to proper provider_ids and store them for potential reuse
     const convertedAttendeesIds: string[] = [];
+
+    if (attendeesIds.some((attendeeId) => isLinkedinSendSimulated(attendeeId))) {
+      throw new Error('CHAT_SIMULATION is on and this LinkedIn profile is not allowed');
+    }
+
 
     try {
       console.log("This is the account id to which we are sending the message or invitation!!!", accountId);

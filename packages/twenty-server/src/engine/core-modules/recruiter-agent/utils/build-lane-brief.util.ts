@@ -7,6 +7,10 @@ import {
   parseCandidateFlags,
 } from 'twenty-shared/arx';
 
+import {
+  MessagingChannel,
+  messagingChannelEquals,
+} from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
 import { formatInterviewSlot } from 'src/engine/core-modules/recruiter-agent/utils/format-interview-slot.util';
 
 // What the candidate chat is told about the candidate and the role, beyond the
@@ -24,6 +28,7 @@ export type LaneBriefInput = {
     name?: string | null;
     candConversationStatus?: string | null;
     candidateFlags?: unknown;
+    messagingChannel?: string | null;
   } | null;
   // The instruction the turn was queued with, when it was not a plain reply
   directive?: string | null;
@@ -53,6 +58,9 @@ export const buildLaneBrief = (input: LaneBriefInput): string => {
 
   sections.push(
     section('This turn', [
+      // Without it the model guesses the year, and a reminder is refused as past
+      `- Now: ${new Date().toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} (+05:30)`,
+      `- Channel: ${messagingChannelEquals(input.candidate?.messagingChannel, MessagingChannel.LINKEDIN_CONNECT) ? 'LinkedIn' : 'WhatsApp'}`,
       flags.goal ? `- Goal: ${flags.goal}` : '',
       input.directive
         ? `- The recruiter asked you to do this now: ${input.directive}`
@@ -92,7 +100,7 @@ export const buildLaneBrief = (input: LaneBriefInput): string => {
             .join('\n')}`
         : '',
       !booked && (!round || round.slots.length === 0)
-        ? '- No slots have been offered yet. Do not confirm a time; tell the candidate the recruiter will share times.'
+        ? '- No slots have been offered yet. Do not confirm an interview time; if they ask for one, say the times will be shared.'
         : '',
     ]),
   );

@@ -108,21 +108,14 @@ export class WhatsappAgentRouterService {
       });
     }
     // 1. Swipe-reply to one of our messages: that message's project
-    if (isNonEmpty(replyToMessageId)) {
-      const repliedTo =
-        await this.agentMessageLogService.findOutboundByExternalMessageId(
-          workspaceId,
-          replyToMessageId,
-        );
+    const repliedRoute = await this.routeToRepliedProject({
+      workspaceId,
+      userWorkspace,
+      replyToMessageId,
+    });
 
-      if (repliedTo) {
-        return this.routeToProject({
-          workspaceId,
-          userWorkspace,
-          projectId: repliedTo.projectId,
-          routedBy: 'swipe_reply',
-        });
-      }
+    if (repliedRoute) {
+      return repliedRoute;
     }
 
     // 2. An open ask_question gets the message, unless the message is clearly
@@ -431,11 +424,23 @@ export class WhatsappAgentRouterService {
     workspaceId,
     userWorkspace,
     recruiterId,
+    replyToMessageId,
   }: {
     workspaceId: string;
     userWorkspace: UserWorkspaceEntity;
     recruiterId: string | null;
+    replyToMessageId: string | null;
   }): Promise<WhatsappRoute> {
+    const repliedRoute = await this.routeToRepliedProject({
+      workspaceId,
+      userWorkspace,
+      replyToMessageId,
+    });
+
+    if (repliedRoute) {
+      return repliedRoute;
+    }
+
     const deskThreadId = await this.resolveDeskThread(
       userWorkspace,
       workspaceId,
@@ -471,6 +476,35 @@ export class WhatsappAgentRouterService {
     }
 
     return { threadId: deskThreadId, project: null, routedBy: 'desk' };
+  }
+
+  private async routeToRepliedProject({
+    workspaceId,
+    userWorkspace,
+    replyToMessageId,
+  }: {
+    workspaceId: string;
+    userWorkspace: UserWorkspaceEntity;
+    replyToMessageId: string | null;
+  }): Promise<WhatsappRoute | null> {
+    if (!isNonEmpty(replyToMessageId)) {
+      return null;
+    }
+
+    const repliedTo =
+      await this.agentMessageLogService.findOutboundByExternalMessageId(
+        workspaceId,
+        replyToMessageId,
+      );
+
+    return repliedTo
+      ? this.routeToProject({
+          workspaceId,
+          userWorkspace,
+          projectId: repliedTo.projectId,
+          routedBy: 'swipe_reply',
+        })
+      : null;
   }
 
   // The desk thread is the one without a project, kept at

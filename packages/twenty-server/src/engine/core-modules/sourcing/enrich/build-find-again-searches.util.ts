@@ -1,4 +1,5 @@
 import { type OutreachEphemeralPerson } from 'src/engine/core-modules/outreach-command/services/outreach-people-cache.service';
+import { type ResdexSearch } from 'src/engine/core-modules/sourcing/sources/utils/resdex-search.util';
 
 // A People-tab row or a CRM candidate
 type FindAgainPerson = Partial<
@@ -7,17 +8,15 @@ type FindAgainPerson = Partial<
 
 // One Resdex search form, filled from saved profiles. It never holds a
 // person's name: Resdex does not allow a search by name.
-export type FindAgainSearch = {
-  keywords: string;
-  designation: string;
-  minExperience?: number;
-  maxExperience?: number;
-  // How many of the people wanted this search should bring back
-  people: number;
-  // Terms to AND onto keywords when the pool is still too large to read
-  narrowWith?: string[];
-  // A saved link proves they are on Resdex, not that they were active lately
-  activeIn: 'All resumes';
+export type FindAgainSearch<TPerson> = {
+  search: Pick<
+    ResdexSearch,
+    'keywords' | 'designation' | 'minExperience' | 'maxExperience' | 'activeIn'
+  >;
+  // The people wanted this search should bring back
+  people: TPerson[];
+  // One person only: keywords for when the pool is too large to read
+  narrowedKeywords?: string;
   // One person only: keywords to try next, in order, without the designation.
   // Titles get reworded and people change jobs; former employers stay.
   ifNotFound?: string[];
@@ -26,6 +25,8 @@ export type FindAgainSearch = {
 const MAX_NARROWING_TERMS = 3;
 // Years on a profile move on while the saved copy stands still
 const EXPERIENCE_MARGIN_YEARS = 1;
+// The highest the Resdex form takes
+const RESDEX_MAX_YEARS = 50;
 
 // Saved jobs and schools hold their name as text or as { name }
 const clean = (value: unknown): string => {
@@ -114,10 +115,10 @@ const yearsOf = (row: FindAgainPerson): number | undefined => {
     : undefined;
 };
 
-export const buildFindAgainSearches = (
-  rows: FindAgainPerson[],
+export const buildFindAgainSearches = <TPerson extends FindAgainPerson>(
+  rows: TPerson[],
   peoplePerSearch: number,
-): FindAgainSearch[] => {
+): FindAgainSearch<TPerson>[] => {
   // Neighbours in years keep the experience band of a shared search narrow
   const searchable = rows
     .filter(
@@ -125,39 +126,47 @@ export const buildFindAgainSearches = (
         employerOf(row.companyName) !== '' || rareTermsOf(row).length > 0,
     )
     .sort((left, right) => (yearsOf(left) ?? 0) - (yearsOf(right) ?? 0));
-  const searches: FindAgainSearch[] = [];
+  const searches: FindAgainSearch<TPerson>[] = [];
 
-  for (
-    let index = 0;
-    index < searchable.length;
-    index += Math.max(peoplePerSearch, 1)
-  ) {
-    const group = searchable.slice(index, index + Math.max(peoplePerSearch, 1));
-    const years = group.map(yearsOf);
+  for (let index = 0; index < searchable.length; index += peoplePerSearch) {
+    const people = searchable.slice(index, index + peoplePerSearch);
+    const years = people.map(yearsOf);
     const known = years.filter((value): value is number => value !== undefined);
-    const titles = group.map((row) => clean(row.title));
-    const rare = group.length === 1 ? rareTermsOf(group[0]) : [];
-    const ifNotFound = group.length === 1 ? fallbackKeywordsOf(group[0]) : [];
+    const titles = people.map((row) => clean(row.title));
+    const rare =
+      people.length === 1
+        ? rareTermsOf(people[0]).slice(0, MAX_NARROWING_TERMS)
+        : [];
+    const ifNotFound = people.length === 1 ? fallbackKeywordsOf(people[0]) : [];
+    const keywords = anyOf(
+      people.map(
+        (row) => employerOf(row.companyName) || (rareTermsOf(row)[0] ?? ''),
+      ),
+    );
 
     searches.push({
-      keywords: anyOf(
-        group.map(
-          (row) => employerOf(row.companyName) || (rareTermsOf(row)[0] ?? ''),
-        ),
-      ),
-      // One untitled person would be shut out by the others' titles
-      designation: titles.every((title) => title !== '') ? anyOf(titles) : '',
-      ...(known.length === group.length && {
-        minExperience: Math.max(
-          Math.min(...known) - EXPERIENCE_MARGIN_YEARS,
-          0,
-        ),
-        maxExperience: Math.max(...known) + EXPERIENCE_MARGIN_YEARS,
-      }),
-      activeIn: 'All resumes',
-      people: group.length,
+      search: {
+        keywords,
+        // One untitled person would be shut out by the others' titles
+        ...(titles.every((title) => title !== '') && {
+          designation: anyOf(titles),
+        }),
+        ...(known.length === people.length && {
+          minExperience: Math.max(
+            Math.min(...known) - EXPERIENCE_MARGIN_YEARS,
+            0,
+          ),
+          maxExperience: Math.min(
+            Math.max(...known) + EXPERIENCE_MARGIN_YEARS,
+            RESDEX_MAX_YEARS,
+          ),
+        }),
+        // A saved link proves they are on Resdex, not that they were active
+        activeIn: 'All resumes',
+      },
+      people,
       ...(rare.length > 0 && {
-        narrowWith: rare.slice(0, MAX_NARROWING_TERMS),
+        narrowedKeywords: `${keywords} AND ${anyOf(rare)}`,
       }),
       ...(ifNotFound.length > 0 && { ifNotFound }),
     });

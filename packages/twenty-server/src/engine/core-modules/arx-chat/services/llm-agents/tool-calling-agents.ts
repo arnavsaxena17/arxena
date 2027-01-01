@@ -6,18 +6,24 @@ import {
   Project,
   workspaceMemberDisplayName,
   workspaceMemberEmail,
+  graphQltoUpdateOneCandidate,
+  mutationToUpdateOnePerson,
 } from 'twenty-shared';
 import {
   getCandidateConversationStatusDefinition,
   isCandidateConversationStatus,
+  parseCandidateFlags,
 } from 'twenty-shared/arx';
+import { parsePhoneInput, toPhonesField } from 'twenty-shared/utils';
 import { z } from 'zod';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { VideoInterviewChatProcesses } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/start-video-interview-chat-processes';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
+import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
+import { MessagingChannel } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
 import {
   EmailTemplates,
   SendEmailFunctionality,
@@ -35,6 +41,8 @@ import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modific
 import { LANE_TOOL_DEFINITIONS } from 'src/engine/core-modules/arx-chat/services/llm-agents/lane-tool-definitions';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { ToolCallsProcessing } from './tool-calls-processing';
+
+const WHATSAPP_MOVE_DELAY_MS = 5 * 60 * 1000;
 
 export class ToolCallingAgents {
   constructor(
@@ -87,6 +95,22 @@ export class ToolCallingAgents {
           chatControl,
           apiToken,
         ),
+
+      save_cv: (
+        inputs: { fileName?: string; byEmail?: boolean; email?: string },
+        candidate: CandidateNode,
+        candidateJob: Project,
+        _chatControl: ChatControlsObjType,
+        apiToken: string,
+      ) => this.saveCv(inputs, candidate, candidateJob, apiToken),
+
+      save_phone_number: (
+        inputs: { phone?: string },
+        candidate: CandidateNode,
+        _candidateJob: Project,
+        _chatControl: ChatControlsObjType,
+        apiToken: string,
+      ) => this.savePhoneNumber(inputs, candidate, apiToken),
 
       save_answer: (
         inputs: { question?: string; answer?: string },
@@ -182,6 +206,67 @@ export class ToolCallingAgents {
     return status === 'CANDIDATE_OPTED_OUT' || status === 'WRONG_CONTACT'
       ? `Saved: ${definition?.label ?? status}. Send nothing more.`
       : `Saved: ${definition?.label ?? status}. This is a note for the recruiter; the candidate sees nothing until you write your reply.`;
+  }
+
+  async savePhoneNumber(
+    inputs: { phone?: string },
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<string> {
+    if (candidate?.people?.phones?.primaryPhoneNumber?.trim()) {
+      return 'Not saved: a phone number is already on record and stays as it is. If this one is different, call "escalate_to_recruiter" with it.';
+    }
+
+    const phone = parsePhoneInput(inputs?.phone);
+
+    if (!phone) {
+      return 'Not saved: that is not a complete phone number. Ask them to check it and include the country code.';
+    }
+
+    const candidateLane = getCandidateLane();
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+    if (!candidateLane || !candidate?.peopleId || !workspaceId) {
+      return 'Could not save the number. Carry on with the conversation here.';
+    }
+
+    const savedPerson = await this.staticGraphQLService.executeGraphQL(
+      mutationToUpdateOnePerson,
+      {
+        idToUpdate: candidate.peopleId,
+        input: { phones: toPhonesField(phone) },
+      },
+      apiToken,
+    );
+
+    if (!savedPerson?.data?.data?.updatePerson) {
+      return 'Could not save the number. Carry on with the conversation here.';
+    }
+
+    const savedCandidate = await this.staticGraphQLService.executeGraphQL(
+      graphQltoUpdateOneCandidate,
+      {
+        idToUpdate: candidate.id,
+        input: { messagingChannel: MessagingChannel.WHATSAPP_OFFICIAL },
+      },
+      apiToken,
+    );
+
+    if (!savedCandidate?.data?.data?.updateCandidate) {
+      return 'The number is saved, but the chat could not move to WhatsApp. Carry on with the conversation here.';
+    }
+
+    // This turn's reply still goes out where they wrote
+    await candidateLane.scheduleWakeUp({
+      workspaceId,
+      candidateId: candidate.id,
+      kind: 'chat_follow_up',
+      at: new Date(Date.now() + WHATSAPP_MOVE_DELAY_MS),
+      note: 'They gave this number on LinkedIn, and this chat is now on WhatsApp. Write to them here now: say who you are in a few words, then carry on from where LinkedIn stopped. They have already had the introduction and accepted it, so do not send it again.',
+    });
+
+    return 'Saved. Your reply now is the last one on LinkedIn: say in one line that you will message them on WhatsApp, and ask nothing. You will be woken in a few minutes to write there.';
   }
 
   // A durable wake-up of this same chat, not a paused turn. The candidate model
@@ -382,13 +467,17 @@ export class ToolCallingAgents {
   }
 
   async shareJD(
-    inputs: any,
+    inputs: { byEmail?: boolean; email?: string },
     candidate: CandidateNode,
     candidateJob: Project,
     chatControl: ChatControlsObjType,
     apiToken: string,
   ) {
     try {
+      if (inputs?.byEmail) {
+        return await this.emailJd(inputs, candidate, candidateJob, apiToken);
+      }
+
       console.log('Function Called: inputs', inputs);
       console.log('Function Called: candidate', candidate);
       console.log('Function Called: candidateJob', candidateJob);
@@ -435,6 +524,205 @@ export class ToolCallingAgents {
       console.log('Error in sendDocument:', error);
 
       return 'Could not send the document. Tell the recruiter it failed.';
+    }
+  }
+
+  // The address they just gave, or the one on file. A new one is saved, and
+  // the old one kept as an additional address.
+  private async resolveCandidateEmail(
+    given: string | undefined,
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<string | null> {
+    const onFile = candidate?.people?.emails?.primaryEmail?.trim();
+    const email = given?.trim().toLowerCase() || onFile;
+
+    // It ends up in a mail header and a mailbox search
+    if (!email || !z.email().safeParse(email).success) {
+      return null;
+    }
+
+    if (email !== onFile?.toLowerCase() && candidate.peopleId) {
+      // The chat loads only the primary address; the others must survive
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+      const [person] =
+        await this.workspaceQueryService.executeWorkspaceRawQuery<
+          { primary: string | null; additional: string[] | null }[]
+        >(
+          `SELECT "emailsPrimaryEmail" AS primary, "emailsAdditionalEmails" AS additional
+         FROM "${this.workspaceQueryService.getDataSourceSchema(workspaceId)}"."person" WHERE id = $1`,
+          [candidate.peopleId],
+          workspaceId,
+        );
+      const response = await this.staticGraphQLService.executeGraphQL(
+        mutationToUpdateOnePerson,
+        {
+          idToUpdate: candidate.peopleId,
+          input: {
+            emails: {
+              primaryEmail: email,
+              additionalEmails: [
+                ...(person?.additional ?? []),
+                ...(person?.primary ? [person.primary] : []),
+              ].filter((address) => address !== email),
+            },
+          },
+        },
+        apiToken,
+      );
+
+      if (!response?.data?.data?.updatePerson) {
+        console.error(`Could not save the email of candidate ${candidate.id}`);
+      }
+    }
+
+    return email;
+  }
+
+  private async emailJd(
+    inputs: { email?: string },
+    candidate: CandidateNode,
+    candidateJob: Project,
+    apiToken: string,
+  ): Promise<string> {
+    const email = await this.resolveCandidateEmail(
+      inputs.email,
+      candidate,
+      apiToken,
+    );
+
+    if (!email) {
+      return 'Not sent: there is no valid email address for them. Ask for it.';
+    }
+
+    const attachmentProcessing = new AttachmentProcessingService(
+      this.staticGraphQLService,
+    );
+    const jd = (
+      await attachmentProcessing.fetchJdAttachmentByProjectId(
+        candidateJob.id,
+        apiToken,
+      )
+    )?.node;
+    const jdUrl = jd && attachmentProcessing.getDownloadUrl(jd);
+    const workspaceMember = await new WorkspaceMemberArxService(
+      this.staticGraphQLService,
+    ).getByProject(candidateJob, apiToken);
+    const recruiterEmail =
+      workspaceMember && workspaceMemberEmail(workspaceMember);
+
+    if (!jdUrl || !recruiterEmail || !this.calendarEmailService) {
+      return `Not sent: ${jdUrl ? 'no recruiter mailbox is set up' : 'this project has no JD attached'}. Call "escalate_to_recruiter".`;
+    }
+
+    const recruiterName = workspaceMemberDisplayName(workspaceMember);
+
+    await this.calendarEmailService.sendEmail(
+      {
+        sendEmailNameFrom: recruiterName,
+        sendEmailFrom: recruiterEmail,
+        sendEmailTo: email,
+        subject: `Job description: ${candidateJob.name}`,
+        message: `Hi ${candidate.name?.split(' ')[0] ?? ''},<br><br>The job description for the ${candidateJob.name} role is attached. Have a look and tell me if you would be keen.<br><br>${recruiterName}`,
+        attachments: [{ filename: jd.name, path: jdUrl }],
+      },
+      apiToken,
+    );
+
+    return `Emailed the JD to ${email}. Tell them it is there and ask if they would be keen on the role.`;
+  }
+
+  // Puts what they emailed on their record, where the CV is then picked as if
+  // it had come in the chat
+  private async fileEmailedDocuments(
+    inputs: { email?: string },
+    candidate: CandidateNode,
+    candidateJob: Project,
+    apiToken: string,
+  ): Promise<string | null> {
+    const sender = await this.resolveCandidateEmail(
+      inputs.email,
+      candidate,
+      apiToken,
+    );
+
+    if (!sender) {
+      return 'Not checked: there is no valid email address for them. Ask which address they sent it from.';
+    }
+
+    const workspaceMember = await new WorkspaceMemberArxService(
+      this.staticGraphQLService,
+    ).getByProject(candidateJob, apiToken);
+    const mailbox = workspaceMember && workspaceMemberEmail(workspaceMember);
+
+    if (!mailbox || !this.calendarEmailService) {
+      throw new Error('No recruiter mailbox to check');
+    }
+
+    const files = await this.calendarEmailService.getLatestFilesFromSender(
+      { mailbox, sender },
+      apiToken,
+    );
+
+    if (files.length === 0) {
+      return `No email with a file from ${sender} has reached ${mailbox} yet. Tell them which address to use if they have not sent it, and set a reminder to check again.`;
+    }
+
+    const attachmentProcessing = new AttachmentProcessingService(
+      this.staticGraphQLService,
+    );
+    const filedNames = (
+      await attachmentProcessing.fetchAttachmentsByTarget(
+        { targetCandidateId: candidate.id },
+        apiToken,
+      )
+    ).map(({ name }) => name);
+
+    for (const { name, buffer } of files) {
+      if (
+        !filedNames.includes(name) &&
+        !(await attachmentProcessing.createAttachmentFromBuffer(
+          { buffer, name, targetCandidateId: candidate.id },
+          apiToken,
+        ))
+      ) {
+        throw new Error(`Could not file "${name}" from ${sender}`);
+      }
+    }
+
+    return null;
+  }
+
+  async saveCv(
+    inputs: { fileName?: string; byEmail?: boolean; email?: string },
+    candidate: CandidateNode,
+    candidateJob: Project,
+    apiToken: string,
+  ): Promise<string> {
+    try {
+      const notFiled = inputs?.byEmail
+        ? await this.fileEmailedDocuments(
+            inputs,
+            candidate,
+            candidateJob,
+            apiToken,
+          )
+        : null;
+
+      if (notFiled) {
+        return notFiled;
+      }
+
+      return await new ToolCallsProcessing(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+        this.workspaceMemberUnipileService,
+      ).saveCandidateCv(inputs, candidate, apiToken);
+    } catch (error) {
+      console.log('Error in saveCv:', error);
+
+      return 'The CV could not be saved. Do not tell the candidate it was. Call "escalate_to_recruiter" so the recruiter can add it.';
     }
   }
 
@@ -511,6 +799,13 @@ export class ToolCallingAgents {
       return 'Could not schedule the meeting: an in-person meeting needs a location. Ask the recruiter for the address.';
     }
 
+    const isClientInterview =
+      parseCandidateFlags(candidate.candidateFlags)?.interviewRound
+        ?.interviewWith === 'client';
+    const clientEmails = isClientInterview
+      ? await this.findClientEmails(candidateJob.id, apiToken)
+      : [];
+
     const calendarEventObj: CalendarEventType = {
       summary,
       typeOfMeeting,
@@ -528,7 +823,13 @@ export class ToolCallingAgents {
           email: candidateEmail,
           responseStatus: 'needsAction' as const,
         },
+        ...clientEmails.map((email) => ({
+          email,
+          responseStatus: 'needsAction' as const,
+        })),
       ],
+      // The client and the candidate must not get each other's address from us
+      guestsCanSeeOtherGuests: false,
       reminders: {
         useDefault: false,
         overrides: [
@@ -555,20 +856,47 @@ export class ToolCallingAgents {
       );
     }
 
-    await this.calendarEmailService.createNewCalendarEvent(
+    const created = (await this.calendarEmailService.createNewCalendarEvent(
       calendarEventObj,
       apiToken,
-    );
+    )) as { event?: { hangoutLink?: string | null } } | undefined;
+    const videoLink = created?.event?.hangoutLink;
 
-    await this.scheduleReminderNotifications(
-      candidate,
-      gptInputs?.startDateTime,
-      gptInputs?.endDateTime,
-      apiToken,
-      gptInputs?.timeZone,
-    );
+    return `Booked, and the invite has gone to the candidate${clientEmails.length > 0 ? ' and the client' : ''}.${
+      videoLink
+        ? ` Video link, also in the invite: ${videoLink}. Put it in your status note, so the recruiter has it.`
+        : ''
+    }${
+      isClientInterview && clientEmails.length === 0
+        ? ' The client has no email on file and was not invited: tell the recruiter with escalate_to_recruiter.'
+        : ''
+    } Nobody else reminds the candidate: set your own reminders for this interview now.`;
+  }
 
-    return 'scheduleMeeting the candidate meeting.';
+  private async findClientEmails(
+    projectId: string,
+    apiToken: string,
+  ): Promise<string[]> {
+    const workspaceId =
+      await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
+    if (!workspaceId) {
+      return [];
+    }
+
+    const schema = this.workspaceQueryService.getDataSourceSchema(workspaceId);
+    const rows = (await this.workspaceQueryService.executeWorkspaceRawQuery(
+      `SELECT DISTINCT TRIM(person."emailsPrimaryEmail") AS email
+       FROM "${schema}"."_clientContact" contact
+       JOIN "${schema}".person ON person.id = contact."personId"
+       WHERE contact."projectId" = $1 AND contact."deletedAt" IS NULL
+         AND person."deletedAt" IS NULL
+         AND TRIM(COALESCE(person."emailsPrimaryEmail", '')) <> ''`,
+      [projectId],
+      workspaceId,
+    )) as Array<{ email: string }>;
+
+    return rows.map(({ email }) => email);
   }
 
   // Returns a message for the model when the slot cannot be booked, null when
@@ -654,35 +982,7 @@ export class ToolCallingAgents {
       question,
     });
 
-    return 'The recruiter has been asked. Tell the candidate, briefly, that you are checking and will come back to them. Do not guess an answer.';
-  }
-
-  private async scheduleReminderNotifications(
-    candidate: CandidateNode,
-    meetingStartDateTime: string | undefined,
-    meetingEndDateTime: string | undefined,
-    apiToken: string,
-    timeZone?: string,
-  ) {
-    // Without a start (and end) time there is nothing to remind about
-    if (!meetingStartDateTime || !meetingEndDateTime) {
-      return;
-    }
-
-    // E2/D7: reminders are delayed jobs that survive restarts
-    const candidateLane = getCandidateLane();
-    const workspaceId = candidateLane
-      ? await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken)
-      : null;
-
-    if (candidateLane && workspaceId && candidate?.id) {
-      await candidateLane.scheduleInterviewReminders({
-        workspaceId,
-        candidateId: candidate.id,
-        startDateTime: meetingStartDateTime,
-        timeZone,
-      });
-    }
+    return 'The recruiter has been asked. Tell the candidate, briefly, that you are checking and will come back to them, unless your instructions say to leave this question unanswered. Do not guess an answer.';
   }
 
   getTools(): ChatCompletionTool[] {

@@ -147,7 +147,7 @@ export class MetaWhatsappController {
         this.workspaceQueryService,
         this.staticGraphQLService,
       ).updateCandidateEngagementDataInTable(candidateNode as CandidateNode, whatappUpdateMessageObj, apiToken);
-      console.log('This is ther esponse:', response.data);
+      console.log('This is the response:', response);
     } catch (error) {
       console.error('Error in sendTemplateMessage:', error);
       throw error;

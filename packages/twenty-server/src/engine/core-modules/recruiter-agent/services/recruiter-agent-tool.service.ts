@@ -136,6 +136,22 @@ const saveCandidateCvSchema = z.object({
     .string()
     .min(1)
     .describe('The fileId computer returned for the downloaded CV'),
+  phone: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      'The phone shown on the same profile, with its country code. Saved only if the Person has none',
+    ),
+  email: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      'The email shown on the same profile. Saved only if the Person has none',
+    ),
 });
 
 const readAttachmentTextSchema = z.object({
@@ -498,7 +514,26 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     }
 
     if (isDone) {
-      return failure('Closing a reminder needs its reminderId');
+      const recruiterMemberId = context.actorContext?.workspaceMemberId;
+      const openReminders = recruiterMemberId
+        ? await this.reminderService.listOpenReminders({
+            workspaceId,
+            recruiterMemberId,
+          })
+        : [];
+
+      return {
+        success: false,
+        message:
+          openReminders.length > 0
+            ? 'Closing a reminder needs its reminderId. Your open reminders are in result: call again with the id of the one you mean.'
+            : 'Closing a reminder needs its reminderId, and you have no open reminders to close.',
+        result: openReminders.map(({ id, title, dueAt }) => ({
+          reminderId: id,
+          title,
+          dueAt,
+        })),
+      };
     }
 
     if (reminderId && !hasTime) {
@@ -1126,6 +1161,8 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
                 clientContactId: input.clientContactId,
                 personId: input.personId,
               },
+              authContext: context.authContext,
+              rolePermissionConfig: context.rolePermissionConfig,
             });
 
             if (!tagged) {
@@ -1282,7 +1319,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       save_candidate_cv: {
         description:
-          'Save a downloaded CV (PDF, DOC, DOCX) on a candidate and their linked person. Checks that it is the original file, names it, skips an identical copy and verifies the saved file. Returns the start of the CV text and the CRM contact details: compare them, and tell the recruiter about a different person, phone or email. Empty cvText means the text could not be read. A CV, phone and email are saved together: the message names any contact the person still lacks, and the candidate is not done until it is saved.',
+          'Save a downloaded CV (PDF, DOC, DOCX) on a candidate and their linked person. Checks that it is the original file, names it, skips an identical copy and verifies the saved file. Returns the start of the CV text and the CRM contact details: compare them, and tell the recruiter about a different person, phone or email. Empty cvText means the text could not be read. Pass the phone and email from the same profile: they are saved with the CV where the Person has none, and never replace what is there. The message names any contact the person still lacks.',
         inputSchema: saveCandidateCvSchema,
         execute: async (input: z.infer<typeof saveCandidateCvSchema>) => {
           try {
@@ -1291,6 +1328,10 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
               userId: context.userId,
               candidateId: input.candidateId,
               fileId: input.fileId,
+              phone: input.phone,
+              email: input.email,
+              authContext: context.authContext,
+              rolePermissionConfig: context.rolePermissionConfig,
             });
 
             return {
@@ -1301,7 +1342,11 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
                   : `Saved "${result.name}".`
               }${
                 result.missingContacts.length > 0
-                  ? ` NOT DONE: the CRM has no ${result.missingContacts.join(' or ')} for this person, so there is nothing to match the CV against. Read it from the open Naukri profile, save it on the Person with update_one_person, then call save_candidate_cv again to confirm. If the profile does not show it, tell the recruiter it is missing.`
+                  ? ` The Person still has no ${result.missingContacts.join(' or ')}${
+                      result.contactErrors.length > 0
+                        ? ` (${result.contactErrors.join('; ')})`
+                        : ''
+                    }. Read it from the open Naukri profile and save it with update_one_person; no need to save the CV again. If the profile does not show it, tell the recruiter it is missing.`
                   : ''
               }`,
               result,

@@ -18,6 +18,8 @@ export const CANDIDATE_SOURCE_CANONICAL_VALUES = [
   'linkedin_search',
   'linkedin_xray',
   'parsed_cv',
+  // Recommended by another candidate, named in otherFields.referred_by
+  'referral',
 ] as const;
 
 // Legacy / alternate spellings still present on existing candidates
@@ -55,6 +57,7 @@ export const CANDIDATE_SOURCE_LABELS: Record<CandidateSource, string> = {
   linkedin_search: 'LinkedIn',
   linkedin_xray: 'LinkedIn',
   parsed_cv: 'CV',
+  referral: 'Referral',
   hiring_resdex: 'Naukri',
   apna: 'Apna',
   linkedin: 'LinkedIn',

@@ -565,9 +565,8 @@ export class ClientOutboundService {
     return { ...result, threadId: null };
   }
 
-  // Sends a file to the client on WhatsApp through the client lane. The file
-  // is read from the AgentChat folder, which is where uploads and inbound
-  // media land.
+  // Sends a file to the client on WhatsApp through the client lane: a chat
+  // upload, or one saved on a record, such as a candidate's CV.
   async sendClientFile({
     workspaceId,
     projectId,
@@ -605,11 +604,17 @@ export class ClientOutboundService {
       return { sent: false, reason: 'Client has opted out of WhatsApp' };
     }
 
-    const file = await this.fileService.getFileContentById({
-      fileId,
-      workspaceId,
-      fileFolder: FileFolder.AgentChat,
-    });
+    const file =
+      (await this.fileService.getFileContentById({
+        fileId,
+        workspaceId,
+        fileFolder: FileFolder.AgentChat,
+      })) ??
+      (await this.fileService.getFileContentById({
+        fileId,
+        workspaceId,
+        fileFolder: FileFolder.FilesField,
+      }));
 
     if (!file) {
       return { sent: false, reason: 'File not found' };

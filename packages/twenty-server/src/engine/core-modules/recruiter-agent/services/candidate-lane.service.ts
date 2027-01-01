@@ -77,7 +77,6 @@ import {
   validateInterviewSlots,
 } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
 import { LANE_TURN_CANCELLED } from 'src/engine/core-modules/recruiter-agent/constants/lane-turn-cancelled.constant';
-import { computeNightBefore } from 'src/engine/core-modules/recruiter-agent/utils/compute-night-before.util';
 import { getChatSimulationPhone } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { GlobalWorkspaceOrmManager } from 'src/engine/twenty-orm/global-workspace-datasource/global-workspace-orm.manager';
 import { buildSystemAuthContext } from 'src/engine/twenty-orm/utils/build-system-auth-context.util';
@@ -89,7 +88,6 @@ import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/ge
 
 // The one control the chat worker knows: the chat is on
 const CHAT_CONTROL = 'startChat';
-const ONE_HOUR_MS = 60 * 60 * 1000;
 // Longer than the lane's own processing window (silence window + model turn),
 // so a turn is only called failed once it genuinely never ran.
 const LANE_TURN_STALE_AFTER_MS = 30 * 60 * 1000;
@@ -558,66 +556,6 @@ export class CandidateLaneService
       }
     }
     return queued;
-  }
-
-  // Replaces the setTimeout reminders (E2): night before at 20:00 in the
-  // interview's zone, and one hour before
-  async scheduleInterviewReminders({
-    workspaceId,
-    candidateId,
-    startDateTime,
-    timeZone,
-  }: {
-    workspaceId: string;
-    candidateId: string;
-    startDateTime: string;
-    timeZone?: string | null;
-  }): Promise<void> {
-    const start = new Date(startDateTime);
-
-    if (Number.isNaN(start.getTime())) {
-      return;
-    }
-
-    const candidate = await this.findCandidate(workspaceId, candidateId);
-
-    if (!candidate) {
-      return;
-    }
-
-    // A moved interview must not keep the reminders of the old time
-    await this.updateFlags(workspaceId, candidate, {
-      wakeUps: this.withoutInterviewReminders(
-        parseCandidateFlags(candidate.candidateFlags) ?? {},
-      ),
-    });
-
-    const nightBefore = computeNightBefore(start, timeZone ?? 'UTC');
-    const oneHourBefore = new Date(start.getTime() - ONE_HOUR_MS);
-    const note = `Interview at ${startDateTime}${timeZone ? ` (${timeZone})` : ''}`;
-    // In the lab the interview is minutes away, so a reminder whose real time
-    // has already passed still has to fire
-    const simulation = isChatSimulationEnabled();
-
-    if (simulation || nightBefore.getTime() > Date.now()) {
-      await this.scheduleWakeUp({
-        workspaceId,
-        candidateId,
-        kind: 'interview_reminder_night_before',
-        at: nightBefore,
-        note,
-      });
-    }
-
-    if (simulation || oneHourBefore.getTime() > Date.now()) {
-      await this.scheduleWakeUp({
-        workspaceId,
-        candidateId,
-        kind: 'interview_reminder_1h',
-        at: oneHourBefore,
-        note,
-      });
-    }
   }
 
   async handleWake(data: CandidateWakeJobData): Promise<void> {
@@ -1448,6 +1386,36 @@ export class CandidateLaneService
         text: `The message did not go out, the candidate got nothing: ${error ?? 'unknown reason'}`,
       });
     }
+  }
+
+  async reportMarketingTemplate({
+    workspaceId,
+    candidateId,
+    templateName,
+    isBlocked,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    templateName: string | null;
+    isBlocked: boolean;
+  }): Promise<void> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      return;
+    }
+
+    const outcome = isBlocked ? 'blocked' : 'sent';
+
+    await this.publishNews(workspaceId, candidate, {
+      // One alert a day per project, template and outcome, not one per candidate
+      id: `marketing-template:${candidate.projectId}:${templateName}:${outcome}`,
+      text: `Tell the recruiter: the WhatsApp template ${templateName ? `"${templateName}" ` : ''}sent to them is classed by Meta as MARKETING, not utility. ${
+        isBlocked
+          ? 'Meta refused to deliver it under its marketing limits, so the candidate got nothing.'
+          : 'It went out, but marketing messages are charged at the marketing rate and Meta can hold them back.'
+      } The same applies to other candidates on this project who get this template; this is reported once a day.`,
+    });
   }
 
   async getJobStatus({

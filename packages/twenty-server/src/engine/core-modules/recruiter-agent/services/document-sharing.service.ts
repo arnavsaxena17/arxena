@@ -17,6 +17,7 @@ import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-gra
 import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { extractOutreachSenderCollateralText } from 'src/engine/core-modules/outreach-command/utils/extract-outreach-sender-collateral-text.util';
 import { FindRecordsService } from 'src/engine/core-modules/record-crud/services/find-records.service';
+import { UpdateRecordService } from 'src/engine/core-modules/record-crud/services/update-record.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { type ToolProviderContext } from 'src/engine/core-modules/tool-provider/interfaces/tool-provider-context.type';
 
@@ -51,6 +52,7 @@ export class DocumentSharingService {
     private readonly clientOutboundService: ClientOutboundService,
     private readonly findRecordsService: FindRecordsService,
     private readonly candidateService: CandidateService,
+    private readonly updateRecordService: UpdateRecordService,
   ) {}
 
   private async getToken(workspaceId: string, userId?: string | null) {
@@ -64,31 +66,36 @@ export class DocumentSharingService {
     name,
     fileCategory,
     target,
+    authContext,
+    rolePermissionConfig,
   }: {
-    workspaceId: string;
     userId?: string | null;
     fileId: string;
     name?: string;
     fileCategory?: string;
     target: DocumentTarget;
-  }): Promise<TaggedDocument | null> {
+  } & Pick<
+    ToolProviderContext,
+    'workspaceId' | 'authContext' | 'rolePermissionConfig'
+  >): Promise<TaggedDocument | null> {
     const apiToken = await this.getToken(workspaceId, userId);
 
     if (!apiToken) {
       return null;
     }
 
-    const file = await this.fileService.getFileContentById({
-      fileId,
+    const { file, label } = await this.readSharedFile({
       workspaceId,
-      fileFolder: FileFolder.AgentChat,
+      fileId,
+      authContext,
+      rolePermissionConfig,
     });
 
     if (!file) {
       return null;
     }
 
-    const fileName = name?.trim() || `document-${fileId}`;
+    const fileName = name?.trim() || label?.trim() || `document-${fileId}`;
     const created = await new AttachmentProcessingService(
       this.staticGraphQLService,
     ).createAttachmentFromBuffer(
@@ -116,11 +123,19 @@ export class DocumentSharingService {
     userId,
     candidateId,
     fileId,
+    phone,
+    email,
+    authContext,
+    rolePermissionConfig,
   }: {
     workspaceId: string;
     userId?: string | null;
     candidateId: string;
     fileId: string;
+    phone?: string;
+    email?: string;
+    authContext?: ToolProviderContext['authContext'];
+    rolePermissionConfig?: ToolProviderContext['rolePermissionConfig'];
   }) {
     const apiToken = await this.getToken(workspaceId, userId);
 
@@ -198,13 +213,63 @@ export class DocumentSharingService {
         fileBuffer: file.buffer,
       }).catch(() => '');
 
+      const savedContacts: string[] = [];
+      const missingContacts: string[] = [];
+      const contactErrors: string[] = [];
+
+      // One update each, so an email another person already has does not cost
+      // the phone
+      for (const contact of [
+        {
+          label: 'phone',
+          current: candidate.people?.phones?.primaryPhoneNumber,
+          given: phone,
+          update: { phones: { primaryPhoneNumber: phone } },
+        },
+        {
+          label: 'email',
+          current: candidate.people?.emails?.primaryEmail,
+          given: email,
+          update: { emails: { primaryEmail: email } },
+        },
+      ]) {
+        if (contact.current) {
+          continue;
+        }
+
+        if (!contact.given) {
+          missingContacts.push(contact.label);
+          continue;
+        }
+
+        const updated =
+          authContext && rolePermissionConfig && candidate.peopleId
+            ? await this.updateRecordService.execute({
+                objectName: 'person',
+                objectRecordId: candidate.peopleId,
+                objectRecord: contact.update,
+                authContext,
+                rolePermissionConfig,
+                slimResponse: true,
+              })
+            : { success: false, error: 'no linked Person could be updated' };
+
+        if (updated.success) {
+          savedContacts.push(contact.label);
+        } else {
+          missingContacts.push(contact.label);
+          contactErrors.push(
+            `${contact.label} not saved: ${updated.error ?? 'update failed'}`,
+          );
+        }
+      }
+
       return {
         ...saved,
         personId: candidate.peopleId ?? null,
-        missingContacts: [
-          ...(candidate.people?.phones?.primaryPhoneNumber ? [] : ['phone']),
-          ...(candidate.people?.emails?.primaryEmail ? [] : ['email']),
-        ],
+        savedContacts,
+        missingContacts,
+        contactErrors,
         crm: {
           name: candidate.name,
           emails: candidate.people?.emails ?? null,
@@ -326,25 +391,23 @@ export class DocumentSharingService {
     });
   }
 
-  async readAttachmentText({
+  // A chat upload, or a file saved on a record the caller may read, such as a
+  // candidate's CV
+  private async readSharedFile({
     workspaceId,
     fileId,
-    fileName,
     authContext,
     rolePermissionConfig,
-  }: {
-    fileId: string;
-    fileName?: string;
-  } & Pick<
+  }: { fileId: string } & Pick<
     ToolProviderContext,
     'workspaceId' | 'authContext' | 'rolePermissionConfig'
-  >): Promise<{ text: string; fileName: string } | null> {
+  >) {
     let file = await this.fileService.getFileContentById({
       fileId,
       workspaceId,
       fileFolder: FileFolder.AgentChat,
     });
-    let attachmentLabel: string | undefined;
+    let label: string | undefined;
 
     if (!file && authContext?.workspace.id === workspaceId) {
       const attachments = await this.findRecordsService.execute({
@@ -364,7 +427,7 @@ export class DocumentSharingService {
         .find((entry) => entry?.fileId === fileId);
 
       if (entry) {
-        attachmentLabel = entry.label;
+        label = entry.label;
         file = await this.fileService.getFileContentById({
           fileId,
           workspaceId,
@@ -373,12 +436,34 @@ export class DocumentSharingService {
       }
     }
 
+    return { file, label };
+  }
+
+  async readAttachmentText({
+    workspaceId,
+    fileId,
+    fileName,
+    authContext,
+    rolePermissionConfig,
+  }: {
+    fileId: string;
+    fileName?: string;
+  } & Pick<
+    ToolProviderContext,
+    'workspaceId' | 'authContext' | 'rolePermissionConfig'
+  >): Promise<{ text: string; fileName: string } | null> {
+    const { file, label } = await this.readSharedFile({
+      workspaceId,
+      fileId,
+      authContext,
+      rolePermissionConfig,
+    });
+
     if (!file) {
       return null;
     }
 
-    const name =
-      attachmentLabel?.trim() || fileName?.trim() || `attachment-${fileId}`;
+    const name = label?.trim() || fileName?.trim() || `attachment-${fileId}`;
     const text = await extractOutreachSenderCollateralText({
       fileName: name,
       fileBuffer: file.buffer,

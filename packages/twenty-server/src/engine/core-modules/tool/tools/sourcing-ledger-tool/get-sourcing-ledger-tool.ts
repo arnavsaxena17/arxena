@@ -51,6 +51,10 @@ const SOURCE_KEYS = SOURCING_SOURCES.map((source) => source.key) as [
   ...string[],
 ];
 
+// Room for free text: a model cannot count characters, and every refusal costs
+// a resend of the whole brief
+const MAX_FREE_TEXT_LENGTH = 1000;
+
 const SpecConstraintZodSchema = z.object({
   field: z
     .string()
@@ -59,7 +63,7 @@ const SpecConstraintZodSchema = z.object({
     .describe(
       'A short name for what it is about, e.g. location, licence, travel. Use title for the job title and experience_years for total experience: the search checks read those two.',
     ),
-  userWords: z.string().min(1).max(400),
+  userWords: z.string().min(1).max(MAX_FREE_TEXT_LENGTH),
   normalized: z.array(z.string().max(120)).max(30).optional(),
   range: z
     .object({
@@ -173,7 +177,7 @@ const BriefZodSchema = z.object({
   who: z
     .string()
     .min(1)
-    .max(600)
+    .max(MAX_FREE_TEXT_LENGTH)
     .describe("Who or what is wanted, in the user's words"),
   criteria: z
     .array(
@@ -181,7 +185,7 @@ const BriefZodSchema = z.object({
         description: z
           .string()
           .min(1)
-          .max(400)
+          .max(MAX_FREE_TEXT_LENGTH)
           .describe(
             'What a person must be or have. A test the judge can answer about one person, never a note on counting or targets',
           ),
@@ -237,7 +241,7 @@ const BriefZodSchema = z.object({
     .array(
       z.object({
         source: z.enum(SOURCE_KEYS).optional(),
-        query: z.string().min(1).max(300),
+        query: z.string().min(1).max(MAX_FREE_TEXT_LENGTH),
         slice: z.string().max(120).optional(),
         role: z.string().max(120).optional(),
         entity: z.enum(['company', 'people']).optional(),
@@ -250,7 +254,7 @@ const BriefZodSchema = z.object({
     ),
   destination: z.string().max(200).optional(),
   assumptions: z
-    .array(z.string().max(400))
+    .array(z.string().max(MAX_FREE_TEXT_LENGTH))
     .max(10)
     .describe('Defaults you chose and told the user about instead of asking'),
   persona: z.enum(['sales', 'exec_search']).optional(),
@@ -321,7 +325,7 @@ export const GetSourcingLedgerInputZodSchema = z.object({
     ),
   criteriaChangeReason: z
     .string()
-    .max(300)
+    .max(MAX_FREE_TEXT_LENGTH)
     .optional()
     .describe(
       'Required when the brief changes the requirement saved on the project (who, must-haves, preferences, exclusions, scoring, geography): quote the words of the recruiter that change it. Too few passes is not a reason, and neither is your own reading of an older brief.',
@@ -340,7 +344,7 @@ export const GetSourcingLedgerInputZodSchema = z.object({
     ),
   stoppedBecause: z
     .string()
-    .max(300)
+    .max(MAX_FREE_TEXT_LENGTH)
     .optional()
     .describe(
       'Pass this when you stop short of the target: one sentence on why (a source hit its cap, the last round added too few, the budget ran out). It is written to the ledger and returned with the table.',

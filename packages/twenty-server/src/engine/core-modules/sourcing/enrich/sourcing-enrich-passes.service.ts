@@ -451,7 +451,7 @@ export class SourcingEnrichPassesService {
           : `Resdex credit cap (${creditCap}) reached; raise naukriProfileCredits on the brief, then call open_passed_profiles to open the rest`
         : '',
       expired.length > 0
-        ? `${expired.length} Resdex link(s) expired unopened; run their search again for fresh links`
+        ? `${expired.length} Resdex link(s) expired unopened; find_again gets fresh links`
         : '',
     ]
       .filter(isNonEmptyString)
@@ -534,7 +534,7 @@ export class SourcingEnrichPassesService {
       return {
         opened: [],
         retry: false,
-        note: `${rows.length} profile(s) wait: the Naukri login that found them is no longer stored; run their search again with another account`,
+        note: `${rows.length} profile(s) wait: the Naukri login that found them is no longer stored; use find_again with another account`,
       };
     }
 
@@ -571,7 +571,7 @@ export class SourcingEnrichPassesService {
     }
 
     const opened: string[] = [];
-    let expiredCount = 0;
+    const refusedIds = new Set<string>();
 
     try {
       for (const row of rows) {
@@ -582,7 +582,7 @@ export class SourcingEnrichPassesService {
 
         // One dead link says nothing about the next person's
         if (!result.ok && result.error === 'LINK_EXPIRED') {
-          expiredCount += 1;
+          refusedIds.add(row.id);
           continue;
         }
 
@@ -608,13 +608,40 @@ export class SourcingEnrichPassesService {
       return {
         opened,
         retry: false,
-        ...(expiredCount > 0 && {
-          note: `Naukri refused ${expiredCount} Resdex link(s) as expired; do not open them again, run their search again for fresh links`,
+        ...(refusedIds.size > 0 && {
+          note: `Naukri refused ${refusedIds.size} Resdex link(s) as expired; do not open them again, find_again gets fresh links`,
         }),
       };
     } finally {
       await this.cache.del(lock);
+      await this.markLinksExpired(data, refusedIds);
     }
+  }
+
+  // Naukri can refuse a link under 20 minutes old (a new login does that). Its
+  // read time then says "fresh", and find_again would skip the person.
+  private async markLinksExpired(
+    { workspaceId, projectId }: SourcingEnrichPassesJobData,
+    rowIds: Set<string>,
+  ): Promise<void> {
+    if (rowIds.size === 0) {
+      return;
+    }
+
+    await this.outreachPeopleCacheService.update(
+      workspaceId,
+      projectId,
+      (people) => ({
+        people: people.map((row) =>
+          rowIds.has(row.id)
+            ? {
+                ...row,
+                otherFields: { ...row.otherFields, profileLinkReadAt: '' },
+              }
+            : row,
+        ),
+      }),
+    );
   }
 
   // What the passes on a project still miss, and what may be opened now. The

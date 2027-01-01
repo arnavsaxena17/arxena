@@ -50,6 +50,9 @@ export type SaveUnipileAttachmentParams = {
   accessToken?: string;
 };
 
+// file is null when only the metadata could be stored
+export type SavedUnipileAttachment = { url: string; file: Buffer | null };
+
 @Injectable()
 export class UnipileAttachmentStorageService {
   private readonly logger = new Logger(UnipileAttachmentStorageService.name);
@@ -159,7 +162,7 @@ export class UnipileAttachmentStorageService {
 
   async saveAttachment(
     params: SaveUnipileAttachmentParams,
-  ): Promise<string | null> {
+  ): Promise<SavedUnipileAttachment | null> {
     try {
       const {
         workspaceId,
@@ -238,7 +241,14 @@ export class UnipileAttachmentStorageService {
           mimeType: 'application/json',
         });
 
-        return this.buildPublicUrl(workspaceId, senderIdentifier, metadataFileName);
+        return {
+          url: this.buildPublicUrl(
+            workspaceId,
+            senderIdentifier,
+            metadataFileName,
+          ),
+          file: null,
+        };
       }
 
       const mimeType =
@@ -264,7 +274,7 @@ export class UnipileAttachmentStorageService {
         `Saved Unipile attachment to storage: ${storageFolder}/${fileName}`,
       );
 
-      return publicUrl;
+      return { url: publicUrl, file: fileBuffer };
     } catch (error) {
       this.logger.error('Error saving Unipile attachment:', error);
 

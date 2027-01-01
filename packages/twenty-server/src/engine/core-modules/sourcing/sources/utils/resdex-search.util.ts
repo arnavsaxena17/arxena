@@ -82,7 +82,7 @@ export const ResdexSearchZodSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "Required with search fields. true: return how many match and who they are (name, title, employer, years; the profile link too for 40 or fewer), and save nobody. Always true when looking for particular people, for a CV or contacts. false: only to source new people; everyone on the page is judged and added to the project's People tab.",
+      "Required with search fields. true: return how many match and who they are (name, title, employer, years; the profile link too for 40 or fewer), and save nobody. For people already on the tab or in the CRM use open_passed_profiles find_again instead. false: only to source new people; everyone on the page is judged and added to the project's People tab.",
     ),
   acceptLargePool: z
     .boolean()

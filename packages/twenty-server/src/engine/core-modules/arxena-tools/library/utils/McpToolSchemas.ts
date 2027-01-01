@@ -2888,7 +2888,14 @@ export const CREATE_CANDIDATE_INPUT_DESCRIPTOR: readonly McpInputFieldDescriptor
       key: 'source',
       type: 'string',
       description:
-        'Source of the candidate (e.g. "LinkedIn", "Referral", "Portal")',
+        'Source of the candidate (e.g. "linkedin", "referral", "data_upload"). Use "referral" when another candidate recommended them: the first message then says so.',
+      required: false,
+    },
+    {
+      key: 'referredBy',
+      type: 'string',
+      description:
+        'For a referral: the name of who recommended them. The first message names them, so leave it out if they did not agree to that.',
       required: false,
     },
     {

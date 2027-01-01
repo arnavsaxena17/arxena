@@ -2,9 +2,10 @@ import {
   capSimulationDelay,
   describeChatSimulation,
   isChatSimulationEnabled,
+  isLinkedinSendSimulated,
   isSimulatedMediaId,
   isWhatsappSendSimulated,
-  SIMULATION_MAX_DELAY_MS,
+  SIMULATION_MIN_SCALED_DELAY_MS,
 } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import {
   getChatSimulationPhone,
@@ -122,23 +123,26 @@ describe('chat simulation flag', () => {
     expect(capSimulationDelay(24 * 60 * 60 * 1000)).toBe(24 * 60 * 60 * 1000);
   });
 
-  it('caps delays to the simulation ceiling when simulation is on', () => {
+  it('should shrink delays in proportion and keep their order when simulation is on', () => {
     process.env.NODE_ENV = 'development';
     setSimulation('true');
 
-    expect(capSimulationDelay(24 * 60 * 60 * 1000)).toBe(
-      SIMULATION_MAX_DELAY_MS,
-    );
+    const hour = 60 * 60 * 1000;
+
+    expect(capSimulationDelay(hour)).toBe(60_000);
+    expect(capSimulationDelay(48 * hour)).toBe(48 * 60_000);
+    expect(capSimulationDelay(2 * 60_000)).toBe(SIMULATION_MIN_SCALED_DELAY_MS);
     expect(capSimulationDelay(1_000)).toBe(1_000);
     expect(capSimulationDelay(-5)).toBe(0);
+    expect(capSimulationDelay(hour + 1)).toBe(60_000);
   });
 
-  it('caps delays inside the async-local context without the env flag', () => {
+  it('shrinks delays inside the async-local context without the env flag', () => {
     process.env.NODE_ENV = 'development';
     setSimulation(undefined);
 
     runInChatSimulation(() => {
-      expect(capSimulationDelay(60_000)).toBe(SIMULATION_MAX_DELAY_MS);
+      expect(capSimulationDelay(60_000)).toBe(SIMULATION_MIN_SCALED_DELAY_MS);
     });
   });
 });
@@ -182,19 +186,60 @@ describe('chat simulation allowlist', () => {
   it('should stay simulated in a lab conversation with an allowlisted phone', () => {
     runInChatSimulation(
       () => expect(isWhatsappSendSimulated('917021977981')).toBe(true),
-      { phone: '917021977981' },
+      {
+        phone: '919800000102',
+      },
     );
   });
 
   it('should send for real from a job that only inherited the env flag', () => {
     runInChatSimulation(
       () => expect(isWhatsappSendSimulated('917021977981')).toBe(false),
-      { phone: null },
+      {
+        phone: null,
+      },
     );
   });
 
   it('should only fake media that the lab invented', () => {
     expect(isSimulatedMediaId('lab_doc_1')).toBe(true);
     expect(isSimulatedMediaId('1135690179465351')).toBe(false);
+  });
+});
+
+describe('LinkedIn sends in simulation', () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    process.env = {
+      ...originalEnv,
+      NODE_ENV: 'test',
+      CHAT_SIMULATION: 'true',
+      CHAT_SIMULATION_ALLOWLIST: '919876543210',
+      CHAT_SIMULATION_LINKEDIN_ALLOWLIST:
+        'https://www.linkedin.com/in/asha-rao/',
+    };
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+  });
+
+  it.each([
+    ['https://linkedin.com/in/asha-rao', false],
+    ['asha-rao', false],
+    ['https://linkedin.com/in/asha-rao-2', true],
+    ['919876543210', true],
+    ['', true],
+    [undefined, true],
+  ])('should capture a send to %p: %p', (profile, isCaptured) => {
+    expect(isLinkedinSendSimulated(profile)).toBe(isCaptured);
+  });
+
+  it('should capture every profile when the allowlist is empty', () => {
+    delete process.env.CHAT_SIMULATION_LINKEDIN_ALLOWLIST;
+
+    expect(isLinkedinSendSimulated('')).toBe(true);
+    expect(isLinkedinSendSimulated('asha-rao')).toBe(true);
   });
 });

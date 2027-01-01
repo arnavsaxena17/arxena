@@ -1,3 +1,5 @@
+import { randomUUID } from 'crypto';
+
 import axios from 'axios';
 import FormData from 'form-data';
 import * as fs from 'fs';
@@ -10,6 +12,7 @@ import {
 } from 'twenty-shared';
 import { parsePhone, phonesFieldToE164, toWhatsappJid } from 'twenty-shared/utils';
 
+import { isWhatsappSendSimulated } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { UNKNOWN_COUNTRY_REASON } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
@@ -246,6 +249,10 @@ export class WhatsappUnipileMessagingService {
     attachments?: any[],
     candidateJob?: Project | null,
   ): Promise<any> {
+    if (attendeesIds.some((attendeeId) => isWhatsappSendSimulated(attendeeId))) {
+      return { message_id: `sim_${randomUUID()}` };
+    }
+
     await this.applyOutboundRateLimit(accountId, candidateJob);
 
     const formData = new FormData();
@@ -427,6 +434,10 @@ export class WhatsappUnipileMessagingService {
       }
 
       const attendeeId = toWhatsappJid(phoneNumber);
+
+      if (isWhatsappSendSimulated(attendeeId)) {
+        return { status: 'success' };
+      }
 
       const messageText = attachmentMessage.message ||
         `Sharing JD with you`;

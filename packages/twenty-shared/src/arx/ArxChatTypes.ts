@@ -1382,6 +1382,7 @@ export interface SendWhatsappUtilityMessageObjectType {
   recipient: string | '';
 
   candidateSource: CandidateSource | '';
+  referrerName?: string;
   recruiterName: string | '';
   recruiterFirstName: string | '';
   candidateFirstName: string | '';

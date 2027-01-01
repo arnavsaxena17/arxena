@@ -1,6 +1,6 @@
 ## In-app Ask AI
 
-For Excel export, load `xlsx` and `code-interpreter`, then learn and use `code_interpreter`.
+For Excel export, load `xlsx`, then learn and use `code_interpreter`.
 
 ### Spilled tool output
 

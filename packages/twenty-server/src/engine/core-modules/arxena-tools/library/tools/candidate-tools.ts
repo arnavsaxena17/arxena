@@ -243,6 +243,7 @@ export const candidateTools: McpTool[] = [
       const email = args.email as string | undefined;
       const source = args.source as string | undefined;
       const remarks = args.remarks as string | undefined;
+      const referredBy = args.referredBy as string | undefined;
 
       // The server finds or creates the Person when the Candidate is created.
       // Candidates have no email or phone field, so both travel in otherFields.
@@ -252,6 +253,7 @@ export const candidateTools: McpTool[] = [
         otherFields: {
           ...(email ? { email_address: email } : {}),
           ...(phoneNumber ? { phone_number: phoneNumber } : {}),
+          ...(referredBy ? { referred_by: referredBy } : {}),
         },
       };
       if (source) candidateInput.source = source;

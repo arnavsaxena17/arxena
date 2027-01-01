@@ -2,6 +2,7 @@ import {
   DEFAULT_REENGAGEMENT_TEMPLATE,
   getWhatsappTemplateEntry,
   getWhatsappTemplatesByPurpose,
+  REFERRAL_OPENER_TEMPLATE,
   resolveTemplateParams,
   WHATSAPP_TEMPLATE_REGISTRY,
   type WhatsappTemplateContext,
@@ -21,6 +22,7 @@ const buildContext = (
   companyName: 'Tech Corp',
   descriptionOneliner: 'a product company',
   candidateSource: 'hiring_naukri',
+  referrerName: 'Asha Rao',
   videoInterviewLink: 'https://example.com/interview',
   discussionDate: 'last week',
   nextStep: 'a quick call',
@@ -47,7 +49,9 @@ describe('WHATSAPP_TEMPLATE_REGISTRY', () => {
   });
 
   it('should include the default re-engagement template', () => {
-    expect(getWhatsappTemplateEntry(DEFAULT_REENGAGEMENT_TEMPLATE)).toBeDefined();
+    expect(
+      getWhatsappTemplateEntry(DEFAULT_REENGAGEMENT_TEMPLATE),
+    ).toBeDefined();
   });
 });
 
@@ -117,6 +121,24 @@ describe('resolveTemplateParams', () => {
     ]);
   });
 
+  it('should name who recommended them, or a mutual contact when they did not agree', () => {
+    const entry = getWhatsappTemplateEntry(REFERRAL_OPENER_TEMPLATE);
+
+    expect(resolveTemplateParams(entry!, buildContext())).toEqual([
+      'Rohit',
+      'Arnav Saxena',
+      'Director',
+      'Arxena',
+      'Asha Rao',
+      'Senior Engineer',
+      'Tech Corp',
+      'today',
+    ]);
+    expect(
+      resolveTemplateParams(entry!, buildContext({ referrerName: '' }))[4],
+    ).toBe('a mutual contact');
+  });
+
   it('should never send an empty parameter, which Meta rejects', () => {
     const entry = getWhatsappTemplateEntry('application03_chat_tomorrow');
     const params = resolveTemplateParams(
@@ -137,8 +159,8 @@ describe('getWhatsappTemplatesByPurpose', () => {
     const reengagement = getWhatsappTemplatesByPurpose('reengagement');
 
     expect(reengagement.length).toBeGreaterThan(0);
-    expect(reengagement.every((entry) => entry.purpose === 'reengagement')).toBe(
-      true,
-    );
+    expect(
+      reengagement.every((entry) => entry.purpose === 'reengagement'),
+    ).toBe(true);
   });
 });

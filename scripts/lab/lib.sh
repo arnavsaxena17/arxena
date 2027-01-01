@@ -57,6 +57,15 @@ lab_send_document() {
     > /dev/null
 }
 
+# Export a candidate's chat and put them back to never contacted. Needs
+# CHAT_SIMULATION=true. Then send /reset as the recruiter in the project's chat.
+#   lab_reset_candidate <candidateId>
+lab_reset_candidate() {
+  curl -s -X POST "$LAB_SERVER/webhook/lab/reset-candidate" \
+    -H 'Content-Type: application/json' \
+    -d "{\"workspaceId\": \"$LAB_WORKSPACE\", \"candidateId\": \"$1\"}"
+}
+
 # Print the last N transcript rows for a phone number.
 #   lab_transcript <phone> [count]
 lab_transcript() {

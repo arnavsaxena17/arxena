@@ -1,5 +1,6 @@
 import { basename } from 'path';
 
+import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { DocumentSharingService } from 'src/engine/core-modules/recruiter-agent/services/document-sharing.service';
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
@@ -33,6 +34,9 @@ const buildService = () => {
     sendClientFile: jest.fn().mockResolvedValue({ sent: true, threadId: 't' }),
   };
   const findRecordsService = { execute: jest.fn() };
+  const updateRecordService = {
+    execute: jest.fn().mockResolvedValue({ success: true }),
+  };
   const candidateService = {
     getCandidateDetails: jest.fn().mockResolvedValue({
       id: CANDIDATE_ID,
@@ -57,6 +61,7 @@ const buildService = () => {
       clientOutboundService as never,
       findRecordsService as never,
       candidateService as never,
+      updateRecordService as never,
     ),
     staticGraphQLService,
     candidateLaneService,
@@ -64,6 +69,7 @@ const buildService = () => {
     fileService,
     findRecordsService,
     candidateService,
+    updateRecordService,
   };
 };
 
@@ -107,6 +113,42 @@ describe('DocumentSharingService', () => {
         fileId: 'file-1',
       }),
     );
+  });
+
+  it('should share a CV saved on a candidate only when the caller can read it', async () => {
+    const { service, fileService, findRecordsService } = buildService();
+    const tag = () =>
+      service.tagDocument({
+        workspaceId: WORKSPACE_ID,
+        fileId: 'cv-1',
+        target: { clientContactId: CLIENT_CONTACT_ID },
+        authContext: { workspace: { id: WORKSPACE_ID } } as never,
+        rolePermissionConfig: {} as never,
+      });
+
+    fileService.getFileContentById.mockImplementation(
+      async ({ fileFolder }: { fileFolder: string }) =>
+        fileFolder === 'files-field'
+          ? { buffer: Buffer.from('pdf'), mimeType: 'application/pdf' }
+          : null,
+    );
+    const createAttachment = jest
+      .spyOn(
+        AttachmentProcessingService.prototype,
+        'createAttachmentFromBuffer',
+      )
+      .mockResolvedValue({ id: 'att-1', name: 'Jane CV.pdf' } as never);
+
+    findRecordsService.execute.mockResolvedValue({ result: { records: [] } });
+    await expect(tag()).resolves.toBeNull();
+    expect(createAttachment).not.toHaveBeenCalled();
+
+    findRecordsService.execute.mockResolvedValue({
+      result: {
+        records: [{ file: [{ fileId: 'cv-1', label: 'Jane CV.pdf' }] }],
+      },
+    });
+    await expect(tag()).resolves.toMatchObject({ fileId: 'cv-1' });
   });
 
   it('records candidate stage data through the candidate update mutation', async () => {
@@ -168,6 +210,49 @@ describe('DocumentSharingService', () => {
       personId: 'person-1',
       missingContacts: ['phone'],
       crm: { emails: { primaryEmail: 'jane@example.com' } },
+    });
+  });
+
+  it('fills a missing phone with the CV and keeps the email already there', async () => {
+    const { service, fileService, updateRecordService } = buildService();
+
+    fileService.getFileContentById.mockResolvedValue({
+      buffer: Buffer.from('{\\rtf1\\ansi Work experience}'),
+      mimeType: 'application/octet-stream',
+    });
+
+    const input = {
+      workspaceId: WORKSPACE_ID,
+      candidateId: CANDIDATE_ID,
+      fileId: 'file-1',
+      phone: '+919800000000',
+      email: 'other@example.com',
+      authContext: {} as never,
+      rolePermissionConfig: { unionOf: ['role'] },
+    };
+
+    await expect(service.saveCandidateCv(input)).resolves.toMatchObject({
+      savedContacts: ['phone'],
+      missingContacts: [],
+    });
+    expect(updateRecordService.execute).toHaveBeenCalledTimes(1);
+    expect(updateRecordService.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        objectName: 'person',
+        objectRecordId: 'person-1',
+        objectRecord: { phones: { primaryPhoneNumber: '+919800000000' } },
+      }),
+    );
+
+    updateRecordService.execute.mockResolvedValue({
+      success: false,
+      error: 'duplicate',
+    });
+
+    await expect(service.saveCandidateCv(input)).resolves.toMatchObject({
+      attachmentId: 'att-1',
+      missingContacts: ['phone'],
+      contactErrors: ['phone not saved: duplicate'],
     });
   });
 

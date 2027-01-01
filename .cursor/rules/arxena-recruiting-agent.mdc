@@ -56,7 +56,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 - `recruiter-agent.module.ts`: `@Global()`; imports `OutreachCommandModule`, `CandidateSourcingModule`, `JudgeModule`, `MeteredLlmModule`, `WhatsappAgentModule`, `AiChatModule`.
 - `services/recruiter-agent-tool.service.ts`: the recruiter tools (see `RECRUITER_AGENT_TOOL_NAMES`).
-- `services/candidate-lane.service.ts` (~1841 lines): `startChat` (takes a `goal`), `stopChats`, `scheduleWakeUp`, `scheduleInterviewReminders`, `handleWake`, `markAwaitingHuman`, `messageCandidateChat`, `bookInterviewSlot`, `setConversationStatus`, `getLaneState`, `getLaneTurnStatus`, `scheduleAction`, `changeWakeUp`, `cancelGoal`. There is one chat per candidate, steered by a goal; no stages.
+- `services/candidate-lane.service.ts` (~1841 lines): `startChat` (takes a `goal`), `stopChats`, `scheduleWakeUp`, `handleWake`, `markAwaitingHuman`, `messageCandidateChat`, `bookInterviewSlot`, `setConversationStatus`, `getLaneState`, `getLaneTurnStatus`, `scheduleAction`, `changeWakeUp`, `cancelGoal`. There is one chat per candidate, steered by a goal; no stages.
 - `services/candidate-fitment.service.ts` (`rescoreCandidate`), `project-fitment-rubric.service.ts`, `candidate-screening.service.ts` (`recordAnswer`), `screening-plan.service.ts`, `hiring-plan.service.ts`.
 - `services/candidate-news.service.ts` (`handleCandidateChange`, `dropSeenEvents`, `findProjectRecruiter`), `candidate-news-debounce.service.ts` (Redis list + 90s delayed job per thread).
 - `services/candidate-wake-recovery.service.ts`, `agent-task-wake-recovery.service.ts`, `agent-task-wake.service.ts`, `recruiter-api-token.service.ts`.
@@ -151,7 +151,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 ### Candidate lane control — main agent → lane
 
-`recruiter-agent-tool.service.ts` → `CandidateLaneService.startChat` → `UpdateChat.createInterimChatQueue` → BullMQ `candidateEngagementQueue` → `EngagedCandidateProcessor` → candidate chat model → lane tools (`record_screening_answer`, `escalate_to_recruiter`, `book_interview_slot`, `set_conversation_status`, `set_reminder`, `share_interview_link`, `schedule_meeting`, `share_jd`, `update_candidate_profile`, `update_answer`) → `CandidateLaneService` via `candidate-lane-registry.util.ts` → `candidateFlags` / `candConversationStatus` → `CandidateNewsListener` → `describeCandidateChange` → `LaneNewsService` → debounce (90s) → `CandidateNewsTurnJob` → `WhatsappAgentService.runAgentTurn`.
+`recruiter-agent-tool.service.ts` → `CandidateLaneService.startChat` → `UpdateChat.createInterimChatQueue` → BullMQ `candidateEngagementQueue` → `EngagedCandidateProcessor` → candidate chat model → lane tools (`record_screening_answer`, `escalate_to_recruiter`, `book_interview_slot`, `set_conversation_status`, `set_reminder`, `share_interview_link`, `schedule_meeting`, `share_jd`, `save_cv` (files a document the candidate sent as their CV), `update_candidate_profile`, `update_answer`) → `CandidateLaneService` via `candidate-lane-registry.util.ts` → `candidateFlags` / `candConversationStatus` → `CandidateNewsListener` → `describeCandidateChange` → `LaneNewsService` → debounce (90s) → `CandidateNewsTurnJob` → `WhatsappAgentService.runAgentTurn`.
 
 ### Fitment
 
@@ -261,7 +261,7 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `carryFitmentOntoDraft` copies `fitmentOutcome/fitmentScore/fitmentReason` onto the draft (transformers drop unknown keys).
 - `BaseDataSourceTransformerService` abstract: `transformToUserProfile`, `getDataSourceIdentifier`, `createBaseUserProfile`.
 - `ApifyService` (`apify/`): `APIFY_API_TOKEN`, `ensureActorExists`, run/dataset helpers; used by `LinkedInSearchService` (Apify company profile scraper actor `LINKEDIN_COMPANY_PROFILE_SCRAPER_ACTOR_ID`) and `SearchCrunchbaseCompaniesService` (default actor `BBfgvSNWcySEk1jQO`).
-- Naukri sourcing uses the Launcher and Chrome in E2B. `open_passed_profiles` opens selected profiles within the approved credits. The agent uses `computer` to collect contacts and download each resume from the portal, then verifies the CRM updates.
+- Naukri sourcing uses the Launcher and Chrome in E2B. `open_passed_profiles` opens selected profiles within the approved credits; its `find_again` action runs the Resdex lookups for known people itself (`runFindAgainSearches`), one at a time, and refreshes the links on the tab. `NaukriSource` lets one search at a time use a browser. The agent uses `computer` to collect contacts and download each resume from the portal, then verifies the CRM updates.
 - `extension-bridge` still provides tools for a recruiter's own browser, including LinkedIn and WhatsApp messaging and legacy Naukri actions.
 - Crunchbase: `SearchCrunchbaseCompaniesService` (Apify actor, cookies via `crunchbase-cookies.controller.ts`), not a sourcing search tool.
 - `serp-company-search/` (`SerpCompanySearchService`, `linkedin-company-from-serp.util.ts`).
@@ -332,11 +332,13 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - `bookInterviewSlot` uses an advisory lock + `FOR UPDATE`; a new round clears the previous `bookedSlot`.
 - `set_reminder` is the one follow-up tool in all three chats (`resolveReminderTime` checks the time). Main agent: `ReminderService` creates the Task and its project link in one step, and `AgentTaskWakeService` wakes the project thread. `who: "candidate_chat"` instead goes through `CandidateLaneService.scheduleAction` (`scheduled_action`). Bound directly, no `learn_tools` step.
 - `message_client` / `share_document` to a client without a login (a WhatsApp lead) go through `WhatsappLeadIntakeService.writeToLead` / `sendFileToLead`: same lock and transcript as their replies.
+- Template category (utility or marketing) is read from `pricing.category` on Meta's delivery status (`reportMarketingTemplate`), for candidate messages only. Marketing still sends; the recruiter is told once a day per project and template. Template senders put the template name in `biz_opaque_callback_data` so the status can name it.
 - After 24 hours of silence, client messages and rejected candidate messages go out inside the two utility templates in `chaser-template.const.ts` (`buildChaserMessage`); {{3}} is free text, so a new kind of chaser needs no new template. Candidates get it only once they have replied. Files are refused. Submit to another Meta account with `npx tsx scripts/submit-chaser-templates.ts` (`--status` to check).
 - Client chat `set_reminder`: also a Task, owned by the project's recruiter, so the main agent wakes and decides whether to write. One per contact and role.
-- Candidate chat `set_reminder`: wakes itself through `candidateFlags.wakeUps` (`chat_follow_up`), one per turn, a new one replaces it.
+- Candidate chat `set_reminder`: wakes itself through `candidateFlags.wakeUps` (`chat_follow_up`), one per turn, a new one replaces it. This includes everything around an interview: no reminder is set in code any more, the candidate chat sets each one itself (seen the invite, evening before, shortly before, on the way, how it went).
+- `schedule_meeting` invites the candidate and, when the interview is with the client, every client contact of the project that has an email. Guests cannot see each other. If no client email exists, the tool says so and the chat escalates.
 - `message_candidate_chat` with `resumeStoppedChat` reopens a stopped chat.
-- Night limit: `EngagedCandidateProcessor.holdUntilMorning` requeues any candidate message we start between 23:00 and 07:00 (candidate zone, else `DEFAULT_CANDIDATE_TIME_ZONE`, else IST) to 07:00–07:30. Exempt: replies to an inbound message, the 1h interview reminder, `CHAT_SIMULATION`. `get_lane_turn_status` then says `queued` with `sendAfter`.
+- Night limit: `EngagedCandidateProcessor.holdUntilMorning` requeues any candidate message we start between 23:00 and 07:00 (candidate zone, else `DEFAULT_CANDIDATE_TIME_ZONE`, else IST) to 07:00–07:30. Exempt: replies to an inbound message, anything within two hours before a booked slot, `CHAT_SIMULATION`. `get_lane_turn_status` then says `queued` with `sendAfter`.
 - The minute-by-minute stage engine (`chat-flow-config.ts`, `cron-processes/`) is gone; only `resolve-interim-chat-control.util.ts` picks the prompt.
 - `CandidateWakeRecoveryService` re-queues `candidateFlags.wakeUps` on boot.
 
@@ -367,7 +369,9 @@ The list is `sourcing/constants/sourcing-search-tools.const.ts` (`SOURCING_SEARC
 - Template param mismatch: legacy `whatsapp-template-messages.ts` builder vs `whatsapp-template.registry.ts`; the registry is the source of truth; empty template params cause Meta 400.
 - `use_system_meta_account` workspace flag; `resolveUseSystemMetaAccount` falls back to env credentials when the flag is missing; `getMetaWhatsappCredentials` in `workspace-modifications.service.ts`.
 - `ext-sock-whatsapp` was removed entirely — `WHATSAPP_WEB` is no longer supported.
-- `WHATSAPP_OFFICIAL` is the default when candidate `messagingChannel` is null; `WHATSAPP_UNIPILE` / `LINKEDIN_CONNECT` etc. are explicit.
+- `WHATSAPP_OFFICIAL` is the default when candidate `messagingChannel` is null; `WHATSAPP_UNIPILE` / `LINKEDIN_CONNECT` etc. are explicit. On LinkedIn the candidate model asks once for a number; `save_phone_number` stores it (only if none is on record), switches the candidate to `WHATSAPP_OFFICIAL` and wakes the chat there 5 minutes later.
+- In `CHAT_SIMULATION`, real LinkedIn sends go only to profiles in `CHAT_SIMULATION_LINKEDIN_ALLOWLIST` (the phone allowlist covers WhatsApp).
+- Referrals: a candidate recommended by another gets `candidateSource` `referral` and `otherFields.referred_by` (from `create_candidate`'s `referredBy`). Their opener is `reference_introduction_template`, which names the hiring company, so the recruiter says yes before the first message. After 24 hours of silence, `WhatsappReengagementService` picks between the chaser and the `ask_references*` templates.
 - `WHATSAPP_SIGNUP_REF_SECRET` is the dedicated HMAC secret; do not use `APP_SECRET` (JWT key).
 - `buildWhatsappSignupUrl` rewrites `arxena.com` → `app.arxena.com`.
 - `whatsapp-webhook.controller.ts` verify token is hardcoded `'12345'`; no signature verification on POST.

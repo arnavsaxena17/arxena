@@ -34,17 +34,21 @@ describe('buildFindAgainSearches', () => {
 
     expect(searches).toEqual([
       {
-        keywords: '"Kiln Works"',
-        designation: '"Plant Head"',
-        minExperience: 19,
-        maxExperience: 21,
-        activeIn: 'All resumes',
-        people: 1,
-        narrowWith: ['Old Tiles', 'IIT BHU'],
+        search: {
+          keywords: '"Kiln Works"',
+          designation: '"Plant Head"',
+          minExperience: 19,
+          maxExperience: 21,
+          activeIn: 'All resumes',
+        },
+        people: [expect.objectContaining({ id: 'row' })],
+        narrowedKeywords: '"Kiln Works" AND ("Old Tiles" OR "IIT BHU")',
         ifNotFound: ['"Kiln Works" AND "Old Tiles"'],
       },
     ]);
-    expect(JSON.stringify(searches)).not.toContain('Asha');
+    expect(JSON.stringify({ ...searches[0], people: undefined })).not.toContain(
+      'Asha',
+    );
   });
 
   it('should share a search between people with similar years', () => {
@@ -62,14 +66,21 @@ describe('buildFindAgainSearches', () => {
 
     expect(searches).toEqual([
       {
-        keywords: '("B" OR "C")',
-        designation: '("Plant Head" OR "GM Operations")',
-        minExperience: 15,
-        maxExperience: 19,
-        activeIn: 'All resumes',
-        people: 2,
+        search: {
+          keywords: '("B" OR "C")',
+          designation: '("Plant Head" OR "GM Operations")',
+          minExperience: 15,
+          maxExperience: 19,
+          activeIn: 'All resumes',
+        },
+        people: [
+          expect.objectContaining({ companyName: 'B' }),
+          expect.objectContaining({ companyName: 'C' }),
+        ],
       },
-      expect.objectContaining({ keywords: '"A"', people: 1 }),
+      expect.objectContaining({
+        search: expect.objectContaining({ keywords: '"A"' }),
+      }),
     ]);
   });
 
@@ -78,8 +89,8 @@ describe('buildFindAgainSearches', () => {
       buildFindAgainSearches(
         [row({ companyName: 'A' }), row({ companyName: 'B', title: '' })],
         2,
-      )[0].designation,
-    ).toBe('');
+      )[0].search.designation,
+    ).toBeUndefined();
   });
 
   it('should drop the town from an employer and read jobs saved as objects', () => {
@@ -97,8 +108,8 @@ describe('buildFindAgainSearches', () => {
         1,
       )[0],
     ).toMatchObject({
-      keywords: '"Aditya Birla Insulators"',
-      narrowWith: ['Old Tiles', 'JNTU'],
+      search: { keywords: '"Aditya Birla Insulators"' },
+      narrowedKeywords: '"Aditya Birla Insulators" AND ("Old Tiles" OR "JNTU")',
     });
   });
 
@@ -122,10 +133,12 @@ describe('buildFindAgainSearches', () => {
         1,
       )[0],
     ).toMatchObject({
-      keywords: '"Acme Castings"',
-      designation: '"Manufacturing Head"',
-      minExperience: 26,
-      maxExperience: 28,
+      search: {
+        keywords: '"Acme Castings"',
+        designation: '"Manufacturing Head"',
+        minExperience: 26,
+        maxExperience: 28,
+      },
       ifNotFound: [
         '"Acme Castings" AND "Beta Alloys"',
         '"Beta Alloys" AND "Gamma Global"',

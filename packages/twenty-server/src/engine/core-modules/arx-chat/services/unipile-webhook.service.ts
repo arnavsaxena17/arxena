@@ -28,6 +28,11 @@ import type {
 import { UnipileAttachmentStorageUtil } from '../utils/unipile-attachment-storage.util';
 import { isChatKilled } from '../utils/chat-kill-switch.util';
 import {
+  getFileName,
+  isDocumentAttachment,
+  type ReceivedDocument,
+} from '../utils/unipile-attachment-message.util';
+import {
   normalizeLinkedinProfileUrl,
   resolveAcceptedRelationIdentity,
 } from '../utils/unipile-new-relation.util';
@@ -566,7 +571,7 @@ export class UnipileWebhookService {
 
   /**
    * Process new_relation webhook from dedicated /relations endpoint.
-   * Treats acceptance as "Yes, I'm keen" and adds to database via receiveIncomingMessageFromLinkedinUnipile.
+   * Records that the connection request was accepted, via receiveIncomingMessageFromLinkedinUnipile.
    */
   async processNewRelationWebhook(
     payload: UnipileNewRelationWebhook,
@@ -733,9 +738,9 @@ export class UnipileWebhookService {
 
     try {
       // Handle attachments if present
-      if (attachments) {
-        await this.handleAttachments(payload);
-      }
+      const documents = attachments
+        ? await this.handleAttachments(payload)
+        : [];
 
       const incomingMessagesService = new IncomingWhatsappMessages(
         this.workspaceQueryService,
@@ -753,6 +758,7 @@ export class UnipileWebhookService {
         );
         await incomingMessagesService.receiveIncomingMessageFromWhatsappUnipile(
           payload,
+          documents,
         );
         this.logger.log('WhatsApp Unipile message processed successfully');
       } else if (account_type === 'LINKEDIN') {
@@ -761,6 +767,7 @@ export class UnipileWebhookService {
         );
         await incomingMessagesService.receiveIncomingMessageFromLinkedinUnipile(
           payload,
+          documents,
         );
         this.logger.log('LinkedIn message processed successfully');
       } else {
@@ -773,11 +780,14 @@ export class UnipileWebhookService {
   }
 
   /**
-   * Handle saving attachments from incoming messages
+   * Handle saving attachments from incoming messages. Returns the documents
+   * among them, so they can also go on the candidate's record.
    */
   private async handleAttachments(
     payload: UnipileMessageWebhook,
-  ): Promise<void> {
+  ): Promise<ReceivedDocument[]> {
+    const documents: ReceivedDocument[] = [];
+
     try {
       const {
         attachments,
@@ -789,7 +799,7 @@ export class UnipileWebhookService {
       } = payload;
 
       if (!attachments) {
-        return;
+        return documents;
       }
 
       // Normalize attachments to array
@@ -800,7 +810,7 @@ export class UnipileWebhookService {
         : [attachments];
 
       if (attachmentsArray.length === 0) {
-        return;
+        return documents;
       }
 
       this.logger.log(
@@ -821,7 +831,7 @@ export class UnipileWebhookService {
       // Save each attachment
       for (const attachment of attachmentsArray) {
         try {
-          const savedPath =
+          const saved =
             await this.unipileAttachmentStorageService.saveAttachment({
               workspaceId,
               attachment,
@@ -834,8 +844,15 @@ export class UnipileWebhookService {
               accessToken,
             });
 
-          if (savedPath) {
-            this.logger.log(`Saved attachment to: ${savedPath}`);
+          if (saved) {
+            this.logger.log(`Saved attachment to: ${saved.url}`);
+
+            if (saved.file && isDocumentAttachment(attachment)) {
+              documents.push({
+                name: getFileName(attachment),
+                file: saved.file,
+              });
+            }
           } else {
             this.logger.warn(
               `Failed to save attachment: ${attachment.attachment_id || attachment.id}`,
@@ -851,6 +868,8 @@ export class UnipileWebhookService {
     } catch (error) {
       this.logger.error('Error handling attachments:', error);
     }
+
+    return documents;
   }
 
   private async onMessageReaction(
@@ -1260,7 +1279,7 @@ export class UnipileWebhookService {
       message_id: `new_relation-${account_id}-${providerId}-${Date.now()}`,
       timestamp: new Date().toISOString(),
       webhook_name: payload.webhook_name ?? '',
-      message: "Yes, I'm keen",
+      message: '[Accepted the connection request]',
       sender: senderAttendee,
       attendees: [
         senderAttendee,
@@ -1288,7 +1307,7 @@ export class UnipileWebhookService {
       await incomingMessagesService.receiveIncomingMessageFromLinkedinUnipile(
         syntheticMessagePayload,
       );
-      this.logger.log(`Processed new relation as "Yes, I'm keen" for ${name}`);
+      this.logger.log(`Processed accepted connection request for ${name}`);
     } catch (error) {
       this.logger.error(`Error processing new relation for ${name}:`, error);
       throw error;

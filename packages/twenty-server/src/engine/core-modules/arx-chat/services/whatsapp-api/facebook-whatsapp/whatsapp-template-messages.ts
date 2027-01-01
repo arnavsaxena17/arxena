@@ -19,6 +19,7 @@ export class WhatsappTemplateMessages {
       messaging_product: 'whatsapp',
       to: sendTemplateMessageObj.recipient,
       type: 'template',
+      biz_opaque_callback_data: sendTemplateMessageObj.template_name,
       template: {
         name: sendTemplateMessageObj.template_name,
         language: {
@@ -81,6 +82,7 @@ export class WhatsappTemplateMessages {
       candidateSource: toCandidateSource(
         sendTemplateMessageObj.candidateSource,
       ),
+      referrerName: sendTemplateMessageObj.referrerName ?? '',
       videoInterviewLink: sendTemplateMessageObj.videoInterviewLink ?? '',
       discussionDate: sendTemplateMessageObj.discussionDate ?? '',
       nextStep: sendTemplateMessageObj.nextStep ?? '',
@@ -100,6 +102,7 @@ export class WhatsappTemplateMessages {
       messaging_product: 'whatsapp',
       to: sendTemplateMessageObj.recipient,
       type: 'template',
+      biz_opaque_callback_data: sendTemplateMessageObj.template_name,
       template: {
         name: sendTemplateMessageObj.template_name,
         language: { code: 'en' },
@@ -120,6 +123,7 @@ export class WhatsappTemplateMessages {
       messaging_product: 'whatsapp',
       to: sendTemplateMessageObj.recipient,
       type: 'template',
+      biz_opaque_callback_data: sendTemplateMessageObj.template_name,
       template: {
         name: sendTemplateMessageObj.template_name,
         language: { code: 'en' },

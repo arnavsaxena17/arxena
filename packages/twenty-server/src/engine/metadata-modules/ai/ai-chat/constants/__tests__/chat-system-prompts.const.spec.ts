@@ -2,6 +2,10 @@ import { SUBAGENT_ONLY_TOOL_NAME_SET } from 'src/engine/core-modules/tool-provid
 import { CHAT_SYSTEM_PROMPTS } from 'src/engine/metadata-modules/ai/ai-chat/constants/chat-system-prompts.const';
 
 describe('CHAT_SYSTEM_PROMPTS.CORE', () => {
+  it('should not send an unfilled placeholder', () => {
+    expect(CHAT_SYSTEM_PROMPTS.CORE).not.toContain('{{');
+  });
+
   // CORE is the search-core stub: skill routing moved to the Skill Catalog
   // section, and the routing lines are generated and tested in
   // skill-library.spec.ts. CORE must stay short so it does not restate them.

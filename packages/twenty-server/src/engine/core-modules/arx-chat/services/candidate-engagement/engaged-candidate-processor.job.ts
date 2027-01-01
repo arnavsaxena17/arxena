@@ -35,6 +35,9 @@ import { WorkspaceQueryService } from '../../../workspace-modifications/workspac
 import { runInChatSimulation } from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 
+// What we send this close to an interview goes out at any hour
+const BEFORE_INTERVIEW_MS = 2 * 60 * 60 * 1000;
+
 export interface EngagedCandidateJobData {
   candidateId: string;
   workspaceId: string;
@@ -451,11 +454,18 @@ export class EngagedCandidateProcessor {
     candidate: CandidateNode,
     jobData: EngagedCandidateJobData,
   ): Promise<boolean> {
+    const interviewStart = parseCandidateFlags(candidate.candidateFlags)
+      ?.bookedSlot?.start;
+    const msToInterview = interviewStart
+      ? new Date(interviewStart).getTime() - Date.now()
+      : 0;
+
     // The lab runs at any hour. The candidate chose the interview time, and a
     // reminder that waits can arrive after it.
     if (
       isChatSimulationEnabled() ||
-      jobData.interimChat?.startsWith(INTERVIEW_REMINDER_1H_PROMPT)
+      jobData.interimChat?.startsWith(INTERVIEW_REMINDER_1H_PROMPT) ||
+      (msToInterview > 0 && msToInterview <= BEFORE_INTERVIEW_MS)
     ) {
       return false;
     }

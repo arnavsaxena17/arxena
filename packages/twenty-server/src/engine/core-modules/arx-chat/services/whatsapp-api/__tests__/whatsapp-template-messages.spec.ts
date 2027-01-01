@@ -42,4 +42,10 @@ describe('WhatsappTemplateMessages', () => {
       expect(param.length).toBeGreaterThan(0);
     }
   });
+
+  it('should carry the template name so the delivery status can name it', () => {
+    expect(buildUtilityMessage().biz_opaque_callback_data).toBe(
+      'application03_any_source_passive_chat_any',
+    );
+  });
 });

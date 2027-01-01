@@ -88,7 +88,7 @@ describe('UnipileWebhookService.processNewRelationWebhook', () => {
     expect(receiveIncoming).toHaveBeenCalledTimes(1);
     expect(receiveIncoming.mock.calls[0][0]).toMatchObject({
       account_id: 'BD4e0PSwT6eA5PMo_1KB0w',
-      message: "Yes, I'm keen",
+      message: '[Accepted the connection request]',
       sender: {
         attendee_profile_url: 'https://linkedin.com/in/haneen-al-saleh',
       },

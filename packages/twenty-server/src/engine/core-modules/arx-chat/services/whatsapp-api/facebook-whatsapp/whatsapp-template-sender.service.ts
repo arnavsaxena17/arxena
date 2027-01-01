@@ -143,6 +143,7 @@ export class WhatsappTemplateSenderService {
           messaging_product: 'whatsapp',
           to: input.recipient.replace(/\D/g, ''),
           type: 'template',
+          biz_opaque_callback_data: input.templateName,
           template: {
             name: input.templateName,
             language: { code: input.languageCode ?? 'en' },

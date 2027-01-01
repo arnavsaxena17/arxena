@@ -14,6 +14,8 @@ import { ToolCallingAgents } from 'src/engine/core-modules/arx-chat/services/llm
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
+import { REFERRAL_OPENER_TEMPLATE } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
+import { getReferrerName } from 'src/engine/core-modules/arx-chat/utils/get-referrer-name.util';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -76,7 +78,9 @@ export class ChatControls {
             ?.toLowerCase()
             .includes('recruitment firm')
         ) {
-          if (chatControl.chatControlType === 'startChat') {
+          if (toCandidateSource(candidate.source) === 'referral') {
+            messageTemplate = REFERRAL_OPENER_TEMPLATE;
+          } else if (chatControl.chatControlType === 'startChat') {
             const currentTimeInIndia = new Date().toLocaleString('en-US', {
               timeZone: 'Asia/Kolkata',
             });
@@ -144,6 +148,7 @@ export class ChatControls {
             toCandidateSource(
               whatappUpdateMessageObj?.candidateProfile?.source,
             ) || 'linkedin',
+          referrerName: getReferrerName(candidate),
         };
 
         console.log('sendTemplateMessageObj::', sendTemplateMessageObj);

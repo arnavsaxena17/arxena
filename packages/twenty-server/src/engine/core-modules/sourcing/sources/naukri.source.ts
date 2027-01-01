@@ -317,6 +317,7 @@ export class NaukriSource {
       return fetchFirstOrNext();
     }
 
+    await this.takeTurn(sessionId);
     await this.waitForEnrichment(sessionId);
     await this.cache.set(
       naukriSandboxPagingKey(sessionId),
@@ -402,6 +403,7 @@ export class NaukriSource {
           ? counted
           : `${counted} Too many to list: narrow the search to see names.`,
         { matches, searchUrl },
+        [],
       );
     }
 
@@ -413,7 +415,12 @@ export class NaukriSource {
         sessionId,
         request,
       );
-      const { rows } = page.normalized;
+      const { naukriAccountId } = request.query;
+      const { rows } = (
+        naukriAccountId === undefined
+          ? page
+          : withAccount(page, naukriAccountId)
+      ).normalized;
       const withLinks = rows.length <= LINKED_PEOPLE_MAX;
 
       return new SourcingLookOnlyResult(
@@ -421,7 +428,7 @@ export class NaukriSource {
           rows.length < (matches ?? 0)
             ? `people lists the first ${rows.length}: someone missing here may be further down, so narrow the search.`
             : 'people lists every one: someone missing here is not in this search.'
-        } Looking for a particular person: check employer and title, then open only their profile${withLinks ? ' (profileUrl)' : ' from the results open in the browser'}. Sourcing new people: run it again with countOnly: false.`,
+        } To source them, run it again with countOnly: false.`,
         {
           matches,
           searchUrl,
@@ -439,6 +446,7 @@ export class NaukriSource {
               : line;
           }),
         },
+        rows,
       );
     } catch (error) {
       // The count is still an answer when the list cannot be read
@@ -449,8 +457,27 @@ export class NaukriSource {
     }
   }
 
-  // shortcut: polls the cache; a real lock would need Redis SET NX, worth it
-  // only if two runs ever page one member's sandbox at once
+  // One search at a time per browser: two at once type into the same form
+  private async takeTurn(sessionId: string): Promise<void> {
+    const deadline = Date.now() + PAGING_LOCK_TTL_MS;
+
+    while (
+      !(await this.cache.setIfAbsent(
+        naukriSandboxPagingKey(sessionId),
+        'paging',
+        PAGING_LOCK_TTL_MS,
+      ))
+    ) {
+      if (Date.now() >= deadline) {
+        throw new SourcingQueryRefusedError(
+          'Another search is still running in this Naukri browser. Nothing was read. Wait for its result, then send this one again.',
+        );
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+
   private async waitForEnrichment(sessionId: string): Promise<void> {
     const deadline = Date.now() + ENRICHING_WAIT_MS;
 

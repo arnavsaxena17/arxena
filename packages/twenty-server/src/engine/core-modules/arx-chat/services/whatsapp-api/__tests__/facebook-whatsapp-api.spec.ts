@@ -104,4 +104,32 @@ describe('FacebookWhatsappChatApi.sendWhatsappTextMessage', () => {
 
     expect(axiosRequestMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['919800000101', '919800000102', 0],
+    ['919800000101', '919800000101', 1],
+  ])(
+    'should call Meta for %s in simulation only when the allowlist %s has it',
+    async (recipient, allowlist, calls) => {
+      const originalEnv = process.env;
+
+      process.env = {
+        ...originalEnv,
+        CHAT_SIMULATION: 'true',
+        CHAT_SIMULATION_ALLOWLIST: allowlist,
+      };
+      axiosRequestMock.mockResolvedValue({
+        data: { messages: [{ id: 'wamid.TEST.1' }] },
+      } as never);
+
+      await buildApi().sendWhatsappUtilityMessage(
+        { ...utilityMessage, recipient } as never,
+        'api-token',
+      );
+
+      process.env = originalEnv;
+
+      expect(axiosRequestMock).toHaveBeenCalledTimes(calls);
+    },
+  );
 });

@@ -8,6 +8,7 @@ import JSZip from 'jszip'; // If using TypeScript
 import * as mime from "mime-types";
 import process from "process";
 import { GoogleConnectedAccountAuthService } from "src/engine/core-modules/google-auth/google-connected-account-auth.service";
+import { mimeEncode } from "src/modules/messaging/message-import-manager/utils/mime-encode.util";
 import * as gmailSenderTypes from "./services/gmail-sender-objects-types";
 
 // If modifying these scopes, delete token.json.
@@ -90,12 +91,12 @@ export class MailerService {
     console.log("This is the gmailMessageData.sendEmailFrom:", gmailMessageData.sendEmailFrom);
     console.log("This is the gmailMessageData.sendEmailNameFrom:", gmailMessageData.sendEmailNameFrom);
     const emailLines = [
-      `From: "${gmailMessageData.sendEmailNameFrom}" <${gmailMessageData.sendEmailFrom}>`,
+      `From: ${mimeEncode(gmailMessageData.sendEmailNameFrom)} <${gmailMessageData.sendEmailFrom}>`,
       `To: ${gmailMessageData.sendEmailTo}`,
       "Content-type: text/html;charset=iso-8859-1",
       "X-Mailer: Arxena-App",
       "MIME-Version: 1.0",
-      `Subject: ${gmailMessageData.subject}`,
+      `Subject: ${mimeEncode(gmailMessageData.subject)}`,
       "",
       gmailMessageData.message,
     ];
@@ -136,10 +137,10 @@ export class MailerService {
   const boundary = "boundary" + Date.now().toString();
 
   const emailHeaders = [
-    `From: "${gmailMessageData.sendEmailNameFrom}" <${gmailMessageData.sendEmailFrom}>`,
+    `From: ${mimeEncode(gmailMessageData.sendEmailNameFrom)} <${gmailMessageData.sendEmailFrom}>`,
     `To: ${gmailMessageData.sendEmailTo}`,
     "MIME-Version: 1.0",
-    `Subject: ${gmailMessageData.subject}`,
+    `Subject: ${mimeEncode(gmailMessageData.subject)}`,
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     "",
     `--${boundary}`,
@@ -250,10 +251,10 @@ export class MailerService {
 
     // Construct email headers
     const emailHeaders = [
-      `From: "${gmailMessageData.sendEmailNameFrom}" <${gmailMessageData.sendEmailFrom}>`,
+      `From: ${mimeEncode(gmailMessageData.sendEmailNameFrom)} <${gmailMessageData.sendEmailFrom}>`,
       `To: ${gmailMessageData.sendEmailTo}`,
       "MIME-Version: 1.0",
-      `Subject: ${gmailMessageData.subject}`,
+      `Subject: ${mimeEncode(gmailMessageData.subject)}`,
       `Content-Type: multipart/mixed; boundary="${boundary}"`,
       "",
       `--${boundary}`,
@@ -274,7 +275,7 @@ export class MailerService {
 
           // const url = attachment.path.replace(/\?token=([^?]+)\?token=/, '?token=');
           console.log("This is the url:", url);
-          const fileContent = attachment.path.includes('attachment')
+          const fileContent = /^https?:/.test(attachment.path)
 
             ? await axios.get(url, { responseType: 'arraybuffer' }).then(res => Buffer.from(res.data))
             : await fs.readFile(attachment.path);
@@ -288,6 +289,8 @@ export class MailerService {
           emailHeaders.push(fileContent.toString('base64').replace(/(.{76})/g, "$1\n"));
         } catch (error) {
           console.error(`Error processing attachment ${attachment.filename}:`, error);
+          // Sent without its file, the email would still be reported as sent
+          throw error;
         }
       }
     }

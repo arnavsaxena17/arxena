@@ -1,9 +1,14 @@
 import { MessagingControls } from 'src/engine/core-modules/arx-chat/services/messaging-controls';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
-import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
+import {
+  AttachmentProcessingService,
+  canBeResumeFileName,
+} from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import { CandidateNode, ChatControlsObjType, Project } from 'twenty-shared';
+const CV_FILE_NAME_PATTERN = /\.(pdf|docx?|rtf)$/i;
+
 export class ToolCallsProcessing {
   constructor(
     private readonly workspaceQueryService: WorkspaceQueryService,
@@ -121,5 +126,63 @@ export class ToolCallsProcessing {
     );
 
     return `Sent the document "${attachment.name ?? 'document'}" to the candidate.`;
+  }
+
+  // Received files are already on the candidate's record under whatever name
+  // they came with. The chat says which one is the CV.
+  async saveCandidateCv(
+    inputs: { fileName?: string },
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<string> {
+    const attachmentProcessing = new AttachmentProcessingService(
+      this.staticGraphQLService,
+    );
+    const wantedName = inputs?.fileName?.trim().toLowerCase();
+    const files = (
+      await attachmentProcessing.fetchAttachmentsByTarget(
+        { targetCandidateId: candidate.id },
+        apiToken,
+      )
+    ).filter(
+      ({ name }) =>
+        CV_FILE_NAME_PATTERN.test(name ?? '') && canBeResumeFileName(name),
+    );
+    // Newest first, so a name used twice means the latest one
+    const file = wantedName
+      ? files.find(({ name }) => name.toLowerCase() === wantedName)
+      : files.length === 1
+        ? files[0]
+        : undefined;
+
+    if (!file) {
+      return files.length === 0
+        ? 'Not saved: no PDF or Word file from the candidate is on their record. Ask them to send the CV here as a PDF or Word file.'
+        : `Not saved yet: which file is the CV? Call save_cv again with its fileName. Files, newest first: ${files
+            .map(({ name, createdAt }) => `"${name}" (added ${createdAt})`)
+            .join(', ')}`;
+    }
+
+    const extension = file.name.slice(file.name.lastIndexOf('.'));
+    const cvName = `${candidate.name?.trim() || 'Candidate'} - CV${extension}`;
+
+    if (file.name === cvName) {
+      return `"${cvName}" is already saved as their CV, added ${file.createdAt}. If they sent a newer file after that, it did not arrive: ask them to send it again.`;
+    }
+
+    const isSaved = await attachmentProcessing.updateAttachment(
+      file.id,
+      {
+        name: cvName,
+        ...(candidate.peopleId ? { targetPersonId: candidate.peopleId } : {}),
+      },
+      apiToken,
+    );
+
+    if (!isSaved) {
+      throw new Error(`Attachment ${file.id} was not updated`);
+    }
+
+    return `Saved "${file.name}" (added ${file.createdAt}) as their CV.`;
   }
 }

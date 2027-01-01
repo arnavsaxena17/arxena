@@ -1,4 +1,7 @@
-import { type OutreachEntity } from 'src/engine/core-modules/outreach-command/rows/outreach-rows.types';
+import {
+  type OutreachEntity,
+  type OutreachRow,
+} from 'src/engine/core-modules/outreach-command/rows/outreach-rows.types';
 import { type NormalizedToolOutput } from 'src/engine/core-modules/outreach-command/rows/utils/outreach-rows-normalizers.util';
 import { type SourcingSpec } from 'src/engine/core-modules/outreach-command/utils/sourcing-spec.util';
 import { type ResdexSearch } from 'src/engine/core-modules/sourcing/sources/utils/resdex-search.util';
@@ -93,6 +96,8 @@ export class SourcingLookOnlyResult extends Error {
   constructor(
     message: string,
     readonly result: Record<string, unknown>,
+    // The people on the page read, for code; absent when it could not be read
+    readonly rows?: OutreachRow[],
   ) {
     super(message);
   }

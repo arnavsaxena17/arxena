@@ -12,6 +12,8 @@ import {
   type CandidateSource,
 } from 'twenty-shared/arx';
 
+import { CHASER_TEMPLATES } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/chaser-template.const';
+
 // Every value a template body can reference. The sender builds this once per
 // send; a registry entry names the keys it needs, in order.
 export type WhatsappTemplateContext = {
@@ -26,6 +28,8 @@ export type WhatsappTemplateContext = {
   companyName: string;
   descriptionOneliner: string;
   candidateSource: CandidateSource | '';
+  // Who recommended them, for a referred candidate
+  referrerName: string;
   videoInterviewLink: string;
   discussionDate: string;
   nextStep: string;
@@ -64,6 +68,8 @@ export type WhatsappTemplatePurpose =
   | 'rejection'
   // Nudge a candidate who went quiet mid-conversation
   | 'follow_up'
+  // Carry on with a candidate who has replied, after the 24h window closed
+  | 'replied_follow_up'
   // Proactive update to the recruiter after their 24h window has closed
   | 'recruiter_update';
 
@@ -114,6 +120,8 @@ const application03EightParams: WhatsappTemplateParam[] = [
   { key: 'companyName', fallback: SPACE },
   { key: 'jobLocation', fallback: SPACE },
 ];
+
+export const REFERRAL_OPENER_TEMPLATE = 'reference_introduction_template';
 
 export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
   {
@@ -319,12 +327,39 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     ],
   },
   {
-    name: 'ask_references',
-    purpose: 'follow_up',
+    name: REFERRAL_OPENER_TEMPLATE,
+    purpose: 'first_contact',
     description:
-      'Asks a candidate who is not a fit for the role for referrals.',
+      'Introduces the recruiter and the role to someone another candidate recommended, naming who did.',
+    whenToUse: 'The candidate was referred and has never replied.',
+    params: [
+      ...recruiterIntroParams.slice(0, 4),
+      { key: 'referrerName', fallback: 'a mutual contact' },
+      { key: 'jobPositionName', fallback: SPACE },
+      { key: 'companyName', fallback: SPACE },
+      dayTextParam,
+    ],
+  },
+  {
+    // First in its purpose, so it is also the fallback. Sent by
+    // buildChaserMessage, which writes the message into {{3}}.
+    name: CHASER_TEMPLATES.candidate.name,
+    purpose: 'replied_follow_up',
+    description: 'Carries the message that could not be sent, word for word.',
     whenToUse:
-      'The candidate is not a fit for the role but may know someone who is.',
+      'Always, unless the message asks whether they know someone else for the role.',
+    params: [
+      { key: 'candidateFirstName', fallback: SPACE },
+      { key: 'jobPositionName', fallback: SPACE },
+      { key: 'recruiterUpdateText', fallback: SPACE },
+    ],
+  },
+  {
+    name: 'ask_references',
+    purpose: 'replied_follow_up',
+    description: 'Asks a candidate the role does not suit for referrals.',
+    whenToUse:
+      'The message asks for a referral, and they said no or are not a fit.',
     params: [
       { key: 'candidateFirstName', fallback: SPACE },
       { key: 'jobPositionName', fallback: SPACE },
@@ -333,11 +368,10 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
   },
   {
     name: 'ask_references_interested_candidate',
-    purpose: 'follow_up',
+    purpose: 'replied_follow_up',
     description:
       'Asks an interested candidate for referrals for the same role.',
-    whenToUse:
-      'The candidate is interested but may also know other good candidates.',
+    whenToUse: 'The message asks for a referral, and they had shown interest.',
     params: [
       { key: 'candidateFirstName', fallback: SPACE },
       { key: 'jobPositionName', fallback: SPACE },

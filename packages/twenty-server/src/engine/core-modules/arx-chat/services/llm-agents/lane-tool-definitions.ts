@@ -46,7 +46,22 @@ Closing needs a fact the candidate gave: "the salary is too low, wants 60 agains
     type: 'function',
     function: {
       name: 'share_jd',
-      description: 'Share the candidate JD',
+      description:
+        'Share the JD with the candidate: in this chat, or by email when they ask for that.',
+      parameters: {
+        type: 'object',
+        properties: {
+          byEmail: {
+            type: 'boolean',
+            description: 'True when they asked for the JD by email',
+          },
+          email: {
+            type: 'string',
+            description:
+              'The email address they gave in this chat; it is saved for them. Leave out to use the one on file.',
+          },
+        },
+      },
     },
   },
   send_document: {
@@ -76,6 +91,53 @@ Closing needs a fact the candidate gave: "the salary is too low, wants 60 agains
       },
     },
   },
+  save_cv: {
+    type: 'function',
+    function: {
+      name: 'save_cv',
+      description:
+        'File a document the candidate sent, in this chat or by email, as their CV. Call it once they have sent it, before you say you have it. Not for a signed offer, a letter or an ID. If several files could be the CV, it lists them: call it again with the right fileName.',
+      parameters: {
+        type: 'object',
+        properties: {
+          fileName: {
+            type: 'string',
+            description:
+              'The file name as it appears in the chat or in the list this tool returned, if you know it',
+          },
+          byEmail: {
+            type: 'boolean',
+            description:
+              "True when they say they emailed it: checks the recruiter's mailbox",
+          },
+          email: {
+            type: 'string',
+            description:
+              'The address they sent it from, if they gave one; it is saved for them. Leave out to use the one on file.',
+          },
+        },
+      },
+    },
+  },
+  save_phone_number: {
+    type: 'function',
+    function: {
+      name: 'save_phone_number',
+      description:
+        'Save the phone number the candidate gave you and move this chat to WhatsApp. Call it when they give a number and none is on record. It never replaces a saved number.',
+      parameters: {
+        type: 'object',
+        properties: {
+          phone: {
+            type: 'string',
+            description:
+              'The number exactly as they gave it, with the country code if they gave one',
+          },
+        },
+        required: ['phone'],
+      },
+    },
+  },
   save_answer: {
     type: 'function',
     function: {
@@ -93,7 +155,7 @@ Closing needs a fact the candidate gave: "the salary is too low, wants 60 agains
           answer: {
             type: 'string',
             description:
-              "The candidate's answer in their own words, trimmed to the facts",
+              "The candidate's answer in their own words, trimmed to the facts. Never explain or fill in a part they left out or put off",
           },
         },
         required: ['question', 'answer'],
@@ -105,7 +167,7 @@ Closing needs a fact the candidate gave: "the salary is too low, wants 60 agains
     function: {
       name: 'escalate_to_recruiter',
       description:
-        'The candidate asked something only the recruiter or the client can answer (e.g. exact salary approval, client policy, notice-period buyout). Call this instead of guessing, then tell the candidate you are checking.',
+        'The candidate asked something only the recruiter or the client can answer (e.g. client policy, notice-period buyout). Call this instead of guessing.',
       parameters: {
         type: 'object',
         properties: {

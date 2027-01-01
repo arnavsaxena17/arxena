@@ -10,6 +10,10 @@ type AttachmentLike = {
   name?: string | null;
 };
 
+// A document a candidate sent over a linked account. name is '' when the
+// provider gave none.
+export type ReceivedDocument = { name: string; file: Buffer };
+
 const DOCUMENT_TYPES = new Set(['file', 'document', 'pdf', 'doc', 'docx']);
 const IMAGE_TYPES = new Set(['img', 'image']);
 const VIDEO_TYPES = new Set(['video']);
@@ -35,7 +39,7 @@ const getAttachmentType = (attachment: AttachmentLike): string =>
 const getMimeType = (attachment: AttachmentLike): string =>
   (attachment.mimetype || attachment.mime_type || '').toLowerCase();
 
-const getFileName = (attachment: AttachmentLike): string =>
+export const getFileName = (attachment: AttachmentLike): string =>
   attachment.file_name || attachment.filename || attachment.name || '';
 
 export const isDocumentAttachment = (attachment: AttachmentLike): boolean => {

@@ -1,3 +1,4 @@
+import { SourcingLookOnlyResult } from 'src/engine/core-modules/sourcing/sources/sourcing-page.type';
 import { SourcingEnrichPassesService } from 'src/engine/core-modules/sourcing/enrich/sourcing-enrich-passes.service';
 
 const minutesAgo = (minutes: number) =>
@@ -34,6 +35,7 @@ const setup = ({
 }) => {
   const append = jest.fn();
   const openProfile = jest.fn().mockResolvedValue({ ok: true });
+  const update = jest.fn();
   const repositories: Record<string, unknown[]> = {
     person: people.map(({ id }) => ({
       id: `person-${id}`,
@@ -72,7 +74,7 @@ const setup = ({
       ]),
       append,
     } as never,
-    { get: jest.fn().mockResolvedValue({ people }) } as never,
+    { get: jest.fn().mockResolvedValue({ people }), update } as never,
     {
       execute: jest.fn().mockResolvedValue({ success: true }),
       queueFullProfiles: jest.fn(),
@@ -101,7 +103,7 @@ const setup = ({
     } as never,
   );
 
-  return { service, append, openProfile };
+  return { service, append, openProfile, update };
 };
 
 const job = {
@@ -134,6 +136,8 @@ describe('SourcingEnrichPassesService', () => {
     const result = await new OpenPassedProfilesTool(
       service,
       {} as never,
+      {} as never,
+      {} as never,
     ).execute(
       { action: 'open', projectId: job.projectId, rowIds: ['crm-candidate'] },
       job as never,
@@ -145,32 +149,150 @@ describe('SourcingEnrichPassesService', () => {
     expect(openProfile).not.toHaveBeenCalled();
   });
 
-  it('builds a search for a CRM candidate that has no tab row', async () => {
-    const { service } = setup({ people: [] });
-    const getRowsByIds = jest.fn().mockResolvedValue([
+  const findAgain = async ({
+    people = [],
+    crmRows = [],
+    rowIds,
+    rows,
+    runQuery,
+  }: {
+    people?: ReturnType<typeof resdexRow>[];
+    crmRows?: Record<string, unknown>[];
+    rowIds: string[];
+    rows?: Record<string, unknown>[];
+    runQuery?: jest.Mock;
+  }) => {
+    const { service } = setup({ people });
+    const writeOtherFields = jest.fn();
+    const fetchPage = jest
+      .fn()
+      .mockRejectedValue(
+        new SourcingLookOnlyResult(
+          'Nobody was saved.',
+          { matches: rows?.length ?? 0 },
+          rows as never,
+        ),
+      );
+    const query =
+      runQuery ??
+      jest.fn(async ({ reader, query: asked, context }) =>
+        reader
+          .fetchPage({ query: asked, context })
+          .catch((error: SourcingLookOnlyResult) => ({
+            ...error.result,
+            note: error.message,
+          })),
+      );
+    const result = await new OpenPassedProfilesTool(
+      service,
       {
-        id: 'crm-candidate',
-        source: 'crm',
-        title: 'Plant Head',
-        companyName: 'Acme Ltd',
-        otherFields: { inferred_years_experience: 20 },
-      },
-    ]);
-
-    const result = await new OpenPassedProfilesTool(service, {
-      getRowsByIds,
-    } as never).execute(
-      {
-        action: 'find_again',
-        projectId: job.projectId,
-        rowIds: ['crm-candidate'],
-      },
+        getRowsByIds: jest.fn().mockResolvedValue(crmRows),
+        writeOtherFields,
+      } as never,
+      { runQuery: query } as never,
+      { fetchPage, isConfigured: () => true } as never,
+    ).execute(
+      { action: 'find_again', projectId: job.projectId, rowIds },
       job as never,
     );
 
+    return { result, query, writeOtherFields };
+  };
+
+  it('should find a CRM candidate itself and return the link without touching the tab', async () => {
+    const { result, query, writeOtherFields } = await findAgain({
+      rowIds: ['crm-candidate'],
+      crmRows: [
+        {
+          id: 'crm-candidate',
+          source: 'crm',
+          name: 'Asha Verma',
+          title: 'Plant Head',
+          companyName: 'Acme Ltd',
+          otherFields: { inferred_years_experience: 20 },
+        },
+      ],
+      rows: [
+        {
+          key: 'asha',
+          name: 'Asha Verma',
+          title: 'Plant Head',
+          companyName: 'Acme',
+          otherFields: { profileUrl: 'https://resdex.test/asha' },
+        },
+      ],
+    });
+
+    expect(query.mock.calls[0][0].query.resdex).toMatchObject({
+      keywords: '"Acme"',
+      countOnly: true,
+    });
     expect(result).toMatchObject({
       success: true,
-      result: { searches: [{ keywords: '"Acme"', people: 1 }] },
+      result: {
+        found: [
+          {
+            rowId: 'crm-candidate',
+            profileUrl: 'https://resdex.test/asha',
+          },
+        ],
+        searchesRun: 1,
+      },
+    });
+    expect(writeOtherFields.mock.calls[0][0].valuesByRowId.size).toBe(0);
+  });
+
+  it('should put the fresh link and its account on the tab row', async () => {
+    const stale = {
+      ...resdexRow('stale', 60),
+      name: 'Asha Verma',
+      title: 'Plant Head',
+      companyName: 'Acme Ltd',
+    };
+    const { result, writeOtherFields } = await findAgain({
+      people: [stale],
+      rowIds: ['stale'],
+      rows: [
+        {
+          key: 'asha',
+          name: 'Asha Verma',
+          title: 'Plant Head',
+          companyName: 'Acme',
+          otherFields: {
+            profileUrl: 'https://resdex.test/asha',
+            naukriAccountId: 'account',
+          },
+        },
+      ],
+    });
+
+    expect(result.success).toBe(true);
+    expect(
+      writeOtherFields.mock.calls[0][0].valuesByRowId.get('stale'),
+    ).toEqual({
+      profileUrl: 'https://resdex.test/asha',
+      profileLinkReadAt: expect.any(String),
+      naukriAccountId: 'account',
+    });
+  });
+
+  it('should pass on why a search was refused and who is left', async () => {
+    const { result } = await findAgain({
+      people: [
+        {
+          ...resdexRow('stale', 60),
+          name: 'Asha Verma',
+          companyName: 'Acme',
+        } as never,
+      ],
+      rowIds: ['stale'],
+      runQuery: jest.fn().mockResolvedValue({ error: 'logged out' }),
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      error: 'logged out',
+      result: { found: [], notSearched: ['stale'] },
     });
   });
 
@@ -208,8 +330,9 @@ describe('SourcingEnrichPassesService', () => {
   });
 
   it('should open the rest without a charge or retry when Naukri refuses one link as expired', async () => {
-    const { service, append, openProfile } = setup({
-      people: [resdexRow('refused', 1), resdexRow('fresh', 1)],
+    const people = [resdexRow('refused', 1), resdexRow('fresh', 1)];
+    const { service, append, openProfile, update } = setup({
+      people,
       credits: 2,
     });
     const enqueue = jest.spyOn(service, 'enqueue');
@@ -222,8 +345,16 @@ describe('SourcingEnrichPassesService', () => {
       naukriOpened: ['fresh'],
       resdexCredits: 1,
       pending: ['refused'],
-      note: expect.stringContaining('run their search again'),
+      note: expect.stringContaining('find_again gets fresh links'),
     });
+    // Otherwise find_again would skip the refused one as still fresh
+    expect(
+      update.mock.calls[0]
+        [2](people)
+        .people.map(
+          (row: (typeof people)[number]) => row.otherFields.profileLinkReadAt,
+        ),
+    ).toEqual(['', people[1].otherFields.profileLinkReadAt]);
     expect(enqueue).not.toHaveBeenCalled();
   });
 

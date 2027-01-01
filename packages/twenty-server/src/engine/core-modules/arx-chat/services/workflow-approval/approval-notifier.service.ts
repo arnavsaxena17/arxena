@@ -9,6 +9,7 @@ import {
   type WorkflowFormFieldSignatureInput,
 } from 'src/engine/core-modules/arx-chat/services/workflow-approval/workflow-form-template.registry';
 import { WhatsappUnipileRequestService } from 'src/engine/core-modules/arx-chat/services/whatsapp-unipile-request.service';
+import { isWhatsappSendSimulated } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { MessagingChannel } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
 
 export type ApprovalNotifyRecipients = {
@@ -200,6 +201,10 @@ export class ApprovalNotifierService {
       .trim();
 
     const attendeeId = toWhatsappJid(phone);
+
+    if (isWhatsappSendSimulated(attendeeId)) {
+      return { status: 'skipped', detail: 'Chat simulation is on' };
+    }
 
     try {
       await this.whatsappUnipileRequestService.makeUnipileRequest(

@@ -21,12 +21,6 @@ export type CandidateLaneBridge = {
     | { booked: true; slot: CandidateInterviewSlot }
     | { booked: false; reason: string; freeSlots: CandidateInterviewSlot[] }
   >;
-  scheduleInterviewReminders(input: {
-    workspaceId: string;
-    candidateId: string;
-    startDateTime: string;
-    timeZone?: string | null;
-  }): Promise<void>;
   setConversationStatus(input: {
     workspaceId: string;
     projectId?: string | null;
@@ -106,6 +100,14 @@ export type CandidateLaneBridge = {
     candidateId: string;
     inboundText?: string;
   }): Promise<CandidateJobStatus | null>;
+  // Tells the recruiter that Meta treats a template we send as marketing
+  reportMarketingTemplate(input: {
+    workspaceId: string;
+    candidateId: string;
+    templateName: string | null;
+    // Meta refused to deliver it
+    isBlocked: boolean;
+  }): Promise<void>;
   // What the recruiter approved for candidates to be told about the role
   getCandidateGuidance(input: {
     workspaceId: string;

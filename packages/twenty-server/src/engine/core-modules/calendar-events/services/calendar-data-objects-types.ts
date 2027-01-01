@@ -15,6 +15,7 @@ export interface CalendarEventType {
         email: string
         responseStatus?: 'needsAction' | 'declined' | 'tentative' | 'accepted'
     }[],
+    guestsCanSeeOtherGuests?: boolean,
     reminders: {
         useDefault: boolean,
         overrides: {

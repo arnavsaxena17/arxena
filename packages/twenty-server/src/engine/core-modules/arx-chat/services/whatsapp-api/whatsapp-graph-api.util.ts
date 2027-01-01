@@ -1,4 +1,8 @@
+import { randomUUID } from 'crypto';
+
 import axios from 'axios';
+
+import { isWhatsappSendSimulated } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 
 // One place for the Meta Graph API message-send request shape. Callers differ
 // only in where their credentials come from (workspace API keys, platform env
@@ -24,6 +28,13 @@ export const buildWhatsappAuthHeaders = (
   'Content-Type': 'application/json',
 });
 
+// Last check before Meta, for callers that do not check the allowlist. Null
+// means the message may really be sent.
+export const getSimulatedWhatsappResponse = (recipient: unknown) =>
+  isWhatsappSendSimulated(String(recipient ?? ''))
+    ? { status: 200, data: { messages: [{ id: `sim_${randomUUID()}` }] } }
+    : null;
+
 export const postWhatsappMessage = async ({
   credentials,
   payload,
@@ -31,6 +42,12 @@ export const postWhatsappMessage = async ({
   credentials: WhatsappGraphCredentials;
   payload: Record<string, unknown>;
 }) => {
+  const simulated = getSimulatedWhatsappResponse(payload.to);
+
+  if (simulated) {
+    return simulated;
+  }
+
   const response = await axios.post(
     buildWhatsappMessagesUrl(credentials),
     payload,

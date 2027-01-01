@@ -32,6 +32,7 @@ import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modific
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import {
   DEFAULT_WHATSAPP_GRAPH_VERSION,
+  getSimulatedWhatsappResponse,
   postWhatsappMessage,
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
@@ -377,7 +378,11 @@ export class FacebookWhatsappChatApi {
     console.log('This is the config for sending attachment message:', config);
 
     try {
-      const response = await axios.request(config);
+      const response =
+        getSimulatedWhatsappResponse(
+          sendWhatsappAttachmentTextMessageObj.phoneNumberTo,
+        ) ??
+        (await axios.request(config));
       const wamId = response?.data?.messages[0]?.id;
 
       if (!candidate) {
@@ -435,7 +440,11 @@ export class FacebookWhatsappChatApi {
     };
 
     try {
-      const response = await axios.request(config);
+      const response =
+        getSimulatedWhatsappResponse(
+          sendTemplateMessageObj.recipient,
+        ) ??
+        (await axios.request(config));
       const messageId = response?.data?.messages?.[0]?.id;
 
       if (!messageId) {
@@ -491,7 +500,11 @@ export class FacebookWhatsappChatApi {
     };
 
     try {
-      const response = await axios.request(config);
+      const response =
+        getSimulatedWhatsappResponse(
+          sendUtilityMessageObj.recipient,
+        ) ??
+        (await axios.request(config));
       const messageId = response?.data?.messages?.[0]?.id;
 
       if (!messageId) {

@@ -33,7 +33,11 @@ const buildPayload = (overrides: Partial<UnipileMessageWebhook> = {}) =>
     ...overrides,
   }) as unknown as UnipileMessageWebhook;
 
-const buildService = () => {
+const buildService = (
+  workspaceKeys: Record<string, string> = {
+    linkedin_profile_id: 'ACoAAASPIE0BK-8-8t-L2_zzNa8zFJP1ypx3V4s',
+  },
+) => {
   const executeWorkspaceRawQuery = jest.fn();
 
   const workspaceQueryService = {
@@ -42,9 +46,7 @@ const buildService = () => {
       .mockResolvedValue(WORKSPACE_ID),
     getDataSourceSchema: jest.fn().mockReturnValue(SCHEMA),
     checkIfTableExists: jest.fn().mockResolvedValue(true),
-    getWorkspaceKeys: jest.fn().mockResolvedValue({
-      linkedin_profile_id: 'ACoAAASPIE0BK-8-8t-L2_zzNa8zFJP1ypx3V4s',
-    }),
+    getWorkspaceKeys: jest.fn().mockResolvedValue(workspaceKeys),
     executeWorkspaceRawQuery,
     getApiKeys: jest.fn().mockResolvedValue([]),
     apiKeyService: { generateApiKeyToken: jest.fn() },
@@ -107,6 +109,21 @@ describe('getApiKeyToUseFromLinkedinMessageReceived LinkedIn sender resolution',
     expect(recentMessageQuery).toContain('"externalChatId" = $2');
     expect(recentMessageQuery).toContain('"personId" = $3');
     expect(recentMessageParameters.slice(1)).toEqual([CHAT_ID, PERSON_ID]);
+  });
+
+  // An accepted connection request names no account, and was dropped here
+  it('should still look up the sender when our own profile is not known', async () => {
+    const { service, executeWorkspaceRawQuery } = buildService({});
+
+    executeWorkspaceRawQuery
+      .mockResolvedValueOnce([{ id: PERSON_ID }])
+      .mockResolvedValueOnce([]);
+
+    await service.getApiKeyToUseFromLinkedinMessageReceived(
+      buildPayload({ account_info: undefined }),
+    );
+
+    expect(executeWorkspaceRawQuery).toHaveBeenCalledTimes(2);
   });
 
   it("should only compare against messages from the sender's own conversation", async () => {

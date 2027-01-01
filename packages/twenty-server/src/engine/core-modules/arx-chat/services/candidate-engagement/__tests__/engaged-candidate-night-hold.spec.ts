@@ -280,6 +280,36 @@ describe('EngagedCandidateProcessor at night', () => {
     expect(processCandidate).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { hoursAway: 1, held: false },
+    { hoursAway: 5, held: true },
+  ])(
+    'should hold=$held a night follow-up when the interview is $hoursAway hours away',
+    async ({ hoursAway, held }) => {
+      candidateDetails.mockResolvedValue(
+        buildCandidate({
+          startChat: true,
+          bookedSlot: {
+            start: new Date(Date.now() + hoursAway * 3_600_000).toISOString(),
+            end: new Date(
+              Date.now() + (hoursAway + 1) * 3_600_000,
+            ).toISOString(),
+            timeZone: 'Asia/Kolkata',
+            roundId: 'round-1',
+            bookedAt: new Date(Date.now()).toISOString(),
+          },
+        }),
+      );
+
+      await processor.handle({
+        ...stageStart,
+        interimChat: '[Arxena] This is the follow-up you scheduled',
+      });
+
+      expect(add).toHaveBeenCalledTimes(held ? 1 : 0);
+    },
+  );
+
   it('should not hold anything in chat simulation', async () => {
     process.env.CHAT_SIMULATION = 'true';
 

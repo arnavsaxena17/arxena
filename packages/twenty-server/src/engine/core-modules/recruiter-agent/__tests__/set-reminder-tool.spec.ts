@@ -10,6 +10,9 @@ const build = () => {
   const reminderService = {
     setReminder: jest.fn().mockResolvedValue({ reminderId: 'task-1' }),
     updateReminder: jest.fn().mockResolvedValue(undefined),
+    listOpenReminders: jest
+      .fn()
+      .mockResolvedValue([{ id: 'task-1', title: 'Chase', dueAt: null }]),
   };
   const unused = {} as never;
   const service = new RecruiterAgentToolServiceImpl(
@@ -85,6 +88,20 @@ describe('set_reminder on the main agent', () => {
     expect(reminderService.updateReminder).toHaveBeenCalledWith(
       expect.objectContaining({ reminderId: 'task-1', isDone: true }),
     );
+  });
+
+  it('should list the open reminders when closing without an id', async () => {
+    const { run, reminderService } = build();
+
+    await expect(run({ isDone: true })).resolves.toMatchObject({
+      success: false,
+      result: [{ reminderId: 'task-1', title: 'Chase' }],
+    });
+    expect(reminderService.listOpenReminders).toHaveBeenCalledWith({
+      workspaceId: 'w1',
+      recruiterMemberId: 'me',
+    });
+    expect(reminderService.updateReminder).not.toHaveBeenCalled();
   });
 
   it("should close a candidate chat's own follow-up", async () => {

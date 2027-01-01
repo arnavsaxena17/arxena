@@ -8,7 +8,7 @@ sends.
 The lab is the transport: `POST /webhook/lab/inbound` feeds a message as a
 phone number, and `GET /webhook/lab/transcript?phone=` reads the same rows the
 lanes write. Outbound sends are captured into the CRM tables (simulation), and
-delayed jobs are compressed to a few seconds.
+delayed jobs run 60 times faster (an hour takes a minute, a day 24 minutes).
 
 ## Prerequisites
 
@@ -21,7 +21,7 @@ delayed jobs are compressed to a few seconds.
 
 | Script | What it does |
 |---|---|
-| `lib.sh` | Shared helpers: `lab_send`, `lab_send_document`, `lab_transcript`, `lab_wait_for_reply`, `lab_wait_for_server`, `lab_now`. Source it. |
+| `lib.sh` | Shared helpers: `lab_send`, `lab_send_document`, `lab_transcript`, `lab_reset_candidate`, `lab_wait_for_reply`, `lab_wait_for_server`, `lab_now`. Source it. |
 | `seed.sh client <client-id> [phone]` | Gives one existing client contact a test phone and login, so you can speak as them. |
 | `seed.sh` | Ensures a recruiter, a client contact (CLIENT_TYPE member + user + phone binding + `clientContact` + person), a project and N demo candidates exist. Prints the ids to export. |
 | `flow.sh` | `say recruiter\|client "message"`, `say client <client-id> "message"`, `say candidate\|any <phone> "message"` (sends, waits, and prints who the number belongs to and which agent answered; the recruiter and client forms fail if another agent answers), `doc <phone> <filename> [caption]`, `transcript <phone> [n]`, `status`, `wait <phone> <sinceIso> [timeout]`. |

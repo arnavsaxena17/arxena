@@ -19,13 +19,20 @@ import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/servic
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { resolveUseSystemMetaAccount } from 'src/engine/core-modules/arx-chat/utils/meta-whatsapp-account.util';
+import { reportMarketingTemplate } from 'src/engine/core-modules/arx-chat/utils/report-marketing-template.util';
 import { shouldMatchLinkedinWebhookBySalesNavigatorProviderId } from 'src/engine/core-modules/arx-chat/utils/should-match-linkedin-webhook-by-sales-navigator-provider-id.util';
-import { buildIncomingAttachmentChatReply } from 'src/engine/core-modules/arx-chat/utils/unipile-attachment-message.util';
+import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
+import {
+  buildIncomingAttachmentChatReply,
+  type ReceivedDocument,
+} from 'src/engine/core-modules/arx-chat/utils/unipile-attachment-message.util';
 import {
   classifyWhatsappSendFailure,
   isTemplateRetryableFailure,
   type WhatsappSendFailure,
 } from 'src/engine/core-modules/arx-chat/utils/whatsapp-send-failure.util';
+import { extractFileInfoOrThrow } from 'src/engine/core-modules/file/utils/extract-file-info-or-throw.utils';
+import { getCvFileExtension } from 'src/engine/core-modules/file/utils/get-cv-file-extension.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { LinkedinProviderIdStoreService } from 'src/engine/core-modules/linkedin-profile-runtime/services/linkedin-provider-id.store';
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
@@ -127,6 +134,7 @@ export class IncomingWhatsappMessages {
 
   async receiveIncomingMessageFromLinkedinUnipile(
     payload: UnipileMessageWebhook,
+    documents: ReceivedDocument[] = [],
   ) {
     console.log('Received LinkedIn Unipile message:', payload);
 
@@ -286,6 +294,14 @@ export class IncomingWhatsappMessages {
         return;
       }
 
+      if (!isFromConnectedUser) {
+        await this.attachDocumentsToCandidate(
+          documents,
+          candidateProfileData,
+          apiToken,
+        );
+      }
+
       // Create and update the message
       const chatReply = buildIncomingAttachmentChatReply(
         message,
@@ -311,6 +327,7 @@ export class IncomingWhatsappMessages {
 
   async receiveIncomingMessageFromWhatsappUnipile(
     payload: UnipileMessageWebhook,
+    documents: ReceivedDocument[] = [],
   ) {
     if (payload.attendees.length > 4) {
       return;
@@ -461,6 +478,14 @@ export class IncomingWhatsappMessages {
         return;
       }
 
+      if (!isFromConnectedUser) {
+        await this.attachDocumentsToCandidate(
+          documents,
+          candidateProfileData,
+          apiToken,
+        );
+      }
+
       // Create and update the message — document attachments become "CV Received"
       // so chat history / LLM agents know a resume arrived (not a blank/generic msg).
       const chatReply = buildIncomingAttachmentChatReply(
@@ -486,6 +511,48 @@ export class IncomingWhatsappMessages {
       console.log(
         'WhatsApp Unipile message received from contact not in database',
       );
+    }
+  }
+
+  // The official number already does this in downloadWhatsappAttachmentMessage.
+  // A file that cannot be attached must not cost the message it came with.
+  private async attachDocumentsToCandidate(
+    documents: ReceivedDocument[],
+    candidate: CandidateNode,
+    apiToken: string,
+  ): Promise<void> {
+    for (const { name, file } of documents) {
+      try {
+        const { mimeType, ext } = await extractFileInfoOrThrow({
+          file,
+          filename: name || 'document',
+        });
+        const extension = getCvFileExtension(mimeType) ?? (ext && `.${ext}`);
+        const attachment = await new AttachmentProcessingService(
+          this.staticGraphQLService,
+        ).createAttachmentFromBuffer(
+          {
+            buffer: file,
+            name:
+              name ||
+              `${candidate.name || 'Candidate'} - document${extension ?? ''}`,
+            fileCategory: 'TEXT_DOCUMENT',
+            targetCandidateId: candidate.id,
+          },
+          apiToken,
+        );
+
+        if (!attachment) {
+          console.error(
+            `Could not attach a received document to candidate ${candidate.id}`,
+          );
+        }
+      } catch (error) {
+        console.error(
+          `Could not attach a received document to candidate ${candidate.id}:`,
+          error,
+        );
+      }
     }
   }
 
@@ -617,15 +684,6 @@ export class IncomingWhatsappMessages {
       incomingRecipientIdentifierId = normalizeLinkedinIdentifier(
         account_info.user_id,
       );
-    }
-
-    if (!incomingRecipientIdentifierId) {
-      console.log(
-        'No LinkedIn recipient identifier configured for workspace:',
-        workspaceId,
-      );
-
-      return null;
     }
 
     console.log(
@@ -1340,6 +1398,15 @@ export class IncomingWhatsappMessages {
 
         return;
       }
+
+      // Before the early return below: the category can come on any status
+      await reportMarketingTemplate({
+        workspaceId,
+        candidateId:
+          response?.data?.data?.chatMessages?.edges[0]?.node?.candidateId,
+        status: requestBody?.entry[0]?.changes[0]?.value?.statuses[0],
+        sendFailure,
+      });
 
       if (
         response?.data?.data?.chatMessages?.edges[0]?.node

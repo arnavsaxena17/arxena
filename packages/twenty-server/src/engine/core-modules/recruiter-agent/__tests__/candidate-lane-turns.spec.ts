@@ -347,20 +347,6 @@ describe('follow-ups', () => {
     ).resolves.toBe(true);
     expect(pendingOf(candidate).map(({ note }) => note)).toEqual(['b']);
   });
-
-  it('should replace the interview reminders when the interview moves', async () => {
-    const { service, candidate } = build();
-
-    for (const days of [5, 9]) {
-      await service.scheduleInterviewReminders({
-        ...target,
-        startDateTime: inHours(days * 24).toISOString(),
-        timeZone: 'Asia/Kolkata',
-      });
-    }
-
-    expect(pendingOf(candidate)).toHaveLength(2);
-  });
 });
 
 describe('CandidateLaneService wake dedupe', () => {

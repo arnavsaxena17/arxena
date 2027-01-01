@@ -30,6 +30,7 @@ describe('NaukriSource Resdex tab matching', () => {
       {
         get: async (key: string) => cached.get(key),
         set: async (key: string, value: unknown) => cached.set(key, value),
+        setIfAbsent: async () => true,
         del: async (key: string) => cached.delete(key),
       } as never,
       noStoredLogin as never,
@@ -85,6 +86,7 @@ describe('NaukriSource Resdex tab matching', () => {
       {
         get: async (key: string) => cached.get(key),
         set: async (key: string, value: unknown) => cached.set(key, value),
+        setIfAbsent: async () => true,
         del: async (key: string) => cached.delete(key),
       } as never,
       noStoredLogin as never,
@@ -138,6 +140,7 @@ describe('NaukriSource Resdex tab matching', () => {
           get: async (key: string) =>
             key.startsWith('naukri-search-url:') ? savedUrl : undefined,
           set: async () => undefined,
+          setIfAbsent: async () => true,
           del: async () => undefined,
         } as never,
         noStoredLogin as never,
@@ -232,6 +235,7 @@ describe('NaukriSource typed Resdex search', () => {
       {
         get: async () => undefined,
         set: async () => undefined,
+        setIfAbsent: async () => true,
         del: async () => undefined,
       } as never,
       noStoredLogin as never,
@@ -281,6 +285,38 @@ describe('NaukriSource typed Resdex search', () => {
       pageNo: 2,
       tabUrlContains: 'plant-heads',
     });
+  });
+
+  it('should run one search at a time in a browser', async () => {
+    let active = 0;
+    let mostAtOnce = 0;
+    const held = new Set<string>();
+    const { source } = build(
+      jest.fn(async () => {
+        active += 1;
+        mostAtOnce = Math.max(mostAtOnce, active);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        active -= 1;
+
+        return { ok: true, url, sid: '9', sidGroupId: 'a', totalResumes: 400 };
+      }),
+    );
+
+    Object.assign((source as unknown as { cache: object }).cache, {
+      setIfAbsent: async (key: string) =>
+        held.has(key) ? false : Boolean(held.add(key)),
+      del: async (key: string) => held.delete(key),
+    });
+
+    const searches = Promise.all([
+      source.fetchPage(request as never),
+      source.fetchPage(request as never),
+    ]);
+
+    await jest.advanceTimersByTimeAsync(10_000);
+    await searches;
+
+    expect(mostAtOnce).toBe(1);
   });
 
   it('should refuse a pool over 1,000 without reading it', async () => {
@@ -467,6 +503,7 @@ describe('NaukriSource with several accounts', () => {
       {
         get: async (key: string) => cached.get(key),
         set: async (key: string, value: unknown) => cached.set(key, value),
+        setIfAbsent: async () => true,
         del: async (key: string) => cached.delete(key),
       } as never,
       { resolve, select } as never,
@@ -574,6 +611,7 @@ describe('NaukriSource raw page archive', () => {
       {
         get: async () => undefined,
         set: async () => undefined,
+        setIfAbsent: async () => true,
         del: async () => undefined,
       } as never,
       noStoredLogin as never,

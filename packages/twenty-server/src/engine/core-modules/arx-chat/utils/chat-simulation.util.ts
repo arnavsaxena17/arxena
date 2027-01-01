@@ -15,6 +15,7 @@
 //
 // Read at call time (not cached at boot) so flipping the env var and restarting
 // pm2 is enough.
+import { extractLinkedinProfileId } from 'src/engine/core-modules/outreach-command/utils/extract-linkedin-profile-id.util';
 import {
   getChatSimulationPhone,
   isChatSimulationContextActive,
@@ -56,22 +57,46 @@ export const isWhatsappSendSimulated = (
   isChatSimulationEnabled() &&
   (getChatSimulationPhone() !== null || !isAllowlistedPhone(recipientPhone));
 
+// CHAT_SIMULATION_LINKEDIN_ALLOWLIST: comma-separated LinkedIn profile links that
+// get real messages and connection requests while CHAT_SIMULATION is on.
+export const isLinkedinSendSimulated = (profile?: string | null): boolean => {
+  const profileId = extractLinkedinProfileId(profile);
+
+  return (
+    isChatSimulationEnabled() &&
+    (getChatSimulationPhone() !== null ||
+      !profileId ||
+      !(process.env.CHAT_SIMULATION_LINKEDIN_ALLOWLIST ?? '')
+        .split(',')
+        .some((entry) => extractLinkedinProfileId(entry) === profileId))
+  );
+};
+
 // The lab invents ids for its documents; any other id is a real file on Meta
 export const LAB_MEDIA_ID_PREFIX = 'lab_doc_';
 
 export const isSimulatedMediaId = (mediaId: string): boolean =>
   isChatSimulationEnabled() && mediaId.startsWith(LAB_MEDIA_ID_PREFIX);
 
-// Time compression: in the lab a day-long follow-up must not take a day. Every
-// delayed job goes through this, so a wake-up, a debounce or a wait_for_duration
-// fires within seconds while the stored timestamps stay real.
-export const SIMULATION_MAX_DELAY_MS = 5_000;
+// Time compression: in the lab a day-long follow-up must not take a day. An hour
+// passes in a minute, so a one-hour reminder still comes before a two-day one
+// and the candidate has time to answer. Delays up to 5 seconds are kept and
+// nothing longer shrinks below 5. The stored timestamps stay real.
+export const SIMULATION_TIME_SCALE = 60;
+export const SIMULATION_MIN_SCALED_DELAY_MS = 5_000;
 
 export const capSimulationDelay = (delayMs: number): number => {
   const safeDelay = Math.max(0, delayMs);
 
   return isChatSimulationEnabled()
-    ? Math.min(safeDelay, SIMULATION_MAX_DELAY_MS)
+    ? Math.min(
+        safeDelay,
+        Math.max(
+          // Redis rejects a fractional delay
+          Math.round(safeDelay / SIMULATION_TIME_SCALE),
+          SIMULATION_MIN_SCALED_DELAY_MS,
+        ),
+      )
     : safeDelay;
 };
 

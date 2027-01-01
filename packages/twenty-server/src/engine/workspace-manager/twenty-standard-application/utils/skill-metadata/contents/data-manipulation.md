@@ -48,7 +48,7 @@ For anything beyond a handful of rows (>~50), do the ENTIRE import inside a SING
 
 This means: read the file, parse it, inspect schemas, resolve IDs, write all records, and print the summary — all inside one `code_interpreter` call. Not two. Not five. One.
 
-The sandbox exposes a pre-bound `arxena` object (see the code-interpreter skill). Use its bulk helpers instead of hand-rolling loops.
+The sandbox exposes a pre-bound `arxena` object. Use its bulk helpers instead of hand-rolling loops.
 
 ### Pre-flight: inspect schemas at the LLM level before entering the sandbox
 

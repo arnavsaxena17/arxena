@@ -30,7 +30,7 @@ Fill what you can from the JD, the project and what the recruiter has said. Then
 
 | Value | What to propose |
 |---|---|
-| Company name | Shown or hidden. Always ask when there is a client: hidden if the JD does not name them. If hidden, the job text must not give the client away either |
+| Company name | Shown or hidden. Always ask when there is a client: hidden if the JD does not name them. If hidden, the job text must not give the client away either, and the candidate chat must be told: put it in the text for `set_candidate_guidance` |
 | Job title | As a candidate would search for it |
 | Location, work mode | From the JD. Suggest including people ready to relocate if the recruiter is open to it |
 | Experience | A minimum and a maximum. Naukri's maximum list stopped at 24 years |
@@ -60,6 +60,8 @@ If you are that subagent, on Naukri:
 
 - The form runs: Job details, Preferred candidate details, Job description, Screening questions, Advanced options, then a review page.
 - Skills come from Naukri's own list. Type a term and pick from the suggestions; if there is no match, try a shorter or related term and report what you used. After adding, read the list back: a click does not always land.
+- Educational qualification: "Any Graduate" inside the Graduate list may look selected without saving anything. Choose a specific degree within the agreed education. If none fits, stop and ask as below.
+- Job description: text typed or pasted into the editor can show on the page and still be refused as empty. Use the form's **Upload JD** with a plain `.txt` file of the agreed text, written with simple hyphens and straight quotes, because other symbols come through garbled. Then read the editor back in full before pressing Next.
 - Compare the review page with the agreed values before submitting. If a required field has no agreed value, stop and return the exact message and the choices. Do not fill in your own.
 - If you are running low on steps, stop and report where the form stands.
 

@@ -235,6 +235,10 @@ describe('SystemPromptBuilderService', () => {
       expect(clientPrompt).toContain('## WhatsApp channel rules');
       expect(clientPrompt).toContain('## WhatsApp client channel');
       expect(clientPrompt).not.toContain('## WhatsApp recruiter channel');
+      // The client agent has none of the tools these sections describe
+      expect(clientPrompt).not.toContain(CHAT_SYSTEM_PROMPTS.CORE);
+      expect(clientPrompt).not.toContain('run_subagent');
+      expect(clientPrompt).not.toContain('learn_tools');
     });
   });
 

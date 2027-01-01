@@ -397,26 +397,10 @@ export class ChatExecutionService {
         `preloadedTools=[${Object.keys(preloadedTools).join(', ')}]`,
     );
 
-    // Tools the model can call directly: preloaded registry tools (already
-    // serialized by the hydrator) plus SDK-native tools (opaque, never
-    // serialized). execute_tool routes discovered tools through the registry.
-    const directTools: ToolSet = {
-      ...preloadedTools,
-      ...nativeTools,
-    };
-
     this.logger.log(
       `[AI_CHAT] nativeTools count=${Object.keys(nativeTools).length} ` +
         `names=[${Object.keys(nativeTools).join(', ')}]\n${formatToolSetForLog(nativeTools)}`,
     );
-
-    const preloadedToolNames = [
-      ...Object.keys(preloadedTools),
-      ...Object.keys(nativeTools),
-      ASK_QUESTION_TOOL_NAME,
-      // Listed so the model knows delegation exists without a discovery hop
-      RUN_SUBAGENT_TOOL_NAME,
-    ];
 
     // ToolSet is constant for the entire conversation — no mutation.
     // learn_tools returns schemas as text; execute_tool dispatches via the registry.
@@ -536,7 +520,6 @@ export class ChatExecutionService {
           )),
         }
       : {
-          // ...directTools,
           ...Object.fromEntries(
             DIRECT_RECRUITER_TOOL_NAMES.filter(
               (toolName) => preloadedTools[toolName],
@@ -680,7 +663,6 @@ export class ChatExecutionService {
       processedMessages = this.injectBrowsingContextIntoLastUserMessage(
         processedMessages,
         contextString,
-        browsingContext.type,
       );
     }
 
@@ -701,7 +683,6 @@ export class ChatExecutionService {
         processedMessages = this.injectBrowsingContextIntoLastUserMessage(
           processedMessages,
           clientContext,
-          'recordPage',
         );
       } else if (isDefined(threadProjectId)) {
         const projectContext = [
@@ -717,7 +698,6 @@ export class ChatExecutionService {
         processedMessages = this.injectBrowsingContextIntoLastUserMessage(
           processedMessages,
           projectContext,
-          'recordPage',
         );
       } else if (isDefined(deskProjectId)) {
         // The desk thread is not tied to a job, so ad hoc work lands in Desk.
@@ -730,7 +710,6 @@ export class ChatExecutionService {
             'That id is already passed to your tools, so do not ask which project to tag results to and do not list projects. Use another project only when the recruiter names one or the request is clearly about a specific job.',
             'A request to fill a role is about a specific job, not ad hoc work: check find_many_projects for a project that already covers the role, and create_one_project when none does, before the first search. Desk is only for lookups with no role behind them.',
           ].join('\n'),
-          'recordPage',
         );
       }
     }
@@ -745,7 +724,7 @@ export class ChatExecutionService {
       : this.systemPromptBuilder.buildFullPrompt(
           toolCatalog,
           skillCatalog,
-          preloadedToolNames,
+          Object.keys(activeTools),
           storedFiles,
           workspace.aiAdditionalInstructions ?? undefined,
           userContext,
@@ -760,7 +739,6 @@ export class ChatExecutionService {
 
     // this.logger.log(
     //   `[AI_CHAT] promptReady systemPromptLength=${systemPrompt.length} ` +
-    //     `preloadedToolNames=[${preloadedToolNames.join(', ')}] ` +
     //     `hasAdditionalInstructions=${isDefined(workspace.aiAdditionalInstructions)} ` +
     //     `providerOptions=${JSON.stringify(providerOptions)}`,
     // );
@@ -1296,8 +1274,11 @@ export class ChatExecutionService {
   private injectBrowsingContextIntoLastUserMessage(
     messages: ExtendedUIMessage[],
     contextString: string,
-    browsingContextType: BrowsingContextType['type'],
   ): ExtendedUIMessage[] {
+    if (contextString === '') {
+      return messages;
+    }
+
     const lastUserIndex = messages
       .map((message) => message.role)
       .lastIndexOf('user');
@@ -1307,24 +1288,9 @@ export class ChatExecutionService {
     }
 
     const lastUserMessage = messages[lastUserIndex];
-    // const note =
-    //   browsingContextType === 'outreachCommand'
-    //     ? 'When the user asks to find/fetch/add/build target companies or people for this campaign, follow the rules below and the search skill write contract: pass projectId on every Find search so results write the ephemeral Companies or People tab. A project is required: never run a Find without one. Never create CRM Candidates until the user confirms Add to CRM / Enroll. Do not stop at a chat-only list. When the companies are named, including a set you confirmed with the user, find people with find_people_by_company (sourcing section people-by-company), not a people search. If projectId is missing or none, ask_question which project — never guess from a similar name.'
-    //     : browsingContextType === 'orgChart'
-    //       ? 'When the user asks to find, show, or highlight people or teams on this org chart, load org-structure-insights and call highlight_org_chart for this companyId. Only use this context if the user asks about the current chart.'
-    //       : 'Only use this if the user explicitly asks about the current page, record, or view. Do not call any tools based on this context.';
-
-    const note =
-      browsingContextType === 'outreachCommand'
-        ? ''
-        : browsingContextType === 'orgChart'
-          ? ''
-          : '';
-
     const browsingContextPart = {
       type: 'text' as const,
-      // text: `<browsing_context note="${note}">\n${contextString}\n</browsing_context>`,
-      text: `${contextString}`,
+      text: `<browsing_context>\nAdded by the app, not written by the user.\n${contextString}\n</browsing_context>`,
     };
 
     return [

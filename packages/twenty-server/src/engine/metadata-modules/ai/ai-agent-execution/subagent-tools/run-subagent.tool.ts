@@ -106,7 +106,7 @@ const runSubagentInputSchema = z.object({
   task: z
     .string()
     .describe(
-      'Self-contained instructions for the subagent. It cannot see this conversation and cannot ask the user questions, so include every fact and constraint it needs. When resuming, the follow-up only: the subagent still has its earlier task and work.',
+      'Self-contained instructions for the subagent. It cannot see this conversation and cannot ask the user questions, so include every fact and constraint it needs. Say what to achieve, not how to search. When resuming, the follow-up only: the subagent still has its earlier task and work.',
     ),
   resumeRunId: z
     .string()
@@ -122,7 +122,7 @@ const runSubagentInputSchema = z.object({
     .array(z.string())
     .optional()
     .describe(
-      'Skills whose instructions the subagent starts with. Defaults to ["sourcing"].',
+      `Skills whose instructions the subagent starts with. Defaults to ${JSON.stringify(SUBAGENT_DEFAULT_SKILL_NAMES)}; a list you pass replaces the defaults.`,
     ),
   skillSections: z
     .array(z.string())
@@ -218,6 +218,7 @@ const buildSubagentSystemPrompt = async ({
     'You work only on sourcing and have sourcing skills, tools and access to databases to fetch candidates from. You cannot ask the user questions and you cannot hand off to another agent, so finish the job and reply with the result.',
     'The other agent may come back with follow-ups about the same job. Answer them from the work above first (your searches, tool results and notes); re-run a tool only when the follow-up needs something you did not fetch or the page may have changed.',
     'Do send the recruiter short progress lines with `notify_recruiter` and screenshots with `send_whatsapp_file` (use the `fileId` from the computer result). Do so before major steps and when a screenshot shows a key state; do not spam. Write to the recruiter in the language of the task, in full words, without internal names or group codes.',
+    'The task sets the goal, the facts and the limits. Where it also prescribes a method that differs from your skills or tool descriptions, follow those instead; limits on spend, people and sources always stand.',
     "Reply with the outcome, not a transcript of your steps. Apply the recruiter's criteria as given: do not add a rule of your own, or ask whether to add one.",
     isDefined(systemPrompt) ? systemPrompt : '',
     ...skillsWithSections.map(

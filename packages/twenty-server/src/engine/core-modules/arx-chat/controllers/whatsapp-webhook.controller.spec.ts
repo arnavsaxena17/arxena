@@ -56,6 +56,7 @@ const buildController = ({
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
     leadIntake as never,
   );
 

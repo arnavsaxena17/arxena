@@ -185,6 +185,18 @@ export class SystemPromptBuilderService {
     userContext?: UserContext,
     channel?: 'whatsapp' | 'whatsapp-client',
   ): string {
+    // The client agent has none of the skills, CRM or subagent tools that CORE
+    // and the catalogs describe
+    if (channel === 'whatsapp-client') {
+      return [
+        CHAT_SYSTEM_PROMPTS.WHATSAPP_COMMON,
+        CHAT_SYSTEM_PROMPTS.WHATSAPP_CLIENT,
+        this.buildContextSection({ userContext, workspaceInstructions }),
+      ]
+        .filter(isNonEmptyString)
+        .join('\n');
+    }
+
     const parts: string[] = [
       CHAT_SYSTEM_PROMPTS.CORE,
       CHAT_SYSTEM_PROMPTS.CHAT_UI,
@@ -197,11 +209,6 @@ export class SystemPromptBuilderService {
       parts.push(
         CHAT_SYSTEM_PROMPTS.WHATSAPP_COMMON,
         CHAT_SYSTEM_PROMPTS.WHATSAPP,
-      );
-    } else if (channel === 'whatsapp-client') {
-      parts.push(
-        CHAT_SYSTEM_PROMPTS.WHATSAPP_COMMON,
-        CHAT_SYSTEM_PROMPTS.WHATSAPP_CLIENT,
       );
     }
     const contextSection = this.buildContextSection({

@@ -149,25 +149,15 @@ Under 1,000 matches: send it again with `countOnly: false`. Over: add the missin
 
 For Resdex links only. A link works for about 20 minutes; never reopen one Naukri calls unavailable.
 
-**Before opening a link, for a CV too, check its age:** `read_project_people` with `fields: ["name", "profileUrl", "profileLinkReadAt"]`. `profileLinkReadAt` (UTC) is when the link was generated; the Added date is not. Under 20 minutes: open `profileUrl`. Older or empty: find the person again.
+**Before opening a link, for a CV too, check its age:** `read_project_people` with `fields: ["name", "profileUrl", "profileLinkReadAt"]`. `profileLinkReadAt` (UTC) is when the link was generated; the Added date is not. Under 20 minutes: open `profileUrl`. Older or empty: use `find_again`.
 
-**Particular people (a CV or contacts for one or a few):** save only them, not the rest of the results. Check the CRM attachments and the tabs in the same account first. Otherwise, per person:
+**`open_passed_profiles` with `action: "find_again"` does the searching.** It fills and runs the Resdex searches itself, one at a time, gives the saved people fresh links, adds nobody and spends nothing. This is the only way to look up people you already have, for a CV, contacts or a new link. Do not write or run a search per person, even when the task says to.
 
-- Call `open_passed_profiles` with `action: "find_again"` and their `rowIds` (CRM Candidate IDs work). Do not write your own search first.
-- Send its search fields as they are to `search_naukri_resdex`, always with `countOnly: true` (`false` adds the whole page). It is free and lists who matched.
-- Listed: verify employer and title, then open only that `profileUrl`. Not listed: send each `ifNotFound` as `keywords` with the same experience and `activeIn`, no designation. Too many: AND a `narrowWith` term.
-- Still missing after those: report them, do not keep searching.
-
-**Many waiting passes with old links:**
-
-1. Check the criteria first (`rejudge_project_people`, `action: "check"`): do not spend a credit on someone who no longer passes.
-2. Rerun the search that found them, when you know it: one rerun brings back many links.
-3. For the rest, call `open_passed_profiles` with `action: "find_again"`. Run each one as returned with `search_naukri_resdex`, `countOnly: false`.
-4. Finish reading each search before the next one. People already on the tab get their new link; anyone else is judged as usual.
-5. Call `find_again` once more with `peoplePerSearch: 1` for those still missing. If such a pool is over 160, add a `narrowWith` term with AND.
-6. A person still not found has changed employer or left Resdex: report them, do not keep searching.
-
-Then open them with `open_passed_profiles`, one credit each.
+1. For a few chosen people, check the CRM attachments and the tabs in the same account first. For many waiting passes, check the criteria first (`rejudge_project_people`, `action: "check"`): do not spend a credit on someone who no longer passes.
+2. Send the `rowIds` of everyone you will open next in one call (CRM Candidate IDs work), not one call per person. Links last 20 minutes, so ask only for those you can open in that time.
+3. `found`: open the People-tab rows with `action: "open"`, one credit each. A CRM candidate comes with a `profileUrl`: open it in `computer` within the approved credits.
+4. `notFound` with `sameName`: that person may have moved. Check their history before opening. Without `sameName`: report them as not found, do not keep searching.
+5. `notSearched`: call it again with those `rowIds`. If it returned an error, fix that first (log in, name the account).
 
 For missing details, first reuse the already-open profile as described below. If a paid profile needs reopening, use `paidOnly: true` with `find_again` and `action: "open"` after the recruiter approves the extra views. Start with one. Check Naukri's `Quota usage` on `https://recruit.naukri.com` before and after. `resdexCreditsUsed` only counts opens tracked by Arxena.
 

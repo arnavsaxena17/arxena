@@ -48,6 +48,15 @@ type CreateAttachmentInput = {
   fullPath?: string;
 };
 
+const UPDATE_ATTACHMENT_MUTATION = `
+  mutation UpdateOneAttachment($idToUpdate: UUID!, $input: AttachmentUpdateInput!) {
+    updateAttachment(id: $idToUpdate, data: $input) {
+      id
+      name
+    }
+  }
+`;
+
 type UploadedAttachmentFile = {
   fileId: string;
   url: string;
@@ -313,6 +322,20 @@ export class AttachmentProcessingService {
     } finally {
       await fs.promises.unlink(tempPath).catch(() => undefined);
     }
+  }
+
+  async updateAttachment(
+    attachmentId: string,
+    input: { name?: string; targetPersonId?: string },
+    apiToken: string,
+  ): Promise<boolean> {
+    const response = await this.staticGraphQLService.executeGraphQL(
+      UPDATE_ATTACHMENT_MUTATION,
+      { idToUpdate: attachmentId, input },
+      apiToken,
+    );
+
+    return Boolean(response?.data?.data?.updateAttachment?.id);
   }
 
   // Attachments tagged to a candidate, project or client contact, newest first.

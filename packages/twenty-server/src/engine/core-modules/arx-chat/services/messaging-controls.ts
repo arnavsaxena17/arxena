@@ -19,6 +19,7 @@ import {
 import { isChatKilled } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
 import {
   isChatSimulationEnabled,
+  isLinkedinSendSimulated,
   isWhatsappSendSimulated,
 } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { getMissingRecipientReason } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
@@ -65,8 +66,8 @@ export class MessagingControls {
     );
   }
 
-  // The allowlist is of WhatsApp numbers, so it never lets LinkedIn or email
-  // through: a wrong number on a person must not message them elsewhere.
+  // Each channel has its own allowlist: an allowed WhatsApp number must not let
+  // a message through to that person on LinkedIn or by email.
   private isCandidateSendSimulated(
     candidate: CandidateNode | undefined,
     recipientPhone: string | null | undefined,
@@ -76,6 +77,13 @@ export class MessagingControls {
       channelOverride ||
       candidate?.messagingChannel ||
       MessagingChannel.WHATSAPP_OFFICIAL;
+
+    if (messagingChannelEquals(channel, MessagingChannel.LINKEDIN_CONNECT)) {
+      return isLinkedinSendSimulated(
+        candidate?.people?.linkedinLink?.primaryLinkUrl,
+      );
+    }
+
     const transportKey =
       toMessagingChannelTransportKey(channel) ?? 'whatsapp-official';
 
@@ -839,7 +847,7 @@ export class MessagingControls {
     } else if (
       messagingChannelEquals(whatsapp_key, MessagingChannel.LINKEDIN_CONNECT)
     ) {
-      await new LinkedinUnipileMessagingService(
+      return await new LinkedinUnipileMessagingService(
         this.workspaceQueryService,
         this.staticGraphQLService,
         undefined,
@@ -852,7 +860,7 @@ export class MessagingControls {
         apiToken,
       );
     } else if (whatsapp_key === 'linkedin-inmail') {
-      await new LinkedinUnipileMessagingService(
+      return await new LinkedinUnipileMessagingService(
         this.workspaceQueryService,
         this.staticGraphQLService,
         undefined,
@@ -972,7 +980,7 @@ export class MessagingControls {
       console.log('File has been saved!');
     } catch (error) {
       console.log('Error in downloading the file:', error);
-      return;
+      throw error;
     }
 
     const workspaceMember = await new WorkspaceMemberArxService(
@@ -1015,13 +1023,18 @@ export class MessagingControls {
     };
 
     try {
-      await this.sendAttachmentMessageOnWhatsapp(
+      const result = await this.sendAttachmentMessageOnWhatsapp(
         attachmentMessageObj,
         candidate,
         candidateJob,
         chatControl,
         apiToken,
       );
+
+      // The chat tells the candidate the file is there unless this throws
+      if (result && 'status' in result && result.status === 'failed') {
+        throw new Error(result.message);
+      }
     } finally {
       try {
         await fs.promises.unlink(localFilePath);

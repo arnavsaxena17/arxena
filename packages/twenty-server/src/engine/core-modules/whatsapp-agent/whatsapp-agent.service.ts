@@ -419,6 +419,7 @@ export class WhatsappAgentService {
           workspaceId: workspace.id,
           userWorkspace,
           recruiterId,
+          replyToMessageId,
         })
       : await this.whatsappAgentRouterService.route({
           workspaceId: workspace.id,

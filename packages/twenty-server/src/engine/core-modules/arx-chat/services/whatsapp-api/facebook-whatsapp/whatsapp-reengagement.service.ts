@@ -3,13 +3,17 @@ import { Injectable, Logger } from '@nestjs/common';
 import { isCandidateFlagTrue, toCandidateSource } from 'twenty-shared/arx';
 import { v4 as uuidv4 } from 'uuid';
 
+import { getReferrerName } from 'src/engine/core-modules/arx-chat/utils/get-referrer-name.util';
 import { buildChaserMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/chaser-message.util';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import { WhatsappRecruiterNotifierService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-recruiter-notifier.service';
 import { WhatsappTemplateSelectorService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-selector.service';
 import { WhatsappTemplateSenderService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-sender.service';
-import type { WhatsappTemplateContext } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
+import {
+  REFERRAL_OPENER_TEMPLATE,
+  type WhatsappTemplateContext,
+} from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
 import { buildWhatsappTemplateTimeContext } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-context.util';
 import {
   describeWhatsappSendFailure,
@@ -100,14 +104,31 @@ export class WhatsappReengagementService {
     });
     // Its wording says there is an application under way, so it is only true,
     // and only a utility message for Meta, once the candidate has replied
+    const hasReplied = (candidate.chatMessages?.edges ?? []).some(
+      ({ node }) => node.name === 'candidateMessage',
+    );
     const canSendChaser =
       Boolean(input.failedMessageText?.trim()) &&
       approvedTemplateNames.includes(chaser.templateName) &&
-      (candidate.chatMessages?.edges ?? []).some(
-        ({ node }) => node.name === 'candidateMessage',
-      );
+      hasReplied;
+    const selectionInput = {
+      workspaceId: input.workspaceId,
+      failedMessage: input.failedMessageText,
+      candidateFirstName: candidate.name?.split(' ')[0] ?? '',
+      jobPositionName: candidateJob?.name,
+      companyName: candidateJob?.company?.name,
+      jobLocation: candidateJob?.jobLocation,
+      candidateSource: candidate.source ?? '',
+      approvedTemplateNames,
+    };
+    const followUp = canSendChaser
+      ? await this.templateSelector.select({
+          ...selectionInput,
+          purpose: 'replied_follow_up',
+        })
+      : null;
 
-    if (canSendChaser) {
+    if (canSendChaser && followUp?.templateName === chaser.templateName) {
       const sent = await this.templateSender.sendWithParameters(
         { recipient: phone, ...chaser },
         input.apiToken,
@@ -132,17 +153,19 @@ export class WhatsappReengagementService {
       }
     }
 
-    const selection = await this.templateSelector.select({
-      workspaceId: input.workspaceId,
-      purpose: 'reengagement',
-      failedMessage: input.failedMessageText,
-      candidateFirstName: candidate.name?.split(' ')[0] ?? '',
-      jobPositionName: candidateJob?.name,
-      companyName: candidateJob?.company?.name,
-      jobLocation: candidateJob?.jobLocation,
-      candidateSource: candidate.source ?? '',
-      approvedTemplateNames,
-    });
+    const selection =
+      followUp && followUp.templateName !== chaser.templateName
+        ? followUp
+        : toCandidateSource(candidate.source) === 'referral' && !hasReplied
+          ? // Every other opener says we have their resume, which is not true
+            {
+              templateName: REFERRAL_OPENER_TEMPLATE,
+              rationale: 'Another candidate recommended them',
+            }
+          : await this.templateSelector.select({
+              ...selectionInput,
+              purpose: 'reengagement',
+            });
 
     const workspace = await this.workspaceQueryService.getWorkspaceById(
       input.workspaceId,
@@ -229,6 +252,7 @@ export class WhatsappReengagementService {
         candidateJob?.company?.descriptionOneliner ??
         '',
       candidateSource: toCandidateSource(candidate?.source),
+      referrerName: getReferrerName(candidate),
       videoInterviewLink:
         candidate?.videoInterview?.edges?.[0]?.node?.interviewLink
           ?.primaryLinkUrl ?? '',

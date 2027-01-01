@@ -19,7 +19,7 @@ export const loadSkillInputSchema = z.object({
     .array(z.string())
     .optional()
     .describe(
-      'Long skills such as sourcing are split into sections (companies, people, people-by-company). Pass only the ones the task needs; the intro is always included. Omit to load the whole skill.',
+      'Long skills such as sourcing are split into sections (scoring, naukri, linkedin, harvest, bright-data, web, target-hunt). Pass only the ones the task needs; the intro is always included. Omit for the default sections (scoring for sourcing).',
     ),
 });
 

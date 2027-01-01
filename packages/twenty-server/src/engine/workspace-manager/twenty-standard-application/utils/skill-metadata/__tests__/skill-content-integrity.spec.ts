@@ -83,9 +83,9 @@ const SKILL_TOKEN_BUDGETS: Record<string, number> = {
   // Raised to 1_600 for the ARX::GET_STORAGE page-to-extension bridge section.
   // Raised for the sandbox-cannot-reach-localhost, silent-bridge and
   // no-resubmit notes; the skill is inlined whenever the computer tool is.
-  // Raised to 1_950 for snapshot and run_steps: a form filled in a few calls
+  // Raised to 2_100 for snapshot and run_steps: a form filled in a few calls
   // instead of dozens.
-  computer: 1_950,
+  computer: 2_100,
   setup: 800,
   'view-building': 1_500,
   'view-filters-and-sorts': 1_500,

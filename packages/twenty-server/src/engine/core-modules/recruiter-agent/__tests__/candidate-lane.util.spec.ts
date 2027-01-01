@@ -1,4 +1,3 @@
-import { computeNightBefore } from 'src/engine/core-modules/recruiter-agent/utils/compute-night-before.util';
 import { isWakeableAgentTask } from 'src/engine/core-modules/recruiter-agent/utils/is-wakeable-agent-task.util';
 import {
   buildCandidateWakeJobId,
@@ -32,28 +31,6 @@ describe('interview slots', () => {
   it('should find a slot another candidate already booked', () => {
     expect(findBookedSlotConflict([slot], slot.start)).toEqual(slot);
     expect(findBookedSlotConflict([], slot.start)).toBeNull();
-  });
-});
-
-describe('computeNightBefore', () => {
-  it('should be 20:00 the day before in the interview zone', () => {
-    // 11:00 IST on the 15th → 20:00 IST on the 14th = 14:30 UTC
-    expect(
-      computeNightBefore(
-        new Date('2026-12-15T05:30:00.000Z'),
-        'Asia/Kolkata',
-      ).toISOString(),
-    ).toBe('2026-12-14T14:30:00.000Z');
-  });
-
-  it('should use the local date, not the UTC date', () => {
-    // 01:00 IST on the 15th is still the 14th in UTC
-    expect(
-      computeNightBefore(
-        new Date('2026-12-14T19:30:00.000Z'),
-        'Asia/Kolkata',
-      ).toISOString(),
-    ).toBe('2026-12-14T14:30:00.000Z');
   });
 });
 
