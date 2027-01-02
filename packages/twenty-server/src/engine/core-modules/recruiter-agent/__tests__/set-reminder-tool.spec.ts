@@ -30,6 +30,7 @@ const build = () => {
     reminderService as never,
     unused,
     unused,
+    unused,
   );
   const tools = service.generateRecruiterAgentTools({
     workspaceId: 'w1',

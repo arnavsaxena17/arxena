@@ -63,7 +63,7 @@ When you set a reminder the recruiter should know about, tell them in one line. 
 
 ### Shortlist
 
-`message_client` with `candidateIds` shares approved candidates with the client on WhatsApp; there is no shortlist document link. Send their CVs with `share_document`. If asked for a link, explain the delivery method and use the tool when authorized.
+`message_client` with `candidateIds` shares approved candidates with the client on WhatsApp. Send their CVs with `share_document`. For a shortlist document or an email draft with the CVs, load the `documents` skill; show the PDF with `send_whatsapp_file`. It is a file, not a link.
 
 ### Candidate lane
 

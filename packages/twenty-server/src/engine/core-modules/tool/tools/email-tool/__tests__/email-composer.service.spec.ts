@@ -1,4 +1,6 @@
-import { ConnectedAccountProvider } from 'twenty-shared/types';
+import { Readable } from 'stream';
+
+import { ConnectedAccountProvider, FileFolder } from 'twenty-shared/types';
 
 import { EmailComposerService } from 'src/engine/core-modules/tool/tools/email-tool/email-composer.service';
 
@@ -90,5 +92,67 @@ describe('EmailComposerService connected account resolution', () => {
         context,
       ),
     ).rejects.toThrow(`No connected account found for id`);
+  });
+
+  it("prefers the user's own mailbox when no id is given", async () => {
+    connectedAccountRepository.find.mockResolvedValue([
+      { id: 'colleague-account', userWorkspaceId: 'colleague' },
+      { id: CONNECTED_ACCOUNT_ID, userWorkspaceId: 'me' },
+    ]);
+    connectedAccountRepository.findOne.mockResolvedValue(
+      buildAccount(CONNECTED_ACCOUNT_ID),
+    );
+
+    await service.composeEmail(baseParams, {
+      ...context,
+      userWorkspaceId: 'me',
+    });
+
+    expect(connectedAccountRepository.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: CONNECTED_ACCOUNT_ID, workspaceId: WORKSPACE_ID },
+      }),
+    );
+  });
+
+  it('attaches a file the agent generated', async () => {
+    const fileId = '20202020-2222-4222-8222-222222222222';
+    const getFileStreamById = jest.fn(
+      async ({ allowedFileFolders }: { allowedFileFolders: FileFolder[] }) =>
+        allowedFileFolders.includes(FileFolder.AgentChat)
+          ? { stream: Readable.from([Buffer.from('pdf')]) }
+          : null,
+    );
+
+    connectedAccountRepository.findOne.mockResolvedValue(
+      buildAccount(CONNECTED_ACCOUNT_ID),
+    );
+    service = new EmailComposerService(
+      globalWorkspaceOrmManager as never,
+      connectedAccountRepository as never,
+      {
+        find: jest
+          .fn()
+          .mockResolvedValue([{ id: fileId, mimeType: 'application/pdf' }]),
+      } as never,
+      { getFileStreamById } as never,
+    );
+
+    const result = await service.composeEmail(
+      {
+        ...baseParams,
+        connectedAccountId: CONNECTED_ACCOUNT_ID,
+        files: [{ id: fileId, name: 'Shortlist.pdf' }],
+      },
+      context,
+    );
+
+    expect(result.success && result.data.attachments).toEqual([
+      {
+        filename: 'Shortlist.pdf',
+        content: Buffer.from('pdf'),
+        contentType: 'application/pdf',
+      },
+    ]);
   });
 });

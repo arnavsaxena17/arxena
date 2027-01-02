@@ -9,6 +9,11 @@ import {
 } from 'twenty-shared/arx';
 import { z } from 'zod';
 
+import { CandidateShortlistService } from 'src/engine/core-modules/candidate-shortlist/services/candidate-shortlist.service';
+import {
+  type CandidateShortlist,
+  candidateShortlistSchema,
+} from 'src/engine/core-modules/candidate-shortlist/types/candidate-shortlist.type';
 import { ClientOutboundService } from 'src/engine/core-modules/client-agent/services/client-outbound.service';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
 import { DocumentSharingService } from 'src/engine/core-modules/recruiter-agent/services/document-sharing.service';
@@ -477,6 +482,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     private readonly reminderService: ReminderService,
     private readonly decisionsService: DecisionsService,
     private readonly meteredLlmService: MeteredLlmService,
+    private readonly candidateShortlistService: CandidateShortlistService,
   ) {}
 
   private async setReminder(
@@ -1457,6 +1463,20 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
           runAgreementTool(() =>
             findCompanyDetails(this.companyDetailsLookupService, input),
           ),
+      },
+      generate_shortlist: {
+        description:
+          "Create the candidate shortlist PDF in the house design: a cover, a comparison of everyone against the brief, then each candidate's profile. You write the content; it sends nothing. Returns a fileId for draft_email, send_whatsapp_file or share_document.",
+        inputSchema: candidateShortlistSchema,
+        execute: (input: CandidateShortlist) =>
+          runAgreementTool(async () => {
+            const result = await this.candidateShortlistService.generate(
+              context.workspaceId,
+              input,
+            );
+
+            return { message: `Created "${result.filename}".`, result };
+          }),
       },
       generate_service_agreement: {
         description:

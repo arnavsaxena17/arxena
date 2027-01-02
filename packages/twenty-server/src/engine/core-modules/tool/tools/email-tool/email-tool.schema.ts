@@ -33,8 +33,10 @@ export const EmailToolInputZodSchema = z.object({
     )
     .optional(),
   files: z
-    .array(workflowFileSchema)
-    .describe('Array of file objects to attach to the email')
+    .array(workflowFileSchema.pick({ id: true, name: true }))
+    .describe(
+      'Files to attach: id is the fileId of a generated file or of a saved document such as a CV, name is the file name with its extension',
+    )
     .optional()
     .default([]),
   inReplyTo: z

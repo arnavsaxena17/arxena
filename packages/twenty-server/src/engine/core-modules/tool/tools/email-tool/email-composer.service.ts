@@ -89,8 +89,11 @@ export class EmailComposerService {
     );
   }
 
-  private async getOrThrowFirstConnectedAccountId(
+  // The user's own mailbox when they have one, so their mail does not land in
+  // a colleague's
+  private async getOrThrowDefaultConnectedAccountId(
     workspaceId: string,
+    userWorkspaceId?: string,
   ): Promise<string> {
     const authContext = buildSystemAuthContext(workspaceId);
 
@@ -107,7 +110,13 @@ export class EmailComposerService {
           );
         }
 
-        return allAccounts[0].id;
+        const ownAccount = allAccounts.find(
+          (account) =>
+            isDefined(userWorkspaceId) &&
+            account.userWorkspaceId === userWorkspaceId,
+        );
+
+        return (ownAccount ?? allAccounts[0]).id;
       },
       authContext,
     );
@@ -351,8 +360,10 @@ export class EmailComposerService {
     const toRecipientsDisplay = recipients.to.join(', ');
 
     if (!connectedAccountId) {
-      connectedAccountId =
-        await this.getOrThrowFirstConnectedAccountId(workspaceId);
+      connectedAccountId = await this.getOrThrowDefaultConnectedAccountId(
+        workspaceId,
+        context.userWorkspaceId,
+      );
     }
 
     const connectedAccount = await this.getConnectedAccountOrThrow(

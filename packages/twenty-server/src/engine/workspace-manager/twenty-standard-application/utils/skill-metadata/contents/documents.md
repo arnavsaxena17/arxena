@@ -9,12 +9,27 @@ routes:
       The recruiter asks to generate or share a document, candidate file, or offer letter
     hint: |-
       . Generate with code_interpreter, save to /home/user/output/, then share_document.
+  - when: |-
+      The recruiter asks for a shortlist document, candidate profiles or a presentation for the client, or for the shortlist and CVs as an email draft
+    hint: |-
+      . generate_shortlist makes the PDF; draft_email saves it with the CVs as a draft.
 ---
 # Documents
 
 Generate the requested file with `code_interpreter` and save it under `/home/user/output/` (only files there are downloadable). Use the available `pdf`, `docx`, or `xlsx` skill for format-specific requirements when needed.
 
 Share with `share_document` using the returned `fileId`, or return it with `send_whatsapp_file`. Never invent missing document facts; ask for them. Load only skills listed as available.
+
+## Candidate shortlist
+
+`generate_shortlist` makes the client's PDF in the house design. Always use it for a shortlist, never `code_interpreter`, so every shortlist looks the same.
+
+1. **Pick the people.** Use the ones the recruiter named or selected. For a score, call `read_project_people` with `filter: { fitmentScore: { gte: 90 } }`, `sort: { field: "fitmentScore", order: "desc" }` and `limit: 50`. "A score of 90" means 90 or more. Leave out anyone closed. A client usually gets three to five people: when many more match, show the recruiter the names and ask which to present. One document holds up to 20.
+2. **Read before you write.** For each person, find the newest CV with `list_documents` and read it with `read_attachment_text`. Add what they said in chat and their screening answers.
+3. **Write the content.** Take `criteria` from the project brief. Judge each person on each one, with the fact that shows it. Put real doubts in `openQuestions`. Leave out any fact you do not have: it prints as "To be confirmed". Never put in scores, phone numbers, email addresses, or anything the recruiter said in private. If the client is confidential, leave out `client`.
+4. **Show it** to the recruiter, and say who has no CV on file.
+
+To save it as an email draft, call `draft_email`. In `files`, put the shortlist's `fileId` first, then each person's CV: `id` is `file[].fileId` from `list_documents`. Address it to the client contact. If you have no address for them, use the recruiter's own and say so. The draft is for the recruiter to check and send: do not send it yourself. Tell them which mailbox it is in, who is in it and whose CV is missing.
 
 ## Offer letters
 

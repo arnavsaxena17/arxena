@@ -93,12 +93,12 @@ A reminder you set with `set_reminder` wakes you with a `Scheduled task:` line.
 
 ## The shortlist
 
-The deliverable is a ranked list posted in chat: no shortlist object, no shortlist tool. The tab is the store; the list is a read of it.
+The deliverable is a ranked list posted in chat. For a document to show the client, load `documents`. The tab is the store; the list is a read of it.
 
 **When:** the recruiter asks for the shortlist, "who is ready", "who can I send", or the names behind the shortlisted count; or progress shows shortlisted at target.
 
 1. `learn_tools({ toolNames: ["read_project_people", "rescore_candidates_from_screening"] })` once.
-2. Read the pool, not the tab: `read_project_people({ projectId, filter: [{ columnId: "fitmentOutcome", kind: "condition", operator: "equals", value: "pass" }, { columnId: "stopChat", kind: "condition", operator: "equals", value: false }], sort: { field: "fitmentScore", order: "desc" }, limit: 50 })`. `stopChat` is a boolean, so filter it as `false`. Leave out anyone closed or whose screening answers are still missing.
+2. Read the pool, not the tab: `read_project_people({ projectId, filter: { fitmentOutcome: { eq: "pass" }, stopChat: { eq: "No" } }, sort: { field: "fitmentScore", order: "desc" }, limit: 50 })`. `stopChat` reads as "Yes" or "No". Leave out anyone closed or whose screening answers are still missing.
 3. Rank by `fitmentScore` (already sorted). No score sorts last; never invent one.
 4. One line each: `1. <name> — <title> at <company> · fitment <score> · <fitmentReason> · <channel>`. Channel is phone if present, else LinkedIn. Shorten the reason; do not overclaim.
 5. Close with the count and the gap: "N shortlisted against a target of M." Below target, name the short stage and the next wave. At or above, say it is ready to present.

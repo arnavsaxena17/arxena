@@ -88,7 +88,7 @@ export class DraftEmailTool implements Tool {
 
       return {
         success: true,
-        message: `Draft created successfully for ${data.toRecipientsDisplay}`,
+        message: `Draft created in the ${data.connectedAccount.handle} mailbox for ${data.toRecipientsDisplay}`,
         result: {
           recipients: data.recipients.to,
           ccRecipients: data.recipients.cc,

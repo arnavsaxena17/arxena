@@ -28,6 +28,7 @@ export const RECRUITER_AGENT_TOOL_NAMES = [
   'read_attachment_text',
   'close_position',
   'find_company_details',
+  'generate_shortlist',
   'generate_service_agreement',
   'send_service_agreement',
   'set_agreement_status',

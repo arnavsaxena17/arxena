@@ -83,15 +83,7 @@ export class AgreementEmailService {
           subject,
           body: toHtml(body),
           connectedAccountId: context.mailboxId ?? undefined,
-          files: [
-            {
-              id: stored.id,
-              name: file.filename,
-              size: file.buffer.length,
-              type: file.mimeType,
-              createdAt: new Date().toISOString(),
-            },
-          ],
+          files: [{ id: stored.id, name: file.filename }],
         },
         { workspaceId },
       );

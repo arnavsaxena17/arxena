@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ArxChatAgentModule } from 'src/engine/core-modules/arx-chat/arx-chat-agent.module';
 import { TokenModule } from 'src/engine/core-modules/auth/token/token.module';
 import { SerpModule } from 'src/engine/core-modules/bright-data/serp.module';
+import { CandidateShortlistService } from 'src/engine/core-modules/candidate-shortlist/services/candidate-shortlist.service';
 import { CandidateSourcingModule } from 'src/engine/core-modules/candidate-sourcing/candidate-sourcing.module';
 import { FileEmailAttachmentModule } from 'src/engine/core-modules/file/file-email-attachment/file-email-attachment.module';
 import { FileModule } from 'src/engine/core-modules/file/file.module';
@@ -119,6 +120,7 @@ import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
     CompanyDetailsLookupService,
     ServiceAgreementService,
     SignedAgreementCheckService,
+    CandidateShortlistService,
     RecruiterAgentToolServiceImpl,
     {
       provide: RECRUITER_AGENT_TOOL_SERVICE_TOKEN,
