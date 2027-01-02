@@ -2,6 +2,7 @@ import { buildPassthroughMeteredLlm } from 'src/engine/core-modules/metered-llm/
 import { ReplyCheckService } from 'src/engine/core-modules/reply-check/reply-check.service';
 import {
   type ReplyAttempt,
+  type ReplyCheckLane,
   type ReplyCheckMode,
 } from 'src/engine/core-modules/reply-check/types/reply-check.type';
 
@@ -11,10 +12,12 @@ const flushBackgroundCheck = () =>
 // One entry per check, each a probability for `machine_text`
 const setup = ({
   mode = 'rewrite',
+  lane = 'candidate',
   probabilities = [],
   replies = [],
 }: {
   mode?: ReplyCheckMode;
+  lane?: ReplyCheckLane;
   probabilities?: number[];
   replies?: (string | Error)[];
 }) => {
@@ -44,7 +47,7 @@ const setup = ({
   const improve = (draft = 'first draft') =>
     service.improve({
       workspaceId: 'workspace-1',
-      lane: 'candidate',
+      lane,
       draft,
       getConversation: () =>
         Array.from({ length: 20 }, (_, index) => ({
@@ -136,6 +139,25 @@ describe('ReplyCheckService', () => {
 
     await expect(improve()).resolves.toBe('first draft');
   });
+
+  it.each([
+    ['candidate', true],
+    ['client', false],
+  ] as const)(
+    'should ask whether a %s draft sounds like someone other than the recruiter: %s',
+    async (lane, isAsked) => {
+      const { improve, evaluate } = setup({ lane });
+
+      await improve();
+
+      const { questions } = evaluate.mock.calls[0][0] as {
+        questions: Record<string, unknown>;
+      };
+
+      expect('not_the_recruiter' in questions).toBe(isAsked);
+      expect(questions).toHaveProperty('machine_text');
+    },
+  );
 
   it('should send the draft when the check fails', async () => {
     const { improve, evaluate, write } = setup({});

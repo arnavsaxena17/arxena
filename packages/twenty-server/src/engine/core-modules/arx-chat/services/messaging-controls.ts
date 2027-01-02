@@ -32,6 +32,7 @@ import { sendTemplateIfWindowClosed } from 'src/engine/core-modules/arx-chat/uti
 import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { SendEmailFunctionality } from 'src/engine/core-modules/arx-chat/utils/send-gmail';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { SEND_FAILED_MARKER } from 'src/engine/core-modules/reply-check/utils/build-reply-check-conversation.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 import {
   Attachment,
@@ -182,7 +183,7 @@ export class MessagingControls {
         id: uuidv4(),
         messages: [
           {
-            content: `${String(attempted).trim()}\n\n— Send failed: ${reason}`,
+            content: `${String(attempted).trim()}${SEND_FAILED_MARKER}${reason}`,
           },
         ],
         whatsappDeliveryStatus: 'failed',

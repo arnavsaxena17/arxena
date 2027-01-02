@@ -20,6 +20,9 @@ const CHAT_TRIGGERS: string[] = [
   'resumeChat',
 ];
 
+// Ends a message we tried to send and could not
+export const SEND_FAILED_MARKER = '\n\n— Send failed: ';
+
 // How the logs record a file that was sent or received
 const ATTACHMENT_LOG_PATTERN =
   /^\[(?:JD shared|Text of the waiting file|document|image|audio|video|file)\b[^\]]*\]/;
@@ -50,7 +53,7 @@ export const toReplyCheckTurn = (
 };
 
 // Leaves out what the person never saw: the prompt, tool calls with the text
-// around them, tool results and turns that chose not to reply.
+// around them, tool results, failed sends and turns that chose not to reply.
 export const buildReplyCheckConversation = (
   history: HistoryMessage[],
 ): ReplyCheckTurn[] =>
@@ -60,6 +63,7 @@ export const buildReplyCheckConversation = (
       typeof content !== 'string' ||
       content.trim() === '' ||
       content.includes('#DONTRESPOND#') ||
+      (role === 'assistant' && content.includes(SEND_FAILED_MARKER)) ||
       (toolCalls && toolCalls.length > 0)
     ) {
       // An instruction may mention the marker and still matters

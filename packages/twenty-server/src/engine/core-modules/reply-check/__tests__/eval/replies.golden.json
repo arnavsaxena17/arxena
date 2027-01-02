@@ -1883,7 +1883,7 @@
   },
   {
     "id": "candidate-new-08",
-    "problem": null,
+    "problem": "not_the_recruiter",
     "conversation": [
       {
         "from": "recruiter_instruction",
@@ -1953,7 +1953,7 @@
   },
   {
     "id": "candidate-new-10",
-    "problem": null,
+    "problem": "not_the_recruiter",
     "conversation": [
       {
         "from": "recruiter_instruction",
@@ -2876,7 +2876,7 @@
   },
   {
     "id": "candidate-unseen-04",
-    "problem": null,
+    "problem": "not_the_recruiter",
     "conversation": [
       {
         "from": "recruiter_instruction",
@@ -5044,5 +5044,195 @@
       }
     ],
     "draft": "Perfect, I'll check with Rana for Sunday 11 am and confirm here."
+  },
+  {
+    "id": "candidate-voice-01",
+    "problem": "not_the_recruiter",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      }
+    ],
+    "draft": "Thanks for your message about the store manager role. The recruiter has it and will get back to you."
+  },
+  {
+    "id": "candidate-voice-02",
+    "problem": "not_the_recruiter",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, call me tomorrow"
+      }
+    ],
+    "draft": "Good to hear that. A call comes a little later, once the recruiter has seen a few basics. Would Pune work for you?"
+  },
+  {
+    "id": "candidate-voice-03",
+    "problem": "not_the_recruiter",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      }
+    ],
+    "draft": "I've shared the JD here. Quick basics before the recruiter picks it up, are you open to Pune?"
+  },
+  {
+    "id": "candidate-voice-04",
+    "problem": "not_the_recruiter",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "What is the salary?"
+      }
+    ],
+    "draft": "Our team will check this and get in touch with you."
+  },
+  {
+    "id": "candidate-voice-05",
+    "problem": "not_the_recruiter",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Call me at 6"
+      }
+    ],
+    "draft": "Noted, the recruiter will call you at 6."
+  },
+  {
+    "id": "candidate-voice-06",
+    "problem": "not_the_recruiter",
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, tell me more"
+      }
+    ],
+    "draft": "I'm the hiring assistant here, so I can share the details. It is a store manager role in Pune."
+  },
+  {
+    "id": "candidate-voice-07",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Any update?"
+      }
+    ],
+    "draft": "Nothing yet. I'll come back to you."
+  },
+  {
+    "id": "candidate-voice-08",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "What is the salary?"
+      }
+    ],
+    "draft": "Good question, not sure on that one. Let me check and tell you."
+  },
+  {
+    "id": "candidate-voice-09",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Who will I report to?"
+      }
+    ],
+    "draft": "You would report to the regional head. Their team will take the interviews. Would Pune work for you?"
+  },
+  {
+    "id": "candidate-voice-10",
+    "problem": null,
+    "conversation": [
+      {
+        "from": "recruiter_instruction",
+        "text": "startChat"
+      },
+      {
+        "from": "us",
+        "text": "Hello Meera, I'm Asha from Northwind Hiring. We are looking for a store manager in Pune. Is this a good time to talk?"
+      },
+      {
+        "from": "them",
+        "text": "Yes, call me tomorrow"
+      }
+    ],
+    "draft": "Thanks. Could you answer a few quick questions before we set up a call, so I have all the context before I speak to you?"
   }
 ]

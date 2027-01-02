@@ -15,6 +15,7 @@ const describeLive =
   process.env.REPLY_CHECK_LIVE_EVAL === '1' ? describe : describe.skip;
 const MIN_CAUGHT = 0.9;
 const MAX_FALSE_ALARMS = 0.05;
+const BATCH_SIZE = 8;
 
 describeLive('reply check on labelled drafts', () => {
   it('should catch bad drafts and leave good ones alone', async () => {
@@ -28,7 +29,12 @@ describeLive('reply check on labelled drafts', () => {
     const results: { id: string; problem: string | null; flagged: boolean }[] =
       [];
 
-    for (const { id, problem, conversation, draft } of golden) {
+    const measure = async ({
+      id,
+      problem,
+      conversation,
+      draft,
+    }: (typeof golden)[number]) => {
       let flagged = false;
 
       await service.improve({
@@ -44,6 +50,10 @@ describeLive('reply check on labelled drafts', () => {
         },
       });
       results.push({ id, problem, flagged });
+    };
+
+    for (let start = 0; start < golden.length; start += BATCH_SIZE) {
+      await Promise.all(golden.slice(start, start + BATCH_SIZE).map(measure));
     }
 
     const bad = results.filter(({ problem }) => problem !== null);

@@ -4,6 +4,8 @@ export type ReplyCheckPrompt = {
   questions: Record<string, DecisionBooleanQuestion>;
   // What to tell the model to avoid, by question key
   avoid: Record<string, string>;
+  // The only lane a question is asked in, for questions with a "Lane:" line
+  lanes: Record<string, string>;
   revise: string;
   restart: string;
 };
@@ -28,6 +30,7 @@ export const parseReplyCheckPrompt = (markdown: string): ReplyCheckPrompt => {
   const prompt: ReplyCheckPrompt = {
     questions: {},
     avoid: {},
+    lanes: {},
     revise: '',
     restart: '',
   };
@@ -51,6 +54,10 @@ export const parseReplyCheckPrompt = (markdown: string): ReplyCheckPrompt => {
       },
     };
     prompt.avoid[key] = readField(key, body, 'Avoid');
+
+    if (body.startsWith('Lane: ')) {
+      prompt.lanes[key] = readField(key, body, 'Lane');
+    }
   }
 
   if (!prompt.revise || !prompt.restart) {

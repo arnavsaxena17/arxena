@@ -1957,7 +1957,7 @@ export class ConfigVariables {
   })
   @IsOptional()
   @IsIn(REPLY_CHECK_MODES)
-  REPLY_CHECK_MODE: ReplyCheckMode = 'log';
+  REPLY_CHECK_MODE: ReplyCheckMode = 'rewrite';
 
   @ConfigVariablesMetadata({
     group: ConfigVariablesGroup.LLM,

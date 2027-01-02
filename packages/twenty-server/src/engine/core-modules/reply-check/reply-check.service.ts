@@ -118,6 +118,7 @@ export class ReplyCheckService implements OnModuleInit, OnModuleDestroy {
     const startedAt = Date.now();
     const result = await this.evaluate(
       workspaceId,
+      lane,
       getConversation,
       draft,
       threshold,
@@ -144,6 +145,7 @@ export class ReplyCheckService implements OnModuleInit, OnModuleDestroy {
 
   private async evaluate(
     workspaceId: string,
+    lane: ReplyCheckInput['lane'],
     getConversation: ReplyCheckInput['getConversation'],
     draft: string,
     threshold: number,
@@ -163,7 +165,11 @@ export class ReplyCheckService implements OnModuleInit, OnModuleDestroy {
             conversation: conversation.slice(-MAX_CONVERSATION_TURNS),
             draft,
           },
-          questions: REPLY_CHECK_PROMPT.questions,
+          questions: Object.fromEntries(
+            Object.entries(REPLY_CHECK_PROMPT.questions).filter(
+              ([key]) => (REPLY_CHECK_PROMPT.lanes[key] ?? lane) === lane,
+            ),
+          ),
         },
       );
     });

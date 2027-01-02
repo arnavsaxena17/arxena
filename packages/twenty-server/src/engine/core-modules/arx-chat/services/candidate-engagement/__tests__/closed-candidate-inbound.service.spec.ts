@@ -140,6 +140,19 @@ describe('ClosedCandidateInboundService', () => {
     expect(getJobStatus).toHaveBeenCalledTimes(1);
   });
 
+  it('records a reaction without replying or telling the recruiter', async () => {
+    const { service, sendText, getJobStatus, save } = buildService([closedRow]);
+
+    await service.handleInbound({
+      phoneNumber: '919900000202',
+      message: { id: 'in-1', type: 'reaction' },
+    });
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(getJobStatus).not.toHaveBeenCalled();
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
   it('never replies to someone who opted out of any job', async () => {
     const { service, sendText, save } = buildService([
       closedRow,

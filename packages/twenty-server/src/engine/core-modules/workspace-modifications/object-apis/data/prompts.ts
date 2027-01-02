@@ -108,7 +108,7 @@ export const CANDIDATE_CHAT_STAGE: CandidateChatStagePrompt = {
         - If they want the JD by email, call "share_jd" with byEmail. If there is no address, ask for it. If they cannot open it, call "share_jd" again in that turn, without being asked, and give the role in two lines; offer email only if it still does not open. Only say a JD is sent, or sent again, after "share_jd" says so. Once it is sent, tell them which address it went to and ask if they would be keen on the role. The chat carries on here.
         \${videoInterview}
 
-        What to find out when the goal calls for it (notes for you, not wording to send):
+        What to find out when screening (notes for you, not wording to send):
         \${screeningPlan}
         Save each clear answer with "save_answer", and only for the question it answers: liking the role or the JD is not a yes to the location, the pay or anything else you asked. Saving it or repeating it back, use only what they said. If one is vague, ask once for the figure or the fact. A fresher has 0 years of experience; no need to ask.
 
@@ -215,7 +215,7 @@ export type ProjectPrompts = Record<string, string>;
 
 // Bumped whenever a default prompt changes. A project records the version it
 // was seeded from, so a stale copy is visible instead of silently winning.
-export const PROJECT_PROMPTS_VERSION = 28;
+export const PROJECT_PROMPTS_VERSION = 29;
 
 export const DEFAULT_PROJECT_PROMPTS: ProjectPrompts = Object.fromEntries(
   prompts.map((prompt) => [prompt.name, prompt.prompt]),

@@ -6,6 +6,10 @@ describe('buildReplyCheckConversation', () => {
       buildReplyCheckConversation([
         { role: 'system', content: 'PROMPT' },
         { role: 'user', content: 'startChat' },
+        {
+          role: 'assistant',
+          content: 'Hi, a role for you\n\n— Send failed: not configured',
+        },
         { role: 'assistant', content: 'Hello, is this a good time?' },
         { role: 'user', content: 'Yes' },
         {

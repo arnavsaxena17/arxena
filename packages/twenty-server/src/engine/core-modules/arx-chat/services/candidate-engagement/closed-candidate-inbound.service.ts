@@ -123,6 +123,11 @@ export class ClosedCandidateInboundService {
       externalMessageId: message.id ?? null,
     });
 
+    // An emoji on our last message is not a question to answer
+    if (message.type === 'reaction') {
+      return;
+    }
+
     // Opting out of one job means no messages at all
     if (
       candidates.some(
