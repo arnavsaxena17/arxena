@@ -25,6 +25,7 @@ import { AgentTaskListener } from 'src/engine/core-modules/recruiter-agent/liste
 import { CandidateNewsListener } from 'src/engine/core-modules/recruiter-agent/listeners/candidate-news.listener';
 import { AgentTaskWakeRecoveryService } from 'src/engine/core-modules/recruiter-agent/services/agent-task-wake-recovery.service';
 import { AgentTaskWakeService } from 'src/engine/core-modules/recruiter-agent/services/agent-task-wake.service';
+import { CandidateChatReaderService } from 'src/engine/core-modules/recruiter-agent/services/candidate-chat-reader.service';
 import { CandidateJobStatusService } from 'src/engine/core-modules/recruiter-agent/services/candidate-job-status.service';
 import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
@@ -121,6 +122,7 @@ import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
     ServiceAgreementService,
     SignedAgreementCheckService,
     CandidateShortlistService,
+    CandidateChatReaderService,
     RecruiterAgentToolServiceImpl,
     {
       provide: RECRUITER_AGENT_TOOL_SERVICE_TOKEN,

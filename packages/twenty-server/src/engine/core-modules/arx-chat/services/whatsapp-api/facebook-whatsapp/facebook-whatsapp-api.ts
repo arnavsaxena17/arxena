@@ -19,7 +19,6 @@ import {
 } from 'twenty-shared';
 
 import { ChatControls } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/chat-controls';
-import { isSimulatedMediaId } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import {
@@ -27,14 +26,15 @@ import {
   getTranscriptionFromWhisper,
 } from 'src/engine/core-modules/arx-chat/utils/arx-chat-agent-utils';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
+import { isSimulatedMediaId } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
-import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import {
   DEFAULT_WHATSAPP_GRAPH_VERSION,
   getSimulatedWhatsappResponse,
   postWhatsappMessage,
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
 import { WhatsappTemplateMessages } from './whatsapp-template-messages';
 
@@ -741,7 +741,7 @@ export class FacebookWhatsappChatApi {
       const uniqueTemplates = Array.from(templatesMap.values());
 
       return uniqueTemplates;
-    } catch (error) {
+    } catch (error: any) {
       const errorResponse = {
         status: error.response?.status,
         message: error.message,
@@ -761,16 +761,16 @@ export class FacebookWhatsappChatApi {
     apiToken: string,
   ): Promise<{ status: 'success' | 'failed'; message?: string }> {
     try {
-      console.log('Sending message to whatsapp via facebook api', {
-        messageType: whatappUpdateMessageObj.messageType,
-        chatControls: chatControl,
-      });
+      // console.log('Sending message to whatsapp via facebook api', {
+      //   messageType: whatappUpdateMessageObj.messageType,
+      //   chatControls: chatControl,
+      // });
 
       if (whatappUpdateMessageObj?.messageType === 'botMessage') {
-        console.log(
-          'TEmplate Message or Text Message depends on :',
-          whatappUpdateMessageObj?.messages[0]?.content,
-        );
+        // console.log(
+        //   'TEmplate Message or Text Message depends on :',
+        //   whatappUpdateMessageObj?.messages[0]?.content,
+        // );
         const response: any = await new ChatControls(
           this.workspaceQueryService,
           this.staticGraphQLService,

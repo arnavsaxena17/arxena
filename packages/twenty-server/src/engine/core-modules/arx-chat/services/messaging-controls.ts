@@ -22,15 +22,15 @@ import {
   isLinkedinSendSimulated,
   isWhatsappSendSimulated,
 } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
-import { getMissingRecipientReason } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
 import {
   MessagingChannel,
   messagingChannelEquals,
   toMessagingChannelTransportKey,
 } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
+import { getMissingRecipientReason } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
+import { SendEmailFunctionality } from 'src/engine/core-modules/arx-chat/utils/send-gmail';
 import { sendTemplateIfWindowClosed } from 'src/engine/core-modules/arx-chat/utils/whatsapp-closed-window-registry.util';
 import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
-import { SendEmailFunctionality } from 'src/engine/core-modules/arx-chat/utils/send-gmail';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { SEND_FAILED_MARKER } from 'src/engine/core-modules/reply-check/utils/build-reply-check-conversation.util';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
@@ -227,17 +227,17 @@ export class MessagingControls {
     isChatEnabled?: boolean,
   ): Promise<CandidateChatSendOutcome> {
     try {
-      console.log(
-        'Called sendWhatsappMessage ToCandidate to send message via any whatsapp api::',
-        functionSource,
-        'message text::',
-        messageText,
-      );
+      // console.log(
+      //   'Called sendWhatsappMessage ToCandidate to send message via any whatsapp api::',
+      //   functionSource,
+      //   'message text::',
+      //   messageText,
+      // );
 
-      console.log(
-        'Going to create whatsaappupdatemessage obj for message text::',
-        messageText,
-      );
+      // console.log(
+      //   'Going to create whatsaappupdatemessage obj for message text::',
+      //   messageText,
+      // );
 
       // const candidateNode = personNode?.candidates?.edges?.find(
       //   (edge) => edge.node.project.id == candidateJob.id,
@@ -298,10 +298,10 @@ export class MessagingControls {
             ? { sent: true }
             : { sent: false, reason: result.message };
         } else {
-          console.log(
-            'Whatsapp is not enabled, so not sending message:',
-            whatappUpdateMessageObj.messages[0].content,
-          );
+          // console.log(
+          //   'Whatsapp is not enabled, so not sending message:',
+          //   whatappUpdateMessageObj.messages[0].content,
+          // );
 
           return {
             sent: false,
@@ -378,10 +378,10 @@ export class MessagingControls {
     );
 
     if (whatsapp_key) {
-      console.log(
-        'whatsapp_key in getMessagingChannel AndWhatsappKey ::',
-        whatsapp_key,
-      );
+      // console.log(
+      //   'whatsapp_key in getMessagingChannel AndWhatsappKey ::',
+      //   whatsapp_key,
+      // );
     } else {
       console.log('No valid whatsapp API selected');
     }
@@ -390,17 +390,17 @@ export class MessagingControls {
       channelOverride ||
       candidate?.messagingChannel ||
       MessagingChannel.WHATSAPP_OFFICIAL;
-    console.log(
-      'messagingChannel in getMessagingChannel AndWhatsappKey ::',
-      messagingChannel,
-    );
+    // console.log(
+    //   'messagingChannel in getMessagingChannel AndWhatsappKey ::',
+    //   messagingChannel,
+    // );
 
     whatsapp_key =
       toMessagingChannelTransportKey(messagingChannel) ?? 'whatsapp-official';
-    console.log(
-      'whatsapp_key in getMessagingChannel And WhatsappKey ::',
-      whatsapp_key,
-    );
+    // console.log(
+    //   'whatsapp_key in getMessagingChannel And WhatsappKey ::',
+    //   whatsapp_key,
+    // );
 
     return { messagingChannel, whatsapp_key };
   }

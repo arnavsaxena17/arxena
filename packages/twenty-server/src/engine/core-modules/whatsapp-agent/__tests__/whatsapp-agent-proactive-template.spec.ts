@@ -29,7 +29,9 @@ describe('WhatsappAgentService proactive template fallback', () => {
       findThreadProject: jest.fn().mockResolvedValue(null),
     };
     const whatsappCloudSenderService = {
-      sendText: jest.fn().mockResolvedValue([]),
+      sendText: jest
+        .fn()
+        .mockResolvedValue([{ text: 'sent', messageId: 'wamid.text' }]),
       sendTemplate,
     };
     const userWorkspaceRepository = {
@@ -158,7 +160,11 @@ describe('WhatsappAgentService proactive template fallback', () => {
           text: string;
         }) => Promise<{ sent: boolean }>;
       }
-    ).notifyRecruiter({ workspaceId, userWorkspaceId, text: 'NOTHING_TO_SEND' });
+    ).notifyRecruiter({
+      workspaceId,
+      userWorkspaceId,
+      text: 'NOTHING_TO_SEND',
+    });
 
     expect(result.sent).toBe(false);
     expect(sendTemplate).not.toHaveBeenCalled();

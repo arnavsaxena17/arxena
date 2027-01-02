@@ -11,18 +11,18 @@ import {
 import { toCandidateSource } from 'twenty-shared/arx';
 
 import { ToolCallingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/tool-calling-agents';
-import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
-import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { WhatsappTemplateMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-messages';
 import {
   findMissingTemplateVariables,
   nameTemplateVariables,
   REFERRAL_OPENER_TEMPLATE,
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
-import { reportIncompleteTemplate } from 'src/engine/core-modules/arx-chat/utils/report-incomplete-template.util';
-import { getReferrerName } from 'src/engine/core-modules/arx-chat/utils/get-referrer-name.util';
+import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
+import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
+import { getReferrerName } from 'src/engine/core-modules/arx-chat/utils/get-referrer-name.util';
+import { reportIncompleteTemplate } from 'src/engine/core-modules/arx-chat/utils/report-incomplete-template.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
@@ -67,7 +67,7 @@ export class ChatControls {
       const workspaceCompany =
         await workspaceMemberArxService.getWorkspaceCompanyProfile(apiToken);
 
-      console.log('This is the workspaceMember::', workspaceMember);
+      // console.log('This is the workspaceMember::', workspaceMember);
       if (
         whatappUpdateMessageObj?.messages[0]?.content
           ?.toLowerCase()

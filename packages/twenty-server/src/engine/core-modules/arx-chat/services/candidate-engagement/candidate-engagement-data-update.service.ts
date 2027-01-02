@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { BillingExceptionCode } from 'src/engine/core-modules/billing/billing.exception';
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
+import { BillingExceptionCode } from 'src/engine/core-modules/billing/billing.exception';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { materializeCandidateTouchWithGraphQL } from 'src/engine/core-modules/outreach-command/services/outreach-command-materialize.service';
 import { getCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
@@ -280,12 +280,12 @@ export class CandidateEngagementDataUpdateService {
       }
 
       const recruiterId = candidate?.project?.recruiterId;
-      console.log('This is the recruiterId::', recruiterId);
+      // console.log('This is the recruiterId::', recruiterId);
       if (recruiterId) {
-        console.log(
-          'Sending WebSocket event to the specific recruiter::',
-          recruiterId,
-        );
+        // console.log(
+        //   'Sending WebSocket event to the specific recruiter::',
+        //   recruiterId,
+        // );
         this.workspaceQueryService.webSocketService.sendToUser(
           recruiterId,
           'chat_message_updated',
@@ -295,10 +295,10 @@ export class CandidateEngagementDataUpdateService {
             messageId: createNewChatMessageUpdateVariables.input.id,
           },
         );
-        console.log(
-          'WebSocket event sent to the specific recruiter::',
-          recruiterId,
-        );
+        // console.log(
+        //   'WebSocket event sent to the specific recruiter::',
+        //   recruiterId,
+        // );
       } else {
         console.log(
           'No recruiterId found for the message, skipping WebSocket notification',

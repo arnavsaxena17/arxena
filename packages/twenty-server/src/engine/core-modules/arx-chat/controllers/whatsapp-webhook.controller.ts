@@ -1,19 +1,18 @@
 import { Body, Controller, Get, HttpException, HttpStatus, Logger, Post, Req, Res, UseGuards } from '@nestjs/common';
-import { randomUUID } from 'crypto';
-import { InjectDataSource } from '@nestjs/typeorm';
-import { InjectRepository } from '@nestjs/typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
+import { randomUUID } from 'crypto';
 import { DataSource, Repository } from 'typeorm';
 
 import { WhatsappWebhookSignatureGuard } from 'src/engine/core-modules/arx-chat/guards/whatsapp-webhook-signature.guard';
-import { WorkflowFormWhatsappDecisionService } from 'src/engine/core-modules/arx-chat/services/workflow-approval/workflow-form-whatsapp-decision.service';
-import { VoiceCallService } from 'src/engine/core-modules/arx-chat/services/voice-call/voice-call.service';
+import { CandidateChatSimulatorService } from 'src/engine/core-modules/arx-chat/services/candidate-chat-simulator.service';
 import { CandidateLaneInboundService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-lane-inbound.service';
 import { ClosedCandidateInboundService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/closed-candidate-inbound.service';
-import { IncomingWhatsappMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/incoming-messages';
+import { VoiceCallService } from 'src/engine/core-modules/arx-chat/services/voice-call/voice-call.service';
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
-import { CandidateChatSimulatorService } from 'src/engine/core-modules/arx-chat/services/candidate-chat-simulator.service';
+import { IncomingWhatsappMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/incoming-messages';
 import { WhatsappReadReceiptService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-read-receipt.service';
+import { WorkflowFormWhatsappDecisionService } from 'src/engine/core-modules/arx-chat/services/workflow-approval/workflow-form-whatsapp-decision.service';
 import {
   WHATSAPP_WEBHOOK_PROCESSOR_NAME,
   type WhatsappWebhookJobData,
@@ -22,27 +21,26 @@ import {
   describeChatKillSwitch,
   isChatKilled,
 } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
-import { OutreachInboundReplyWindowService } from 'src/engine/core-modules/outreach-command/jobs/outreach-inbound-reply-window.job';
-import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
-import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
-import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
-import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
-import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
-import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
-import { WhatsappAgentService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.service';
-import { WhatsappCloudSenderService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-cloud-sender.service';
-import { ClientAgentService } from 'src/engine/core-modules/client-agent/client-agent.service';
-import {
-  isChatSimulationContextActive,
-  runInChatSimulation,
-} from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
 import {
   isChatSimulationEnabled,
   LAB_MEDIA_ID_PREFIX,
 } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
-import { WhatsappLeadIntakeService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-lead-intake.service';
+import { ClientAgentService } from 'src/engine/core-modules/client-agent/client-agent.service';
+import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
+import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
+import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
+import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
+import { OutreachInboundReplyWindowService } from 'src/engine/core-modules/outreach-command/jobs/outreach-inbound-reply-window.job';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
-import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
+import { WhatsappAgentService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-agent.service';
+import { WhatsappCloudSenderService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-cloud-sender.service';
+import { WhatsappLeadIntakeService } from 'src/engine/core-modules/whatsapp-agent/whatsapp-lead-intake.service';
+import {
+  isChatSimulationContextActive,
+  runInChatSimulation,
+} from 'src/engine/core-modules/whatsapp-agent/whatsapp-simulation-context';
+import { WhatsappMediaStorageService } from 'src/engine/core-modules/whatsapp-media/services/whatsapp-media-storage.service';
+import { WorkspaceQueryService } from 'src/engine/core-modules/workspace-modifications/workspace-modifications.service';
 
 @Controller('webhook')
 export class WhatsappWebhook {

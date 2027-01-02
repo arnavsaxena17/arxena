@@ -17,12 +17,13 @@ import { EngagedCandidateQueueService } from 'src/engine/core-modules/arx-chat/s
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
+import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
+import { buildDeliveryStatusUpdateFilter } from 'src/engine/core-modules/arx-chat/utils/delivery-status-update-filter.util';
 import { resolveUseSystemMetaAccount } from 'src/engine/core-modules/arx-chat/utils/meta-whatsapp-account.util';
 import { reportMarketingTemplate } from 'src/engine/core-modules/arx-chat/utils/report-marketing-template.util';
 import { reportUndeliveredMessage } from 'src/engine/core-modules/arx-chat/utils/report-undelivered-message.util';
 import { shouldMatchLinkedinWebhookBySalesNavigatorProviderId } from 'src/engine/core-modules/arx-chat/utils/should-match-linkedin-webhook-by-sales-navigator-provider-id.util';
-import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import {
   buildIncomingAttachmentChatReply,
   type ReceivedDocument,
@@ -32,7 +33,6 @@ import {
   isTemplateRetryableFailure,
   type WhatsappSendFailure,
 } from 'src/engine/core-modules/arx-chat/utils/whatsapp-send-failure.util';
-import { buildDeliveryStatusUpdateFilter } from 'src/engine/core-modules/arx-chat/utils/delivery-status-update-filter.util';
 import { extractFileInfoOrThrow } from 'src/engine/core-modules/file/utils/extract-file-info-or-throw.utils';
 import { getCvFileExtension } from 'src/engine/core-modules/file/utils/get-cv-file-extension.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
@@ -875,9 +875,9 @@ export class IncomingWhatsappMessages {
     messageData?: any,
     transactionManager?: EntityManager,
   ): Promise<ApiTokenResult | null> {
-    console.log(
-      'Going to get api token to use from phone number message received',
-    );
+    // console.log(
+    //   'Going to get api token to use from phone number message received',
+    // );
     const changeValue = requestBody?.entry?.[0]?.changes?.[0]?.value;
     let incomingSenderIdentifierId =
       changeValue?.messages?.[0]?.from ||
@@ -998,7 +998,7 @@ export class IncomingWhatsappMessages {
               workspaceId,
             )) as Array<Record<string, unknown>>;
 
-          console.log('recentMessage::', recentMessage);
+          // console.log('recentMessage::', recentMessage);
 
           // Check if current message matches any recent message
           if (recentMessage.length > 0 && messageData) {

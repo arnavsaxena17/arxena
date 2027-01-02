@@ -31,6 +31,7 @@ const build = () => {
     unused,
     unused,
     unused,
+    unused,
   );
   const tools = service.generateRecruiterAgentTools({
     workspaceId: 'w1',

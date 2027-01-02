@@ -16,6 +16,7 @@ import {
 } from 'src/engine/core-modules/candidate-shortlist/types/candidate-shortlist.type';
 import { ClientOutboundService } from 'src/engine/core-modules/client-agent/services/client-outbound.service';
 import { MeteredLlmService } from 'src/engine/core-modules/metered-llm/metered-llm.service';
+import { CandidateChatReaderService } from 'src/engine/core-modules/recruiter-agent/services/candidate-chat-reader.service';
 import { DocumentSharingService } from 'src/engine/core-modules/recruiter-agent/services/document-sharing.service';
 import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent/services/candidate-fitment.service';
@@ -385,6 +386,24 @@ const getCandidateLaneStateSchema = z.object({
   candidateId: z.string().uuid(),
 });
 
+const sendCandidateChatSchema = z
+  .object({
+    candidateId: z
+      .string()
+      .uuid()
+      .optional()
+      .describe('The candidate id, if known'),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe('The candidate as the recruiter named them'),
+  })
+  .refine(({ candidateId, name }) => candidateId || name, {
+    message: 'Give candidateId or name',
+  });
+
 const getLaneTurnStatusSchema = z.object({
   candidateId: z.string().uuid(),
   turnId: z.string().min(1),
@@ -483,6 +502,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
     private readonly decisionsService: DecisionsService,
     private readonly meteredLlmService: MeteredLlmService,
     private readonly candidateShortlistService: CandidateShortlistService,
+    private readonly candidateChatReaderService: CandidateChatReaderService,
   ) {}
 
   private async setReminder(
@@ -1032,6 +1052,77 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
             };
           } catch (error) {
             return failure('get_candidate_lane_state failed', error);
+          }
+        },
+      },
+      send_candidate_chat: {
+        description:
+          'Send the recruiter, on WhatsApp, the messages exchanged with one candidate, word for word. Use it when they ask to see a chat or conversation with a candidate. Give the candidateId if you have it, else the name: it looks on the job of this chat first, then on the others. Do not repeat the chat in your reply.',
+        inputSchema: sendCandidateChatSchema,
+        execute: async (input: z.infer<typeof sendCandidateChatSchema>) => {
+          const { workspaceId, userWorkspaceId, projectId } = context;
+
+          if (!userWorkspaceId) {
+            return failure('send_candidate_chat needs a recruiter context');
+          }
+
+          try {
+            const matches =
+              await this.candidateChatReaderService.findCandidates({
+                workspaceId,
+                projectId,
+                ...input,
+              });
+
+            if (matches.length === 0) {
+              return failure(
+                'No such candidate. Check the spelling with read_project_people, or ask who they mean.',
+              );
+            }
+
+            if (matches.length > 1) {
+              return {
+                success: true,
+                message:
+                  'Nothing sent yet: several candidates match. Call again with the candidateId if the conversation shows which one, else ask the recruiter.',
+                result: { candidates: matches },
+              };
+            }
+
+            const [candidate] = matches;
+            const chat = await this.candidateChatReaderService.readChat(
+              workspaceId,
+              candidate,
+            );
+
+            if (!chat) {
+              return {
+                success: true,
+                message: `Nothing sent: no messages have been exchanged with ${candidate.name} yet.`,
+              };
+            }
+
+            const { sent, reason } =
+              await this.whatsappAgentService.notifyRecruiter({
+                workspaceId,
+                userWorkspaceId,
+                projectId: candidate.projectId,
+                text: chat,
+                isTemplateAllowed: false,
+              });
+
+            return sent
+              ? {
+                  success: true,
+                  message: `Sent the chat with ${candidate.name} to the recruiter on WhatsApp.`,
+                }
+              : {
+                  success: false,
+                  message: `Not sent on WhatsApp: ${reason}. The chat is in result: show it here if the recruiter is in the app.`,
+                  result: { chat },
+                };
+          } catch (error) {
+            return failure('send_candidate_chat failed', error);
           }
         },
       },

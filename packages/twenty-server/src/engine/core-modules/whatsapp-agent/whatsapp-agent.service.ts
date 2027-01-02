@@ -1497,11 +1497,14 @@ export class WhatsappAgentService {
     userWorkspaceId,
     projectId,
     text,
+    isTemplateAllowed = true,
   }: {
     workspaceId: string;
     userWorkspaceId: string;
     projectId?: string | null;
     text: string;
+    // False for text that the template would cut short
+    isTemplateAllowed?: boolean;
   }): Promise<{ sent: boolean; threadId: string | null; reason?: string }> {
     const [userWorkspace, workspace] = await Promise.all([
       this.userWorkspaceRepository.findOne({ where: { id: userWorkspaceId } }),
@@ -1520,7 +1523,9 @@ export class WhatsappAgentService {
     });
 
     const recipient = this.getReachablePhone(userWorkspace);
-    const boundPhone = recipient ?? this.getBoundPhone(userWorkspace);
+    const boundPhone =
+      recipient ??
+      (isTemplateAllowed ? this.getBoundPhone(userWorkspace) : null);
 
     if (!boundPhone) {
       return {
@@ -1679,7 +1684,7 @@ export class WhatsappAgentService {
           isPlainText,
         });
       } else {
-        await this.sendAndLog({
+        return this.sendAndLog({
           to,
           body: text,
           workspaceId: workspace.id,
@@ -2245,7 +2250,7 @@ export class WhatsappAgentService {
     threadId: string | null;
     replyToMessageId: string | null;
     routedBy: AgentMessageRoute;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const sentChunks = await this.whatsappCloudSenderService.sendText(to, body);
 
     // A1: one row per chunk, so a swipe-reply to any chunk finds its project
@@ -2262,6 +2267,8 @@ export class WhatsappAgentService {
         messageObj: { threadId, replyToMessageId, routedBy },
       });
     }
+
+    return sentChunks.length > 0;
   }
 
   private debug(event: string, data: Record<string, unknown>): void {
