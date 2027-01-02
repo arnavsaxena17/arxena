@@ -56,7 +56,7 @@ export interface EngagedCandidateJobData {
   // context and its outbound is captured instead of sent.
   simulation?: boolean;
   phone?: string | null;
-  // Waited for the candidate's morning, so its token may have expired
+  // Waited for the candidate's morning
   wasHeldOvernight?: boolean;
   // Only saves the status, if none was saved since this time. Sends nothing.
   statusOwedSince?: string;
@@ -187,15 +187,14 @@ export class EngagedCandidateProcessor {
     );
 
     try {
-      const apiToken = jobData.wasHeldOvernight
-        ? ((await this.getWorkspaceApiToken(workspaceId)) ?? requestApiToken)
-        : requestApiToken;
-
-      // Step 0: Get workspace ID from token (moved from main thread)
+      // Step 0: Get workspace ID from token. Only jobs queued before the id was
+      // saved on them still need this.
       let actualWorkspaceId = workspaceId;
       if (workspaceId === 'TBD') {
         actualWorkspaceId =
-          await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+          await this.workspaceQueryService.getWorkspaceIdFromToken(
+            requestApiToken,
+          );
         if (!actualWorkspaceId) {
           this.logger.error('No workspace ID found for queuing candidate');
           return;
@@ -204,6 +203,11 @@ export class EngagedCandidateProcessor {
           `Resolved workspace ID: ${actualWorkspaceId} for candidate ${candidateId}`,
         );
       }
+
+      // The request's token lasts 30 minutes, and a spread-out batch or a
+      // message held overnight waits longer than that
+      const apiToken =
+        (await this.getWorkspaceApiToken(actualWorkspaceId)) ?? requestApiToken;
 
       // Import required services
       const { FilterCandidates } =

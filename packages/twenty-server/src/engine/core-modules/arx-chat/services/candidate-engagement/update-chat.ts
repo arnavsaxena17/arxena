@@ -359,7 +359,7 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
       const slidingWindowDelayMinutes =
         candidate?.project?.engagementProcessingDelayMinutes;
       // Queue the candidate for engagement processing with the interim chat data
-      // All heavy operations including getWorkspaceIdFromToken and createChatControl will be moved to the worker
+      // All heavy operations including createChatControl run in the worker
       await this.queueCandidateForEngagementWithData(
         candidateId,
         interimChat,
@@ -401,7 +401,10 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
     }
 
     try {
-      // workspaceId will be resolved in the worker
+      // Resolved now, while the token is valid: the job may run after it expires
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+
       // Inlined from EngagedCandidateQueueService: same queue, same job id, same
       // delay. Calling it there made EngagedCandidateQueueService and UpdateChat
       // depend on each other, which is what forced the lazy require().
@@ -409,7 +412,7 @@ export class UpdateChat extends CandidateEngagementDataUpdateService {
         'EngagedCandidateProcessor',
         {
           candidateId,
-          workspaceId: 'TBD',
+          workspaceId,
           timestamp: Date.now(),
           messageId: 'NA',
           interimChat,

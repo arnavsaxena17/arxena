@@ -9,7 +9,10 @@ describe('UpdateChat.createInterimChatQueue', () => {
       .spyOn(FilterCandidates.prototype, 'getCandidateDetailsById')
       .mockResolvedValue({ id: 'candidate-1' } as never);
     const add = jest.fn();
-    const updateChat = new UpdateChat({} as never, {} as never);
+    const updateChat = new UpdateChat(
+      { getWorkspaceIdFromToken: async () => 'workspace-1' } as never,
+      {} as never,
+    );
 
     Object.assign(updateChat, { messageQueueService: { add } });
 
@@ -21,6 +24,8 @@ describe('UpdateChat.createInterimChatQueue', () => {
     });
 
     expect(add).toHaveBeenCalledTimes(1);
+    // The worker cannot read it from a token that has expired by then
+    expect(add.mock.calls[0][1].workspaceId).toBe('workspace-1');
     expect(add.mock.calls[0][2].id).not.toContain(':');
   });
 });

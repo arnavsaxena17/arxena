@@ -91,6 +91,7 @@ const stageStart = {
 describe('EngagedCandidateProcessor at night', () => {
   const add = jest.fn();
   const markInboundAsRead = jest.fn();
+  const getWorkspaceIdFromToken = jest.fn();
   let processor: EngagedCandidateProcessor;
 
   beforeEach(() => {
@@ -100,9 +101,10 @@ describe('EngagedCandidateProcessor at night', () => {
     delete process.env.DEFAULT_CANDIDATE_TIME_ZONE;
     candidateDetails.mockResolvedValue(buildCandidate({ startChat: true }));
     processCandidate.mockResolvedValue({ sent: true });
+    getWorkspaceIdFromToken.mockResolvedValue('workspace-1');
     processor = new EngagedCandidateProcessor(
       {
-        getWorkspaceIdFromToken: async () => 'workspace-1',
+        getWorkspaceIdFromToken,
         getDataSourceSchema: () => 'schema',
         getMetaWhatsappCredentials: async () => ({ phoneNumberId: 'phone-1' }),
         getApiKeys: async () => [{ id: 'key-1' }],
@@ -237,6 +239,17 @@ describe('EngagedCandidateProcessor at night', () => {
     });
 
     expect(add).not.toHaveBeenCalled();
+    expect(processCandidate).toHaveBeenCalledTimes(1);
+    expect(processCandidate.mock.calls[0][3]).toBe('workspace-token');
+    expect(lane.markLaneTurnSent).toHaveBeenCalled();
+  });
+
+  it('should send a message whose own token expired while it waited its turn', async () => {
+    jest.setSystemTime(DAY);
+    getWorkspaceIdFromToken.mockRejectedValue(new Error('Token has expired.'));
+
+    await processor.handle({ ...stageStart, workspaceId: 'workspace-1' });
+
     expect(processCandidate).toHaveBeenCalledTimes(1);
     expect(processCandidate.mock.calls[0][3]).toBe('workspace-token');
     expect(lane.markLaneTurnSent).toHaveBeenCalled();
