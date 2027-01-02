@@ -80,6 +80,13 @@ describe('project prompts', () => {
     expect(CANDIDATE_CHAT_STAGE.instructions).not.toContain('direct, firm');
   });
 
+  it('should not tell the candidate chat to comment on answers', () => {
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain(
+      'Never give your opinion of what they tell you',
+    );
+    expect(CANDIDATE_CHAT_GUARDRAILS).not.toContain('react to it');
+  });
+
   it('should never let the candidate chat claim to be human', () => {
     expect(CANDIDATE_CHAT_GUARDRAILS).toContain('Never claim to be human');
     expect(DEFAULT_PROJECT_PROMPTS.OUTREACH_SALES_CHAT_PROMPT).toContain(
