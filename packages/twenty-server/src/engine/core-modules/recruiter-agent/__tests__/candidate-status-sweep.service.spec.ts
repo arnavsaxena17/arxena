@@ -7,22 +7,35 @@ const build = () => {
   const store = new Map<string, unknown>();
   const add = jest.fn();
   const setConversationStatus = jest.fn();
+  const markLaneTurnFailed = jest.fn();
+  const getInFlightJobs = jest
+    .fn()
+    .mockResolvedValue([{ data: { laneTurnId: 'waiting' } }, { data: {} }]);
+  const query = jest.fn(
+    async (sql: string): Promise<unknown[]> =>
+      sql.includes('laneTurns') ? [] : [{ candidateId: 'c1', repliedAt }],
+  );
   const cache = {
     setIfAbsent: jest.fn().mockResolvedValue(true),
     get: jest.fn(async (key: string) => store.get(key)),
     set: jest.fn(async (key: string, value: unknown) => store.set(key, value)),
   };
   const service = new CandidateStatusSweepService(
-    { add } as never,
-    { setConversationStatus } as never,
+    { add, getInFlightJobs } as never,
+    { setConversationStatus, markLaneTurnFailed } as never,
     { find: jest.fn().mockResolvedValue([{ id: WORKSPACE_ID }]) } as never,
-    {
-      query: jest.fn().mockResolvedValue([{ candidateId: 'c1', repliedAt }]),
-    } as never,
+    { query } as never,
     cache as never,
   );
 
-  return { service, add, setConversationStatus, cache };
+  return {
+    service,
+    add,
+    setConversationStatus,
+    markLaneTurnFailed,
+    query,
+    cache,
+  };
 };
 
 describe('CandidateStatusSweepService', () => {
@@ -64,6 +77,29 @@ describe('CandidateStatusSweepService', () => {
         candidateIds: ['c1'],
         status: 'NEEDS_RECRUITER',
         source: 'system',
+      }),
+    );
+  });
+
+  it('should report a lost message, leaving out those still in the queue', async () => {
+    const { service, markLaneTurnFailed, query } = build();
+
+    query.mockImplementation(async (sql) =>
+      sql.includes('laneTurns') ? [{ candidateId: 'c2', turnId: 'lost' }] : [],
+    );
+    await service.sweep();
+
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('laneTurns'), [
+      ['waiting'],
+      7,
+      1800,
+    ]);
+    expect(markLaneTurnFailed).toHaveBeenCalledTimes(1);
+    expect(markLaneTurnFailed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: WORKSPACE_ID,
+        candidateId: 'c2',
+        turnId: 'lost',
       }),
     );
   });

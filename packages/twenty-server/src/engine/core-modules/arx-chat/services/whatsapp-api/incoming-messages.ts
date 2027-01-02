@@ -20,6 +20,7 @@ import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/se
 import { isChatSimulationEnabled } from 'src/engine/core-modules/arx-chat/utils/chat-simulation.util';
 import { resolveUseSystemMetaAccount } from 'src/engine/core-modules/arx-chat/utils/meta-whatsapp-account.util';
 import { reportMarketingTemplate } from 'src/engine/core-modules/arx-chat/utils/report-marketing-template.util';
+import { reportUndeliveredMessage } from 'src/engine/core-modules/arx-chat/utils/report-undelivered-message.util';
 import { shouldMatchLinkedinWebhookBySalesNavigatorProviderId } from 'src/engine/core-modules/arx-chat/utils/should-match-linkedin-webhook-by-sales-navigator-provider-id.util';
 import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import {
@@ -1451,7 +1452,7 @@ export class IncomingWhatsappMessages {
       // console.log(responseOfDeliveryStatus);
 
       // A closed 24h window is the one failure a template can recover from.
-      // Everything else is left as a plain failed status.
+      // Everything else is for the agent to decide.
       if (sendFailure && isTemplateRetryableFailure(sendFailure)) {
         const failedMessage =
           response?.data?.data?.chatMessages?.edges[0]?.node;
@@ -1466,6 +1467,14 @@ export class IncomingWhatsappMessages {
             apiToken,
           });
         }
+      } else if (sendFailure) {
+        await reportUndeliveredMessage({
+          workspaceId,
+          candidateId:
+            response?.data?.data?.chatMessages?.edges[0]?.node?.candidateId,
+          messageId,
+          sendFailure,
+        });
       }
     } else if (requestBody?.entry[0]?.changes[0]?.value?.messages?.length > 0) {
       // to check if the incoming message is the message

@@ -17,7 +17,10 @@ import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/typ
 import { InjectMessageQueue } from 'src/engine/core-modules/message-queue/decorators/message-queue.decorator';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
 import { MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
-import { CandidateLaneService } from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
+import {
+  CandidateLaneService,
+  LANE_TURN_STALE_AFTER_MS,
+} from 'src/engine/core-modules/recruiter-agent/services/candidate-lane.service';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
@@ -29,7 +32,7 @@ const SWEEP_CLAIM_MS = 9 * 60 * 1000;
 
 // Finds candidates who replied after their status was last saved, and has the
 // chat save it. This is the backup for the check after each reply, which a
-// crash or a model error can skip.
+// crash or a model error can skip. Also reports messages whose job was lost.
 @Injectable()
 export class CandidateStatusSweepService {
   private readonly logger = new Logger(CandidateStatusSweepService.name);
@@ -69,10 +72,27 @@ export class CandidateStatusSweepService {
       where: { activationStatus: WorkspaceActivationStatus.ACTIVE },
     });
 
+    // Read before the turns: a job that ends in between has settled its turn
+    const inFlightTurnIds = (
+      await this.messageQueueService.getInFlightJobs<EngagedCandidateJobData>()
+    ).flatMap(({ data }) => data.laneTurnId ?? []);
+
     for (const { id: workspaceId } of workspaces) {
       try {
         for (const owed of await this.findOwed(workspaceId)) {
           await this.settle(workspaceId, owed.candidateId, owed.repliedAt);
+        }
+
+        for (const lost of await this.findLostTurns(
+          workspaceId,
+          inFlightTurnIds,
+        )) {
+          await this.candidateLaneService.markLaneTurnFailed({
+            workspaceId,
+            ...lost,
+            error:
+              'its job was lost before it finished. Read the chat before sending it again.',
+          });
         }
       } catch (error) {
         // A workspace without the recruiting tables must not stop the others
@@ -109,6 +129,40 @@ export class CandidateStatusSweepService {
     await this.messageQueueService.add<EngagedCandidateJobData>(
       EngagedCandidateProcessor.name,
       { candidateId, workspaceId, timestamp: Date.now(), statusOwedSince },
+    );
+  }
+
+  // Opening messages are spaced out and night ones wait for the morning, so age
+  // alone does not mean lost: the job must be gone from the queue too. A lost
+  // start that a later start replaced is no news.
+  private async findLostTurns(
+    workspaceId: string,
+    inFlightTurnIds: string[],
+  ): Promise<Array<{ candidateId: string; turnId: string }>> {
+    const schema = getWorkspaceSchemaName(workspaceId);
+
+    return this.dataSource.query(
+      `SELECT candidate.id AS "candidateId", turn->>'turnId' AS "turnId"
+       FROM "${schema}"."_candidate" candidate
+       CROSS JOIN LATERAL jsonb_array_elements(
+         CASE WHEN jsonb_typeof(candidate."candidateFlags"->'laneTurns') = 'array'
+           THEN candidate."candidateFlags"->'laneTurns' ELSE '[]'::jsonb END
+       ) turn
+       WHERE candidate."deletedAt" IS NULL
+         AND turn->>'state' = 'queued'
+         AND turn->>'turnId' <> ALL($1::text[])
+         AND (turn->>'requestedAt')::timestamptz
+           BETWEEN now() - make_interval(days => $2)
+           AND now() - make_interval(secs => $3)
+         AND NOT EXISTS (
+           SELECT 1
+           FROM jsonb_array_elements(candidate."candidateFlags"->'laneTurns') later
+           WHERE turn->>'reason' = 'stage_start'
+             AND later->>'reason' = 'stage_start'
+             AND later->>'state' = 'sent'
+             AND later->>'requestedAt' > turn->>'requestedAt'
+         )`,
+      [inFlightTurnIds, LOOK_BACK_DAYS, LANE_TURN_STALE_AFTER_MS / 1000],
     );
   }
 

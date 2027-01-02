@@ -90,7 +90,7 @@ import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/ge
 const CHAT_CONTROL = 'startChat';
 // Longer than the lane's own processing window (silence window + model turn),
 // so a turn is only called failed once it genuinely never ran.
-const LANE_TURN_STALE_AFTER_MS = 30 * 60 * 1000;
+export const LANE_TURN_STALE_AFTER_MS = 30 * 60 * 1000;
 
 // The queue driver only dedupes waiting jobs, and a delayed job is not
 // waiting, so the claim is what stops repeated events and recovery runs from
@@ -1415,6 +1415,29 @@ export class CandidateLaneService
           ? 'Meta refused to deliver it under its marketing limits, so the candidate got nothing.'
           : 'It went out, but marketing messages are charged at the marketing rate and Meta can hold them back.'
       } The same applies to other candidates on this project who get this template; this is reported once a day.`,
+    });
+  }
+
+  async reportUndeliveredMessage({
+    workspaceId,
+    candidateId,
+    messageId,
+    reason,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    messageId: string;
+    reason: string;
+  }): Promise<void> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      return;
+    }
+
+    await this.publishNews(workspaceId, candidate, {
+      id: `${messageId}:undelivered`,
+      text: `A message we sent did not reach them: ${reason}`,
     });
   }
 

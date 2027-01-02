@@ -108,6 +108,13 @@ export type CandidateLaneBridge = {
     // Meta refused to deliver it
     isBlocked: boolean;
   }): Promise<void>;
+  // Tells the agent that WhatsApp rejected a message it had accepted
+  reportUndeliveredMessage(input: {
+    workspaceId: string;
+    candidateId: string;
+    messageId: string;
+    reason: string;
+  }): Promise<void>;
   // Tells the recruiter that a message is held because a value is missing
   reportIncompleteTemplate(input: {
     workspaceId: string;
