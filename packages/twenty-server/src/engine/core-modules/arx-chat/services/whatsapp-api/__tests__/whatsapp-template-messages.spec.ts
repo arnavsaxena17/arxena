@@ -43,6 +43,16 @@ describe('WhatsappTemplateMessages', () => {
     }
   });
 
+  it.each([
+    ['Sarbvir Singh', 'Sarbvir'],
+    ['V Methu', 'V Methu'],
+    ['Dr.', 'there'],
+  ])('should greet %s as %s', (candidateFirstName, expected) => {
+    const payload = buildUtilityMessage({ candidateFirstName });
+
+    expect(payload.template.components[0].parameters[0].text).toBe(expected);
+  });
+
   it('should carry the template name so the delivery status can name it', () => {
     expect(buildUtilityMessage().biz_opaque_callback_data).toBe(
       'application03_any_source_passive_chat_any',

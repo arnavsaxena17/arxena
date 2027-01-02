@@ -99,6 +99,16 @@ describe('decideCompanyDedupe', () => {
     });
   });
 
+  it('should defer when the bot is chatting with a same-company sibling', () => {
+    expect(
+      decide({
+        siblings: [
+          sibling({ candidateId: 'bot-chat', stage: null, hasBotChat: true }),
+        ],
+      }).reason,
+    ).toBe('company-contacted');
+  });
+
   it('should match the company through spelling variants', () => {
     const decision = decide({
       companyName: 'Acme Technologies Pvt. Ltd.',

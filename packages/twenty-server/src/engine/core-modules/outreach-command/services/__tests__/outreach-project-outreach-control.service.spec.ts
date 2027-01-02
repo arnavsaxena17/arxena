@@ -177,6 +177,35 @@ describe('OutreachProjectOutreachControlService outreach selection', () => {
     expect(peopleIdLookups.flat()).not.toContain(PERSON_HASH_ID);
   });
 
+  it('should leave people the bot is chatting with out of a bulk start', async () => {
+    candidateFind.mockResolvedValue([
+      {
+        id: 'queued',
+        projectId: PROJECT_ID,
+        outreachSequenceStage: 'QUEUED',
+      },
+      {
+        id: 'bot-chat',
+        projectId: PROJECT_ID,
+        outreachSequenceStage: 'QUEUED',
+        candidateFlags: { startChat: true },
+      },
+    ]);
+
+    const result = await service.startCandidates({
+      workspaceId: WORKSPACE_ID,
+      projectId: PROJECT_ID,
+      candidateIds: [],
+      startAllQueuedInProject: true,
+    });
+
+    expect(result.startedCandidates).toBe(1);
+    expect(candidateUpdate).not.toHaveBeenCalledWith(
+      'bot-chat',
+      expect.anything(),
+    );
+  });
+
   it('should not start a person whose other round already replied', async () => {
     installCandidateLookups(
       [

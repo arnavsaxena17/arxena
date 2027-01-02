@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { isNonEmptyString } from '@sniptt/guards';
+import { isBotChatOnly, type CandidateFlags } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 import { In } from 'typeorm';
 
@@ -22,6 +23,7 @@ type CandidateDedupeRecord = {
   projectId?: string | null;
   peopleId?: string | null;
   outreachSequenceStage?: string | null;
+  candidateFlags?: CandidateFlags | null;
   createdAt?: string | null;
 };
 
@@ -135,7 +137,13 @@ export class OutreachCompanyDedupeService {
 
     const siblingRecords = await candidateRepository.find({
       where: { projectId },
-      select: ['id', 'peopleId', 'outreachSequenceStage', 'createdAt'],
+      select: [
+        'id',
+        'peopleId',
+        'outreachSequenceStage',
+        'candidateFlags',
+        'createdAt',
+      ],
       take: OUTREACH_COMPANY_DEDUPE_MAX_SIBLINGS + 1,
       order: { createdAt: 'ASC' },
     });
@@ -175,6 +183,7 @@ export class OutreachCompanyDedupeService {
           ? companyName
           : companyNameByPersonId.get(record.peopleId ?? '') ?? '',
       stage: record.outreachSequenceStage ?? null,
+      hasBotChat: isBotChatOnly(record),
       createdAt: record.createdAt ?? null,
     }));
 

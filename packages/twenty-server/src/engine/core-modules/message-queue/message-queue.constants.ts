@@ -34,4 +34,5 @@ export enum MessageQueue {
   orgchartApifyQueue = 'orgchart-apify-queue',
   linkedinUnipileTeardownQueue = 'linkedin-unipile-teardown-queue',
   unipileWebhookQueue = 'unipile-webhook-queue',
+  whatsappWebhookQueue = 'whatsapp-webhook-queue',
 }

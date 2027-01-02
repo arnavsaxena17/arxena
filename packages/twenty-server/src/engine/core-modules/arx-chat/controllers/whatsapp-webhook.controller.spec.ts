@@ -40,6 +40,8 @@ const buildController = ({
     getAgentPhoneNumberId: jest.fn().mockReturnValue(AGENT_PHONE_NUMBER_ID),
   };
 
+  const webhookQueueService = { add: jest.fn().mockResolvedValue(undefined) };
+
   const controller = new WhatsappWebhook(
     workspaceQueryService as never,
     {} as never,
@@ -55,6 +57,7 @@ const buildController = ({
     {} as never,
     {} as never,
     {} as never,
+    webhookQueueService as never,
     {} as never,
     {} as never,
     leadIntake as never,
@@ -62,6 +65,7 @@ const buildController = ({
 
   return {
     controller,
+    webhookQueueService,
     whatsappAgentService,
     candidateLaneInboundService,
     whatsappReadReceiptService,
@@ -108,9 +112,8 @@ describe('WhatsappWebhook agent vs candidate lane routing', () => {
   it('hands an engaged candidate reply to the candidate path, not the Ask-AI lane', async () => {
     const { controller, whatsappAgentService, candidateLaneInboundService } =
       buildController({ inboundLane: 'candidate' });
-    const response = buildResponse();
 
-    await controller.create(buildRequest(), response);
+    await controller.processWebhook(buildRequest().body);
 
     expect(
       candidateLaneInboundService.resolveLaneForInbound,
@@ -120,22 +123,18 @@ describe('WhatsappWebhook agent vs candidate lane routing', () => {
       text: 'Yes sure that works',
     });
     expect(whatsappAgentService.handleInbound).not.toHaveBeenCalled();
-    expect(response.sendStatus).toHaveBeenCalledWith(200);
   });
 
   it('keeps a recruiter message on the Ask-AI lane', async () => {
     const { controller, whatsappAgentService } = buildController({
       inboundLane: 'recruiter',
     });
-    const response = buildResponse();
 
-    await controller.create(
-      buildRequest({ text: 'show me candidates for the desk role' }),
-      response,
+    await controller.processWebhook(
+      buildRequest({ text: 'show me candidates for the desk role' }).body,
     );
 
     expect(whatsappAgentService.handleInbound).toHaveBeenCalled();
-    expect(response.sendStatus).toHaveBeenCalledWith(200);
   });
 
   it.each(['candidate', 'client'] as const)(
@@ -145,7 +144,7 @@ describe('WhatsappWebhook agent vs candidate lane routing', () => {
         inboundLane,
       });
 
-      await controller.create(buildRequest(), buildResponse());
+      await controller.processWebhook(buildRequest().body);
 
       expect(
         whatsappReadReceiptService.markInboundAsRead,
@@ -162,7 +161,7 @@ describe('WhatsappWebhook agent vs candidate lane routing', () => {
   it('still marks a recruiter message as read on arrival', async () => {
     const { controller, whatsappReadReceiptService } = buildController();
 
-    await controller.create(buildRequest(), buildResponse());
+    await controller.processWebhook(buildRequest().body);
 
     expect(whatsappReadReceiptService.markInboundAsRead).toHaveBeenCalled();
     expect(
@@ -174,9 +173,8 @@ describe('WhatsappWebhook agent vs candidate lane routing', () => {
     const { controller, candidateLaneInboundService } = buildController({
       isAgentNumber: false,
     });
-    const response = buildResponse();
 
-    await controller.create(buildRequest(), response);
+    await controller.processWebhook(buildRequest().body);
 
     expect(
       candidateLaneInboundService.resolveLaneForInbound,
@@ -186,34 +184,28 @@ describe('WhatsappWebhook agent vs candidate lane routing', () => {
   it('routes a candidate-lane delivery status to the candidate path', async () => {
     const { controller, whatsappAgentService, candidateLaneInboundService } =
       buildController({ statusBelongsToCandidateLane: true });
-    const response = buildResponse();
 
-    await controller.create(
-      {
-        body: {
-          entry: [
+    await controller.processWebhook({
+      entry: [
+        {
+          changes: [
             {
-              changes: [
-                {
-                  field: 'messages',
-                  value: {
-                    metadata: { phone_number_id: AGENT_PHONE_NUMBER_ID },
-                    statuses: [
-                      {
-                        id: 'wamid.CANDIDATE.1',
-                        status: 'delivered',
-                        recipient_id: '918850185934',
-                      },
-                    ],
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: AGENT_PHONE_NUMBER_ID },
+                statuses: [
+                  {
+                    id: 'wamid.CANDIDATE.1',
+                    status: 'delivered',
+                    recipient_id: '918850185934',
                   },
-                },
-              ],
+                ],
+              },
             },
           ],
         },
-      },
-      response,
-    );
+      ],
+    });
 
     expect(
       candidateLaneInboundService.isCandidateLaneMessageId,
@@ -222,44 +214,71 @@ describe('WhatsappWebhook agent vs candidate lane routing', () => {
       phoneNumberId: AGENT_PHONE_NUMBER_ID,
     });
     expect(whatsappAgentService.handleStatuses).not.toHaveBeenCalled();
-    expect(response.sendStatus).toHaveBeenCalledWith(200);
   });
 
   it('keeps an agent-lane delivery status on the Ask-AI lane', async () => {
     const { controller, whatsappAgentService } = buildController({
       statusBelongsToCandidateLane: false,
     });
-    const response = buildResponse();
 
-    await controller.create(
-      {
-        body: {
-          entry: [
+    await controller.processWebhook({
+      entry: [
+        {
+          changes: [
             {
-              changes: [
-                {
-                  field: 'messages',
-                  value: {
-                    metadata: { phone_number_id: AGENT_PHONE_NUMBER_ID },
-                    statuses: [
-                      {
-                        id: 'wamid.AGENT.1',
-                        status: 'delivered',
-                        recipient_id: '918850185934',
-                      },
-                    ],
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: AGENT_PHONE_NUMBER_ID },
+                statuses: [
+                  {
+                    id: 'wamid.AGENT.1',
+                    status: 'delivered',
+                    recipient_id: '918850185934',
                   },
-                },
-              ],
+                ],
+              },
             },
           ],
         },
-      },
-      response,
-    );
+      ],
+    });
 
     expect(whatsappAgentService.handleStatuses).toHaveBeenCalled();
+  });
+});
+
+describe('WhatsappWebhook queueing', () => {
+  it('queues the message before it acknowledges it', async () => {
+    const { controller, webhookQueueService, whatsappAgentService } =
+      buildController();
+    const response = buildResponse();
+    const request = buildRequest();
+
+    webhookQueueService.add.mockImplementation(async () => {
+      expect(response.sendStatus).not.toHaveBeenCalled();
+    });
+
+    await controller.create(request, response);
+
+    expect(webhookQueueService.add).toHaveBeenCalledWith(
+      'WhatsappWebhookProcessor',
+      { payload: request.body },
+      { retryLimit: 3 },
+    );
     expect(response.sendStatus).toHaveBeenCalledWith(200);
+    expect(whatsappAgentService.handleInbound).not.toHaveBeenCalled();
+  });
+
+  it('asks Meta to send the message again when it cannot be queued', async () => {
+    const { controller, webhookQueueService } = buildController();
+    const response = buildResponse();
+
+    webhookQueueService.add.mockRejectedValue(new Error('Redis is down'));
+
+    await controller.create(buildRequest(), response);
+
+    expect(response.sendStatus).toHaveBeenCalledTimes(1);
+    expect(response.sendStatus).toHaveBeenCalledWith(500);
   });
 });
 

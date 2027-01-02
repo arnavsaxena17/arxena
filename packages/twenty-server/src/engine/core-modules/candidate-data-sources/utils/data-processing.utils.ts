@@ -44,7 +44,14 @@ export class DataProcessingUtils {
 
     return {
       first_name: nameData.first_name || '',
-      last_name: nameData.last_name || '',
+      // After an initial the middle name is the given name ("V Rajesh Kumar"),
+      // and only first and last name are saved
+      last_name: (nameData.first_name?.length <= 2
+        ? [nameData.middle_name, nameData.last_name]
+        : [nameData.last_name]
+      )
+        .filter(isNonEmptyString)
+        .join(' '),
       middle_name: nameData.middle_name || '',
       middle_initial: nameData.middle_initial || '',
       full_name: this.nameProcessor.masterDataJson.full_name || fullName,

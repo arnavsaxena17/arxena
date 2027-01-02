@@ -28,6 +28,7 @@ import {
   messagingChannelEquals,
   toMessagingChannelTransportKey,
 } from 'src/engine/core-modules/arx-chat/utils/messaging-channel.util';
+import { sendTemplateIfWindowClosed } from 'src/engine/core-modules/arx-chat/utils/whatsapp-closed-window-registry.util';
 import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { SendEmailFunctionality } from 'src/engine/core-modules/arx-chat/utils/send-gmail';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
@@ -322,6 +323,44 @@ export class MessagingControls {
     }
   }
 
+  // The template has its own row, and the candidate never saw the original
+  // text, but the next turn must know what the tools did
+  private async keepToolTurns(
+    candidate: CandidateNode,
+    whatappUpdateMessageObj: whatappUpdateMessageObjType,
+    apiToken: string,
+  ): Promise<void> {
+    const { messageObj } = whatappUpdateMessageObj;
+
+    if (!messageObj.some(({ role }) => role === 'tool')) {
+      return;
+    }
+
+    const content = '#DONTRESPOND#';
+
+    try {
+      await UpdateChat.create(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+      ).updateCandidateEngagementDataInTable(
+        candidate,
+        {
+          ...whatappUpdateMessageObj,
+          messages: [{ content }],
+          messageObj: [
+            ...messageObj.slice(0, -1),
+            { role: 'assistant', content },
+          ],
+        },
+        apiToken,
+        true,
+      );
+    } catch (error) {
+      // The template went out; reporting a failure here would send it again
+      console.error('keepToolTurns:', error);
+    }
+  }
+
   private async getMessagingChannelAndWhatsappKey(
     candidate: CandidateNode,
     apiToken: string,
@@ -466,6 +505,34 @@ export class MessagingControls {
       }
 
       if (whatsapp_key === 'whatsapp-official') {
+        const templateSend = await sendTemplateIfWindowClosed({
+          workspaceId:
+            await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken),
+          candidateId: candidate.id,
+          text: whatappUpdateMessageObj.messages[0]?.content ?? '',
+          apiToken,
+        });
+
+        if (templateSend?.action === 'retried_with_template') {
+          await this.keepToolTurns(
+            candidate,
+            whatappUpdateMessageObj,
+            apiToken,
+          );
+
+          return { status: 'success' };
+        }
+
+        if (templateSend) {
+          return this.failSendAndPersist(
+            candidate,
+            whatappUpdateMessageObj,
+            apiToken,
+            templateSend.detail,
+            'Failed to send the WhatsApp template',
+          );
+        }
+
         const response = await new FacebookWhatsappChatApi(
           this.workspaceQueryService,
           this.staticGraphQLService,

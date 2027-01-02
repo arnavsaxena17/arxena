@@ -1,7 +1,16 @@
 import { isNonEmptyString } from '@sniptt/guards';
+import { CANDIDATE_CONVERSATION_STATUS_DEFINITIONS } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 
 import { type OutreachPersonRow } from '@/outreach-home/types/outreach-home.types';
+
+export const CHAT_STATUS_QUEUE_FILTERS =
+  CANDIDATE_CONVERSATION_STATUS_DEFINITIONS.filter(
+    ({ value }) => value !== 'NOT_CONTACTED',
+  ).map(({ value, label }) => ({
+    id: `chat:${value}` as const,
+    label: `Chat: ${label}`,
+  }));
 
 export const OUTREACH_PEOPLE_QUEUE_FILTERS = [
   { id: 'QUEUED', label: 'To send' },
@@ -24,6 +33,7 @@ export const OUTREACH_PEOPLE_QUEUE_FILTERS = [
 
 export type OutreachPeopleQueueFilter =
   | (typeof OUTREACH_PEOPLE_QUEUE_FILTERS)[number]['id']
+  | (typeof CHAT_STATUS_QUEUE_FILTERS)[number]['id']
   | 'all';
 
 const FOLLOW_UP_DUE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -43,6 +53,7 @@ const CONTACTED_WITHOUT_REPLY_STAGES = new Set([
   'CONNECTION_ACCEPTED',
   'EMAIL_SENT',
   'INMAIL_SENT',
+  'WHATSAPP_SENT',
   'WAITING_REPLY',
   'FAILED_NO_REPLY',
 ]);
@@ -90,8 +101,10 @@ export const matchesOutreachPeopleQueueFilter = (
       // Handover cohort: reached out, never answered, still engaged elsewhere.
       return (
         isDefined(person.candidateId) &&
-        CONTACTED_WITHOUT_REPLY_STAGES.has(person.stage) &&
-        !ENGAGED_STAGES.has(person.stage) &&
+        (person.isInOutreachSequence === true
+          ? CONTACTED_WITHOUT_REPLY_STAGES.has(person.stage) &&
+            !ENGAGED_STAGES.has(person.stage)
+          : person.candConversationStatus === 'WAITING') &&
         !isNonEmptyString(person.lastInboundAt)
       );
     case 'intent':
@@ -105,7 +118,11 @@ export const matchesOutreachPeopleQueueFilter = (
     case 'snoozed':
       return person.outreachConversationStage === 'SNOOZED';
     default:
-      return isDefined(person.candidateId) && person.stage === filter;
+      if (filter.startsWith('chat:')) {
+        return `chat:${person.candConversationStatus}` === filter;
+      }
+
+      return person.isInOutreachSequence === true && person.stage === filter;
   }
 };
 

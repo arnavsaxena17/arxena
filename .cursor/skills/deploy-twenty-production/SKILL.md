@@ -79,6 +79,7 @@ npx nx run twenty-server:build
 cd packages/twenty-server
 yarn command:prod cache:flush
 yarn command:prod upgrade
+yarn command:prod ai:sync
 # If full upgrade is blocked on workspace failures but core schema is missing:
 # yarn command:prod run-instance-commands --force
 yarn command:prod cache:flush
@@ -86,7 +87,7 @@ cd ../..
 pm2 restart twenty-server twenty-worker
 ```
 
-Do not `pm2 restart` the server if upgrade / `run-instance-commands` exited non-zero.
+Do not `pm2 restart` the server if upgrade / `run-instance-commands` exited non-zero. A failed `ai:sync` does not block the restart: it only refreshes the stored skill copies, and the agent reads skill text from the build.
 
 **twenty-website only** (nothing from the new-instance list, no server schema change):
 
@@ -111,7 +112,7 @@ cd /home/ubuntu/twenty
 ./build_app_in_new_instance.sh
 ```
 
-That script syncs the build branch, spins a builder instance, deploys the built app, then runs production `yarn command:prod upgrade` (cache flush → upgrade all workspaces → cache flush) **before** `pm2 restart`. If upgrade fails, it **refuses** the TWENTY_SERVER pm2 restart and writes `/home/ubuntu/logs/prod_upgrade.latest.log`. Do not substitute `npx nx run twenty-front:build`, orgchart/mcp/shared/docs (Mintlify) builds, or `yarn build` on the live box.
+That script syncs the build branch, spins a builder instance, deploys the built app, then runs production `yarn command:prod upgrade` (cache flush → upgrade all workspaces → `ai:sync` → cache flush) **before** `pm2 restart`. If upgrade fails, it **refuses** the TWENTY_SERVER pm2 restart and writes `/home/ubuntu/logs/prod_upgrade.latest.log`. Do not substitute `npx nx run twenty-front:build`, orgchart/mcp/shared/docs (Mintlify) builds, or `yarn build` on the live box.
 
 Skip the upgrade step only with `SKIP_PROD_UPGRADE=1` (emergency only — expect schema drift). Do not use `npx nx run twenty-server:command` on production for this — Nx can hang after "Command completed!". Use `yarn command:prod …` from `packages/twenty-server`.
 

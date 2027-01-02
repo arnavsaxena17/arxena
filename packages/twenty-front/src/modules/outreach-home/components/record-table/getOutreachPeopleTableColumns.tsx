@@ -1,7 +1,10 @@
 import { t } from '@lingui/core/macro';
 import { styled } from '@linaria/react';
 import { isNonEmptyString } from '@sniptt/guards';
-import { OUTREACH_CONVERSATION_STAGE_LABELS } from 'twenty-shared/arx';
+import {
+  getCandidateConversationStatusDefinition,
+  OUTREACH_CONVERSATION_STAGE_LABELS,
+} from 'twenty-shared/arx';
 import { getLogoUrlFromDomainName } from 'twenty-shared/utils';
 import {
   IconArrowRight,
@@ -22,6 +25,7 @@ import {
   IconUser,
 } from 'twenty-ui/icon';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
+import { type ThemeColor } from 'twenty-ui/theme';
 
 import {
   OutreachLinkCell,
@@ -91,7 +95,21 @@ const getConversationStageLabel = (person: OutreachPersonRow) => {
 };
 
 const getStageLabel = (person: OutreachPersonRow) =>
-  OUTREACH_STAGE_LABELS[person.stage] ?? person.stage;
+  person.isInOutreachSequence === true
+    ? (OUTREACH_STAGE_LABELS[person.stage] ?? person.stage)
+    : '';
+
+const getChatStatus = (person: OutreachPersonRow) => {
+  const definition = getCandidateConversationStatusDefinition(
+    person.candConversationStatus,
+  );
+
+  return {
+    label: definition?.label ?? '',
+    color: (definition?.color ?? 'gray') as ThemeColor,
+    isStarted: definition !== null && definition.group !== 'not_started',
+  };
+};
 
 const getRunStatusLabel = (person: OutreachPersonRow) =>
   isNonEmptyString(person.workflowRunStatus)
@@ -119,6 +137,8 @@ export const getOutreachPeopleTableColumns = ({
       const hasEmail = isNonEmptyString(
         person.contactEmail || person.email.trim(),
       );
+      const chatStatus = getChatStatus(person);
+      const chatTitle = t`Chat: ${chatStatus.label}`;
 
       return (
         <OutreachRecordChipCell
@@ -126,7 +146,7 @@ export const getOutreachPeopleTableColumns = ({
           avatarType="rounded"
           onClick={() => onOpenPerson(person)}
           rightComponent={
-            (hasPhone || hasEmail) && (
+            (hasPhone || hasEmail || chatStatus.isStarted) && (
               <StyledContactIcons>
                 {hasPhone && (
                   <span
@@ -144,6 +164,18 @@ export const getOutreachPeopleTableColumns = ({
                     title={t`Email address available`}
                   >
                     <IconMail size={12} aria-hidden="true" />
+                  </span>
+                )}
+                {chatStatus.isStarted && (
+                  <span
+                    role="img"
+                    aria-label={chatTitle}
+                    title={chatTitle}
+                    style={{
+                      color: themeCssVariables.tag.text[chatStatus.color],
+                    }}
+                  >
+                    <IconMessageCircle size={12} aria-hidden="true" />
                   </span>
                 )}
               </StyledContactIcons>
@@ -182,8 +214,20 @@ export const getOutreachPeopleTableColumns = ({
   // Stage / run / next sit next to identity so CRM progress is not buried
   // behind Owner + Location while discovery Redis rows still say Queued.
   {
+    id: 'candConversationStatus',
+    label: 'Chat status',
+    Icon: IconMessageCircle,
+    width: 160,
+    sortValue: (person) => getChatStatus(person).label,
+    render: (person) => {
+      const { label, color } = getChatStatus(person);
+
+      return <OutreachTagCell label={label} color={color} />;
+    },
+  },
+  {
     id: 'stage',
-    label: 'Stage',
+    label: 'Outreach stage',
     Icon: IconProgressCheck,
     width: 170,
     sortValue: getStageLabel,
@@ -321,6 +365,7 @@ export const getOutreachPersonMobileCard = (
   person: OutreachPersonRow,
 ): OutreachRecordCard => {
   const intentLabel = getConversationStageLabel(person);
+  const chatStatus = getChatStatus(person);
   const latestMessage = getLatestMessage(person);
   const footerText = isNonEmptyString(person.nextStepLabel)
     ? `Next: ${person.nextStepLabel}`
@@ -334,8 +379,12 @@ export const getOutreachPersonMobileCard = (
       .join(' · '),
     status: (
       <OutreachTagCell
-        label={getStageLabel(person)}
-        color={getOutreachStageTagColor(person.stage)}
+        label={chatStatus.isStarted ? chatStatus.label : getStageLabel(person)}
+        color={
+          chatStatus.isStarted
+            ? chatStatus.color
+            : getOutreachStageTagColor(person.stage)
+        }
       />
     ),
     footer:

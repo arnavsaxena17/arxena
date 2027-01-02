@@ -8,6 +8,7 @@
 // registry never holds candidate data.
 
 import {
+  getGreetingName,
   resolveCandidateSourceLabel,
   type CandidateSource,
 } from 'twenty-shared/arx';
@@ -17,6 +18,7 @@ import { CHASER_TEMPLATES } from 'src/engine/core-modules/arx-chat/services/what
 // Every value a template body can reference. The sender builds this once per
 // send; a registry entry names the keys it needs, in order.
 export type WhatsappTemplateContext = {
+  // The full name; resolveTemplateParams picks what to greet them with
   candidateFirstName: string;
   recruiterName: string;
   recruiterFirstName: string;
@@ -439,7 +441,11 @@ export const resolveTemplateParams = (
         : (param.fallback ?? SPACE);
     }
 
-    const raw = param.key ? (context[param.key] ?? '') : '';
+    const contextValue = param.key ? (context[param.key] ?? '') : '';
+    const raw =
+      param.key === 'candidateFirstName'
+        ? getGreetingName(contextValue)
+        : contextValue;
     const value = param.transform ? param.transform(raw, context) : raw;
     const trimmed = value.trim();
 

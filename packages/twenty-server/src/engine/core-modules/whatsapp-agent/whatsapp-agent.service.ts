@@ -124,15 +124,25 @@ type ReplyOutcome =
       files: WhatsappReplyFile[];
       messageId: string;
     }
-  // text is whatever the model wrote alongside the wait call, if anything
+  // text is what the model wrote alongside the wait call, or a short note
   | {
       kind: 'waiting';
       resumeAt: Date;
-      text: string | null;
+      text: string;
       files: WhatsappReplyFile[];
     }
   // isDead: the turn stopped without an answer, so waiting longer is pointless
   | { kind: 'timeout'; isDead: boolean; turnStreamId: string | null };
+
+// The recruiter must never be left guessing while the agent waits
+const buildPauseNote = (resumeAt: Date): string => {
+  const minutes = Math.max(
+    1,
+    Math.round((resumeAt.getTime() - Date.now()) / 60_000),
+  );
+
+  return `Still working on this. I will check again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+};
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -538,7 +548,7 @@ export class WhatsappAgentService {
         turnId: resumed.turnId,
       });
 
-      if (answeredReply.kind === 'reply') {
+      if (answeredReply.kind === 'reply' || answeredReply.kind === 'waiting') {
         await this.deliverReply({
           ...deliveryTarget,
           text: answeredReply.text,
@@ -670,15 +680,13 @@ export class WhatsappAgentService {
     }
 
     if (reply.kind === 'waiting') {
-      // The agent is deliberately paused. Send whatever it wrote alongside the
-      // wait call; the resume job sends the real reply when the wait ends.
-      if (isNonEmpty(reply.text) || reply.files.length > 0) {
-        await this.deliverReply({
-          ...deliveryTarget,
-          text: reply.text ?? '',
-          files: reply.files,
-        });
-      }
+      // The agent is deliberately paused; the resume job sends the real reply
+      // when the wait ends.
+      await this.deliverReply({
+        ...deliveryTarget,
+        text: reply.text,
+        files: reply.files,
+      });
 
       return;
     }
@@ -979,29 +987,27 @@ export class WhatsappAgentService {
 
     if (reply.kind === 'waiting') {
       // The turn paused on a wait; the resume job delivers the real reply.
-      if (isNonEmpty(reply.text) || reply.files.length > 0) {
-        await this.deliverProactive({
-          userWorkspace,
-          to: boundPhone,
-          workspace,
-          recruiterId:
-            await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
-              workspaceId,
-              userWorkspace.userId,
-            ),
-          project: await this.whatsappAgentRouterService.findThreadProject(
+      await this.deliverProactive({
+        userWorkspace,
+        to: boundPhone,
+        workspace,
+        recruiterId:
+          await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
             workspaceId,
-            threadId,
+            userWorkspace.userId,
           ),
+        project: await this.whatsappAgentRouterService.findThreadProject(
+          workspaceId,
           threadId,
-          replyToMessageId,
-          routedBy,
-          text: reply.text ?? '',
-          files: reply.files,
-        });
-      }
+        ),
+        threadId,
+        replyToMessageId,
+        routedBy,
+        text: reply.text,
+        files: reply.files,
+      });
 
-      return { delivered: isNonEmpty(reply.text) || reply.files.length > 0 };
+      return { delivered: true };
     }
 
     if (await this.wasDelivered(reply)) {
@@ -1095,31 +1101,28 @@ export class WhatsappAgentService {
     }
 
     if (reply.kind === 'waiting') {
-      // The resumed turn paused again: send its own line if it wrote one, and
-      // let the next resume deliver the real reply.
-      if (isNonEmpty(reply.text) || reply.files.length > 0) {
-        await this.deliverProactive({
-          userWorkspace,
-          to: boundPhone,
-          workspace,
-          recruiterId:
-            await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
-              workspaceId,
-              userWorkspace.userId,
-            ),
-          project: await this.whatsappAgentRouterService.findThreadProject(
+      // The resumed turn paused again; the next resume delivers the real reply
+      await this.deliverProactive({
+        userWorkspace,
+        to: boundPhone,
+        workspace,
+        recruiterId:
+          await this.agentMessageLogService.findRecruiterWorkspaceMemberId(
             workspaceId,
-            threadId,
+            userWorkspace.userId,
           ),
+        project: await this.whatsappAgentRouterService.findThreadProject(
+          workspaceId,
           threadId,
-          replyToMessageId: null,
-          routedBy: 'agent',
-          text: reply.text ?? '',
-          files: reply.files,
-        });
-      }
+        ),
+        threadId,
+        replyToMessageId: null,
+        routedBy: 'agent',
+        text: reply.text,
+        files: reply.files,
+      });
 
-      return { delivered: isNonEmpty(reply.text) || reply.files.length > 0 };
+      return { delivered: true };
     }
 
     // A question is a reply too: the agent asking the recruiter to approve a
@@ -1966,7 +1969,7 @@ export class WhatsappAgentService {
           return {
             kind: 'waiting',
             resumeAt: pendingResumeAt,
-            text: null,
+            text: buildPauseNote(pendingResumeAt),
             files: [],
           };
         }
@@ -2048,15 +2051,14 @@ export class WhatsappAgentService {
       }
 
       // The turn paused on a wait. If the model wrote a line alongside the
-      // call, that is the acknowledgement; otherwise the chat stays silent
-      // until the resume job sends the real reply.
+      // call, that is the acknowledgement; otherwise a short note is.
       const pendingResumeAt = await this.getPendingWaitResumeAt(threadId);
 
       if (pendingResumeAt) {
         return {
           kind: 'waiting',
           resumeAt: pendingResumeAt,
-          text: isNonEmpty(text) ? text : null,
+          text: isNonEmpty(text) ? text : buildPauseNote(pendingResumeAt),
           files,
         };
       }

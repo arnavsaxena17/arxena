@@ -388,6 +388,24 @@ describe('OutreachMessagePersistService.persistInboundFlush', () => {
     );
   });
 
+  it.each([
+    ['wamid.HBgM', 'whatsapp-official'],
+    ['unipile-message-1', 'whatsapp-unipile'],
+  ])('should tag the WhatsApp reply %s as %s', async (id, typeOfMessage) => {
+    messageRepository.find.mockResolvedValue([]);
+
+    await service.persistInboundFlush({
+      workspaceId: 'ws-1',
+      candidateId: 'cand-1',
+      channel: 'WHATSAPP',
+      turns: [{ role: 'user', content: 'Sure', id }],
+    });
+
+    expect(messageRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: 'WHATSAPP', typeOfMessage }),
+    );
+  });
+
   it('resolves a candidate by person phones column', async () => {
     messageRepository.find.mockResolvedValue([]);
     candidateRepository.find

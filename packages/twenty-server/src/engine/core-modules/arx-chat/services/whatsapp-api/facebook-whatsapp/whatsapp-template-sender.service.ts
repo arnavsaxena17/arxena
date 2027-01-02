@@ -5,6 +5,7 @@ import {
   DEFAULT_WHATSAPP_GRAPH_VERSION,
   postWhatsappMessage,
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
+import { renderTemplateBody } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/render-template-body.util';
 import {
   getWhatsappTemplateEntry,
   resolveTemplateParams,
@@ -22,7 +23,8 @@ export type SendWhatsappTemplateInput = {
 };
 
 export type SendWhatsappTemplateResult =
-  | { status: 'sent'; messageId: string | null }
+  // text is what the candidate reads, when Meta could tell us the wording
+  | { status: 'sent'; messageId: string | null; text?: string }
   | { status: 'failed'; error: string };
 
 // Sends any template in the registry. The old sender was a switch that threw on
@@ -102,15 +104,78 @@ export class WhatsappTemplateSenderService {
       };
     }
 
-    return this.sendWithParameters(
+    const parameters = resolveTemplateParams(entry, input.context);
+    // Read first: after the send, Meta's delivery status would arrive before
+    // the message is saved
+    const text = await this.getTemplateText(entry.name, parameters, apiToken);
+    const result = await this.sendWithParameters(
       {
         recipient: input.recipient,
         templateName: entry.name,
-        parameters: resolveTemplateParams(entry, input.context),
+        parameters,
         languageCode: input.languageCode,
       },
       apiToken,
     );
+
+    return result.status === 'sent' && text !== null
+      ? { ...result, text }
+      : result;
+  }
+
+  // Meta keeps the approved wording. Null when it cannot be read, which must
+  // not stop a send.
+  async getTemplateText(
+    templateName: string,
+    parameters: string[],
+    apiToken: string,
+  ): Promise<string | null> {
+    try {
+      const workspaceId =
+        await this.workspaceQueryService.getWorkspaceIdFromToken(apiToken);
+      const { apiToken: whatsappApiToken, assetId } =
+        await this.workspaceQueryService.getMetaWhatsappCredentials(
+          workspaceId,
+        );
+
+      if (!whatsappApiToken || !assetId) {
+        return null;
+      }
+
+      const response = await axios.get<{
+        data?: Array<{
+          name?: string;
+          language?: string;
+          components?: Array<{ type?: string; text?: string }>;
+        }>;
+      }>(
+        `https://graph.facebook.com/${DEFAULT_WHATSAPP_GRAPH_VERSION}/${assetId}/message_templates`,
+        {
+          params: { name: templateName },
+          headers: { Authorization: `Bearer ${whatsappApiToken}` },
+          timeout: 5000,
+        },
+      );
+      // Meta matches part of a name, and a template can have several languages
+      const matches = (response.data?.data ?? []).filter(
+        ({ name }) => name === templateName,
+      );
+      const template =
+        matches.find(({ language }) => language === 'en') ?? matches[0];
+      const body = template?.components?.find(
+        ({ type }) => type === 'BODY',
+      )?.text;
+
+      return body ? renderTemplateBody(body, parameters) : null;
+    } catch (error) {
+      this.logger.warn(
+        `Could not read the wording of WhatsApp template ${templateName}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+
+      return null;
+    }
   }
 
   // Sends an approved template with its body parameters already in order

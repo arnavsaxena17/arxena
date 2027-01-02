@@ -7,6 +7,9 @@ import {
   patchOutreachAnalyticsDeferredResume,
   resolveOutreachResumeAt,
   resolveOutreachStageBeforeDefer,
+  isBotChatOnly,
+  isCandidateFlagTrue,
+  type CandidateFlags,
 } from 'twenty-shared/arx';
 import { StepStatus, WorkflowActionType } from 'twenty-shared/workflow';
 import { isDefined } from 'twenty-shared/utils';
@@ -74,6 +77,7 @@ type CandidateRecord = ObjectLiteral & {
   outreachConversationStage?: string | null;
   linkedinFollowUpCount?: number | null;
   pendingChannel?: string | null;
+  candidateFlags?: CandidateFlags | null;
   outreachAnalytics?: unknown;
   updatedAt?: string | Date | null;
 };
@@ -1170,6 +1174,9 @@ export class OutreachCandidateJourneyService {
       outreachSequenceStage: (
         candidate.outreachSequenceStage ?? 'QUEUED'
       ).toUpperCase(),
+      isBotChatOnly:
+        isBotChatOnly(candidate) &&
+        !isCandidateFlagTrue(candidate, 'stopOutreach'),
       outreachConversationStage: (
         candidate.outreachConversationStage ?? 'NONE'
       ).toUpperCase(),

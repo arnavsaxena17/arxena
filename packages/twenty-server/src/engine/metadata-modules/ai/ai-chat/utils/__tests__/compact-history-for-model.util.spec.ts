@@ -146,6 +146,46 @@ describe('compactHistoryForModel', () => {
     expect(stats.skillSectionsDropped).toBe(2);
   });
 
+  it('should replace a copy loaded before the skill was edited', () => {
+    const contentsAfter = (loadedContents: string[], current: string) => {
+      const { messages, stats } = compactHistoryForModel({
+        messages: loadedContents.map((content, index) =>
+          loadSkillsResult(`load-${index}`, content),
+        ),
+        skillCatalog: [{ name: 'sourcing', content: current }],
+      });
+
+      return {
+        refreshed: stats.skillsRefreshed,
+        contents: messages.map((message) =>
+          skillContent(
+            (message.content as Array<{ output: unknown }>)[0].output,
+          ),
+        ),
+      };
+    };
+
+    expect(contentsAfter(['Old rule.'], 'New rule.')).toEqual({
+      refreshed: 1,
+      contents: ['New rule.'],
+    });
+
+    // Up to date, with the note load_skills adds after the text
+    expect(contentsAfter(['New rule.\n\nNote.'], 'New rule.')).toEqual({
+      refreshed: 0,
+      contents: ['New rule.\n\nNote.'],
+    });
+
+    // Loaded again since the edit: only the later copy carries the text
+    const reloaded = contentsAfter(['Old rule.', 'New rule.'], 'New rule.');
+
+    expect(reloaded.contents[0]).not.toContain('rule.');
+    expect(reloaded.contents[1]).toBe('New rule.');
+
+    // A copy of some sections only is not widened to the whole skill
+    expect(contentsAfter(['Old section.'], SOURCING).refreshed).toBe(0);
+  });
+
   it('should keep schemas of tools that were called and shrink the rest', () => {
     const { messages, stats } = compactHistoryForModel({
       messages: [

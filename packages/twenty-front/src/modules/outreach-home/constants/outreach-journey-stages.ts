@@ -9,6 +9,7 @@ export const OUTREACH_JOURNEY_TIMELINE_BASE_STAGES = [
   { id: 'QUEUED', label: 'Queued' },
   { id: 'CONNECTION_SENT', label: 'Connection sent' },
   { id: 'EMAIL_SENT', label: 'Email sent' },
+  { id: 'WHATSAPP_SENT', label: 'WhatsApp sent' },
   { id: 'CONNECTION_ACCEPTED', label: 'Connection accepted' },
   { id: 'FOLLOW_UP_1', label: 'Followed up 1' },
   { id: 'FOLLOW_UP_2', label: 'Followed up 2' },

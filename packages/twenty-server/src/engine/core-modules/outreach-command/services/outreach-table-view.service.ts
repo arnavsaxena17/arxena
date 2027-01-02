@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 
+import { getCandidateConversationStatusDefinition } from 'twenty-shared/arx';
 import {
   isDefined,
   toCanonicalOtherFieldsKey,
@@ -53,7 +54,7 @@ const CORE_COLUMNS: Record<OutreachTableTab, OutreachTableColumn[]> = {
     { columnId: 'dataSource', label: 'Source', type: 'text' },
     {
       columnId: 'candConversationStatus',
-      label: 'Conversation status',
+      label: 'Chat status',
       type: 'text',
     },
     { columnId: 'rejectionReason', label: 'Rejection reason', type: 'text' },
@@ -130,7 +131,10 @@ export const readCellText = (row: OutreachTabRow, columnId: string): string => {
     case 'rejectionReason':
       return row.rejectionReason ?? '';
     case 'candConversationStatus':
-      return row.candConversationStatus ?? '';
+      return (
+        getCandidateConversationStatusDefinition(row.candConversationStatus)
+          ?.label ?? ''
+      );
     case 'bookedSlot':
       return isRecord(row.bookedSlot) &&
         typeof row.bookedSlot.start === 'string'

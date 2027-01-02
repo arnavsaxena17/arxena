@@ -29,6 +29,7 @@ import { CandidateFitmentService } from 'src/engine/core-modules/recruiter-agent
 import { CandidateNewsDebounceService } from 'src/engine/core-modules/recruiter-agent/services/candidate-news-debounce.service';
 import { LaneNewsService } from 'src/engine/core-modules/recruiter-agent/services/lane-news.service';
 import { CandidateScreeningService } from 'src/engine/core-modules/recruiter-agent/services/candidate-screening.service';
+import { CandidateStatusSweepService } from 'src/engine/core-modules/recruiter-agent/services/candidate-status-sweep.service';
 import { CandidateWakeRecoveryService } from 'src/engine/core-modules/recruiter-agent/services/candidate-wake-recovery.service';
 import { DocumentSharingService } from 'src/engine/core-modules/recruiter-agent/services/document-sharing.service';
 import { HiringPlanService } from 'src/engine/core-modules/recruiter-agent/services/hiring-plan.service';
@@ -103,6 +104,7 @@ import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
     CandidateScreeningService,
     CandidateFitmentService,
     CandidateWakeRecoveryService,
+    CandidateStatusSweepService,
     HiringPlanService,
     ProjectReviewService,
     ProjectTransferService,

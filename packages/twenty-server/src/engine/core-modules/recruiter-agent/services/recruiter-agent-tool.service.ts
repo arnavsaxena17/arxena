@@ -360,7 +360,7 @@ const generateScreeningPlanSchema = z.object({
     )
     .min(1)
     .max(20)
-    .describe('The whole list, most important first. It replaces the old one.'),
+    .describe('The whole list, in the order to ask. It replaces the old one.'),
   disqualifiers: z
     .array(z.string())
     .optional()

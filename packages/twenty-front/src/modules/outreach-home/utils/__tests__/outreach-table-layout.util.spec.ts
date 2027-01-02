@@ -22,6 +22,30 @@ const columns = [
 ];
 
 describe('outreach table layout', () => {
+  it('should put Chat status beside Outreach stage in layouts saved before it', () => {
+    const columns = ['name', 'stage', 'next', 'candConversationStatus'].map(
+      (id) => ({ id, width: 150 }),
+    );
+    const layout = ['name', 'stage', 'next'].map((id, position) => ({
+      id,
+      isVisible: true,
+      size: 100,
+      position,
+    }));
+
+    expect(
+      resolveVisibleColumns(columns, layout).map(({ id, width }) => [
+        id,
+        width,
+      ]),
+    ).toEqual([
+      ['name', 100],
+      ['candConversationStatus', 150],
+      ['stage', 100],
+      ['next', 100],
+    ]);
+  });
+
   it('shows scalar raw json keys and skips objects', () => {
     const rows = [
       {

@@ -295,4 +295,15 @@ export const MESSAGE_QUEUE_WORKER_CONFIG: Record<
       boundedShutdownDrain: false,
     },
   },
+  [MessageQueue.whatsappWebhookQueue]: {
+    priority: 1,
+    workerOptions: {
+      // A recruiter's job waits minutes for the agent's reply, and must not
+      // hold up other people's messages
+      concurrency: 50,
+      lockDuration: 30_000,
+      maxStalledCount: 1,
+      boundedShutdownDrain: false,
+    },
+  },
 };

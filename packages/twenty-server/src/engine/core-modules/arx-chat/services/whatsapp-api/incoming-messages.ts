@@ -5,7 +5,7 @@ import {
   emptyCandidateProfileObj,
   graphqlToFetchChatMessageByExternalMessageId,
   graphQlToFetchChatMessages,
-  graphqlToUpdateChatMessage,
+  graphqlToUpdateChatMessages,
   Project,
   WhatsAppBusinessAccount,
 } from 'twenty-shared';
@@ -31,6 +31,7 @@ import {
   isTemplateRetryableFailure,
   type WhatsappSendFailure,
 } from 'src/engine/core-modules/arx-chat/utils/whatsapp-send-failure.util';
+import { buildDeliveryStatusUpdateFilter } from 'src/engine/core-modules/arx-chat/utils/delivery-status-update-filter.util';
 import { extractFileInfoOrThrow } from 'src/engine/core-modules/file/utils/extract-file-info-or-throw.utils';
 import { getCvFileExtension } from 'src/engine/core-modules/file/utils/get-cv-file-extension.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
@@ -554,14 +555,6 @@ export class IncomingWhatsappMessages {
         );
       }
     }
-  }
-
-  isWithinLast5Minutes(unixTimestamp: string | number) {
-    const currentTime = Math.floor(Date.now() / 1000);
-    const providedTime = parseInt(String(unixTimestamp), 10);
-    const differenceInSeconds = currentTime - providedTime;
-
-    return differenceInSeconds < 300;
   }
 
   async fetchChatMessageById(messageId: string, apiToken: string) {
@@ -1408,19 +1401,6 @@ export class IncomingWhatsappMessages {
         sendFailure,
       });
 
-      if (
-        response?.data?.data?.chatMessages?.edges[0]?.node
-          ?.whatsappDeliveryStatus === 'read' ||
-        (response?.data?.data?.chatMessages?.edges[0]?.node
-          ?.whatsappDeliveryStatus === 'delivered' &&
-          messageStatus !== 'read')
-      ) {
-        console.log(
-          'Message has already been read/delivered, skipping the update',
-        );
-
-        return;
-      }
       console.log(
         'Will try and do a delivery status update now:: ',
         response?.data?.data?.chatMessages?.edges[0]?.node?.id,
@@ -1428,7 +1408,10 @@ export class IncomingWhatsappMessages {
         messageStatus,
       );
       const variablesToUpdateDeliveryStatus = {
-        idToUpdate: response?.data?.data?.chatMessages?.edges[0]?.node?.id,
+        filter: buildDeliveryStatusUpdateFilter(
+          response?.data?.data?.chatMessages?.edges[0]?.node?.id,
+          messageStatus,
+        ),
         input: {
           whatsappDeliveryStatus: messageStatus,
           ...(sendFailure ? { deliveryFailureReason: sendFailure.reason } : {}),
@@ -1437,10 +1420,20 @@ export class IncomingWhatsappMessages {
 
       const responseOfDeliveryStatus =
         await this.staticGraphQLService.executeGraphQL(
-          graphqlToUpdateChatMessage,
+          graphqlToUpdateChatMessages,
           variablesToUpdateDeliveryStatus,
           apiToken,
         );
+
+      if (
+        responseOfDeliveryStatus?.data?.data?.updateChatMessages?.length === 0
+      ) {
+        console.log(
+          'Message already has a later delivery status, skipping the update',
+        );
+
+        return;
+      }
       // console.log("This is the response of the delivery status update::", responseOfDeliveryStatus);
 
       console.log(
@@ -1481,32 +1474,22 @@ export class IncomingWhatsappMessages {
         From: ${userMessageBody?.from},
         Name: ${requestBody?.entry[0]?.changes[0]?.value?.contacts?.[0]?.profile?.name}`);
       if (userMessageBody) {
-        const timestamp =
-          requestBody?.entry[0]?.changes[0]?.value?.messages[0].timestamp; // Assuming this is the Unix timestamp in seconds
-        const result = this.isWithinLast5Minutes(timestamp);
-
-        if (!result) {
-          console.log('MESSAGE IS NOT WITHIN 5 MINUTES:::: ', userMessageBody);
-
-          return;
-        }
-
-        // Additional duplicate check using WhatsApp message ID
+        // Meta can send a message again for up to 7 days, and the queue can run
+        // a job twice
         const externalMessageId = userMessageBody?.id;
-        const messageBody = userMessageBody?.text?.body;
 
-        if (externalMessageId && messageBody) {
+        if (externalMessageId) {
           // Check if this message already exists in the current workspace
           const dataSourceSchema =
             this.workspaceQueryService.getDataSourceSchema(workspaceId);
           const duplicateCheckQuery = `SELECT id FROM ${dataSourceSchema}."_chatMessage"
-            WHERE "externalMessageId" = $1 AND "message" = $2 LIMIT 1`;
+            WHERE "externalMessageId" = $1 LIMIT 1`;
 
           try {
             const duplicateResult =
               (await this.workspaceQueryService.executeWorkspaceRawQuery(
                 duplicateCheckQuery,
-                [externalMessageId, messageBody],
+                [externalMessageId],
                 workspaceId,
               )) as Array<Record<string, unknown>>;
 

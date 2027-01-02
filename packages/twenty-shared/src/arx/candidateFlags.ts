@@ -427,6 +427,13 @@ export const isCandidateFlagTrue = (
   key: CandidateBooleanFlagKey,
 ): boolean => getCandidateFlag(candidate, key) === true;
 
+// The bot is chatting with them and the outreach sequencer was not started
+export const isBotChatOnly = (
+  candidate: CandidateWithFlags | null | undefined,
+): boolean =>
+  isCandidateFlagTrue(candidate, 'startChat') &&
+  !isCandidateFlagTrue(candidate, 'startOutreach');
+
 export const mergeCandidateFlags = (
   existing: CandidateFlags | null | undefined,
   patch: Partial<CandidateFlags>,

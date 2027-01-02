@@ -62,6 +62,14 @@ mutation UpdateOneChatMessage($idToUpdate: UUID!, $input: ChatMessageUpdateInput
 }
 `;
 
+export const graphqlToUpdateChatMessages = `
+mutation UpdateManyChatMessages($filter: ChatMessageFilterInput!, $input: ChatMessageUpdateInput!) {
+  updateChatMessages(filter: $filter, data: $input) {
+   id
+  }
+}
+`;
+
 export const graphqlQueryToRemoveMessages = `mutation DeleteManyChatMessages($filter: ChatMessageFilterInput!) {
   deleteChatMessages(filter: $filter) {
     id

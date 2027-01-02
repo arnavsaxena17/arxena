@@ -538,11 +538,13 @@ export class OutreachProjectOutreachControlService {
           });
 
           // Skip already started and explicitly stopped prospects; a bulk
-          // start must not silently undo a Stop Outreach.
+          // start must not silently undo a Stop Outreach, or message someone
+          // the bot is already chatting with.
           candidates = queuedCandidates.filter(
             (candidate) =>
               !isCandidateFlagTrue(candidate, 'startOutreach') &&
-              !isCandidateFlagTrue(candidate, 'stopOutreach'),
+              !isCandidateFlagTrue(candidate, 'stopOutreach') &&
+              !isCandidateFlagTrue(candidate, 'startChat'),
           );
         } else {
           const foundById =

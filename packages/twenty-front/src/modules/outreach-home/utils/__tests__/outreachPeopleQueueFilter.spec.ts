@@ -46,6 +46,46 @@ describe('matchesOutreachPeopleQueueFilter', () => {
       ),
     ).toBe(false);
   });
+
+  it('should count only people the sequencer queued as To send', () => {
+    const queued = person({
+      id: '1',
+      name: 'A',
+      candidateId: 'c1',
+      isInOutreachSequence: true,
+    });
+
+    expect(matchesOutreachPeopleQueueFilter(queued, 'QUEUED')).toBe(true);
+    expect(
+      matchesOutreachPeopleQueueFilter(
+        { ...queued, isInOutreachSequence: false },
+        'QUEUED',
+      ),
+    ).toBe(false);
+  });
+
+  it('should use the chat status for people only the bot is chatting with', () => {
+    const waiting = person({
+      id: '1',
+      name: 'A',
+      candidateId: 'c1',
+      stage: 'WHATSAPP_SENT',
+      isInOutreachSequence: false,
+      candConversationStatus: 'WAITING',
+    });
+    const talking = { ...waiting, candConversationStatus: 'TALKING' };
+
+    expect(matchesOutreachPeopleQueueFilter(waiting, 'not_replied')).toBe(true);
+    expect(matchesOutreachPeopleQueueFilter(talking, 'not_replied')).toBe(
+      false,
+    );
+    expect(matchesOutreachPeopleQueueFilter(talking, 'chat:TALKING')).toBe(
+      true,
+    );
+    expect(matchesOutreachPeopleQueueFilter(waiting, 'chat:TALKING')).toBe(
+      false,
+    );
+  });
 });
 
 describe('resolveOutreachPeopleQueueRows', () => {

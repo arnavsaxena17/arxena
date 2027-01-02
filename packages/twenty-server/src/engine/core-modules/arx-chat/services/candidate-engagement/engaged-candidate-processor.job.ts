@@ -58,6 +58,8 @@ export interface EngagedCandidateJobData {
   phone?: string | null;
   // Waited for the candidate's morning, so its token may have expired
   wasHeldOvernight?: boolean;
+  // Only saves the status, if none was saved since this time. Sends nothing.
+  statusOwedSince?: string;
 }
 
 const PROCESSING_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes timeout per candidate
@@ -124,6 +126,15 @@ export class EngagedCandidateProcessor {
         simulation
           ? runInChatSimulation(callback, { phone: jobData.phone ?? null })
           : callback();
+
+      if (jobData.statusOwedSince) {
+        const owedSince = new Date(jobData.statusOwedSince).getTime();
+
+        await run(() =>
+          this.recordMissedStatus(candidateId, workspaceId, owedSince),
+        );
+        return;
+      }
 
       // If this is an interim chat queue job, handle the heavy operations here
       if (interimChat && apiToken) {
@@ -598,6 +609,54 @@ export class EngagedCandidateProcessor {
     }
   }
 
+  // The chat model is told to save a status when a reply changes things, and
+  // sometimes does not. The reply is already out, so this never throws: a retry
+  // would send it twice. CandidateStatusSweepService picks up what fails here.
+  private async recordMissedStatus(
+    candidateId: string,
+    workspaceId: string,
+    owedSince: number,
+  ): Promise<void> {
+    try {
+      const apiToken = await this.getWorkspaceApiToken(workspaceId);
+
+      if (!apiToken) {
+        return;
+      }
+
+      const candidate = await new FilterCandidates(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+      ).fetchCandidateByCandidateId(candidateId, apiToken);
+      const statusSetAt = parseCandidateFlags(
+        candidate?.candidateFlags,
+      )?.statusSetAt;
+
+      if (
+        !candidate?.project ||
+        isCandidateFlagTrue(candidate, 'stopChat') ||
+        !determineActiveChatControl(candidate) ||
+        (statusSetAt && new Date(statusSetAt).getTime() >= owedSince)
+      ) {
+        return;
+      }
+
+      this.logger.warn(
+        `The chat saved no status for candidate ${candidateId}, asking again`,
+      );
+      await CandidateEngagementArx.create(
+        this.workspaceQueryService,
+        this.staticGraphQLService,
+        this.workspaceMemberUnipileService,
+        this.calendarEmailService,
+      ).recordStatus(candidate, candidate.project, apiToken);
+    } catch (error) {
+      this.logger.warn(
+        `Could not save the missed status for candidate ${candidateId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   private async processCandidateEngagement(
     candidateId: string,
     workspaceId: string,
@@ -709,6 +768,10 @@ export class EngagedCandidateProcessor {
 
       // Race between processing and timeout
       await Promise.race([processingPromise(), timeoutPromise]);
+
+      if (isIncomingMessage) {
+        await this.recordMissedStatus(candidateId, workspaceId, startTime);
+      }
 
       const endTime = Date.now();
       const processingTime = endTime - startTime;

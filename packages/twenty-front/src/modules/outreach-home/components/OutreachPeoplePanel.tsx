@@ -70,6 +70,7 @@ import {
 import { mapCrmPersonRecordsToOutreachPersonRows } from '@/outreach-home/utils/map-crm-record-to-outreach-row.util';
 import { mapOutreachPersonToTableRow } from '@/outreach-home/utils/mapOutreachPersonToTableRow';
 import {
+  CHAT_STATUS_QUEUE_FILTERS,
   OUTREACH_PEOPLE_QUEUE_FILTERS,
   resolveOutreachPeopleQueueRows,
   type OutreachPeopleQueueFilter,
@@ -293,11 +294,16 @@ export const OutreachPeoplePanel = ({
         return people.filter((person) => !isDefined(person.candidateId)).length;
       }
 
-      // Row-level cohort (stage + last inbound), not a journey-summary bucket:
-      // count it from the loaded rows so the pill appears without waiting on
-      // the summary.
-      if (filterId === 'not_replied') {
-        return resolveOutreachPeopleQueueRows(people, 'not_replied').length;
+      // Row-level cohorts, not journey-summary buckets: the summary counts
+      // everyone without a stage as QUEUED and knows nothing about bot chats.
+      if (
+        filterId === 'not_replied' ||
+        filterId === 'QUEUED' ||
+        filterId === 'CONNECTION_SENT' ||
+        filterId === 'STOPPED' ||
+        filterId.startsWith('chat:')
+      ) {
+        return resolveOutreachPeopleQueueRows(people, filterId).length;
       }
 
       if (isJourneySummaryLoading || !isDefined(journeySummary)) {
@@ -329,7 +335,7 @@ export const OutreachPeoplePanel = ({
         case 'snoozed':
           return journeySummary.snoozed;
         default:
-          return byStage[filterId] ?? 0;
+          return 0;
       }
     },
     [isJourneySummaryLoading, journeySummary, people],
@@ -670,18 +676,20 @@ export const OutreachPeoplePanel = ({
         isActive={stageFilter === 'all'}
         onClick={() => setStageFilter('all')}
       />
-      {OUTREACH_PEOPLE_QUEUE_FILTERS.filter(
-        (filter) =>
-          (getQueueCount(filter.id) ?? 0) > 0 || stageFilter === filter.id,
-      ).map((filter) => (
-        <OutreachViewBarPill
-          key={filter.id}
-          label={filter.label}
-          count={getQueueCount(filter.id)}
-          isActive={stageFilter === filter.id}
-          onClick={() => setStageFilter(filter.id)}
-        />
-      ))}
+      {[...OUTREACH_PEOPLE_QUEUE_FILTERS, ...CHAT_STATUS_QUEUE_FILTERS]
+        .filter(
+          (filter) =>
+            (getQueueCount(filter.id) ?? 0) > 0 || stageFilter === filter.id,
+        )
+        .map((filter) => (
+          <OutreachViewBarPill
+            key={filter.id}
+            label={filter.label}
+            count={getQueueCount(filter.id)}
+            isActive={stageFilter === filter.id}
+            onClick={() => setStageFilter(filter.id)}
+          />
+        ))}
     </>
   );
 

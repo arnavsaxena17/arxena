@@ -107,13 +107,13 @@ import {
   buildInputTokenBreakdown,
   estimateToolDefinitionTokens,
   isTokenBreakdownLoggingEnabled,
-  type InputTokenBreakdown
+  type InputTokenBreakdown,
 } from 'src/engine/metadata-modules/ai/ai-chat/utils/build-input-token-breakdown.util';
 import { compactHistoryForModel } from 'src/engine/metadata-modules/ai/ai-chat/utils/compact-history-for-model.util';
 import { extractCodeInterpreterFiles } from 'src/engine/metadata-modules/ai/ai-chat/utils/extract-code-interpreter-files.util';
 import {
   formatMessagesForLog,
-  formatToolSetForLog
+  formatToolSetForLog,
 } from 'src/engine/metadata-modules/ai/ai-chat/utils/format-messages-for-log.util';
 import { getPausingToolNamesForChannel } from 'src/engine/metadata-modules/ai/ai-chat/utils/get-pausing-tool-names-for-channel.util';
 import { injectMessageTimestamps } from 'src/engine/metadata-modules/ai/ai-chat/utils/inject-message-timestamps.util';
@@ -778,6 +778,7 @@ export class ChatExecutionService {
     this.logger.log(
       `[AI_CHAT] historyCompaction reasoningPartsDropped=${compaction.stats.reasoningPartsDropped} ` +
         `skillSectionsDropped=${compaction.stats.skillSectionsDropped} ` +
+        `skillsRefreshed=${compaction.stats.skillsRefreshed} ` +
         `toolSchemasDropped=${compaction.stats.toolSchemasDropped} ` +
         `catalogResultsTrimmed=${compaction.stats.catalogResultsTrimmed} ` +
         `chars=${compaction.stats.charsBefore}->${compaction.stats.charsAfter}`,

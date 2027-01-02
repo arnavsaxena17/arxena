@@ -69,6 +69,9 @@ export type OutreachPersonRow = {
   linkedinUrl: string;
   warmPath: string;
   stage: OutreachStage;
+  // False when the sequencer has nothing to do with them: `stage` is then only
+  // a default, and a bot chat shows in candConversationStatus instead
+  isInOutreachSequence?: boolean;
   /** Bot / conversation status (recruiter messaging). */
   candConversationStatus?: string;
   /** Active outreach workflow run status (RUNNING, STOPPED, …). */

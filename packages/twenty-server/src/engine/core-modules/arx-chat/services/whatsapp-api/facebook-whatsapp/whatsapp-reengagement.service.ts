@@ -98,7 +98,7 @@ export class WhatsappReengagementService {
 
     const chaser = buildChaserMessage({
       audience: 'candidate',
-      firstName: candidate.name?.split(' ')[0],
+      firstName: candidate.name,
       role: candidateJob?.name,
       message: input.failedMessageText ?? '',
     });
@@ -114,7 +114,7 @@ export class WhatsappReengagementService {
     const selectionInput = {
       workspaceId: input.workspaceId,
       failedMessage: input.failedMessageText,
-      candidateFirstName: candidate.name?.split(' ')[0] ?? '',
+      candidateFirstName: candidate.name ?? '',
       jobPositionName: candidateJob?.name,
       companyName: candidateJob?.company?.name,
       jobLocation: candidateJob?.jobLocation,
@@ -191,7 +191,7 @@ export class WhatsappReengagementService {
         candidate,
         workspaceMember,
         templateName: selection.templateName,
-        text: `[Template: ${selection.templateName}]`,
+        text: sendResult.text ?? `[Template: ${selection.templateName}]`,
         phone,
         messageId: sendResult.messageId,
         apiToken: input.apiToken,
@@ -238,7 +238,7 @@ export class WhatsappReengagementService {
       buildWhatsappTemplateTimeContext();
 
     return {
-      candidateFirstName: candidate?.name?.split(' ')[0] ?? '',
+      candidateFirstName: candidate?.name ?? '',
       recruiterName: [firstName, lastName].filter(Boolean).join(' '),
       recruiterFirstName: firstName,
       recruiterJobTitle: workspaceMember?.jobTitle ?? '',
@@ -299,7 +299,7 @@ export class WhatsappReengagementService {
         {
           id: uuidv4(),
           candidateProfile: candidate,
-          candidateFirstName: candidate.name?.split(' ')[0] ?? '',
+          candidateFirstName: candidate.name ?? '',
           phoneNumberFrom: workspaceMember?.phoneNumber ?? '',
           whatsappMessageType: templateName,
           phoneNumberTo: phone,

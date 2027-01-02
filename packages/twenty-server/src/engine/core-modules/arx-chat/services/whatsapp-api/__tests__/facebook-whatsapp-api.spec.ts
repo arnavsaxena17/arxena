@@ -1,5 +1,7 @@
 import axios from 'axios';
 
+import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
+import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
 
 jest.mock('axios');
@@ -132,4 +134,64 @@ describe('FacebookWhatsappChatApi.sendWhatsappTextMessage', () => {
       expect(axiosRequestMock).toHaveBeenCalledTimes(calls);
     },
   );
+});
+
+describe('FacebookWhatsappChatApi.uploadAndSendFileToWhatsApp', () => {
+  const send = () =>
+    buildApi().uploadAndSendFileToWhatsApp(
+      {
+        phoneNumberTo: '919800000101',
+        fileData: { fileName: 'JD.pdf', filePath: '/tmp/JD.pdf' },
+      } as never,
+      { id: 'candidate-1' } as never,
+      {} as never,
+      { chatControlType: 'startChat' } as never,
+      'api-token',
+    );
+
+  beforeEach(() => axiosRequestMock.mockReset());
+  afterEach(() => jest.restoreAllMocks());
+
+  it('should save the file name for the recruiter but not in the agent history', async () => {
+    jest
+      .spyOn(FacebookWhatsappChatApi.prototype, 'uploadFileToWhatsApp')
+      .mockResolvedValue({ mediaID: 'media-1' } as never);
+    jest
+      .spyOn(
+        FilterCandidates.prototype,
+        'updateChatHistoryObjCreateChatMessageObj',
+      )
+      .mockImplementation(
+        async (externalMessageId, _candidate, messageObj) =>
+          ({ externalMessageId, messageObj }) as never,
+      );
+    const save = jest
+      .spyOn(UpdateChat.prototype, 'updateCandidateEngagementDataInTable')
+      .mockResolvedValue(undefined as never);
+
+    axiosRequestMock.mockResolvedValue({
+      data: { messages: [{ id: 'wamid.JD' }] },
+    } as never);
+
+    await send();
+
+    expect(save.mock.calls[0][1]).toEqual({
+      externalMessageId: 'wamid.JD',
+      messageObj: [{ role: 'assistant', content: 'Sharing the JD' }],
+      messages: [{ content: 'Sharing the JD\n[Attachment: JD.pdf]' }],
+    });
+  });
+
+  it('should fail when the upload or the send is refused', async () => {
+    const upload = jest
+      .spyOn(FacebookWhatsappChatApi.prototype, 'uploadFileToWhatsApp')
+      .mockResolvedValue(undefined as never);
+
+    await expect(send()).rejects.toThrow('did not accept the file upload');
+
+    upload.mockResolvedValue({ mediaID: 'media-1' } as never);
+    axiosRequestMock.mockRejectedValue(new Error('Rejected by Meta'));
+
+    await expect(send()).rejects.toThrow('Rejected by Meta');
+  });
 });

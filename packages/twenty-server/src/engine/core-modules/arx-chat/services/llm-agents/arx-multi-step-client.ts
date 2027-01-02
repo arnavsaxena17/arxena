@@ -10,12 +10,14 @@ import {
   CandidateNode,
   ChatControlsObjType,
   ChatHistoryItem,
+  parseCandidateFlags,
   Project,
 } from 'twenty-shared';
 
 import { CandidateEngagementArx } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement';
 import { ChatControls } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/chat-controls';
 import { CandidateEngagementDataUpdateService } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement-data-update.service';
+import { LANE_TOOL_DEFINITIONS } from 'src/engine/core-modules/arx-chat/services/llm-agents/lane-tool-definitions';
 import { ToolCallingAgents } from 'src/engine/core-modules/arx-chat/services/llm-agents/tool-calling-agents';
 import { MessagingControls } from 'src/engine/core-modules/arx-chat/services/messaging-controls';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
@@ -190,11 +192,64 @@ export class OpenAIArxMultiStepClient {
     }
   }
 
+  // The chat answered a candidate without saving where things stand. Asks for
+  // that alone; the candidate is sent nothing.
+  async recordStatus(
+    messages: ChatHistoryItem[],
+    candidateJob: Project,
+    apiToken: string,
+  ): Promise<void> {
+    const systemPrompt = await new CandidateEngagementArx(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+      undefined,
+      this.workspaceMemberUnipileService,
+      this.calendarEmailService,
+    ).getSystemPrompt(this.candidate, candidateJob, apiToken);
+
+    if (!systemPrompt) {
+      return;
+    }
+
+    const note = parseCandidateFlags(this.candidate.candidateFlags)?.statusNote;
+    const response = await this.getResponseMessageFromLLM(
+      [
+        { role: 'system', content: systemPrompt },
+        ...messages,
+        {
+          role: 'user',
+          content: `[Arxena] The candidate's last message was answered, but the status was not saved. Call "set_conversation_status" now with where this conversation stands. It is ${this.candidate.candConversationStatus || 'not set'}${note ? `, with the note "${note}"` : ''}. If that still holds, save the same status again and keep what still matters in the note.`,
+        },
+      ],
+      [LANE_TOOL_DEFINITIONS.set_conversation_status],
+      apiToken,
+      'required',
+    );
+    const toolCall = response?.tool_calls?.find(
+      (call) => call.function?.name === 'set_conversation_status',
+    );
+
+    if (!toolCall) {
+      return;
+    }
+
+    await new ToolCallingAgents(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+      this.workspaceMemberUnipileService,
+      this.calendarEmailService,
+    ).setConversationStatus(
+      JSON.parse(toolCall.function.arguments),
+      this.candidate,
+      apiToken,
+    );
+  }
+
   async getResponseMessageFromLLM(
     mostRecentMessageArr: ChatHistoryItem[],
     tools: any,
     apiToken: string,
-    toolChoice: 'auto' | 'none' = 'auto',
+    toolChoice: 'auto' | 'none' | 'required' = 'auto',
   ): Promise<ChatCompletionMessage | null> {
     try {
       const workspaceId =

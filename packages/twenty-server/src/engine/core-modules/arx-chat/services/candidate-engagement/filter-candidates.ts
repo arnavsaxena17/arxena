@@ -957,7 +957,9 @@ export class FilterCandidates {
 
     return {
       name:
-        personNode?.name?.firstName ||
+        [personNode?.name?.firstName, personNode?.name?.lastName]
+          .filter(Boolean)
+          .join(' ') ||
         activeJobCandidate?.name ||
         activeJobCandidate?.people?.name?.firstName ||
         '',

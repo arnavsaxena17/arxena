@@ -2,7 +2,7 @@ import {
   sendWhatsappTemplateMessageObjectType,
   SendWhatsappUtilityMessageObjectType,
 } from 'twenty-shared';
-import { toCandidateSource } from 'twenty-shared/arx';
+import { getGreetingName, toCandidateSource } from 'twenty-shared/arx';
 
 import { buildWhatsappTemplateTimeContext } from './whatsapp-template-context.util';
 import {
@@ -29,7 +29,12 @@ export class WhatsappTemplateMessages {
           {
             type: 'body',
             parameters: [
-              { type: 'text', text: sendTemplateMessageObj.candidateFirstName },
+              {
+                type: 'text',
+                text: getGreetingName(
+                  sendTemplateMessageObj.candidateFirstName,
+                ),
+              },
               { type: 'text', text: sendTemplateMessageObj.recruiterName },
               { type: 'text', text: sendTemplateMessageObj.recruiterJobTitle },
               {

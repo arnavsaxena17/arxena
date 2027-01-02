@@ -707,7 +707,12 @@ export class ArxChatEndpoint {
     const whatappUpdateMessageObjForSending: whatappUpdateMessageObjType = {
       id: uuidv4(),
       candidateProfile: candidateNode,
-      candidateFirstName: personObj?.name?.firstName || '',
+      candidateFirstName: [
+        personObj?.name?.firstName,
+        personObj?.name?.lastName,
+      ]
+        .filter(Boolean)
+        .join(' '),
       phoneNumberFrom: workspaceMember.phoneNumber || '',
       whatsappMessageType:
         candidateNode?.whatsappProvider ||

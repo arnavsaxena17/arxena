@@ -132,6 +132,33 @@ export class CandidateEngagementArx {
     }
   }
 
+  async recordStatus(
+    candidate: CandidateNode,
+    candidateJob: Project,
+    apiToken: string,
+  ): Promise<void> {
+    const filterCandidates = new FilterCandidates(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+    );
+    const messages = await filterCandidates.fetchAllChatMessages(
+      candidate.id,
+      apiToken,
+    );
+
+    await new OpenAIArxMultiStepClient(
+      candidate,
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+      this.workspaceMemberUnipileService,
+      this.calendarEmailService,
+    ).recordStatus(
+      filterCandidates.buildChatHistory(messages, candidate.id),
+      candidateJob,
+      apiToken,
+    );
+  }
+
   private async fetchCandidateById(
     candidateId: string,
     apiToken: string,

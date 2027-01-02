@@ -28,6 +28,7 @@ import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
 import { WhatsappTemplateMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-messages';
+import { WhatsappTemplateSenderService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-sender.service';
 import { UNKNOWN_COUNTRY_REASON } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
 import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
@@ -38,6 +39,7 @@ import { JwtAuthGuard } from 'src/engine/guards/jwt-auth.guard';
 export class MetaWhatsappController {
   constructor(private readonly workspaceQueryService: WorkspaceQueryService,
     private readonly staticGraphQLService: StaticGraphQLService,
+    private readonly whatsappTemplateSender: WhatsappTemplateSenderService,
   ) {}
 
 
@@ -90,7 +92,12 @@ export class MetaWhatsappController {
       const sendTemplateMessageObj = {
         recipient,
         template_name: requestBody.templateName,
-        candidateFirstName: personObj?.name?.firstName,
+        candidateFirstName: [
+          personObj?.name?.firstName,
+          personObj?.name?.lastName,
+        ]
+          .filter(Boolean)
+          .join(' '),
         recruiterName: workspaceMemberDisplayName(workspaceMember),
         recruiterFirstName: workspaceMemberFirstName(workspaceMember),
         recruiterJobTitle: workspaceMember.jobTitle || '',
@@ -119,14 +126,22 @@ export class MetaWhatsappController {
         sendTemplateMessageObj,
       );
 
+      const utilityMessage = JSON.parse(
+        new WhatsappTemplateMessages().getUpdatedUtilityMessageObj(
+          sendTemplateMessageObj as SendWhatsappUtilityMessageObjectType,
+        ),
+      );
+      const templateText = await this.whatsappTemplateSender.getTemplateText(
+        requestBody.templateName,
+        utilityMessage.template.components[0].parameters.map(
+          ({ text }: { text: string }) => text,
+        ),
+        apiToken,
+      );
       const response = await new FacebookWhatsappChatApi(
         this.workspaceQueryService,
         this.staticGraphQLService,
       ).sendWhatsappUtilityMessage(sendTemplateMessageObj as SendWhatsappUtilityMessageObjectType, apiToken);
-      const utilityMessage =
-        await new WhatsappTemplateMessages().getUpdatedUtilityMessageObj(
-          sendTemplateMessageObj as SendWhatsappUtilityMessageObjectType,
-        );
       // const whatsappTemplateMessageSent = await new WhatsappTemplateMessages().generateMessage(requestBody.templateName, sendTemplateMessageObj);
       const chatControl = {
         chatControlType: getCandidateLastEngagementChatControl(candidateNode),
@@ -136,9 +151,15 @@ export class MetaWhatsappController {
         this.workspaceQueryService,
         this.staticGraphQLService,
       ).updateChatHistoryObjCreateChatMessageObj(
-        'success',
+        // The message id is how the delivered and read updates find this row
+        response.messages[0].id,
         candidateNode as CandidateNode,
-        [{ role: 'assistant', content: requestBody.templateName }],
+        [
+          {
+            role: 'assistant',
+            content: templateText ?? `[Template: ${requestBody.templateName}]`,
+          },
+        ],
         chatControl as ChatControlsObjType,
         apiToken,
       );

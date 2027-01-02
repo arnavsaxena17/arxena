@@ -7,6 +7,7 @@ import { CandidateDrawerConversationTab } from '@/candidate-table/components/can
 import { CandidateDrawerHeader } from '@/candidate-table/components/candidate-drawer/CandidateDrawerHeader';
 import { CandidateDrawerNeedsYouCard } from '@/candidate-table/components/candidate-drawer/CandidateDrawerNeedsYouCard';
 import { useCandidateDrawerRecord } from '@/candidate-table/hooks/useCandidateDrawerRecord';
+import { isBlockedByClosedWindow } from '@/candidate-table/utils/chatMessageDisplay';
 import {
   buildCandidateDrawerStatusLine,
   resolveCandidateDrawerNextStep,
@@ -1040,23 +1041,8 @@ export const CandidateChatDrawer = React.memo(() => {
       showSnackbar('Template sent successfully', 'success');
       setSelectedTemplate('');
 
-      const newMessage: MessageNode = {
-        recruiterId: '',
-        message: `Template: ${templateName}\n${getTemplatePreview(templateName)}`,
-        candidateId: selectedCandidateId || '',
-        projectId: '',
-        position: messageHistory.length + 1,
-        messageType: 'template',
-        phoneTo: phoneNumber || '',
-        updatedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-        id: Date.now().toString(),
-        name: 'botMessage',
-        phoneFrom: 'system',
-        messageObj: { content: templateName },
-        whatsappDeliveryStatus: 'sent',
-      };
-      setMessageHistory((prev) => [...prev, newMessage]);
+      // The server saves the text with the candidate's details filled in
+      await fetchMessages({ background: true });
     } catch (error) {
       showSnackbar('Failed to send template', 'error');
       console.error('Error sending template:', error);
@@ -1090,19 +1076,10 @@ export const CandidateChatDrawer = React.memo(() => {
   // A send rejected for a closed 24h window can only go out as a template, so
   // the drawer points the recruiter at the template tab instead of a retry that
   // would fail the same way.
-  const latestWindowClosedFailure = useMemo(() => {
-    const sorted = [...messageHistory].sort(
-      (a, b) => (b.position ?? 0) - (a.position ?? 0),
-    );
-
-    return (
-      sorted.find(
-        (message) =>
-          message.whatsappDeliveryStatus === 'failed' &&
-          message.deliveryFailureReason === 'reengagement_window_closed',
-      ) ?? null
-    );
-  }, [messageHistory]);
+  const isWindowClosed = useMemo(
+    () => isBlockedByClosedWindow(messageHistory),
+    [messageHistory],
+  );
 
   const senderDisplayName =
     [
@@ -1142,12 +1119,12 @@ export const CandidateChatDrawer = React.memo(() => {
           Last response: AI chose not to respond to this message.
         </StyledChatNotice>
       )}
-      {latestWindowClosedFailure && (
+      {isWindowClosed && (
         <StyledChatNotice tone="warning">
           <IconAlertTriangle size={16} />
-          A message could not be sent: the candidate has not replied in 24
-          hours, so WhatsApp only allows an approved template. Use the Template
-          tab to send one.
+          The last message was not delivered. They have not written in 24 hours,
+          so WhatsApp only allows an approved template. Send one from the
+          Template tab.
         </StyledChatNotice>
       )}
       <StyledMessageInputTabContainer>
@@ -1311,6 +1288,14 @@ export const CandidateChatDrawer = React.memo(() => {
                   journey={outreachJourney}
                   nextStep={resolveCandidateDrawerNextStep(outreachJourney)}
                   hasOpenDecision={hasOpenDecision}
+                  candidateId={enrolledCandidateId}
+                  projectId={outreachProjectId}
+                  // The previous candidate's record stays until the new one loads
+                  candidateFlags={
+                    candidateData?.id === enrolledCandidateId
+                      ? candidateData?.candidateFlags
+                      : null
+                  }
                   candidateName={candidateName}
                   senderName={senderDisplayName}
                   recruitingStatusLabel={conversationStatusLabel ?? null}

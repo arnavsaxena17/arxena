@@ -6,9 +6,24 @@ import {
   type MessageNode,
 } from 'twenty-shared/arx';
 import { Tag } from 'twenty-ui/data-display';
-import { IconInfoCircle, IconRobot } from 'twenty-ui/icon';
+import {
+  IconAlertCircle,
+  IconCheck,
+  IconInfoCircle,
+  IconRobot,
+} from 'twenty-ui/icon';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 
+import { CandidateDrawerMessageFile } from '@/candidate-table/components/candidate-drawer/CandidateDrawerMessageFile';
+import { CandidateDrawerPendingReminders } from '@/candidate-table/components/candidate-drawer/CandidateDrawerPendingReminders';
+import { useTemplates } from '@/candidate-table/hooks/useTemplates';
+import {
+  getDeliveryLabel,
+  getDeliveryState,
+  getUnsavedTemplateName,
+  splitMessageFile,
+  type DeliveryState,
+} from '@/candidate-table/utils/chatMessageDisplay';
 import {
   formatDrawerDateTime,
   type CandidateDrawerNextStep,
@@ -60,21 +75,59 @@ const StyledMeta = styled.div`
   font-size: ${themeCssVariables.font.size.sm};
 `;
 
+const StyledMessage = styled.div<{ isSent: boolean }>`
+  align-items: ${({ isSent }) => (isSent ? 'flex-end' : 'flex-start')};
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: ${themeCssVariables.spacing[1]};
+  min-width: 0;
+`;
+
+const StyledDelivery = styled.div<{ state: DeliveryState }>`
+  align-items: center;
+  color: ${({ state }) =>
+    state === 'failed'
+      ? themeCssVariables.color.red
+      : state === 'read'
+        ? themeCssVariables.color.blue
+        : themeCssVariables.font.color.tertiary};
+  display: flex;
+  font-size: ${themeCssVariables.font.size.sm};
+  gap: ${themeCssVariables.spacing[1]};
+  max-width: 85%;
+
+  & > svg {
+    flex-shrink: 0;
+  }
+`;
+
+const StyledTemplateNote = styled.div`
+  font-size: ${themeCssVariables.font.size.sm};
+  font-style: italic;
+  margin-bottom: ${themeCssVariables.spacing[1]};
+`;
+
+// A message that never arrived must not look like one that did
 const StyledBubble = styled.div<{ isSent: boolean; isFailed: boolean }>`
-  background: ${({ isSent }) =>
-    isSent
-      ? themeCssVariables.color.blue
-      : themeCssVariables.background.tertiary};
-  border: 1px solid
+  background: ${({ isSent, isFailed }) =>
+    isFailed
+      ? 'transparent'
+      : isSent
+        ? themeCssVariables.color.blue
+        : themeCssVariables.background.tertiary};
+  border: 1px
     ${({ isFailed }) =>
-      isFailed ? themeCssVariables.color.red : 'transparent'};
+      isFailed ? `dashed ${themeCssVariables.color.red}` : 'solid transparent'};
   border-radius: ${themeCssVariables.border.radius.md};
-  color: ${({ isSent }) =>
-    isSent
-      ? themeCssVariables.font.color.white
-      : themeCssVariables.font.color.primary};
+  color: ${({ isSent, isFailed }) =>
+    isFailed
+      ? themeCssVariables.font.color.tertiary
+      : isSent
+        ? themeCssVariables.font.color.white
+        : themeCssVariables.font.color.primary};
   line-height: ${themeCssVariables.text.lineHeight.lg};
-  max-width: 92%;
+  max-width: 85%;
   overflow-wrap: anywhere;
   padding: ${themeCssVariables.spacing[2]} ${themeCssVariables.spacing[3]};
   white-space: pre-wrap;
@@ -149,6 +202,9 @@ type CandidateDrawerConversationTabProps = {
   journey: CandidateOutreachJourney | null;
   nextStep: CandidateDrawerNextStep | null;
   hasOpenDecision: boolean;
+  candidateId: string | null;
+  projectId: string | null;
+  candidateFlags: unknown;
   candidateName: string;
   senderName: string;
   recruitingStatusLabel: string | null;
@@ -161,12 +217,17 @@ export const CandidateDrawerConversationTab = ({
   journey,
   nextStep,
   hasOpenDecision,
+  candidateId,
+  projectId,
+  candidateFlags,
   candidateName,
   senderName,
   recruitingStatusLabel,
   isLoading,
   error,
 }: CandidateDrawerConversationTabProps) => {
+  const { templatePreviews } = useTemplates();
+
   const events = useMemo(() => {
     const stageEvents: TimelineEvent[] = (journey?.stageHistory ?? [])
       .filter((entry) => isNonEmptyString(entry.at))
@@ -202,27 +263,6 @@ export const CandidateDrawerConversationTab = ({
 
   const renderMessage = (message: MessageNode) => {
     const isSent = message.name === 'botMessage';
-    const deliveryStatus = message.whatsappDeliveryStatus || 'sent';
-    const sentAt = toTime(message.createdAt);
-    const gapMs =
-      isSent && previousSentAt !== null ? sentAt - previousSentAt : null;
-
-    if (isSent) {
-      previousSentAt = sentAt;
-    }
-
-    const gapMinutes = gapMs !== null ? Math.round(gapMs / 60000) : null;
-    const meta = [
-      formatDrawerDateTime(message.createdAt),
-      isSent ? `sent by ${senderName}` : `from ${candidateName}`,
-      isSent && deliveryStatus !== 'sent' ? deliveryStatus : null,
-      gapMinutes !== null && gapMs !== null && gapMs < 60 * 60 * 1000
-        ? `${gapMinutes} min after the previous message`
-        : null,
-    ]
-      .filter(Boolean)
-      .join(' · ');
-
     if (isSent && isDoNotRespondMessage(message.message)) {
       return (
         <StyledEventBody>
@@ -249,12 +289,52 @@ export const CandidateDrawerConversationTab = ({
       );
     }
 
+    const deliveryState = getDeliveryState(message.whatsappDeliveryStatus);
+    const isFailed = isSent && deliveryState === 'failed';
+    const { text, file } = splitMessageFile(message.message ?? '');
+    const templateName = getUnsavedTemplateName(text);
+    const sentAt = toTime(message.createdAt);
+    const gapMs =
+      isSent && !isFailed && previousSentAt !== null
+        ? sentAt - previousSentAt
+        : null;
+
+    // Only messages they got count, and a quick answer to a reply is normal.
+    // A file and the text that goes with it are one answer.
+    if (!isSent) {
+      previousSentAt = null;
+    } else if (!isFailed && file === null) {
+      previousSentAt = sentAt;
+    }
+
     return (
-      <StyledEventBody>
-        <StyledMeta>{meta}</StyledMeta>
-        <StyledBubble isSent={isSent} isFailed={deliveryStatus === 'failed'}>
-          {message.message}
+      <StyledMessage isSent={isSent}>
+        <StyledMeta>
+          {isSent ? `Sent by ${senderName}` : `Received from ${candidateName}`}
+          {' · '}
+          {formatDrawerDateTime(message.createdAt)}
+        </StyledMeta>
+        <StyledBubble isSent={isSent} isFailed={isFailed}>
+          {templateName === null ? (
+            text
+          ) : (
+            <>
+              <StyledTemplateNote>
+                WhatsApp template. The details filled into it were not saved.
+              </StyledTemplateNote>
+              {templatePreviews[templateName] ?? templateName}
+            </>
+          )}
         </StyledBubble>
+        {file !== null && (
+          <CandidateDrawerMessageFile fileName={file.name} message={message} />
+        )}
+        {isSent && (
+          <StyledDelivery state={deliveryState}>
+            {isFailed ? <IconAlertCircle size={14} /> : <IconCheck size={14} />}
+            {getDeliveryLabel(message)}
+          </StyledDelivery>
+        )}
         <StyledTags>
           {gapMs !== null && gapMs < TIMING_FLAG_THRESHOLD_MS && (
             <Tag
@@ -262,22 +342,11 @@ export const CandidateDrawerConversationTab = ({
               text="Timing: sent minutes apart, may read as automated"
             />
           )}
-          {deliveryStatus === 'failed' && (
-            <Tag
-              color="red"
-              text={
-                message.deliveryFailureReason ===
-                'reengagement_window_closed'
-                  ? 'Not delivered: 24h window closed'
-                  : 'Not delivered'
-              }
-            />
-          )}
           {message.id === latestReceivedMessageId && intentLabel !== null && (
             <Tag color="sky" text={`Classified: ${intentLabel}`} />
           )}
         </StyledTags>
-      </StyledEventBody>
+      </StyledMessage>
     );
   };
 
@@ -353,15 +422,6 @@ export const CandidateDrawerConversationTab = ({
             </StyledEvent>
           ) : (
             <StyledEvent key={`message-${event.message.id}`}>
-              <StyledDot
-                color={
-                  event.message.name === 'botMessage'
-                    ? themeCssVariables.color.blue
-                    : isAgentInstructionMessage(event.message.message)
-                      ? themeCssVariables.font.color.light
-                      : themeCssVariables.color.orange
-                }
-              />
               {renderMessage(event.message)}
             </StyledEvent>
           ),
@@ -375,6 +435,14 @@ export const CandidateDrawerConversationTab = ({
             <StyledMeta>{nextStepEvent.text}</StyledMeta>
           </StyledEventBody>
         </StyledEvent>
+      )}
+      {candidateId !== null && (
+        <CandidateDrawerPendingReminders
+          key={candidateId}
+          candidateId={candidateId}
+          projectId={projectId}
+          candidateFlags={candidateFlags}
+        />
       )}
     </StyledTimeline>
   );

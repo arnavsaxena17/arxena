@@ -187,6 +187,7 @@ export {
   getCandidateFlag,
   getCandidateLastEngagementChatControl,
   isCandidateFlagTrue,
+  isBotChatOnly,
   mergeCandidateFlags,
   buildCandidateFlagsUpdate,
   buildCandidateFlagsPatchUpdate,
@@ -214,6 +215,7 @@ export {
 export {
   cleanCompanyNameForDisplay,
   cleanPersonNameForDisplay,
+  getGreetingName,
 } from './cleanOutreachDisplayNames';
 export type { CompanyCacheKeyInput } from './companyName';
 export {

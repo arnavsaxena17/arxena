@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { isNonEmptyString } from '@sniptt/guards';
+import { isBotChatOnly, type CandidateFlags } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 import { In, IsNull } from 'typeorm';
 
@@ -30,6 +31,7 @@ type CandidateRecord = {
   id: string;
   projectId?: string | null;
   outreachSequenceStage?: string | null;
+  candidateFlags?: CandidateFlags | null;
   outreachWorkspaceMemberId?: string | null;
   outreachAssignedAt?: string | null;
   outreachAssignmentReason?: string | null;
@@ -737,7 +739,8 @@ export class OutreachMemberAssignmentService {
           // moving a started candidate needs an explicit force.
           if (
             hasPinnedMember(candidate) &&
-            !isPreSendOutreachStage(candidate.outreachSequenceStage) &&
+            (!isPreSendOutreachStage(candidate.outreachSequenceStage) ||
+              isBotChatOnly(candidate)) &&
             !force
           ) {
             skipped.push({

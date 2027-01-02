@@ -14,6 +14,7 @@ import { ArxChatEndpoint } from 'src/engine/core-modules/arx-chat/controllers/ar
 import { GoogleControllers } from 'src/engine/core-modules/arx-chat/controllers/google-calendar-mail-api.controller';
 import { MetaWhatsappController } from 'src/engine/core-modules/arx-chat/controllers/meta-whatsapp.controller';
 import { WhatsappWebhook } from 'src/engine/core-modules/arx-chat/controllers/whatsapp-webhook.controller';
+import { WhatsappWebhookProcessor } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-webhook.processor.job';
 import { AuthModule } from 'src/engine/core-modules/auth/auth.module';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import { GoogleCalendarModule } from 'src/engine/core-modules/calendar-events/google-calendar.module';
@@ -44,6 +45,7 @@ import { WhatsappReadReceiptService } from 'src/engine/core-modules/arx-chat/ser
 import { WhatsappTemplateSenderService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-sender.service';
 import { WhatsappTemplateSelectorService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-selector.service';
 import { WhatsappRecruiterNotifierService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-recruiter-notifier.service';
+import { WhatsappClosedWindowService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-closed-window.service';
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
 import { AiChatModule } from 'src/engine/metadata-modules/ai/ai-chat/ai-chat.module';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
@@ -200,6 +202,9 @@ import { CredentialVaultModule } from 'src/engine/core-modules/credential-vault/
     GmailDraftShortlistQueueProcessor,
     UnipileWebhookService,
     UnipileWebhookProcessor,
+    // Also a provider, so the processor can inject it
+    WhatsappWebhook,
+    WhatsappWebhookProcessor,
     WorkspaceMemberUnipileService,
     WhatsappOutboundRateLimiterService,
     WhatsappReadReceiptService,
@@ -207,6 +212,7 @@ import { CredentialVaultModule } from 'src/engine/core-modules/credential-vault/
     WhatsappTemplateSelectorService,
     WhatsappRecruiterNotifierService,
     WhatsappReengagementService,
+    WhatsappClosedWindowService,
     MemberLinkedinUnipileConnectionService,
     ExtensionUnipileConnectionStatusService,
     WhatsappUnipileRequestService,

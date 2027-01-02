@@ -109,7 +109,7 @@ describe('table view cell text and matching', () => {
       'Expects 60L against a budget of 40L.',
     );
     expect(readCellText(candidate, 'candConversationStatus')).toBe(
-      'NEEDS_RECRUITER',
+      'Needs Recruiter',
     );
     expect(readCellText(candidate, 'bookedSlot')).toBe(
       '2026-12-20T15:00:00.000Z',

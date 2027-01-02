@@ -1,6 +1,7 @@
 import {
   cleanCompanyNameForDisplay,
   cleanPersonNameForDisplay,
+  getGreetingName,
 } from '../cleanOutreachDisplayNames';
 import { renderOutreachDraftTemplate } from '../outreachDraftTemplates';
 
@@ -28,6 +29,27 @@ describe('cleanPersonNameForDisplay', () => {
       'Ranjit Paliath',
     );
     expect(cleanPersonNameForDisplay('mr ranjit')).toBe('Ranjit');
+  });
+});
+
+describe('getGreetingName', () => {
+  it.each([
+    ['Sarbvir Singh', 'Sarbvir'],
+    ['RANJIT PALIATH', 'Ranjit'],
+    ['Dr. Ranjit Paliath', 'Ranjit'],
+    ['Dr.Ranjit Paliath', 'Ranjit'],
+    ['Professor Asha Rao', 'Asha'],
+    ['V Methu', 'V Methu'],
+    ['Dr V Methu', 'V Methu'],
+    ['V.K.Singh', 'V. K. Singh'],
+    ['Md Irfan', 'Md Irfan'],
+    ['Methu V', 'Methu'],
+    ['V', 'there'],
+    ['Dr.', 'there'],
+    ['', 'there'],
+    [undefined, 'there'],
+  ])('should greet %s as %s', (fullName, expected) => {
+    expect(getGreetingName(fullName)).toBe(expected);
   });
 });
 

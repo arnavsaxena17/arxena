@@ -27,15 +27,23 @@ const CORPORATE_SUFFIXES = new Set([
   'association',
 ]);
 
-// Port of arxena-site NameProcessor titles set
+// arxena-site NameProcessor titles, plus others seen on Indian profiles
 const PERSON_TITLES = new Set([
   'dr',
+  'doctor',
   'prof',
   'professor',
   'mr',
   'mrs',
   'ms',
   'ca',
+  'miss',
+  'shri',
+  'smt',
+  'er',
+  'adv',
+  'capt',
+  'col',
 ]);
 
 const normalizeToken = (token: string): string =>
@@ -101,4 +109,37 @@ export const cleanPersonNameForDisplay = (
   }
 
   return parts.join(' ');
+};
+
+// Two letters or fewer is an initial or a short form (V, VK, Md)
+const isInitials = (word: string): boolean =>
+  (word.match(/[\p{L}\p{M}]/gu) ?? []).length <= 2;
+
+// What a person would write after "Hey". Pass the full name: when it starts
+// with initials the whole name is used, and "there" when no real name is left.
+// "Dr. Ranjit Paliath" → "Ranjit", "V Methu" → "V Methu", "Prof. V" → "there"
+export const getGreetingName = (
+  fullName: string | null | undefined,
+): string => {
+  const words = (fullName ?? '')
+    .replace(/\./g, '. ')
+    .split(/\s+/)
+    .filter((word) => /\p{L}/u.test(word))
+    .map((word) =>
+      word === word.toUpperCase() || word === word.toLowerCase()
+        ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+        : word,
+    );
+
+  while (words.length > 0 && PERSON_TITLES.has(normalizeToken(words[0]))) {
+    words.shift();
+  }
+
+  if (words.every(isInitials)) {
+    return 'there';
+  }
+
+  const name = isInitials(words[0]) ? words.join(' ') : words[0];
+
+  return name.replace(/[.,]+$/, '');
 };

@@ -73,6 +73,7 @@ const STOPPED_OUTREACH_STAGES = new Set(['STOPPED']);
 const channelTypeOfMessage = (
   channel: OutreachTranscriptChannel,
   inbound: boolean,
+  messageId?: string | null,
 ): string => {
   if (channel === 'LINKEDIN') {
     return 'linkedin';
@@ -82,7 +83,14 @@ const channelTypeOfMessage = (
     return 'email';
   }
 
-  return inbound ? 'whatsapp-unipile' : 'messageFromSelf';
+  if (!inbound) {
+    return 'messageFromSelf';
+  }
+
+  // Only Meta's own message ids start with wamid
+  return messageId?.startsWith('wamid.')
+    ? 'whatsapp-official'
+    : 'whatsapp-unipile';
 };
 
 @Injectable()
@@ -454,7 +462,7 @@ export class OutreachMessagePersistService {
       turns,
       chatId,
       latestExternalMessageId: turns.at(-1)?.id,
-      typeOfMessage: channelTypeOfMessage(channel, true),
+      typeOfMessage: channelTypeOfMessage(channel, true, turns.at(-1)?.id),
       messageFromUserBurst: true,
       defaultOrigin: 'prospect',
     });

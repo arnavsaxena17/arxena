@@ -15,6 +15,10 @@ import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/se
 import { CandidateChatSimulatorService } from 'src/engine/core-modules/arx-chat/services/candidate-chat-simulator.service';
 import { WhatsappReadReceiptService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-read-receipt.service';
 import {
+  WHATSAPP_WEBHOOK_PROCESSOR_NAME,
+  type WhatsappWebhookJobData,
+} from 'src/engine/core-modules/arx-chat/types/whatsapp-webhook-job.types';
+import {
   describeChatKillSwitch,
   isChatKilled,
 } from 'src/engine/core-modules/arx-chat/utils/chat-kill-switch.util';
@@ -60,6 +64,8 @@ export class WhatsappWebhook {
     @InjectDataSource() private readonly dataSource: DataSource,
     @InjectRepository(UserWorkspaceEntity)
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
+    @InjectMessageQueue(MessageQueue.whatsappWebhookQueue)
+    private readonly webhookQueueService: MessageQueueService,
     @InjectMessageQueue(MessageQueue.engagedCandidateProcessingQueue)
     private readonly messageQueueService?: MessageQueueService,
     private readonly gtmInboundReplyWindowService?: OutreachInboundReplyWindowService,
@@ -183,8 +189,35 @@ export class WhatsappWebhook {
       return;
     }
 
-    const requestBody = request.body;
+    const payload = request.body;
 
+    // The lab waits for the turn, and its context does not reach the worker
+    if (isChatSimulationContextActive()) {
+      await this.processWebhook(payload);
+      response.sendStatus(200);
+
+      return;
+    }
+
+    // Saved in Redis before the ack, so a restart cannot lose it. Without the
+    // ack, Meta sends it again.
+    try {
+      await this.webhookQueueService.add<WhatsappWebhookJobData>(
+        WHATSAPP_WEBHOOK_PROCESSOR_NAME,
+        { payload },
+        { retryLimit: 3 },
+      );
+    } catch (error) {
+      this.logger.error('Could not queue WhatsApp webhook', error as Error);
+      response.sendStatus(500);
+
+      return;
+    }
+
+    response.sendStatus(200);
+  }
+
+  async processWebhook(requestBody: any): Promise<void> {
     try {
       const userMessageBodyFrom =
         requestBody?.entry[0]?.changes[0]?.value?.messages[0]?.from || '';
@@ -211,7 +244,6 @@ export class WhatsappWebhook {
       this.logger.log(
         `Ignoring WhatsApp flow status webhook: ${value?.event ?? 'unknown'}`,
       );
-      response.sendStatus(200);
 
       return;
     }
@@ -290,7 +322,7 @@ export class WhatsappWebhook {
 
     // Blue ticks: at once for the recruiter's assistant. Candidates and clients
     // get them when the reply is sent, or after a few minutes without one.
-    // Dispatched, not awaited, so it never delays the webhook ack.
+    // Dispatched, not awaited, so it never delays the reply.
     if (hasMessages && !isChatSimulationContextActive()) {
       const inboundReference = {
         phoneNumberId,
@@ -333,42 +365,38 @@ export class WhatsappWebhook {
           return false;
         }));
 
-    // Ask-AI agent lane: acknowledge immediately, then run the agent off the request path.
+    // Ask-AI agent lane
     if (
       hasMessages &&
       !isChatKilled('agent') &&
       isAgentNumber &&
       inboundLane === 'recruiter'
     ) {
-      response.sendStatus(200);
-      const processing = this.whatsappAgentService.handleInbound(value).catch((error) => {
+      await this.whatsappAgentService.handleInbound(value).catch((error) => {
         this.logger.error('WhatsApp agent inbound failed', error as Error);
       });
-      if (isChatSimulationContextActive()) await processing;
 
       return;
     }
 
-    // Client lane: same ack-then-run shape, but the client agent only sees the
-    // client's own projects and shared candidates.
+    // Client lane: the client agent only sees the client's own projects and
+    // shared candidates.
     if (
       hasMessages &&
       !isChatKilled('agent') &&
       isAgentNumber &&
       inboundLane === 'client'
     ) {
-      response.sendStatus(200);
       const message = value?.messages?.[0];
       const fromPhone = message?.from ?? '';
       const phoneE164 = `+${fromPhone.replace(/\D/g, '')}`;
       const projectId = (message as { context?: { projectId?: string } } | undefined)?.context?.projectId ?? null;
 
-      const processing = this.clientAgentService
+      await this.clientAgentService
         .handleInbound({ message, phoneE164, fromPhone, projectId })
         .catch((error) => {
           this.logger.error('WhatsApp client inbound failed', error as Error);
         });
-      if (isChatSimulationContextActive()) await processing;
 
       return;
     }
@@ -382,8 +410,7 @@ export class WhatsappWebhook {
       inboundLane === 'closed_candidate' &&
       this.closedCandidateInboundService
     ) {
-      response.sendStatus(200);
-      const processing = this.closedCandidateInboundService
+      await this.closedCandidateInboundService
         .handleInbound({
           message: value.messages[0],
           phoneNumber: inboundSenderPhone,
@@ -393,7 +420,6 @@ export class WhatsappWebhook {
         .catch((error) => {
           this.logger.error('Closed candidate inbound failed', error as Error);
         });
-      if (isChatSimulationContextActive()) await processing;
 
       return;
     }
@@ -407,8 +433,7 @@ export class WhatsappWebhook {
       isAgentNumber &&
       !statusBelongsToCandidateLane
     ) {
-      response.sendStatus(200);
-      void this.whatsappAgentService.handleStatuses(value).catch((error) => {
+      await this.whatsappAgentService.handleStatuses(value).catch((error) => {
         this.logger.error(
           'WhatsApp agent status update failed',
           error as Error,
@@ -419,40 +444,31 @@ export class WhatsappWebhook {
     }
 
     if (!hasMessages && !hasStatuses) {
-      console.log('Response 200 sent to whatsapp webhook for message:');
-      response.sendStatus(200);
+      return;
+    }
+
+    // An error here fails the job, and the queue tries it again
+    const inboundMessage = value?.messages?.[0];
+
+    const handledAsWorkflowForm =
+      await this.tryHandleWorkflowFormDecision(inboundMessage);
+
+    if (handledAsWorkflowForm) {
+      this.logger.log('Handled inbound WhatsApp as workflow form decision');
 
       return;
     }
 
-    try {
-      const inboundMessage = value?.messages?.[0];
-
-      const handledAsWorkflowForm =
-        await this.tryHandleWorkflowFormDecision(inboundMessage);
-
-      if (handledAsWorkflowForm) {
-        this.logger.log('Handled inbound WhatsApp as workflow form decision');
-        response.sendStatus(200);
-
-        return;
-      }
-
-      await new IncomingWhatsappMessages(
-        this.workspaceQueryService,
-        this.staticGraphQLService,
-        this.messageQueueService,
-        this.whatsappMediaStorageService,
-        this.gtmInboundReplyWindowService,
-        undefined,
-        undefined,
-        this.whatsappReengagementService,
-      ).receiveIncomingMessagesFromFacebook(requestBody, inboundMessage);
-    } catch (error) {
-      this.logger.error('WhatsApp webhook message handling error', error);
-    }
-    console.log('Response 200 sent to whatsapp webhook for message:');
-    response.sendStatus(200);
+    await new IncomingWhatsappMessages(
+      this.workspaceQueryService,
+      this.staticGraphQLService,
+      this.messageQueueService,
+      this.whatsappMediaStorageService,
+      this.gtmInboundReplyWindowService,
+      undefined,
+      undefined,
+      this.whatsappReengagementService,
+    ).receiveIncomingMessagesFromFacebook(requestBody, inboundMessage);
   }
 
   // Dev-only and unauthenticated like the rest of the lab, so it also needs the

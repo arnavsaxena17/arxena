@@ -513,18 +513,41 @@ export const PINNED_AFTER_STATUS_COLUMN_IDS = [
   'otherFields.lastActive',
 ];
 
+// Layouts saved before Chat status existed get it beside Outreach stage
+// instead of at the far end, where nobody would find it
+const withChatStatusColumn = (
+  layout: OutreachTableColumnLayout[] | null,
+): OutreachTableColumnLayout[] => {
+  const saved = layout ?? [];
+  const stage = saved.find((item) => item.id === 'stage');
+
+  if (!stage || saved.some((item) => item.id === 'candConversationStatus')) {
+    return saved;
+  }
+
+  return [
+    ...saved,
+    {
+      id: 'candConversationStatus',
+      isVisible: true,
+      size: 0,
+      position: stage.position - 0.5,
+    },
+  ];
+};
+
 export const materializeColumnLayout = <TRow>(
   columns: Array<Pick<LayoutColumn<TRow>, 'id' | 'width'>>,
   layout: OutreachTableColumnLayout[] | null,
 ): OutreachTableColumnLayout[] => {
-  const saved = layout ?? [];
+  const saved = withChatStatusColumn(layout);
   const savedById = new Map(saved.map((item) => [item.id, item]));
   const columnIds = new Set(columns.map((column) => column.id));
   const fromColumns = columns.map((column, index) => {
     const existing = savedById.get(column.id);
 
     if (existing) {
-      return existing;
+      return existing.size > 0 ? existing : { ...existing, size: column.width };
     }
 
     return {
@@ -551,10 +574,11 @@ export const resolveVisibleColumns = <
   >,
 >(
   columns: TColumn[],
-  layout: OutreachTableColumnLayout[] | null,
+  savedLayout: OutreachTableColumnLayout[] | null,
   rows: TRow[] = [],
 ): TColumn[] => {
-  const layoutById = new Map((layout ?? []).map((item) => [item.id, item]));
+  const layout = withChatStatusColumn(savedLayout);
+  const layoutById = new Map(layout.map((item) => [item.id, item]));
   const shouldShowColumn = (column: TColumn): boolean => {
     if (column.id === 'name') {
       return true;
@@ -582,7 +606,7 @@ export const resolveVisibleColumns = <
     return true;
   };
 
-  if (!layout || layout.length === 0) {
+  if (layout.length === 0) {
     return columns.filter(shouldShowColumn);
   }
 

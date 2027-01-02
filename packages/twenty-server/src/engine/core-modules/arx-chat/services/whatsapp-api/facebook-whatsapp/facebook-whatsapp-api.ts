@@ -119,6 +119,12 @@ export class FacebookWhatsappChatApi {
       apiToken,
     );
     const mediaID = response?.mediaID;
+
+    // The chat tells the candidate the file is there unless this throws
+    if (!mediaID) {
+      throw new Error('WhatsApp did not accept the file upload');
+    }
+
     const fileName = attachmentMessage?.fileData?.fileName;
     const sendTextMessageObj = {
       phoneNumberFrom: '918411937769',
@@ -132,7 +138,7 @@ export class FacebookWhatsappChatApi {
     ];
 
     console.log('sednTextMessageObj::', sendTextMessageObj);
-    this.sendWhatsappAttachmentMessage(
+    await this.sendWhatsappAttachmentMessage(
       sendTextMessageObj,
       candidate,
       candidateJob,
@@ -270,7 +276,7 @@ export class FacebookWhatsappChatApi {
               this.staticGraphQLService,
             ).updateCandidateEngagementDataInTable(
               candidate,
-              whatappUpdateMessageObj,
+              { ...whatappUpdateMessageObj, whatsappDeliveryStatus: 'failed' },
               apiToken,
             );
           }
@@ -377,14 +383,19 @@ export class FacebookWhatsappChatApi {
 
     console.log('This is the config for sending attachment message:', config);
 
-    try {
-      const response =
-        getSimulatedWhatsappResponse(
-          sendWhatsappAttachmentTextMessageObj.phoneNumberTo,
-        ) ??
-        (await axios.request(config));
-      const wamId = response?.data?.messages[0]?.id;
+    const response =
+      getSimulatedWhatsappResponse(
+        sendWhatsappAttachmentTextMessageObj.phoneNumberTo,
+      ) ??
+      (await axios.request(config));
+    const wamId = response?.data?.messages?.[0]?.id;
 
+    if (!wamId) {
+      throw new Error('WhatsApp did not accept the file');
+    }
+
+    // The file is out, so a failure to save it must not read as "not sent"
+    try {
       if (!candidate) {
         console.log(
           'Candidate node not found, cannot proceed with sending the message',
@@ -409,7 +420,16 @@ export class FacebookWhatsappChatApi {
           this.staticGraphQLService,
         ).updateCandidateEngagementDataInTable(
           candidate,
-          whatappUpdateMessageObj,
+          {
+            ...whatappUpdateMessageObj,
+            // For the recruiter's transcript only: in the agent's own history
+            // (messageObj) it could start typing this line instead of sending
+            messages: [
+              {
+                content: `${sendWhatsappAttachmentTextMessageObj.attachmentText}\n[Attachment: ${sendWhatsappAttachmentTextMessageObj.mediaFileName}]`,
+              },
+            ],
+          },
           apiToken,
         );
       }

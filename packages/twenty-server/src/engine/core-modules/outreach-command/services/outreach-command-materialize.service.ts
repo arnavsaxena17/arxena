@@ -6,6 +6,7 @@ import {
   buildCandidateAnalyticsUpdate,
   buildCandidateFlagsPatchUpdate,
   buildCompanyAnalyticsRollup,
+  isBotChatOnly,
   isCandidateFlagTrue,
   parseOutreachAnalytics,
   resolveOutreachFirstContactAt,
@@ -133,6 +134,14 @@ export class OutreachCommandMaterializeService {
         classifiedConversationStage,
         outboundMessageKind,
       });
+
+      // The stage belongs to the sequencer; a bot chat has its own status
+      if (
+        (event === 'outbound_message' || event === 'connection_sent') &&
+        isBotChatOnly(candidateSnapshot as { candidateFlags?: CandidateFlags })
+      ) {
+        delete input.outreachSequenceStage;
+      }
 
       if (event === 'inbound_reply_flush' && classifiedConversationStage) {
         Object.assign(

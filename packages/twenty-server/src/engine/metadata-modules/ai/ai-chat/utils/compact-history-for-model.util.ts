@@ -28,6 +28,7 @@ type SkillSource = { name: string; content: string };
 export type HistoryCompactionStats = {
   reasoningPartsDropped: number;
   skillSectionsDropped: number;
+  skillsRefreshed: number;
   toolSchemasDropped: number;
   catalogResultsTrimmed: number;
   charsBefore: number;
@@ -233,14 +234,35 @@ const piecesInCopy = (
   return pieces;
 };
 
+// The current text for a copy loaded before the skill was edited, or undefined
+// when the copy is up to date.
+// shortcut: skills split into sections are left as loaded, upgrade when the
+// main agent loads one of those itself.
+const currentTextIfOutdated = (
+  copyContent: string,
+  source: SkillSource | undefined,
+): string | undefined => {
+  if (
+    source === undefined ||
+    splitSkillSections(source.content).bodies.size > 0 ||
+    copyContent.includes(source.content.trimEnd())
+  ) {
+    return undefined;
+  }
+
+  return source.content;
+};
+
 // Shrinks the history a request starts from. It runs once, before the first
 // step, on messages from earlier requests only: the steps of the current
 // request are never rewritten, so the prompt cache stays valid within a run.
 // - Reasoning: only the last assistant message keeps it (some providers need
 //   the latest one to continue a tool call); older reasoning is replayed text
 //   the model no longer acts on.
-// - Skills: a section loaded again later keeps only the later copy, and a
-//   routing-only section is dropped once a tool ran after it.
+// - Skills: a copy older than the current skill text is replaced by it, so a
+//   long thread follows an edited skill. A section loaded again later keeps
+//   only the later copy, and a routing-only section is dropped once a tool ran
+//   after it.
 // - learn_tools: a tool never called keeps its name and one line; its schema
 //   is a learn_tools call away.
 // - get_tool_catalog: results from before the latest user message keep the
@@ -255,6 +277,7 @@ export const compactHistoryForModel = ({
   const stats: HistoryCompactionStats = {
     reasoningPartsDropped: 0,
     skillSectionsDropped: 0,
+    skillsRefreshed: 0,
     toolSchemasDropped: 0,
     catalogResultsTrimmed: 0,
     charsBefore: JSON.stringify(messages).length,
@@ -276,8 +299,25 @@ export const compactHistoryForModel = ({
   );
 
   // What each loaded copy should lose, keyed "message:part:skill"
-  const copies = collectLoadedSkillCopies(messages);
   const newContentByCopy = new Map<string, string>();
+  const copies = collectLoadedSkillCopies(messages).map((copy) => {
+    const currentText = currentTextIfOutdated(
+      copy.content,
+      sourceByName.get(copy.name),
+    );
+
+    if (currentText === undefined) {
+      return copy;
+    }
+
+    stats.skillsRefreshed += 1;
+    newContentByCopy.set(
+      `${copy.messageIndex}:${copy.partIndex}:${copy.skillIndex}`,
+      currentText,
+    );
+
+    return { ...copy, content: currentText };
+  });
 
   copies.forEach((copy, copyIndex) => {
     const source = sourceByName.get(copy.name);

@@ -113,6 +113,14 @@ describe('resolveOutreachJourneyLabels', () => {
     ).toBe('FOLLOW_UP_3');
   });
 
+  it('should not call a WhatsApp send an email', () => {
+    expect(
+      resolveOutreachJourneyStageLabel({
+        outreachSequenceStage: 'WHATSAPP_SENT',
+      }),
+    ).toBe('WhatsApp sent');
+  });
+
   it('should not treat FORM pending as a Stage label', () => {
     expect(
       resolveOutreachJourneyStageLabel({

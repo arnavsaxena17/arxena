@@ -49,6 +49,8 @@ export type CompanyDedupeSibling = {
   candidateId: string;
   companyName: string | null;
   stage: string | null;
+  // Contacted by the bot, which leaves no sequencer stage
+  hasBotChat?: boolean;
   createdAt: string | null;
 };
 
@@ -169,8 +171,8 @@ export const decideCompanyDedupe = ({
       normalizeCompanyKey(sibling.companyName) === companyKey,
   );
 
-  const contactedSibling = others.find((sibling) =>
-    isContactedStage(sibling.stage),
+  const contactedSibling = others.find(
+    (sibling) => isContactedStage(sibling.stage) || sibling.hasBotChat === true,
   );
 
   if (isNonEmptyString(contactedSibling?.candidateId)) {

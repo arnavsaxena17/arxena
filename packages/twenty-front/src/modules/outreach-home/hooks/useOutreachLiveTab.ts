@@ -10,6 +10,7 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import {
   buildDefaultOutreachConfig,
+  isBotChatOnly,
   resolveOutreachConfigExperimentConfigString,
   resolveOutreachConfigInMailFallbackEnabled,
   resolveOutreachConfigMaxPersonasPerCompany,
@@ -82,7 +83,6 @@ import {
   persistOutreachPeopleCache,
 } from '@/outreach-home/utils/outreach-people-cache';
 import {
-  resolveOutreachJourneyStageLabel,
   resolveOutreachJourneyTimelineStageId,
   resolveOutreachNextRetryAt,
   resolveOutreachNextStepLabel,
@@ -191,7 +191,7 @@ const outreachPersonSignature = (people: OutreachPersonRow[]): string =>
   people
     .map(
       (person) =>
-        `${person.id}:${person.stage}:${person.candidateId ?? ''}:${person.name}:${person.title}:${person.companyName}:${person.locationName ?? ''}:${person.linkedinUrl}:${person.email}:${person.contactEmail ?? ''}:${person.contactPhone ?? ''}:${JSON.stringify(person.otherFields ?? null)}:${person.experimentVariant ?? ''}:${person.candConversationStatus ?? ''}:${person.workflowRunStatus ?? ''}:${person.messagesExchanged?.length ?? 0}:${person.outreachConversationStage ?? ''}:${person.needsApproval ? '1' : '0'}:${person.nextStepLabel ?? ''}:${person.nextRetryAt ?? ''}:${person.outreachResumeAt ?? ''}:${person.candidateFlags?.startOutreach ? '1' : '0'}:${person.candidateFlags?.stopOutreach ? '1' : '0'}:${person.createdAt ?? ''}:${person.updatedAt ?? ''}`,
+        `${person.id}:${person.stage}:${person.isInOutreachSequence ? '1' : '0'}:${person.candidateId ?? ''}:${person.name}:${person.title}:${person.companyName}:${person.locationName ?? ''}:${person.linkedinUrl}:${person.email}:${person.contactEmail ?? ''}:${person.contactPhone ?? ''}:${JSON.stringify(person.otherFields ?? null)}:${person.experimentVariant ?? ''}:${person.candConversationStatus ?? ''}:${person.workflowRunStatus ?? ''}:${person.messagesExchanged?.length ?? 0}:${person.outreachConversationStage ?? ''}:${person.needsApproval ? '1' : '0'}:${person.nextStepLabel ?? ''}:${person.nextRetryAt ?? ''}:${person.outreachResumeAt ?? ''}:${person.candidateFlags?.startOutreach ? '1' : '0'}:${person.candidateFlags?.stopOutreach ? '1' : '0'}:${person.createdAt ?? ''}:${person.updatedAt ?? ''}`,
     )
     .join('|');
 
@@ -1058,11 +1058,7 @@ export const useOutreachLiveTab = () => {
             ? `Pending ${candidate.pendingChannel}`
             : outreachResumeAt
               ? `Snoozed until ${new Date(outreachResumeAt).toLocaleDateString()}`
-              : resolveOutreachJourneyStageLabel({
-                  outreachSequenceStage: sequenceStage,
-                  linkedinFollowUpCount: followUpCount,
-                  outreachConversationStage: conversationStage,
-                });
+              : '';
         const nextRetryAt = runSummary
           ? resolveOutreachNextRetryAt({
               currentStepKind: runSummary.currentStepKind,
@@ -1084,6 +1080,10 @@ export const useOutreachLiveTab = () => {
           linkedinUrl: candidate.people?.linkedinLink?.primaryLinkUrl ?? '',
           warmPath: '—',
           stage: normalizeOutreachStage(displayStageId),
+          isInOutreachSequence:
+            isDefined(candidate.outreachSequenceStage) &&
+            (!isBotChatOnly(candidate) ||
+              resolveCandidateStopOutreach(candidate)),
           candConversationStatus: candidate.candConversationStatus ?? undefined,
           workflowRunStatus: runSummary?.status ?? null,
           email: candidate.people?.emails?.primaryEmail ?? '',

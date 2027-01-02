@@ -134,7 +134,7 @@ export function resolveOutreachJourneyTimelineStageId({
   }
 
   if (stage === 'EMAIL_SENT' || stage === 'WHATSAPP_SENT') {
-    return 'EMAIL_SENT';
+    return stage;
   }
 
   if (stage === 'QUEUED') {

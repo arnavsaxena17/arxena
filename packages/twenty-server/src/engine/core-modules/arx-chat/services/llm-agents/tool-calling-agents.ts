@@ -11,6 +11,7 @@ import {
 } from 'twenty-shared';
 import {
   getCandidateConversationStatusDefinition,
+  getGreetingName,
   isCandidateConversationStatus,
   parseCandidateFlags,
 } from 'twenty-shared/arx';
@@ -624,7 +625,7 @@ export class ToolCallingAgents {
         sendEmailFrom: recruiterEmail,
         sendEmailTo: email,
         subject: `Job description: ${candidateJob.name}`,
-        message: `Hi ${candidate.name?.split(' ')[0] ?? ''},<br><br>The job description for the ${candidateJob.name} role is attached. Have a look and tell me if you would be keen.<br><br>${recruiterName}`,
+        message: `Hi ${getGreetingName(candidate.name)},<br><br>The job description for the ${candidateJob.name} role is attached. Have a look and tell me if you would be keen.<br><br>${recruiterName}`,
         attachments: [{ filename: jd.name, path: jdUrl }],
       },
       apiToken,

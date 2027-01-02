@@ -53,9 +53,11 @@ const recover = async ({
           ? { status: 'sent', messageId: 'wamid.chaser' }
           : { status: 'failed', error: 'rejected' },
       ),
-    sendTemplate: jest
-      .fn()
-      .mockResolvedValue({ status: 'sent', messageId: 'wamid.fallback' }),
+    sendTemplate: jest.fn().mockResolvedValue({
+      status: 'sent',
+      messageId: 'wamid.fallback',
+      text: 'Hi Rohit, this is the approved wording',
+    }),
   };
   const selector = {
     select: jest.fn(async ({ purpose }: { purpose: string }) => ({
@@ -167,5 +169,8 @@ describe('WhatsappReengagementService chaser', () => {
     );
     expect(uuidValidate(record.mock.calls[0][1].id)).toBe(true);
     expect(record.mock.calls[0][1].externalMessageId).toBe('wamid.fallback');
+    expect(record.mock.calls[0][1].messages).toEqual([
+      { content: 'Hi Rohit, this is the approved wording' },
+    ]);
   });
 });

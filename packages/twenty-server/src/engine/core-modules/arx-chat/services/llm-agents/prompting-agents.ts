@@ -9,6 +9,7 @@ import {
   type ScreeningPlan,
   type WorkspaceMemberArxGraphqlNode,
 } from 'twenty-shared';
+import { getGreetingName } from 'twenty-shared/arx';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import {
@@ -215,7 +216,7 @@ export class PromptingAgents {
     nameProcessor.processName(candidate.name);
     const candidateWithProcessedName = {
       ...candidate,
-      firstName: nameProcessor.masterDataJson.first_name,
+      firstName: getGreetingName(candidate.name),
       lastName: nameProcessor.masterDataJson.last_name,
     };
 

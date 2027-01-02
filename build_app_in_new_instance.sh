@@ -323,7 +323,7 @@ run_production_upgrade() {
   upgrade_status_file="$(mktemp)"
   echo 1 > "$upgrade_status_file"
 
-  echo "Running production workspace upgrade (cache flush → upgrade → cache flush)"
+  echo "Running production workspace upgrade (cache flush → upgrade → ai:sync → cache flush)"
   echo "Upgrade log: $upgrade_log"
   {
     echo "=== production upgrade $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M:%S %Z') ==="
@@ -332,6 +332,10 @@ run_production_upgrade() {
     fi
     if run_prod_server_command upgrade upgrade; then
       echo "Production upgrade completed."
+      # The agent reads skill text from the build, so stale stored copies must not block the cutover.
+      if ! run_prod_server_command ai:sync ai:sync; then
+        echo "WARNING: ai:sync failed; stored skill copies may be out of date"
+      fi
     else
       echo "ERROR: yarn command:prod upgrade exited non-zero."
       echo 0 > "$upgrade_status_file"

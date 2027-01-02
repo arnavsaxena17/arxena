@@ -71,7 +71,8 @@ export const resolveCandidateDrawerNextStep = (
 export const resolveCandidateDrawerStageLabel = (
   journey: CandidateOutreachJourney | null,
 ) =>
-  journey === null
+  // A bot chat has no sequencer stage; the header shows its chat status
+  journey === null || journey.isBotChatOnly
     ? null
     : resolveOutreachJourneyStageLabel({
         outreachSequenceStage: journey.outreachSequenceStage,
@@ -90,6 +91,10 @@ export const buildCandidateDrawerStatusLine = ({
 }): string | null => {
   if (journey === null) {
     return null;
+  }
+
+  if (journey.isBotChatOnly) {
+    return hasOpenDecision ? 'Needs your call.' : null;
   }
 
   const stageLabel = resolveCandidateDrawerStageLabel(journey) ?? 'Enrolled';

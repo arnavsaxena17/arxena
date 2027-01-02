@@ -1,3 +1,5 @@
+import { getGreetingName } from 'twenty-shared/arx';
+
 import {
   CHASER_TEMPLATES,
   type ChaserAudience,
@@ -55,13 +57,14 @@ export const buildChaserMessage = ({
   message,
 }: {
   audience: ChaserAudience;
+  // Their full name when known, so initials can be greeted properly
   firstName?: string | null;
   role?: string | null;
   message: string;
 }): ChaserMessage => {
   const { name, body } = CHASER_TEMPLATES[audience];
   const parameters = [
-    toTemplateParam(firstName ?? '', MAX_NAME_LENGTH, 'there'),
+    toTemplateParam(getGreetingName(firstName), MAX_NAME_LENGTH, 'there'),
     toTemplateParam(role ?? '', MAX_NAME_LENGTH, 'the role we discussed'),
     toTemplateParam(
       message.trim().replace(GREETING_PATTERN, ''),

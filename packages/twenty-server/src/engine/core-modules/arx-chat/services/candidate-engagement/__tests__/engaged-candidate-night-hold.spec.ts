@@ -1,6 +1,7 @@
 const candidateDetails = jest.fn();
 const createChatControl = jest.fn();
 const processCandidate = jest.fn();
+const recordStatus = jest.fn();
 const processEngagementOperations = jest.fn();
 const lane = {
   markLaneTurnHeld: jest.fn(),
@@ -21,7 +22,7 @@ jest.mock(
   'src/engine/core-modules/arx-chat/services/candidate-engagement/candidate-engagement',
   () => ({
     CandidateEngagementArx: {
-      create: () => ({ createChatControl, processCandidate }),
+      create: () => ({ createChatControl, processCandidate, recordStatus }),
     },
   }),
 );
@@ -153,6 +154,54 @@ describe('EngagedCandidateProcessor at night', () => {
       }
     },
   );
+
+  it.each([
+    ['ask for the status when the chat saved none', -1, 1],
+    ['not ask when the chat saved one', 1, 0],
+  ])('should %s', async (_label, offsetMs, times) => {
+    candidateDetails.mockResolvedValue(
+      buildCandidate({
+        startChat: true,
+        statusSetAt: new Date(NIGHT.getTime() + offsetMs).toISOString(),
+      }),
+    );
+
+    await processor.handle({
+      candidateId: 'candidate-1',
+      workspaceId: 'workspace-1',
+      timestamp: 0,
+      isIncomingMessage: true,
+    });
+
+    expect(processCandidate).toHaveBeenCalledTimes(1);
+    expect(recordStatus).toHaveBeenCalledTimes(times);
+  });
+
+  it('should not fail the job, which would resend the reply, when the status cannot be saved', async () => {
+    recordStatus.mockRejectedValueOnce(new Error('model down'));
+
+    await expect(
+      processor.handle({
+        candidateId: 'candidate-1',
+        workspaceId: 'workspace-1',
+        timestamp: 0,
+        isIncomingMessage: true,
+      }),
+    ).resolves.toBeUndefined();
+    expect(recordStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('should only save the status, and send nothing, for a sweep job', async () => {
+    await processor.handle({
+      candidateId: 'candidate-1',
+      workspaceId: 'workspace-1',
+      timestamp: 0,
+      statusOwedSince: NIGHT.toISOString(),
+    });
+
+    expect(recordStatus).toHaveBeenCalledTimes(1);
+    expect(processCandidate).not.toHaveBeenCalled();
+  });
 
   it('should hold a message we start until 07:00 without writing to the chat', async () => {
     await processor.handle(stageStart);

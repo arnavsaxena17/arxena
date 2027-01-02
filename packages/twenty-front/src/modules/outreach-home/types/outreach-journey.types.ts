@@ -17,6 +17,7 @@ export type CandidateOutreachJourney = {
   candidateId: string;
   projectId: string;
   outreachSequenceStage: string;
+  isBotChatOnly: boolean;
   outreachConversationStage: string;
   linkedinFollowUpCount: number;
   pendingChannel: string | null;

@@ -13,6 +13,7 @@ export {
   graphqlMutationToDeleteManyCandidates,
   graphqlMutationToDeleteManyPeople,
   graphqlToUpdateChatMessage,
+  graphqlToUpdateChatMessages,
   graphqlQueryToRemoveMessages,
   graphQLtoCreateOneAttachmentFromFilePath,
   mutationToCreateOnePhoneCall,
