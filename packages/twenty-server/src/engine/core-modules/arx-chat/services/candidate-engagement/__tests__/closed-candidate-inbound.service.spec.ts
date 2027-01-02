@@ -112,9 +112,9 @@ describe('ClosedCandidateInboundService', () => {
 
     expect(sendText).toHaveBeenCalledWith(
       '919900000202',
-      expect.stringContaining('The recruiter has it and will get back to you'),
+      expect.stringContaining("I'll come back to you"),
     );
-    expect(sendText.mock.calls[0][1]).not.toMatch(/reject|closed/i);
+    expect(sendText.mock.calls[0][1]).not.toMatch(/reject|closed|recruiter/i);
     expect(getJobStatus).toHaveBeenCalledWith(
       expect.objectContaining({ inboundText: 'Any update?' }),
     );

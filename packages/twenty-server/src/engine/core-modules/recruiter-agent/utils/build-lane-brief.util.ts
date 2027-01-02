@@ -112,7 +112,7 @@ export const buildLaneBrief = (input: LaneBriefInput): string => {
             .join('\n')}`
         : '',
       !booked && (!round || round.slots.length === 0)
-        ? '- No slots have been offered yet. Do not confirm an interview time; if they ask for one, say the times will be shared.'
+        ? '- No slots have been offered yet. Do not confirm an interview time; if they ask for one, say you will come back to them.'
         : '',
     ]),
   );

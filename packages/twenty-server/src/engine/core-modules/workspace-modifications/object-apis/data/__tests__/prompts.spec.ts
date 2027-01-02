@@ -107,6 +107,32 @@ describe('project prompts', () => {
     expect(CANDIDATE_CHAT_GUARDRAILS).not.toContain('in a single message');
   });
 
+  it('should ask for the latest CV even when an older one is on record', () => {
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain(
+      'still ask for the latest one, so you have it before any call',
+    );
+    expect(CANDIDATE_CHAT_GUARDRAILS).not.toContain(
+      'If a CV is on record, do not ask for one',
+    );
+  });
+
+  it('should ask only the saved questions, then pay and notice period', () => {
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain(
+      'then always current and expected CTC, then notice period',
+    );
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain('Ask nothing beyond that');
+    expect(CANDIDATE_CHAT_STAGE.instructions).toContain('What to find out');
+  });
+
+  it('should speak as the recruiter and never promise a call', () => {
+    expect(CANDIDATE_CHAT_GUARDRAILS).toContain(
+      'never promise that a call will happen',
+    );
+    expect(CANDIDATE_CHAT_GUARDRAILS).not.toContain(
+      'the recruiter will update them',
+    );
+  });
+
   it('should chase a missing CV once, then tell the recruiter', () => {
     expect(CANDIDATE_CHAT_GUARDRAILS).toContain(
       'Whenever you ask for the CV, always call "set_reminder"',
@@ -228,9 +254,11 @@ describe('rendering the merged prompt', () => {
       'When the candidate first shows interest in the role or agrees to a call about it, call "share_jd" in that turn',
     );
     expect(rendered).toContain(
-      'If none is their CV, ask for it as soon as they have replied',
+      'whether the role interests them after a look at the JD',
     );
-    expect(rendered).toContain('ask no screening questions');
+    expect(rendered).toContain(
+      'Ask for the CV right after the last screening question is answered',
+    );
     expect(rendered).toContain('Files: none, so no CV yet');
   });
 });

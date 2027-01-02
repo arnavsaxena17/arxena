@@ -128,5 +128,29 @@ describe('applyTableAliasOnWhereCondition', () => {
         },
       ]);
     });
+
+    it('should replace every alias reference when a condition names the column twice', () => {
+      expect(
+        applyTableAliasOnWhereCondition({
+          condition: `"${aliasName}"."status" IS NULL OR "${aliasName}"."status" = :status`,
+          tableName,
+          aliasName,
+        }),
+      ).toBe(
+        `"${tableName}"."status" IS NULL OR "${tableName}"."status" = :status`,
+      );
+    });
+
+    it('should not rename references inside a subquery that declares the alias', () => {
+      const subquery = `(SELECT "${aliasName}"."id" FROM "${tableName}" "${aliasName}" WHERE "${aliasName}"."name" = :name)`;
+
+      expect(
+        applyTableAliasOnWhereCondition({
+          condition: `"${aliasName}"."id" IN ${subquery}`,
+          tableName,
+          aliasName,
+        }),
+      ).toBe(`"${tableName}"."id" IN ${subquery}`);
+    });
   });
 });

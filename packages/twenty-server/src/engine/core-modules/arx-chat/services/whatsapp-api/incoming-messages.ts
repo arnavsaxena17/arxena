@@ -1436,9 +1436,18 @@ export class IncomingWhatsappMessages {
       }
       // console.log("This is the response of the delivery status update::", responseOfDeliveryStatus);
 
-      console.log(
-        '---------------DELIVERY STATUS UPDATE DONE-----------------------',
-      );
+      if (responseOfDeliveryStatus?.data?.data?.updateChatMessages) {
+        console.log(
+          '---------------DELIVERY STATUS UPDATE DONE-----------------------',
+        );
+      } else {
+        console.error(
+          'Could not save WhatsApp delivery status:',
+          messageId,
+          messageStatus,
+          responseOfDeliveryStatus?.data?.errors,
+        );
+      }
       // console.log(responseOfDeliveryStatus);
 
       // A closed 24h window is the one failure a template can recover from.

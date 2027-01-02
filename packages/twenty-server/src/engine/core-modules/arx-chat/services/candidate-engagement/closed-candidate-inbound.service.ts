@@ -22,8 +22,7 @@ const WRONG_CONTACT_STATUS = 'WRONG_CONTACT';
 // Long enough that two auto-responders cannot keep answering each other
 const REPLY_WINDOW_MS = 10 * 60 * 1000;
 const SEEN_MESSAGE_TTL_MS = 24 * 60 * 60 * 1000;
-const FALLBACK_REPLY =
-  'Thanks for your message. The recruiter will update you.';
+const FALLBACK_REPLY = "Thanks for your message. I'll come back to you.";
 
 type PhoneLookup = {
   phoneNumber?: string | null;
@@ -151,7 +150,7 @@ export class ClosedCandidateInboundService {
     }
 
     const reply = status
-      ? `Thanks for your message about the ${status.role} role. The recruiter has it and will get back to you.`
+      ? `Thanks for your message about the ${status.role} role. I'll come back to you.`
       : FALLBACK_REPLY;
     const sent = await this.whatsappCloudSenderService.sendText(digits, reply);
 

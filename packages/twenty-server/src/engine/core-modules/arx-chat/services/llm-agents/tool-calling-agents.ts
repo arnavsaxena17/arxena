@@ -932,7 +932,7 @@ export class ToolCallingAgents {
 
     const freeSlots = booking.freeSlots.map(formatInterviewSlot).join('; ');
 
-    return `Not booked: ${booking.reason}. ${freeSlots ? `Offer one of these free slots instead: ${freeSlots}.` : 'No offered slots are free; tell the candidate the recruiter will share new times.'}`;
+    return `Not booked: ${booking.reason}. ${freeSlots ? `Offer one of these free slots instead: ${freeSlots}.` : 'No offered slots are free; tell the candidate you will come back with other times.'}`;
   }
 
   // The candidate comes from the chat, never from the model, so nobody can ask
@@ -953,7 +953,7 @@ export class ToolCallingAgents {
 
     return status
       ? JSON.stringify(status)
-      : 'Status unavailable. Tell the candidate the recruiter will update them.';
+      : 'Status unavailable. Tell the candidate you will come back to them.';
   }
 
   // D8: a question only the recruiter or client can answer. The candidate

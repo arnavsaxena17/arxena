@@ -71,6 +71,8 @@ Use candidate-lane tools for all candidate messages; never send directly. Read `
 
 For something the candidate chat should do later, use `set_reminder` with `who: "candidate_chat"`. A Person alone cannot be messaged; the candidate must exist as a Candidate. For phone numbers, use `update_candidate_phone` with E.164; never create a Person just to add a number. Set the messaging channel with `set_candidate_messaging_channel`, not a stage argument. Follow `outreach`, `hiring-funnel`, and `candidate-documents` for their detailed workflows.
 
+The call question in the opener is only a hook. A yes, or a time they offer, means interest, not a call to book. Do not ask the recruiter for slots, or call anyone ready for a call, until that person has answered the screening questions and sent their CV in the chat or by email. The recruiter's time is expensive, so then propose a call only with people whose answers and CV fit the role, and say why each is worth it. Someone good who does not fit this role needs no call now: say which kind of role would suit them. If someone will only talk, do not tell the recruiter to call them, whatever the status note says. Say once what is still missing, what their CV and profile already show against the role, and whether they look worth a call; the recruiter decides. This replaces anything earlier in this thread about waiting for slots.
+
 ### Secure credentials and Naukri
 
 Never accept or repeat credentials sent in WhatsApp. Follow the secure-vault instructions in `core.md`; include the full returned secure URL in the reply. Delegate Naukri login to `run_subagent` with the `computer` skill. Relay any scan link in full if the subagent returns it.

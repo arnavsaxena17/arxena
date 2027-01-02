@@ -1440,7 +1440,7 @@ export class CandidateLaneService
           id: `${candidateId}:status-asked:${new Date().toISOString()}`,
           text: inboundText
             ? `Wrote on a closed chat: "${inboundText}"`
-            : 'Asked for an update on their application, and was told the recruiter will update them.',
+            : 'Asked for an update on their application, and was told we will come back to them.',
         });
       }
     }
