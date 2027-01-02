@@ -3,6 +3,7 @@ import { CANDIDATE_CONVERSATION_STATUS_DEFINITIONS } from 'twenty-shared/arx';
 import { isDefined } from 'twenty-shared/utils';
 
 import { type OutreachPersonRow } from '@/outreach-home/types/outreach-home.types';
+import { CHAT_GROUP_ATTENTION_ORDER } from '@/outreach-home/utils/sortPeopleByAttention';
 
 export const CHAT_STATUS_QUEUE_FILTERS =
   CANDIDATE_CONVERSATION_STATUS_DEFINITIONS.filter(
@@ -11,6 +12,19 @@ export const CHAT_STATUS_QUEUE_FILTERS =
     id: `chat:${value}` as const,
     label: `Chat: ${label}`,
   }));
+
+// On a phone only the first few pills are visible, so who needs the recruiter
+// comes first
+export const MOBILE_CHAT_STATUS_FILTERS =
+  CANDIDATE_CONVERSATION_STATUS_DEFINITIONS.filter(
+    ({ value }) => value !== 'NOT_CONTACTED',
+  )
+    .sort(
+      (left, right) =>
+        CHAT_GROUP_ATTENTION_ORDER[left.group] -
+        CHAT_GROUP_ATTENTION_ORDER[right.group],
+    )
+    .map(({ value, label }) => ({ id: `chat:${value}` as const, label }));
 
 export const OUTREACH_PEOPLE_QUEUE_FILTERS = [
   { id: 'QUEUED', label: 'To send' },

@@ -1,6 +1,6 @@
 import { Button } from 'twenty-ui/input';
 import { styled } from '@linaria/react';
-import { themeCssVariables } from 'twenty-ui/theme-constants';
+import { MOBILE_VIEWPORT, themeCssVariables } from 'twenty-ui/theme-constants';
 import { isDefined } from 'twenty-shared/utils';
 
 import {
@@ -15,6 +15,7 @@ const StyledActions = styled.div`
   gap: ${themeCssVariables.spacing[2]};
 `;
 
+// Hidden on a phone: the page title names the project, its arrows switch it
 const StyledSelect = styled.select`
   appearance: none;
   background: ${themeCssVariables.background.primary};
@@ -25,6 +26,10 @@ const StyledSelect = styled.select`
   max-width: 280px;
   min-width: 180px;
   padding: ${themeCssVariables.spacing[1]} ${themeCssVariables.spacing[2]};
+
+  @media (max-width: ${MOBILE_VIEWPORT}px) {
+    display: none;
+  }
 `;
 
 const StyledStatusChip = styled.span<{

@@ -108,6 +108,12 @@ export type CandidateLaneBridge = {
     // Meta refused to deliver it
     isBlocked: boolean;
   }): Promise<void>;
+  // Tells the recruiter that a message is held because a value is missing
+  reportIncompleteTemplate(input: {
+    workspaceId: string;
+    candidateId: string;
+    reason: string;
+  }): Promise<void>;
   // What the recruiter approved for candidates to be told about the role
   getCandidateGuidance(input: {
     workspaceId: string;

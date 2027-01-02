@@ -28,6 +28,7 @@ import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
 import { WhatsappTemplateMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-messages';
+import { nameTemplateVariables } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
 import { WhatsappTemplateSenderService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-sender.service';
 import { UNKNOWN_COUNTRY_REASON } from 'src/engine/core-modules/arx-chat/utils/missing-recipient.util';
 import { getWhatsappRecipient } from 'src/engine/core-modules/arx-chat/utils/whatsapp-recipient.util';
@@ -131,11 +132,13 @@ export class MetaWhatsappController {
           sendTemplateMessageObj as SendWhatsappUtilityMessageObjectType,
         ),
       );
-      const templateText = await this.whatsappTemplateSender.getTemplateText(
-        requestBody.templateName,
+      const parameters: string[] =
         utilityMessage.template.components[0].parameters.map(
           ({ text }: { text: string }) => text,
-        ),
+        );
+      const templateText = await this.whatsappTemplateSender.getTemplateText(
+        requestBody.templateName,
+        parameters,
         apiToken,
       );
       const response = await new FacebookWhatsappChatApi(
@@ -158,6 +161,13 @@ export class MetaWhatsappController {
           {
             role: 'assistant',
             content: templateText ?? `[Template: ${requestBody.templateName}]`,
+            template: {
+              name: requestBody.templateName,
+              variables: nameTemplateVariables(
+                requestBody.templateName,
+                parameters,
+              ),
+            },
           },
         ],
         chatControl as ChatControlsObjType,

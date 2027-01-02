@@ -7,6 +7,7 @@ import {
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/whatsapp-graph-api.util';
 import { renderTemplateBody } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/render-template-body.util';
 import {
+  findMissingTemplateVariables,
   getWhatsappTemplateEntry,
   resolveTemplateParams,
   type WhatsappTemplateContext,
@@ -24,7 +25,14 @@ export type SendWhatsappTemplateInput = {
 
 export type SendWhatsappTemplateResult =
   // text is what the candidate reads, when Meta could tell us the wording
-  | { status: 'sent'; messageId: string | null; text?: string }
+  | {
+      status: 'sent';
+      messageId: string | null;
+      text?: string;
+      parameters: string[];
+    }
+  // Nothing was sent: these values are not on record
+  | { status: 'incomplete'; missing: string[] }
   | { status: 'failed'; error: string };
 
 // Sends any template in the registry. The old sender was a switch that threw on
@@ -105,6 +113,12 @@ export class WhatsappTemplateSenderService {
     }
 
     const parameters = resolveTemplateParams(entry, input.context);
+    const missing = findMissingTemplateVariables(entry.name, parameters);
+
+    if (missing.length > 0) {
+      return { status: 'incomplete', missing };
+    }
+
     // Read first: after the send, Meta's delivery status would arrive before
     // the message is saved
     const text = await this.getTemplateText(entry.name, parameters, apiToken);
@@ -229,7 +243,7 @@ export class WhatsappTemplateSenderService {
         (response?.data as { messages?: Array<{ id?: string }> } | undefined)
           ?.messages?.[0]?.id ?? null;
 
-      return { status: 'sent', messageId };
+      return { status: 'sent', messageId, parameters: input.parameters };
     } catch (error) {
       const graphError = (
         error as {

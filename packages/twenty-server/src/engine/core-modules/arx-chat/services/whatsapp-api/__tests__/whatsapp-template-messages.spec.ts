@@ -12,9 +12,9 @@ const buildUtilityMessage = (overrides: Record<string, unknown> = {}) =>
       recruiterCompanyName: '',
       recruiterCompanyDescription: '',
       jobPositionName: 'Multi-member demo 2026-10-08T12:00',
-      companyName: '',
+      companyName: 'Tech Corp',
       descriptionOneliner: '',
-      jobLocation: '',
+      jobLocation: 'Pune',
       videoInterviewLink: '',
       candidateSource: 'linkedin_search',
       ...overrides,
@@ -32,15 +32,13 @@ describe('WhatsappTemplateMessages', () => {
     expect(params[8]).toBe('LinkedIn');
   });
 
-  it('should never send an empty parameter, which Meta rejects', () => {
-    const payload = buildUtilityMessage({ candidateSource: 'unknown_source' });
-    const params = payload.template.components[0].parameters.map(
-      (param: { text: string }) => param.text,
-    );
-
-    for (const param of params) {
-      expect(param.length).toBeGreaterThan(0);
-    }
+  it('should refuse to build a message with a value missing', () => {
+    expect(() =>
+      buildUtilityMessage({
+        candidateSource: 'unknown_source',
+        companyName: '',
+      }),
+    ).toThrow('has no value for company name, candidate source');
   });
 
   it.each([

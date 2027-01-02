@@ -1,5 +1,6 @@
 import {
   DEFAULT_REENGAGEMENT_TEMPLATE,
+  findMissingTemplateVariables,
   getWhatsappTemplateEntry,
   getWhatsappTemplatesByPurpose,
   REFERRAL_OPENER_TEMPLATE,
@@ -139,17 +140,27 @@ describe('resolveTemplateParams', () => {
     ).toBe('a mutual contact');
   });
 
-  it('should never send an empty parameter, which Meta rejects', () => {
-    const entry = getWhatsappTemplateEntry('application03_chat_tomorrow');
-    const params = resolveTemplateParams(
-      entry!,
-      buildContext({ candidateFirstName: '', recruiterName: '   ' }),
-    );
+  it.each([
+    ['companyName', 'company name'],
+    ['jobPositionName', 'job position name'],
+    ['jobLocation', 'job location'],
+  ])('should report a blank %s as missing', (key, expected) => {
+    const entry = getWhatsappTemplateEntry(DEFAULT_REENGAGEMENT_TEMPLATE);
+    const params = resolveTemplateParams(entry!, buildContext({ [key]: ' ' }));
 
-    // A single space is the legacy fallback: Meta rejects an empty string but
-    // accepts a space, so the invariant is "not empty", not "not blank".
-    for (const param of params) {
-      expect(param.length).toBeGreaterThan(0);
+    expect(findMissingTemplateVariables(entry!.name, params)).toEqual([
+      expected,
+    ]);
+  });
+
+  it('should find nothing missing in any template when every value is set', () => {
+    for (const entry of WHATSAPP_TEMPLATE_REGISTRY) {
+      expect(
+        findMissingTemplateVariables(
+          entry.name,
+          resolveTemplateParams(entry, buildContext()),
+        ),
+      ).toEqual([]);
     }
   });
 });

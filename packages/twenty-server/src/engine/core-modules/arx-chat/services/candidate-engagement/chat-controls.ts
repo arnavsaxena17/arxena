@@ -14,7 +14,13 @@ import { ToolCallingAgents } from 'src/engine/core-modules/arx-chat/services/llm
 import { WorkspaceMemberArxService } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
 import { FacebookWhatsappChatApi } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/facebook-whatsapp-api';
 import { WorkspaceMemberUnipileService } from 'src/engine/core-modules/arx-chat/services/workspace-member-unipile.service';
-import { REFERRAL_OPENER_TEMPLATE } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
+import { WhatsappTemplateMessages } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-messages';
+import {
+  findMissingTemplateVariables,
+  nameTemplateVariables,
+  REFERRAL_OPENER_TEMPLATE,
+} from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
+import { reportIncompleteTemplate } from 'src/engine/core-modules/arx-chat/utils/report-incomplete-template.util';
 import { getReferrerName } from 'src/engine/core-modules/arx-chat/utils/get-referrer-name.util';
 import { CalendarEmailService } from 'src/engine/core-modules/arx-chat/utils/calendar-email';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
@@ -152,10 +158,42 @@ export class ChatControls {
         };
 
         console.log('sendTemplateMessageObj::', sendTemplateMessageObj);
+        const parameters =
+          new WhatsappTemplateMessages().getUtilityTemplateParameters(
+            sendTemplateMessageObj,
+          );
+        const missing = findMissingTemplateVariables(
+          messageTemplate,
+          parameters,
+        );
+
+        if (missing.length > 0) {
+          throw new Error(
+            await reportIncompleteTemplate({
+              workspaceId:
+                await this.workspaceQueryService.getWorkspaceIdFromToken(
+                  apiToken,
+                ),
+              candidateId: candidate.id,
+              templateName: messageTemplate,
+              missing,
+            }),
+          );
+        }
+
         response = await new FacebookWhatsappChatApi(
           this.workspaceQueryService,
           this.staticGraphQLService,
         ).sendWhatsappUtilityMessage(sendTemplateMessageObj, apiToken);
+
+        const sentTurn = whatappUpdateMessageObj.messageObj.at(-1);
+
+        if (sentTurn) {
+          sentTurn.template = {
+            name: messageTemplate,
+            variables: nameTemplateVariables(messageTemplate, parameters),
+          };
+        }
       } else {
         console.log(
           'This is the standard message to send from',

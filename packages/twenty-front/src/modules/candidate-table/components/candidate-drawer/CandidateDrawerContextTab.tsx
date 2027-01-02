@@ -188,15 +188,16 @@ export const CandidateDrawerContextTab = ({
 
       <StyledSection>
         <StyledSectionTitle>Why this person was picked</StyledSectionTitle>
+        {fields.fitmentReason.length > 0 && (
+          <StyledText>{fields.fitmentReason}</StyledText>
+        )}
         {pickSignals.length > 0 ? (
           <StyledText>{pickSignals.join(' · ')}</StyledText>
         ) : (
-          <StyledMuted>No fit signals recorded for this person.</StyledMuted>
+          fields.fitmentReason.length === 0 && (
+            <StyledMuted>No fit signals recorded for this person.</StyledMuted>
+          )
         )}
-        <StyledMuted>
-          Fit reasoning, org-chart position and company news aren't captured
-          yet.
-        </StyledMuted>
       </StyledSection>
 
       <StyledSection>

@@ -2,10 +2,12 @@ import { t } from '@lingui/core/macro';
 import { styled } from '@linaria/react';
 import { Link } from 'react-router-dom';
 import {
+  getCandidateConversationStatusDefinition,
   OUTREACH_CONVERSATION_STAGE_LABELS,
   OUTREACH_CONVERSATION_STAGES,
 } from 'twenty-shared/arx';
 import { Tag } from 'twenty-ui/data-display';
+import { type ThemeColor } from 'twenty-ui/theme';
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 
 import { CandidateDrawerActionsDropdown } from '@/candidate-table/components/candidate-drawer/CandidateDrawerActionsDropdown';
@@ -162,7 +164,12 @@ export const CandidateDrawerHeader = ({
     .join(' · ');
   const profileDetails = [
     { label: 'Location', value: fields.location },
+    {
+      label: t`Experience`,
+      value: fields.experience ? t`${fields.experience} years` : '',
+    },
     { label: 'Salary', value: fields.salary },
+    { label: t`Notice period`, value: fields.noticePeriod },
     {
       label: 'Fitment score',
       value:
@@ -186,7 +193,14 @@ export const CandidateDrawerHeader = ({
             text={stageLabel}
           />
         ) : recruitingStatusLabel.length > 0 ? (
-          <Tag color="gray" text={recruitingStatusLabel} />
+          <Tag
+            color={
+              (getCandidateConversationStatusDefinition(
+                fields.conversationStatus,
+              )?.color ?? 'gray') as ThemeColor
+            }
+            text={recruitingStatusLabel}
+          />
         ) : null}
         {journey?.outreachPaused === true && (
           <Tag color="orange" text="Paused" />
@@ -230,6 +244,9 @@ export const CandidateDrawerHeader = ({
           </div>
         ))}
       </StyledProfileDetails>
+      {fields.chatNote.length > 0 && (
+        <StyledStatusLine>{fields.chatNote}</StyledStatusLine>
+      )}
       {statusLine !== null && <StyledStatusLine>{statusLine}</StyledStatusLine>}
       <StyledControlsRow>
         {isEnrolled && (

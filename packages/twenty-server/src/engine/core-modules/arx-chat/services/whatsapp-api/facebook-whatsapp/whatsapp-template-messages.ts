@@ -4,8 +4,11 @@ import {
 } from 'twenty-shared';
 import { getGreetingName, toCandidateSource } from 'twenty-shared/arx';
 
+import { describeIncompleteTemplate } from 'src/engine/core-modules/arx-chat/utils/report-incomplete-template.util';
+
 import { buildWhatsappTemplateTimeContext } from './whatsapp-template-context.util';
 import {
+  findMissingTemplateVariables,
   getWhatsappTemplateEntry,
   resolveTemplateParams,
   type WhatsappTemplateContext,
@@ -57,9 +60,9 @@ export class WhatsappTemplateMessages {
     return templateMessageObj;
   }
 
-  getUpdatedUtilityMessageObj(
+  getUtilityTemplateParameters(
     sendTemplateMessageObj: SendWhatsappUtilityMessageObjectType,
-  ) {
+  ): string[] {
     const entry = getWhatsappTemplateEntry(
       sendTemplateMessageObj.template_name,
     );
@@ -98,10 +101,29 @@ export class WhatsappTemplateMessages {
       recruiterUpdateText: '',
     };
 
-    const parameters = resolveTemplateParams(entry, context).map((text) => ({
-      type: 'text',
-      text,
-    }));
+    return resolveTemplateParams(entry, context);
+  }
+
+  // Throws when a value is missing, so no caller can send a message with a hole
+  getUpdatedUtilityMessageObj(
+    sendTemplateMessageObj: SendWhatsappUtilityMessageObjectType,
+  ) {
+    const values = this.getUtilityTemplateParameters(sendTemplateMessageObj);
+    const missing = findMissingTemplateVariables(
+      sendTemplateMessageObj.template_name,
+      values,
+    );
+
+    if (missing.length > 0) {
+      throw new Error(
+        describeIncompleteTemplate(
+          sendTemplateMessageObj.template_name,
+          missing,
+        ),
+      );
+    }
+
+    const parameters = values.map((text) => ({ type: 'text', text }));
 
     return JSON.stringify({
       messaging_product: 'whatsapp',

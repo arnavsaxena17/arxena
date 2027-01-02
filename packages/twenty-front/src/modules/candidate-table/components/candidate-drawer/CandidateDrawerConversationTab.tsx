@@ -29,6 +29,7 @@ import {
   type CandidateDrawerNextStep,
 } from '@/candidate-table/utils/candidateDrawerStatus';
 import { isAgentInstructionMessage } from '@/candidate-table/utils/formatMessagesExchanged';
+import { useIsMobile } from '@/ui/utilities/responsive/hooks/useIsMobile';
 import { OUTREACH_STAGE_LABELS } from '@/outreach-home/constants/outreach-stages';
 import { type CandidateOutreachJourney } from '@/outreach-home/types/outreach-journey.types';
 
@@ -141,7 +142,7 @@ const StyledSkipped = styled.div`
   padding: ${themeCssVariables.spacing[2]} ${themeCssVariables.spacing[3]};
 `;
 
-const StyledInstruction = styled.div`
+const StyledInstruction = styled.details`
   border: 1px dashed ${themeCssVariables.border.color.medium};
   border-radius: ${themeCssVariables.border.radius.md};
   color: ${themeCssVariables.font.color.tertiary};
@@ -151,8 +152,9 @@ const StyledInstruction = styled.div`
   padding: ${themeCssVariables.spacing[2]} ${themeCssVariables.spacing[3]};
 `;
 
-const StyledInstructionLabel = styled.div`
+const StyledInstructionLabel = styled.summary`
   align-items: center;
+  cursor: pointer;
   display: flex;
   font-size: ${themeCssVariables.font.size.xs};
   gap: ${themeCssVariables.spacing[1]};
@@ -227,6 +229,8 @@ export const CandidateDrawerConversationTab = ({
   error,
 }: CandidateDrawerConversationTabProps) => {
   const { templatePreviews } = useTemplates();
+  // Long instructions push the real messages off a phone screen
+  const isMobile = useIsMobile();
 
   const events = useMemo(() => {
     const stageEvents: TimelineEvent[] = (journey?.stageHistory ?? [])
@@ -276,10 +280,10 @@ export const CandidateDrawerConversationTab = ({
       return (
         <StyledEventBody>
           <StyledMeta>{formatDrawerDateTime(message.createdAt)}</StyledMeta>
-          <StyledInstruction>
+          <StyledInstruction open={!isMobile}>
             <StyledInstructionLabel>
               <IconRobot size={14} />
-              Agent instruction
+              Agent instruction{isMobile && ' · tap to show or hide'}
             </StyledInstructionLabel>
             <StyledInstructionText>
               {message.message.replace(/^\[Arxena\]\s*/, '')}

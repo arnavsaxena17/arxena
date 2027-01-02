@@ -47,6 +47,7 @@ import { PageBody } from '@/ui/layout/page/components/PageBody';
 import { PageContainer } from '@/ui/layout/page/components/PageContainer';
 import { PageHeader } from '@/ui/layout/page/components/PageHeader';
 import { UpdateWorkspaceDocument } from '~/generated-metadata/graphql';
+import { useIsMobile } from '@/ui/utilities/responsive/hooks/useIsMobile';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
 import { WorkflowRunRateLimitSnackBarEffect } from '@/workflow/components/WorkflowRunRateLimitSnackBarEffect';
@@ -58,6 +59,10 @@ const StyledMain = styled.div`
   flex-direction: column;
   height: 100%;
   min-height: 0;
+`;
+
+const StyledMobileStatus = styled.div`
+  padding: 0 ${themeCssVariables.spacing[3]} ${themeCssVariables.spacing[2]};
 `;
 
 const StyledContent = styled.div`
@@ -155,6 +160,7 @@ const OutreachHomePageContent = () => {
     undoableDeletedPersonCount,
   } = useOutreachLiveTab();
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const [searchParams, setSearchParams] = useSearchParams();
   const projects = useAtomStateValue(projectsState);
   // projectSettings only knows the 50 most recently updated projects
@@ -553,19 +559,23 @@ const OutreachHomePageContent = () => {
     setActiveTab('people');
   };
 
+  const runProgressHeader = (
+    <OutreachRunProgressHeader
+      projectId={projectSettings.projectId}
+      projectOptions={projectOptions}
+      onSelectProjectId={setActiveProjectId}
+      outreachStatus={projectSettings.outreachStatus}
+      linkedinConnected={linkedinConnected}
+      onPauseOutreach={handlePauseOutreach}
+      onResumeOutreach={handleResumeOutreach}
+      isUpdatingOutreachStatus={isUpdatingOutreachStatus}
+    />
+  );
+
   return (
     <PageContainer>
       <PageHeader title={<OutreachPageTitle projectName={projectName} />}>
-        <OutreachRunProgressHeader
-          projectId={projectSettings.projectId}
-          projectOptions={projectOptions}
-          onSelectProjectId={setActiveProjectId}
-          outreachStatus={projectSettings.outreachStatus}
-          linkedinConnected={linkedinConnected}
-          onPauseOutreach={handlePauseOutreach}
-          onResumeOutreach={handleResumeOutreach}
-          isUpdatingOutreachStatus={isUpdatingOutreachStatus}
-        />
+        {!isMobile && runProgressHeader}
         <OutreachProjectNavigationButtons
           projectId={activeProjectId}
           onNavigate={handleNavigateToProject}
@@ -588,6 +598,7 @@ const OutreachHomePageContent = () => {
           }
         />
       </PageHeader>
+      {isMobile && <StyledMobileStatus>{runProgressHeader}</StyledMobileStatus>}
       <OutreachStatusBanners
         linkedinConnected={linkedinConnected}
         gmailConnected={gmailConnected}

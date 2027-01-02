@@ -34,7 +34,6 @@ import {
   OutreachTagCell,
   OutreachTextCell,
 } from '@/outreach-home/components/record-table/OutreachRecordTableCells';
-import { type OutreachRecordCard } from '@/outreach-home/components/record-table/OutreachRecordCardList';
 import { type OutreachRecordTableColumn } from '@/outreach-home/components/record-table/OutreachRecordTable';
 import {
   OUTREACH_STAGE_LABELS,
@@ -80,7 +79,7 @@ const getLatestMessage = (person: OutreachPersonRow): string => {
   return lastLine.replace(/^\[[^\]]*\]\s*/, '');
 };
 
-const getConversationStageLabel = (person: OutreachPersonRow) => {
+export const getConversationStageLabel = (person: OutreachPersonRow) => {
   const conversationStage = person.outreachConversationStage;
 
   if (!isNonEmptyString(conversationStage) || conversationStage === 'NONE') {
@@ -94,12 +93,12 @@ const getConversationStageLabel = (person: OutreachPersonRow) => {
   );
 };
 
-const getStageLabel = (person: OutreachPersonRow) =>
+export const getStageLabel = (person: OutreachPersonRow) =>
   person.isInOutreachSequence === true
     ? (OUTREACH_STAGE_LABELS[person.stage] ?? person.stage)
     : '';
 
-const getChatStatus = (person: OutreachPersonRow) => {
+export const getChatStatus = (person: OutreachPersonRow) => {
   const definition = getCandidateConversationStatusDefinition(
     person.candConversationStatus,
   );
@@ -359,49 +358,3 @@ export const getOutreachPeopleTableColumns = ({
     render: (person) => <OutreachRelativeDateCell value={person.updatedAt} />,
   },
 ];
-
-// Phone card: who, where they work, and where the sequence stands
-export const getOutreachPersonMobileCard = (
-  person: OutreachPersonRow,
-): OutreachRecordCard => {
-  const intentLabel = getConversationStageLabel(person);
-  const chatStatus = getChatStatus(person);
-  const latestMessage = getLatestMessage(person);
-  const footerText = isNonEmptyString(person.nextStepLabel)
-    ? `Next: ${person.nextStepLabel}`
-    : latestMessage;
-
-  return {
-    title: person.name,
-    avatarType: 'rounded',
-    subtitle: [person.title, person.companyName]
-      .filter((part) => isNonEmptyString(part))
-      .join(' · '),
-    status: (
-      <OutreachTagCell
-        label={chatStatus.isStarted ? chatStatus.label : getStageLabel(person)}
-        color={
-          chatStatus.isStarted
-            ? chatStatus.color
-            : getOutreachStageTagColor(person.stage)
-        }
-      />
-    ),
-    footer:
-      isNonEmptyString(intentLabel) || isNonEmptyString(footerText) ? (
-        <>
-          {isNonEmptyString(intentLabel) && (
-            <OutreachTagCell
-              label={intentLabel}
-              color={getOutreachConversationStageTagColor(
-                person.outreachConversationStage,
-              )}
-            />
-          )}
-          {isNonEmptyString(footerText) && (
-            <OutreachTextCell value={footerText} isMuted />
-          )}
-        </>
-      ) : undefined,
-  };
-};

@@ -28,6 +28,7 @@ import { tokenPairState } from '@/auth/states/tokenPairState';
 import { useProjectRefetch } from '@/candidate-table/hooks/useProjectRefetch';
 import {
   formatLastInboundMessage,
+  resolveLastChatMessage,
   formatMessagesExchanged,
   resolveLastInboundChat,
 } from '@/candidate-table/utils/formatMessagesExchanged';
@@ -168,8 +169,7 @@ const normalizeCachedOutreachPerson = (
   email: person.email || '',
   companyId: person.companyId || '',
   companyName:
-    person.companyName ||
-    readRawJsonCell(person, 'otherFields.jobCompanyName'),
+    person.companyName || readRawJsonCell(person, 'otherFields.jobCompanyName'),
   locationName:
     person.locationName || readRawJsonCell(person, 'otherFields.locationName'),
   title: person.title || '',
@@ -191,7 +191,7 @@ const outreachPersonSignature = (people: OutreachPersonRow[]): string =>
   people
     .map(
       (person) =>
-        `${person.id}:${person.stage}:${person.isInOutreachSequence ? '1' : '0'}:${person.candidateId ?? ''}:${person.name}:${person.title}:${person.companyName}:${person.locationName ?? ''}:${person.linkedinUrl}:${person.email}:${person.contactEmail ?? ''}:${person.contactPhone ?? ''}:${JSON.stringify(person.otherFields ?? null)}:${person.experimentVariant ?? ''}:${person.candConversationStatus ?? ''}:${person.workflowRunStatus ?? ''}:${person.messagesExchanged?.length ?? 0}:${person.outreachConversationStage ?? ''}:${person.needsApproval ? '1' : '0'}:${person.nextStepLabel ?? ''}:${person.nextRetryAt ?? ''}:${person.outreachResumeAt ?? ''}:${person.candidateFlags?.startOutreach ? '1' : '0'}:${person.candidateFlags?.stopOutreach ? '1' : '0'}:${person.createdAt ?? ''}:${person.updatedAt ?? ''}`,
+        `${person.id}:${person.stage}:${person.isInOutreachSequence ? '1' : '0'}:${person.candidateId ?? ''}:${person.name}:${person.title}:${person.companyName}:${person.locationName ?? ''}:${person.linkedinUrl}:${person.email}:${person.contactEmail ?? ''}:${person.contactPhone ?? ''}:${JSON.stringify(person.otherFields ?? null)}:${person.experimentVariant ?? ''}:${person.candConversationStatus ?? ''}:${person.workflowRunStatus ?? ''}:${person.messagesExchanged?.length ?? 0}:${person.chatNote ?? ''}:${person.outreachConversationStage ?? ''}:${person.needsApproval ? '1' : '0'}:${person.nextStepLabel ?? ''}:${person.nextRetryAt ?? ''}:${person.outreachResumeAt ?? ''}:${person.candidateFlags?.startOutreach ? '1' : '0'}:${person.candidateFlags?.stopOutreach ? '1' : '0'}:${person.createdAt ?? ''}:${person.updatedAt ?? ''}`,
     )
     .join('|');
 
@@ -1106,6 +1106,12 @@ export const useOutreachLiveTab = () => {
             outboundSenderFirstName,
           }),
           outreachConversationStage: conversationStage,
+          lastMessage: resolveLastChatMessage(candidate.chatMessages),
+          // An open question for the recruiter says more than the status note
+          chatNote:
+            candidate.candidateFlags?.awaitingHuman?.question ??
+            candidate.candidateFlags?.statusNote ??
+            undefined,
           lastInboundCopy: formatLastInboundMessage(candidate.chatMessages),
           lastInboundAt:
             resolveCandidateLastInboundAt(candidate) ??

@@ -1,10 +1,17 @@
 import { styled } from '@linaria/react';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { isDefined } from 'twenty-shared/utils';
-import { type IconComponent, IconSearch, IconX } from 'twenty-ui/icon';
+import {
+  type IconComponent,
+  IconDotsVertical,
+  IconSearch,
+  IconX,
+} from 'twenty-ui/icon';
 import { LightIconButton } from 'twenty-ui/input';
 import { AppTooltip, TooltipDelay } from 'twenty-ui/surfaces';
 import { MOBILE_VIEWPORT, themeCssVariables } from 'twenty-ui/theme-constants';
+
+import { useIsMobile } from '@/ui/utilities/responsive/hooks/useIsMobile';
 
 // Twenty ViewBar look: 40px bar under the tab list, quick view pills on the
 // left and search + icon actions on the right.
@@ -53,9 +60,8 @@ const StyledRight = styled.div`
 
   @media (max-width: ${MOBILE_VIEWPORT}px) {
     flex: 1;
+    flex-wrap: wrap;
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
 `;
 
@@ -79,6 +85,10 @@ const StyledPill = styled.button<{ isActive: boolean }>`
   height: 24px;
   padding: 0 ${themeCssVariables.spacing[2]};
   white-space: nowrap;
+
+  @media (max-width: ${MOBILE_VIEWPORT}px) {
+    height: 36px;
+  }
 
   &:hover {
     background: ${({ isActive }) =>
@@ -111,6 +121,7 @@ const StyledSearch = styled.label`
 
   @media (max-width: ${MOBILE_VIEWPORT}px) {
     flex: 1 0 140px;
+    height: 36px;
     width: auto;
   }
 
@@ -241,33 +252,47 @@ export const OutreachViewBar = ({
   onSearchChange,
   resultCount,
   actions,
-}: OutreachViewBarProps) => (
-  <StyledBar>
-    <StyledLeft>{pills}</StyledLeft>
-    <StyledRight>
-      {isDefined(resultCount) && (
-        <StyledResultCount>
-          {resultCount} {resultCount === 1 ? 'result' : 'results'}
-        </StyledResultCount>
-      )}
-      <StyledSearch>
-        <IconSearch size={14} />
-        <StyledSearchInput
-          value={searchValue}
-          placeholder={searchPlaceholder}
-          onChange={(event) => onSearchChange(event.target.value)}
-        />
-        {searchValue.length > 0 && (
-          <StyledClearSearch
-            type="button"
-            aria-label="Clear search"
-            onClick={() => onSearchChange('')}
-          >
-            <IconX size={14} />
-          </StyledClearSearch>
+}: OutreachViewBarProps) => {
+  const isMobile = useIsMobile();
+  const [areActionsOpen, setAreActionsOpen] = useState(false);
+
+  return (
+    <StyledBar>
+      <StyledLeft>{pills}</StyledLeft>
+      <StyledRight>
+        {!isMobile && isDefined(resultCount) && (
+          <StyledResultCount>
+            {resultCount} {resultCount === 1 ? 'result' : 'results'}
+          </StyledResultCount>
         )}
-      </StyledSearch>
-      {actions}
-    </StyledRight>
-  </StyledBar>
-);
+        <StyledSearch>
+          <IconSearch size={14} />
+          <StyledSearchInput
+            value={searchValue}
+            placeholder={searchPlaceholder}
+            onChange={(event) => onSearchChange(event.target.value)}
+          />
+          {searchValue.length > 0 && (
+            <StyledClearSearch
+              type="button"
+              aria-label="Clear search"
+              onClick={() => onSearchChange('')}
+            >
+              <IconX size={14} />
+            </StyledClearSearch>
+          )}
+        </StyledSearch>
+        {isMobile && isDefined(actions) && (
+          <LightIconButton
+            Icon={IconDotsVertical}
+            aria-label="More actions"
+            aria-expanded={areActionsOpen}
+            active={areActionsOpen}
+            onClick={() => setAreActionsOpen((isOpen) => !isOpen)}
+          />
+        )}
+        {(!isMobile || areActionsOpen) && actions}
+      </StyledRight>
+    </StyledBar>
+  );
+};

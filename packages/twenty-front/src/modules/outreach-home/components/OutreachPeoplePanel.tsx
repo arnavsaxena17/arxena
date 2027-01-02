@@ -32,10 +32,8 @@ import { ContextStoreComponentInstanceContext } from '@/context-store/states/con
 import { contextStoreNumberOfSelectedRecordsComponentState } from '@/context-store/states/contextStoreNumberOfSelectedRecordsComponentState';
 import { contextStoreTargetedRecordsRuleComponentState } from '@/context-store/states/contextStoreTargetedRecordsRuleComponentState';
 import { useOpenObjectRecordsSpreadsheetImportDialog } from '@/object-record/spreadsheet-import/hooks/useOpenObjectRecordsSpreadsheetImportDialog';
-import {
-  getOutreachPeopleTableColumns,
-  getOutreachPersonMobileCard,
-} from '@/outreach-home/components/record-table/getOutreachPeopleTableColumns';
+import { getOutreachPeopleTableColumns } from '@/outreach-home/components/record-table/getOutreachPeopleTableColumns';
+import { getOutreachPersonMobileCard } from '@/outreach-home/components/record-table/getOutreachPersonMobileCard';
 import { appendOutreachRawJsonColumns } from '@/outreach-home/components/record-table/appendOutreachRawJsonColumns';
 import { OutreachAiViewBar } from '@/outreach-home/components/OutreachAiViewBar';
 import { useOutreachAiTableView } from '@/outreach-home/hooks/useOutreachAiTableView';
@@ -72,15 +70,18 @@ import { mapCrmPersonRecordsToOutreachPersonRows } from '@/outreach-home/utils/m
 import { mapOutreachPersonToTableRow } from '@/outreach-home/utils/mapOutreachPersonToTableRow';
 import {
   CHAT_STATUS_QUEUE_FILTERS,
+  MOBILE_CHAT_STATUS_FILTERS,
   OUTREACH_PEOPLE_QUEUE_FILTERS,
   resolveOutreachPeopleQueueRows,
   type OutreachPeopleQueueFilter,
 } from '@/outreach-home/utils/outreachPeopleQueueFilter';
+import { sortPeopleByAttention } from '@/outreach-home/utils/sortPeopleByAttention';
 import { type OutreachSortLevel } from '@/outreach-home/utils/outreachTableSort';
 import { filterOutreachRows } from '@/outreach-home/utils/outreach-table-layout.util';
 import { useOutreachPersonCellEdit } from '@/outreach-home/hooks/useOutreachPersonCellEdit';
 import { downloadOutreachRowsAsCsv } from '@/outreach-home/utils/download-outreach-rows-as-csv.util';
 import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
+import { useIsMobile } from '@/ui/utilities/responsive/hooks/useIsMobile';
 import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useSetAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useSetAtomComponentState';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
@@ -160,6 +161,7 @@ export const OutreachPeoplePanel = ({
   undoableDeletedCount = 0,
   updateEphemeralPerson,
 }: OutreachPeoplePanelProps) => {
+  const isMobile = useIsMobile();
   const setSearchResults = useSetAtomState(searchResultsState);
   const setTableStateAtom = useSetAtomState(tableStateAtom);
   const setChatSearchQuery = useSetAtomState(chatSearchQueryState);
@@ -371,35 +373,44 @@ export const OutreachPeoplePanel = ({
       selectedCompany?.name,
     );
 
-    return resolveOutreachPeopleQueueRows(people, stageFilter).filter(
-      (person) => {
-        // People saved before they carried a company id match by company name
-        if (
-          isDefined(selectedCompanyId) &&
-          person.companyId !== selectedCompanyId &&
-          !(
-            person.companyId === '' &&
-            selectedCompanyNameKey !== '' &&
-            normalizeCompanyNameKey(person.companyName) ===
-              selectedCompanyNameKey
-          )
-        ) {
-          return false;
-        }
+    const matchingPeople = resolveOutreachPeopleQueueRows(
+      people,
+      stageFilter,
+    ).filter((person) => {
+      // People saved before they carried a company id match by company name
+      if (
+        isDefined(selectedCompanyId) &&
+        person.companyId !== selectedCompanyId &&
+        !(
+          person.companyId === '' &&
+          selectedCompanyNameKey !== '' &&
+          normalizeCompanyNameKey(person.companyName) === selectedCompanyNameKey
+        )
+      ) {
+        return false;
+      }
 
-        if (normalizedQuery.length === 0) {
-          return true;
-        }
+      if (normalizedQuery.length === 0) {
+        return true;
+      }
 
-        return (
-          `${person.name} ${person.title} ${person.companyName} ${person.locationName ?? ''}`
-            .toLowerCase()
-            .includes(normalizedQuery) ||
-          matchesPhoneSearch(person.contactPhone, normalizedQuery)
-        );
-      },
-    );
-  }, [people, searchQuery, selectedCompany, selectedCompanyId, stageFilter]);
+      return (
+        `${person.name} ${person.title} ${person.companyName} ${person.locationName ?? ''}`
+          .toLowerCase()
+          .includes(normalizedQuery) ||
+        matchesPhoneSearch(person.contactPhone, normalizedQuery)
+      );
+    });
+
+    return isMobile ? sortPeopleByAttention(matchingPeople) : matchingPeople;
+  }, [
+    isMobile,
+    people,
+    searchQuery,
+    selectedCompany,
+    selectedCompanyId,
+    stageFilter,
+  ]);
 
   // The candidate drawer and Cmd+K actions resolve the selected row from
   // searchResultsState, so keep it mirrored to the visible tab.
@@ -680,7 +691,10 @@ export const OutreachPeoplePanel = ({
         isActive={stageFilter === 'all'}
         onClick={() => setStageFilter('all')}
       />
-      {[...OUTREACH_PEOPLE_QUEUE_FILTERS, ...CHAT_STATUS_QUEUE_FILTERS]
+      {(isMobile
+        ? [...MOBILE_CHAT_STATUS_FILTERS, ...OUTREACH_PEOPLE_QUEUE_FILTERS]
+        : [...OUTREACH_PEOPLE_QUEUE_FILTERS, ...CHAT_STATUS_QUEUE_FILTERS]
+      )
         .filter(
           (filter) =>
             (getQueueCount(filter.id) ?? 0) > 0 || stageFilter === filter.id,
@@ -861,7 +875,8 @@ export const OutreachPeoplePanel = ({
             onColumnLayoutChange={persistLayout}
             columnFilters={columnFilters}
             onColumnFiltersChange={persistFilters}
-            defaultSort={DEFAULT_PEOPLE_SORT}
+            // Phone rows already come in attention order
+            defaultSort={isMobile ? undefined : DEFAULT_PEOPLE_SORT}
             externalSort={externalSort}
           />
           <HotTableActionMenu tableId={tableInstanceId} />

@@ -47,3 +47,22 @@ describe('WhatsappTemplateSenderService.getTemplateText', () => {
     ).resolves.toBeNull();
   });
 });
+
+describe('WhatsappTemplateSenderService.sendTemplate', () => {
+  it('should send nothing when a value is missing', async () => {
+    const service = buildService();
+    const send = jest.spyOn(service, 'sendWithParameters');
+
+    await expect(
+      service.sendTemplate(
+        {
+          recipient: '917000000001',
+          templateName: 'check_interest_in_role',
+          context: { candidateFirstName: 'Asha', companyName: '' } as never,
+        },
+        't',
+      ),
+    ).resolves.toEqual({ status: 'incomplete', missing: ['company name'] });
+    expect(send).not.toHaveBeenCalled();
+  });
+});

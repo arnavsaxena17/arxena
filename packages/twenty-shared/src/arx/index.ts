@@ -63,6 +63,7 @@ export type {
   TemplateComponent,
   Template,
   ChatRole,
+  WhatsappTemplateVariable,
   ChatHistoryItem,
   AnswerMessageObj,
   FacebookWhatsappAttachmentChatRequestBody,

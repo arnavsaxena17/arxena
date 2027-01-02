@@ -571,12 +571,11 @@ export class ProcessNestedRelationsV2Helper {
           item[joinColumnName] = null;
         } else if (isDefined(matchedRelation)) {
           if (selectedFields?.deletedAt !== true) {
-            const { deletedAt: _, ...rest } = matchedRelation;
-
-            item[sourceFieldName] = rest;
-          } else {
-            item[sourceFieldName] = matchedRelation;
+            delete matchedRelation.deletedAt;
           }
+
+          // Not a copy: its own relations are loaded onto this object next
+          item[sourceFieldName] = matchedRelation;
         } else {
           item[sourceFieldName] = null;
         }

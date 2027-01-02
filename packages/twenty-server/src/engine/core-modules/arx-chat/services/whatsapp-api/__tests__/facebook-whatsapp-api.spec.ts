@@ -35,9 +35,9 @@ const utilityMessage = {
   recruiterCompanyName: '',
   recruiterCompanyDescription: '',
   jobPositionName: 'Multi-member demo 2026-10-08T12:00',
-  companyName: '',
+  companyName: 'Tech Corp',
   descriptionOneliner: '',
-  jobLocation: '',
+  jobLocation: 'Pune',
   videoInterviewLink: '',
   candidateSource: 'linkedin_search',
 };

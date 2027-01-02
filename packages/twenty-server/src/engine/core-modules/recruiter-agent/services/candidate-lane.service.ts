@@ -1418,6 +1418,28 @@ export class CandidateLaneService
     });
   }
 
+  async reportIncompleteTemplate({
+    workspaceId,
+    candidateId,
+    reason,
+  }: {
+    workspaceId: string;
+    candidateId: string;
+    reason: string;
+  }): Promise<void> {
+    const candidate = await this.findCandidate(workspaceId, candidateId);
+
+    if (!candidate) {
+      return;
+    }
+
+    await this.publishNews(workspaceId, candidate, {
+      // A retry that is held for the same reason is not news again that day
+      id: `${candidateId}:incomplete-template:${reason}`,
+      text: `Tell the recruiter: ${reason} The candidate got nothing, and every message that needs this is held until it is filled in. Ask for what is missing, save it on the project or candidate, then send the message again.`,
+    });
+  }
+
   async getJobStatus({
     workspaceId,
     candidateId,

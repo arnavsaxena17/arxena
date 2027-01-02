@@ -16,6 +16,7 @@ import {
 import { getCandidateProfileUrl } from '@/candidate-table/utils/getCandidateProfileUrl';
 import { readPersonContactDetails } from '@/candidate-table/utils/readPersonContactDetails';
 import { useStartChats } from '@/object-record/hooks/useStartChats';
+import { formatSalary } from '@/outreach-home/utils/outreachPersonProfileFacts';
 import { readRawJsonValue } from '@/outreach-home/utils/outreach-table-layout.util';
 import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
@@ -247,6 +248,7 @@ export const useCandidateDrawerRecord = (
 
   const salary = readProfileField('otherFields.inferredSalary');
   const contact = readPersonContactDetails(candidateData?.people);
+  const candidateFlags = asRecord(candidateData?.candidateFlags);
 
   const fields =
     candidateData !== null && candidateData !== undefined
@@ -266,11 +268,20 @@ export const useCandidateDrawerRecord = (
             asString(candidateData.people?.locationName) ||
             getFieldValue(candidateData, 'location_name') ||
             asString(candidateData.locationName),
-          experience: getFieldValue(candidateData, 'inferred_years_experience'),
-          salary:
-            typeof salary === 'number' && Number.isFinite(salary)
-              ? salary.toLocaleString('en-US', { maximumFractionDigits: 2 })
-              : asString(salary).trim(),
+          experience: String(
+            readProfileField('otherFields.inferredYearsExperience') ??
+              getFieldValue(candidateData, 'inferred_years_experience'),
+          ),
+          salary: formatSalary(salary),
+          noticePeriod: asString(
+            readProfileField('otherFields.noticePeriod'),
+          ).trim(),
+          fitmentReason: asString(
+            readProfileField('otherFields.fitmentReason'),
+          ).trim(),
+          chatNote:
+            asString(asRecord(candidateFlags?.awaitingHuman)?.question) ||
+            asString(candidateFlags?.statusNote),
           fitmentScore: normalizeFitmentScore(
             readProfileField('otherFields.fitmentScore'),
           ),

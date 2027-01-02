@@ -25,9 +25,7 @@ const AGENT_INSTRUCTION_CONTROL_KEYWORDS = new Set([
   'secondInterviewReminder',
 ]);
 
-export const isAgentInstructionMessage = (
-  message?: string | null,
-): boolean => {
+export const isAgentInstructionMessage = (message?: string | null): boolean => {
   const trimmed = message?.trim() ?? '';
 
   return (
@@ -123,14 +121,14 @@ const flattenChatMessageNodes = (
     return turns
       .filter((turn) => turn.role !== 'system')
       .map((turn) => ({
-      ...node,
-      message: turn.content,
-      name:
-        turn.role === 'assistant' || turn.role === 'recruiter'
-          ? 'botMessage'
-          : 'candidateMessage',
-      createdAt: turn.timestamp || node.createdAt,
-    }));
+        ...node,
+        message: turn.content,
+        name:
+          turn.role === 'assistant' || turn.role === 'recruiter'
+            ? 'botMessage'
+            : 'candidateMessage',
+        createdAt: turn.timestamp || node.createdAt,
+      }));
   });
 
 const formatTimestamp = (createdAt?: string | null): string => {
@@ -223,4 +221,44 @@ export const resolveLastInboundChat = (
     message: latest.message?.trim() ?? '',
     createdAt: latest.createdAt ?? null,
   };
+};
+
+export type LastChatMessage = {
+  text: string;
+  isFromCandidate: boolean;
+  at: string | null;
+};
+
+// The newest message either side really wrote: agent instructions and the
+// bot's "do not respond" marker never reached the candidate.
+export const resolveLastChatMessage = (
+  chatMessages?: ChatMessagesForTable,
+): LastChatMessage | null => {
+  const nodes = (chatMessages?.edges ?? [])
+    .map((edge) => edge?.node)
+    .filter(isDefined);
+
+  const latest = flattenChatMessageNodes(nodes)
+    .filter(
+      (node) =>
+        isNonEmptyString(node.message?.trim()) &&
+        !isAgentInstructionMessage(node.message) &&
+        !node.message?.includes('DONTRESPOND'),
+    )
+    .reduce<ChatMessageForTable | null>(
+      (newest, node) =>
+        newest === null ||
+        new Date(node.createdAt || 0) >= new Date(newest.createdAt || 0)
+          ? node
+          : newest,
+      null,
+    );
+
+  return latest === null
+    ? null
+    : {
+        text: latest.message?.trim() ?? '',
+        isFromCandidate: latest.name === 'candidateMessage',
+        at: latest.createdAt ?? null,
+      };
 };

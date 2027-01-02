@@ -64,6 +64,12 @@ export const mapOutreachPersonToTableRow = (
     otherFields: {
       inferredSalary: readRawJsonValue(person, 'otherFields.inferredSalary'),
       fitmentScore: readRawJsonValue(person, 'otherFields.fitmentScore'),
+      fitmentReason: readRawJsonValue(person, 'otherFields.fitmentReason'),
+      inferredYearsExperience: readRawJsonValue(
+        person,
+        'otherFields.inferredYearsExperience',
+      ),
+      noticePeriod: readRawJsonValue(person, 'otherFields.noticePeriod'),
       lastActive: readRawJsonValue(person, 'otherFields.lastActive'),
       lastActivity: readRawJsonValue(person, 'otherFields.lastActivity'),
       activeOn: readRawJsonValue(person, 'otherFields.activeOn'),

@@ -2,6 +2,7 @@ import { validate as uuidValidate } from 'uuid';
 
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
 import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/update-chat';
+import { registerCandidateLane } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane-registry.util';
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
 
 const CHASER = 'candidate_application_update';
@@ -13,12 +14,19 @@ const recover = async ({
   chaserStatus = 'sent',
   followUpTemplate = CHASER,
   candidate = {},
+  sendResult = {
+    status: 'sent',
+    messageId: 'wamid.fallback',
+    text: 'Hi Rohit, this is the approved wording',
+    parameters: ['Rohit', 'Arnav Saxena'],
+  },
 }: {
   messageNames?: string[];
   approved?: string[];
   chaserStatus?: 'sent' | 'failed';
   followUpTemplate?: string;
   candidate?: Record<string, unknown>;
+  sendResult?: Record<string, unknown>;
 } = {}) => {
   jest
     .spyOn(FilterCandidates.prototype, 'getCandidateDetailsById')
@@ -46,18 +54,13 @@ const recover = async ({
     .mockResolvedValue(undefined as never);
   const sender = {
     listApprovedTemplateNames: jest.fn().mockResolvedValue(approved),
-    sendWithParameters: jest
-      .fn()
-      .mockResolvedValue(
+    sendWithParameters: jest.fn(
+      async ({ parameters }: { parameters: string[] }) =>
         chaserStatus === 'sent'
-          ? { status: 'sent', messageId: 'wamid.chaser' }
+          ? { status: 'sent', messageId: 'wamid.chaser', parameters }
           : { status: 'failed', error: 'rejected' },
-      ),
-    sendTemplate: jest.fn().mockResolvedValue({
-      status: 'sent',
-      messageId: 'wamid.fallback',
-      text: 'Hi Rohit, this is the approved wording',
-    }),
+    ),
+    sendTemplate: jest.fn().mockResolvedValue(sendResult),
   };
   const selector = {
     select: jest.fn(async ({ purpose }: { purpose: string }) => ({
@@ -174,5 +177,34 @@ describe('WhatsappReengagementService chaser', () => {
     expect(record.mock.calls[0][1].messages).toEqual([
       { content: 'Hi Rohit, this is the approved wording' },
     ]);
+    expect(record.mock.calls[0][1].messageObj[0].template).toEqual({
+      name: REENGAGEMENT_TEMPLATE,
+      variables: [
+        { name: 'candidateFirstName', value: 'Rohit' },
+        { name: 'recruiterName', value: 'Arnav Saxena' },
+      ],
+    });
+  });
+
+  it('should hold the message and tell the recruiter when a value is missing', async () => {
+    const reportIncompleteTemplate = jest.fn();
+
+    registerCandidateLane({ reportIncompleteTemplate } as never);
+
+    const { result, record } = await recover({
+      messageNames: ['botMessage'],
+      sendResult: { status: 'incomplete', missing: ['company name'] },
+    });
+
+    registerCandidateLane(null);
+
+    expect(result.action).toBe('held_incomplete');
+    expect(result.detail).toContain('has no value for company name');
+    expect(reportIncompleteTemplate).toHaveBeenCalledWith({
+      workspaceId: 'workspace-1',
+      candidateId: 'candidate-1',
+      reason: result.detail,
+    });
+    expect(record).not.toHaveBeenCalled();
   });
 });

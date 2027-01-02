@@ -2,6 +2,7 @@ import {
   formatLastInboundMessage,
   formatMessagesExchanged,
   isAgentInstructionMessage,
+  resolveLastChatMessage,
 } from '@/candidate-table/utils/formatMessagesExchanged';
 
 describe('formatMessagesExchanged', () => {
@@ -92,7 +93,8 @@ describe('formatMessagesExchanged', () => {
           {
             node: {
               name: 'candidateMessage',
-              message: '[Arxena] The recruiter asked you to tell the candidate: hi',
+              message:
+                '[Arxena] The recruiter asked you to tell the candidate: hi',
               createdAt: '2026-08-01T10:00:00.000Z',
             },
           },
@@ -144,7 +146,8 @@ describe('formatLastInboundMessage', () => {
           {
             node: {
               name: 'candidateMessage',
-              message: '[Arxena] The recruiter asked you to tell the candidate: hi',
+              message:
+                '[Arxena] The recruiter asked you to tell the candidate: hi',
               createdAt: '2026-08-01T11:00:00.000Z',
             },
           },
@@ -181,5 +184,29 @@ describe('formatLastInboundMessage', () => {
         ],
       }),
     ).toBe('Yes, send a deck');
+  });
+});
+
+describe('resolveLastChatMessage', () => {
+  it('should skip agent instructions and do-not-respond markers', () => {
+    const node = (name: string, message: string, createdAt: string) => ({
+      node: { name, message, createdAt },
+    });
+
+    expect(
+      resolveLastChatMessage({
+        edges: [
+          node('botMessage', '#DONTRESPOND#', '2027-01-02T12:00:00Z'),
+          node('candidateMessage', '[Arxena] Ask', '2027-01-02T11:00:00Z'),
+          node('candidateMessage', 'Sure', '2027-01-02T10:00:00Z'),
+          node('botMessage', 'Hello', '2027-01-02T09:00:00Z'),
+        ],
+      }),
+    ).toEqual({
+      text: 'Sure',
+      isFromCandidate: true,
+      at: '2027-01-02T10:00:00Z',
+    });
+    expect(resolveLastChatMessage(null)).toBeNull();
   });
 });

@@ -1,3 +1,5 @@
+import { type LastChatMessage } from '@/candidate-table/utils/formatMessagesExchanged';
+
 export type OutreachStage =
   | 'QUEUED'
   | 'NEEDS_CONNECTION'
@@ -102,6 +104,9 @@ export type OutreachPersonRow = {
   needsApproval?: boolean;
   messagesExchanged?: string;
   outreachConversationStage?: string;
+  lastMessage?: LastChatMessage | null;
+  // What is going on in the chat, in the agent's words
+  chatNote?: string;
   lastInboundCopy?: string;
   lastInboundAt?: string | null;
   lastOutboundAt?: string | null;

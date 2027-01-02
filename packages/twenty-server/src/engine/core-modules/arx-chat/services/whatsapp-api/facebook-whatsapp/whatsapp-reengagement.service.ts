@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { isCandidateFlagTrue, toCandidateSource } from 'twenty-shared/arx';
 import { v4 as uuidv4 } from 'uuid';
 
+import { reportIncompleteTemplate } from 'src/engine/core-modules/arx-chat/utils/report-incomplete-template.util';
 import { getReferrerName } from 'src/engine/core-modules/arx-chat/utils/get-referrer-name.util';
 import { buildChaserMessage } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/chaser-message.util';
 import { FilterCandidates } from 'src/engine/core-modules/arx-chat/services/candidate-engagement/filter-candidates';
@@ -11,6 +12,7 @@ import { WhatsappRecruiterNotifierService } from 'src/engine/core-modules/arx-ch
 import { WhatsappTemplateSelectorService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-selector.service';
 import { WhatsappTemplateSenderService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template-sender.service';
 import {
+  nameTemplateVariables,
   REFERRAL_OPENER_TEMPLATE,
   type WhatsappTemplateContext,
 } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-template.registry';
@@ -37,7 +39,11 @@ export type RecoverWhatsappSendInput = {
 };
 
 export type RecoverWhatsappSendResult = {
-  action: 'retried_with_template' | 'notified_recruiter' | 'skipped';
+  action:
+    | 'retried_with_template'
+    | 'held_incomplete'
+    | 'notified_recruiter'
+    | 'skipped';
   templateName?: string;
   detail: string;
 };
@@ -140,6 +146,7 @@ export class WhatsappReengagementService {
           workspaceMember,
           templateName: chaser.templateName,
           text: chaser.text,
+          parameters: sent.parameters,
           phone,
           messageId: sent.messageId,
           apiToken: input.apiToken,
@@ -192,6 +199,7 @@ export class WhatsappReengagementService {
         workspaceMember,
         templateName: selection.templateName,
         text: sendResult.text ?? `[Template: ${selection.templateName}]`,
+        parameters: sendResult.parameters,
         phone,
         messageId: sendResult.messageId,
         apiToken: input.apiToken,
@@ -201,6 +209,19 @@ export class WhatsappReengagementService {
         action: 'retried_with_template',
         templateName: selection.templateName,
         detail: selection.rationale,
+      };
+    }
+
+    if (sendResult.status === 'incomplete') {
+      return {
+        action: 'held_incomplete',
+        templateName: selection.templateName,
+        detail: await reportIncompleteTemplate({
+          workspaceId: input.workspaceId,
+          candidateId: input.candidateId,
+          templateName: selection.templateName,
+          missing: sendResult.missing,
+        }),
       };
     }
 
@@ -273,6 +294,7 @@ export class WhatsappReengagementService {
     workspaceMember,
     templateName,
     text,
+    parameters,
     phone,
     messageId,
     apiToken,
@@ -286,6 +308,7 @@ export class WhatsappReengagementService {
     templateName: string;
     // What the transcript shows for it
     text: string;
+    parameters: string[];
     phone: string;
     messageId: string | null;
     apiToken: string;
@@ -305,7 +328,16 @@ export class WhatsappReengagementService {
           phoneNumberTo: phone,
           messages: [{ content: text }],
           messageType: 'botMessage',
-          messageObj: [{ role: 'assistant', content: text }],
+          messageObj: [
+            {
+              role: 'assistant',
+              content: text,
+              template: {
+                name: templateName,
+                variables: nameTemplateVariables(templateName, parameters),
+              },
+            },
+          ],
           lastEngagementChatControl: 'startChat',
           whatsappDeliveryStatus: 'sent',
           externalMessageId: messageId ?? '',

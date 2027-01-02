@@ -859,9 +859,13 @@ export type ChatRole = 'system' | 'user' | 'tool' | 'assistant';
 // Type for chat history items
 // export type ChatHistoryItem = ChatMessage | ToolChatMessage;
 
+export type WhatsappTemplateVariable = { name: string; value: string };
+
 export type ChatHistoryItem = {
   role: ChatRole;
   content: string | null;
+  // The WhatsApp template it went out in, and what each slot was filled with
+  template?: { name: string; variables: WhatsappTemplateVariable[] };
   tool_calls?: any;
   tool_call_id?: string;
   name?: string;

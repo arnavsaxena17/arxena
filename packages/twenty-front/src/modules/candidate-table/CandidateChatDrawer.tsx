@@ -1,6 +1,7 @@
 import { currentProjectIdState } from '@/arx-ai-filtering/states/arxEnrichModalOpenState';
 import { tokenPairState } from '@/auth/states/tokenPairState';
 import { searchResultsState } from '@/candidate-search/states/searchResultsState';
+import { CandidateCallLink } from '@/candidate-table/components/CandidateCallLink';
 import { CandidateDrawerActivityTab } from '@/candidate-table/components/candidate-drawer/CandidateDrawerActivityTab';
 import { CandidateDrawerContextTab } from '@/candidate-table/components/candidate-drawer/CandidateDrawerContextTab';
 import { CandidateDrawerConversationTab } from '@/candidate-table/components/candidate-drawer/CandidateDrawerConversationTab';
@@ -38,6 +39,7 @@ import { useFindManyRecords } from '@/object-record/hooks/useFindManyRecords';
 import { useSnackBar } from '@/ui/feedback/snack-bar-manager/hooks/useSnackBar';
 import { TabList } from '@/ui/layout/tab-list/components/TabList';
 import { activeTabIdComponentState } from '@/ui/layout/tab-list/states/activeTabIdComponentState';
+import { useIsMobile } from '@/ui/utilities/responsive/hooks/useIsMobile';
 import { useAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentState';
 import { useAtomState } from '@/ui/utilities/state/jotai/hooks/useAtomState';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
@@ -108,12 +110,19 @@ const StyledHeaderSlot = styled.div`
 `;
 
 const StyledTabContainer = styled.div`
+  align-items: center;
   background: ${themeCssVariables.background.primary};
+  display: flex;
   flex-shrink: 0;
   padding: 0 ${themeCssVariables.spacing[2]};
   position: sticky;
   top: 0;
   z-index: 2;
+`;
+
+const StyledTabs = styled.div`
+  flex: 1;
+  min-width: 0;
 `;
 
 const StyledTabContent = styled.div`
@@ -279,6 +288,7 @@ type CandidateData = {
 };
 
 export const CandidateChatDrawer = React.memo(() => {
+  const isMobile = useIsMobile();
   const [tokenPair] = useAtomState(tokenPairState);
   const currentWorkspaceMember = useAtomStateValue(currentWorkspaceMemberState);
   const [candidateData, setCandidateData] = useAtomState(candidateDataState);
@@ -1270,12 +1280,20 @@ export const CandidateChatDrawer = React.memo(() => {
           />
         )}
         <StyledTabContainer>
-          <TabList
-            componentInstanceId={tabListId}
-            tabs={tabs}
-            behaveAsLinks={false}
-            isInSidePanel={true}
-          />
+          <StyledTabs>
+            <TabList
+              componentInstanceId={tabListId}
+              tabs={tabs}
+              behaveAsLinks={false}
+              isInSidePanel={true}
+            />
+          </StyledTabs>
+          {isMobile && isNonEmptyString(record.fields?.phone) && (
+            <CandidateCallLink
+              name={record.fields.name}
+              phone={record.fields.phone}
+            />
+          )}
         </StyledTabContainer>
         <StyledTabContent>
           {!selectedCandidateId ? (

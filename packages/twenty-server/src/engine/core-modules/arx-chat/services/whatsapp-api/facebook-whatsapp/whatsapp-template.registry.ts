@@ -12,6 +12,7 @@ import {
   resolveCandidateSourceLabel,
   type CandidateSource,
 } from 'twenty-shared/arx';
+import { type WhatsappTemplateVariable } from 'twenty-shared';
 
 import { CHASER_TEMPLATES } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/chaser-template.const';
 
@@ -53,7 +54,8 @@ export type WhatsappTemplateParam = {
   literal?: string;
   // Applied to the resolved value before it is sent
   transform?: (value: string, context: WhatsappTemplateContext) => string;
-  // Sent when the resolved value is empty; Meta rejects an empty parameter
+  // Sent when the resolved value is empty. Without one the value is required:
+  // the template is held, because a blank leaves a hole in the sentence
   fallback?: string;
 };
 
@@ -89,24 +91,20 @@ export type WhatsappTemplateRegistryEntry = {
 // The legacy templates send "a <job title>"; keep that so existing approved
 // copy still reads correctly.
 const withArticle = (value: string): string =>
-  value.trim().length === 0 ? ' ' : `a ${value.trim()}`;
-
-const SPACE = ' ';
+  value.trim().length === 0 ? '' : `a ${value.trim()}`;
 
 const candidateSourceParam: WhatsappTemplateParam = {
   key: 'candidateSource',
   transform: (value) => resolveCandidateSourceLabel(value),
-  fallback: SPACE,
 };
 
 const dayTextParam: WhatsappTemplateParam = {
   key: 'dayText',
-  fallback: SPACE,
 };
 
 const recruiterIntroParams: WhatsappTemplateParam[] = [
-  { key: 'candidateFirstName', fallback: SPACE },
-  { key: 'recruiterName', fallback: SPACE },
+  { key: 'candidateFirstName' },
+  { key: 'recruiterName' },
   // A blank here reads as a broken introduction, so unset profiles go out as Arxena
   { key: 'recruiterJobTitle', fallback: 'Director' },
   { key: 'recruiterCompanyName', fallback: 'Arxena Inc' },
@@ -118,9 +116,9 @@ const recruiterIntroParams: WhatsappTemplateParam[] = [
 
 const application03EightParams: WhatsappTemplateParam[] = [
   ...recruiterIntroParams,
-  { key: 'jobPositionName', fallback: SPACE },
-  { key: 'companyName', fallback: SPACE },
-  { key: 'jobLocation', fallback: SPACE },
+  { key: 'jobPositionName' },
+  { key: 'companyName' },
+  { key: 'jobLocation' },
 ];
 
 export const REFERRAL_OPENER_TEMPLATE = 'reference_introduction_template';
@@ -135,9 +133,9 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
       'The 24h window closed and the candidate came from a job board or LinkedIn. This is the default re-engagement template.',
     params: [
       ...recruiterIntroParams,
-      { key: 'jobPositionName', transform: withArticle, fallback: SPACE },
-      { key: 'companyName', fallback: SPACE },
-      { key: 'jobLocation', fallback: SPACE },
+      { key: 'jobPositionName', transform: withArticle },
+      { key: 'companyName' },
+      { key: 'jobLocation' },
       candidateSourceParam,
       dayTextParam,
     ],
@@ -151,9 +149,9 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
       'The 24h window closed and the role is with a named client company the candidate would recognise.',
     params: [
       ...recruiterIntroParams,
-      { key: 'jobPositionName', fallback: SPACE },
-      { key: 'companyName', fallback: SPACE },
-      { key: 'jobLocation', fallback: SPACE },
+      { key: 'jobPositionName' },
+      { key: 'companyName' },
+      { key: 'jobLocation' },
       candidateSourceParam,
       dayTextParam,
     ],
@@ -184,9 +182,9 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     params: [
       ...recruiterIntroParams,
       candidateSourceParam,
-      { key: 'jobPositionName', fallback: SPACE },
-      { key: 'companyName', fallback: SPACE },
-      { key: 'jobLocation', fallback: SPACE },
+      { key: 'jobPositionName' },
+      { key: 'companyName' },
+      { key: 'jobLocation' },
     ],
   },
   {
@@ -198,12 +196,12 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
       'The 24h window closed and the message needs the full set of role and source details.',
     params: [
       ...recruiterIntroParams,
-      { key: 'jobPositionName', transform: withArticle, fallback: SPACE },
-      { key: 'companyName', fallback: SPACE },
-      { key: 'jobLocation', fallback: SPACE },
+      { key: 'jobPositionName', transform: withArticle },
+      { key: 'companyName' },
+      { key: 'jobLocation' },
       candidateSourceParam,
       dayTextParam,
-      { literal: 'got your resume previously', fallback: SPACE },
+      { literal: 'got your resume previously' },
     ],
   },
   {
@@ -214,13 +212,13 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     whenToUse:
       'The candidate needs the video interview link again after the window closed.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { literal: '15 minute', fallback: SPACE },
-      { key: 'videoInterviewLink', fallback: SPACE },
-      { literal: 'out time', fallback: SPACE },
-      { literal: 'our 3-4', fallback: SPACE },
-      { literal: '48 hours', fallback: SPACE },
-      { literal: 'record', fallback: SPACE },
+      { key: 'candidateFirstName' },
+      { literal: '15 minute' },
+      { key: 'videoInterviewLink' },
+      { literal: 'out time' },
+      { literal: 'our 3-4' },
+      { literal: '48 hours' },
+      { literal: 'record' },
     ],
   },
   {
@@ -231,11 +229,11 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     whenToUse:
       'The candidate needs the video interview link and the window has closed.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { literal: '15 minute', fallback: SPACE },
-      { key: 'videoInterviewLink', fallback: SPACE },
-      { literal: '15-20 minutes', fallback: SPACE },
-      { literal: '3-4', fallback: SPACE },
+      { key: 'candidateFirstName' },
+      { literal: '15 minute' },
+      { key: 'videoInterviewLink' },
+      { literal: '15-20 minutes' },
+      { literal: '3-4' },
     ],
   },
   {
@@ -246,11 +244,11 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     whenToUse:
       'The candidate needs to be re-engaged to book an in-person interview slot.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { literal: '11AM', fallback: SPACE },
-      { key: 'meetingWeekdayDate', fallback: SPACE },
-      { key: 'jobLocation', fallback: 'Kharadi, Pune' },
-      { key: 'meetingShortDate', fallback: SPACE },
+      { key: 'candidateFirstName' },
+      { literal: '11AM' },
+      { key: 'meetingWeekdayDate' },
+      { key: 'jobLocation' },
+      { key: 'meetingShortDate' },
     ],
   },
   {
@@ -261,10 +259,10 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     whenToUse:
       'The candidate has agreed to an in-person meeting and needs the slot confirmed.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { literal: '3PM', fallback: SPACE },
-      { key: 'jobLocation', fallback: 'Worli, Mumbai' },
-      { key: 'meetingShortDate', fallback: SPACE },
+      { key: 'candidateFirstName' },
+      { literal: '3PM' },
+      { key: 'jobLocation' },
+      { key: 'meetingShortDate' },
     ],
   },
   {
@@ -273,9 +271,9 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     description: 'Schedules a client interview and names the interviewer.',
     whenToUse: 'The candidate needs a client interview slot confirmed.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'availableDate', fallback: SPACE },
-      { key: 'nextStep', fallback: SPACE },
+      { key: 'candidateFirstName' },
+      { key: 'availableDate' },
+      { key: 'nextStep' },
     ],
   },
   {
@@ -293,7 +291,7 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     description:
       'Asks the candidate whether they are still interested in the role.',
     whenToUse: 'The candidate went quiet and a short interest check is enough.',
-    params: [{ key: 'candidateFirstName', fallback: SPACE }],
+    params: [{ key: 'candidateFirstName' }],
   },
   {
     name: 'check_interest_in_role',
@@ -302,10 +300,7 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
       'Asks the candidate whether they want to join the hiring company.',
     whenToUse:
       'The candidate went quiet after learning which company the role is with.',
-    params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'companyName', fallback: SPACE },
-    ],
+    params: [{ key: 'candidateFirstName' }, { key: 'companyName' }],
   },
   {
     name: 'check_timeframe',
@@ -314,9 +309,9 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     whenToUse:
       'The candidate went quiet and there is a concrete next step with a deadline.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'nextStep', fallback: SPACE },
-      { key: 'availableDate', fallback: SPACE },
+      { key: 'candidateFirstName' },
+      { key: 'nextStep' },
+      { key: 'availableDate' },
     ],
   },
   {
@@ -328,8 +323,8 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     params: [
       ...recruiterIntroParams.slice(0, 4),
       { key: 'referrerName', fallback: 'a mutual contact' },
-      { key: 'jobPositionName', fallback: SPACE },
-      { key: 'companyName', fallback: SPACE },
+      { key: 'jobPositionName' },
+      { key: 'companyName' },
       dayTextParam,
     ],
   },
@@ -342,9 +337,9 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     whenToUse:
       'Always, unless the message asks whether they know someone else for the role.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'jobPositionName', fallback: SPACE },
-      { key: 'recruiterUpdateText', fallback: SPACE },
+      { key: 'candidateFirstName' },
+      { key: 'jobPositionName' },
+      { key: 'recruiterUpdateText' },
     ],
   },
   {
@@ -354,9 +349,9 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     whenToUse:
       'The message asks for a referral, and they said no or are not a fit.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'jobPositionName', fallback: SPACE },
-      { key: 'companyName', fallback: SPACE },
+      { key: 'candidateFirstName' },
+      { key: 'jobPositionName' },
+      { key: 'companyName' },
     ],
   },
   {
@@ -366,9 +361,9 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
       'Asks an interested candidate for referrals for the same role.',
     whenToUse: 'The message asks for a referral, and they had shown interest.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'jobPositionName', fallback: SPACE },
-      { key: 'companyName', fallback: SPACE },
+      { key: 'candidateFirstName' },
+      { key: 'jobPositionName' },
+      { key: 'companyName' },
     ],
   },
   {
@@ -378,9 +373,9 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
       'Acknowledges a candidate application and says it is under review.',
     whenToUse: 'The candidate has just applied and needs an acknowledgement.',
     params: [
-      { key: 'candidateFirstName', fallback: SPACE },
-      { key: 'jobPositionName', fallback: SPACE },
-      { key: 'companyName', fallback: SPACE },
+      { key: 'candidateFirstName' },
+      { key: 'jobPositionName' },
+      { key: 'companyName' },
     ],
   },
   {
@@ -427,9 +422,7 @@ export const resolveTemplateParams = (
 ): string[] =>
   entry.params.map((param) => {
     if (param.literal !== undefined) {
-      return param.literal.trim().length > 0
-        ? param.literal
-        : (param.fallback ?? SPACE);
+      return param.literal;
     }
 
     const contextValue = param.key ? (context[param.key] ?? '') : '';
@@ -440,5 +433,25 @@ export const resolveTemplateParams = (
     const value = param.transform ? param.transform(raw, context) : raw;
     const trimmed = value.trim();
 
-    return trimmed.length > 0 ? value : (param.fallback ?? SPACE);
+    return trimmed.length > 0 ? value : (param.fallback ?? '');
   });
+
+// Names the values a template was filled with, to keep with the message
+export const nameTemplateVariables = (
+  templateName: string,
+  parameters: string[],
+): WhatsappTemplateVariable[] =>
+  parameters.map((value, index) => ({
+    name:
+      getWhatsappTemplateEntry(templateName)?.params[index]?.key ?? 'fixedText',
+    value,
+  }));
+
+// In words the recruiter reads, such as "company name"
+export const findMissingTemplateVariables = (
+  templateName: string,
+  parameters: string[],
+): string[] =>
+  nameTemplateVariables(templateName, parameters)
+    .filter(({ value }) => value.trim() === '')
+    .map(({ name }) => name.replace(/[A-Z]/g, ' $&').toLowerCase());
