@@ -17,6 +17,12 @@ export type ProjectReviewJobData = {
   projectId: string;
 };
 
+export type ScoreCandidateCvJobData = {
+  workspaceId: string;
+  projectId: string;
+  candidateId: string;
+};
+
 export type CandidateWakeJobData = {
   workspaceId: string;
   candidateId: string;

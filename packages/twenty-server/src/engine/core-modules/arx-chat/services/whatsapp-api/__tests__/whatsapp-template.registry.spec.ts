@@ -163,4 +163,10 @@ describe('getWhatsappTemplatesByPurpose', () => {
       reengagement.every((entry) => entry.purpose === 'reengagement'),
     ).toBe(true);
   });
+
+  it('should fill in the call day in every re-engagement template', () => {
+    for (const entry of getWhatsappTemplatesByPurpose('reengagement')) {
+      expect(entry.params.map(({ key }) => key)).toContain('dayText');
+    }
+  });
 });

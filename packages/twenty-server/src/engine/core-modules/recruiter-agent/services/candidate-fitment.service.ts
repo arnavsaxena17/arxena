@@ -9,17 +9,29 @@ import {
   parseCandidateFlags,
   type ScreeningPlan,
 } from 'twenty-shared/arx';
-import { isDefined } from 'twenty-shared/utils';
+import { isDefined, toCanonicalOtherFieldsKey } from 'twenty-shared/utils';
 import { DataSource } from 'typeorm';
 
 import { CandidateDataService } from 'src/engine/core-modules/candidate-sourcing/services/candidate-data.service';
 import { buildFitmentKeys } from 'src/engine/core-modules/judge/fitment-keys.util';
+import {
+  describeRankedReason,
+  type FitmentRank,
+  rankFitment,
+  subscoresFromAnswers,
+} from 'src/engine/core-modules/judge/fitment-ranking.util';
 import { type FitmentResult } from 'src/engine/core-modules/judge/fitment-score.util';
 import { JudgeService } from 'src/engine/core-modules/judge/judge.service';
+import {
+  scoringOfSpec,
+  sourcingJudgeModel,
+} from 'src/engine/core-modules/judge/sourcing-judge.service';
 import { OutreachTabService } from 'src/engine/core-modules/outreach-command/services/outreach-tab.service';
+import { ProjectSourcingMandateService } from 'src/engine/core-modules/outreach-command/services/project-sourcing-mandate.service';
 import { ProjectFitmentRubricService } from 'src/engine/core-modules/recruiter-agent/services/project-fitment-rubric.service';
 import { RecruiterApiTokenService } from 'src/engine/core-modules/recruiter-agent/services/recruiter-api-token.service';
 import { ScreeningPlanService } from 'src/engine/core-modules/recruiter-agent/services/screening-plan.service';
+import { describeNaukriFieldsForJudge } from 'src/engine/core-modules/tool/tools/save-naukri-profile-tool/naukri-draft-to-outreach-row.util';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 type CandidateRecord = {
@@ -32,7 +44,8 @@ type CandidateRecord = {
 };
 
 // A scored result plus the one-line reason the row shows
-type ScoredFitment = FitmentResult & { reason: string };
+type ScoredFitment = FitmentResult &
+  Pick<FitmentRank, 'breakdown' | 'subscores'> & { reason: string };
 
 export type FitmentRescoreResult = {
   scored: boolean;
@@ -89,6 +102,21 @@ const buildAnswerCriteria = (
   ];
 };
 
+// Pay, location, years and last active from the listing the person was found
+// on. A CV rarely has them and the ranking grades them. Saved candidates spell
+// the keys in snake_case.
+const describeListing = (
+  otherFields: Record<string, unknown> | null | undefined,
+): string =>
+  describeNaukriFieldsForJudge(
+    Object.fromEntries(
+      Object.entries(otherFields ?? {}).map(([key, value]) => [
+        toCanonicalOtherFieldsKey(key),
+        value,
+      ]),
+    ),
+  );
+
 // One judgement over everything we hold on a candidate: the profile, the CV and
 // what they said, against the role's requirements and the answers that rule
 // someone out.
@@ -104,6 +132,7 @@ export class CandidateFitmentService {
     private readonly screeningPlanService: ScreeningPlanService,
     private readonly outreachTabService: OutreachTabService,
     private readonly recruiterApiTokenService: RecruiterApiTokenService,
+    private readonly projectSourcingMandateService: ProjectSourcingMandateService,
     @InjectDataSource()
     private readonly dataSource: DataSource,
     @Optional()
@@ -116,10 +145,13 @@ export class CandidateFitmentService {
     workspaceId,
     projectId,
     candidateId,
+    requireCv = false,
   }: {
     workspaceId: string;
     projectId: string;
     candidateId: string;
+    // Score nothing when the CV cannot be read
+    requireCv?: boolean;
   }): Promise<FitmentRescoreResult> {
     const candidate = await this.findCandidate(workspaceId, candidateId);
 
@@ -133,6 +165,11 @@ export class CandidateFitmentService {
       parseCandidateFlags(candidate.candidateFlags)?.screeningAnswers ?? [];
     const profile = candidate.otherFields?.profile;
     const cv = await this.readCvText({ workspaceId, candidate });
+
+    if (requireCv && !cv) {
+      return { scored: false, reason: 'cv_not_readable', previous };
+    }
+
     // The latest kind of evidence the judgement read
     const stage: FitmentStage =
       answers.length > 0 ? 'conversation' : cv ? 'cv' : 'profile';
@@ -193,6 +230,12 @@ export class CandidateFitmentService {
       workspaceId,
       projectId,
     );
+    const mandate = await this.projectSourcingMandateService.read(
+      workspaceId,
+      projectId,
+    );
+    const scoring = scoringOfSpec(mandate ?? undefined);
+    const model = sourcingJudgeModel();
     const criteria = [
       ...(rubric?.criteria ?? []),
       ...buildAnswerCriteria(plan, answers),
@@ -213,6 +256,12 @@ export class CandidateFitmentService {
       return null;
     }
 
+    const listing = describeListing(candidate.otherFields);
+
+    if (listing !== '') {
+      record.listing = listing;
+    }
+
     try {
       const { results } = await this.judgeService.judgeStage(
         [{ id: candidate.id, ...record }],
@@ -222,6 +271,9 @@ export class CandidateFitmentService {
           subject: 'person',
           stage,
           criteria,
+          scoring,
+          ...(isDefined(model) && { model }),
+          ...(isDefined(mandate) && { request: mandate.who }),
           threshold: rubric?.threshold ?? 0.5,
           metadataFields: Object.keys(record),
           batchSize: 1,
@@ -235,12 +287,23 @@ export class CandidateFitmentService {
         return null;
       }
 
+      const answersGiven = result.answers ?? {};
+      const rank = rankFitment({
+        result,
+        subscores: subscoresFromAnswers(answersGiven, scoring),
+        scoring,
+      });
+
       return {
-        score: result.score,
+        ...rank,
         outcome: result.outcome,
         failedMustHaves: result.failedMustHaves,
         unknownKeys: result.unknownKeys,
-        reason: result.reason,
+        reason: describeRankedReason({
+          reason: result.reason,
+          outcome: result.outcome,
+          answers: answersGiven,
+        }),
       };
     } catch (error) {
       this.logger.warn(
@@ -314,6 +377,8 @@ export class CandidateFitmentService {
             result,
             stage,
             reason: result.reason,
+            breakdown: result.breakdown,
+            subscores: result.subscores,
             ...(isDefined(previous) && { previousOutcome: previous.outcome }),
           }),
         ],

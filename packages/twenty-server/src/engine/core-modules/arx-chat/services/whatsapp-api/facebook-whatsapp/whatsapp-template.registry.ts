@@ -175,15 +175,6 @@ export const WHATSAPP_TEMPLATE_REGISTRY: WhatsappTemplateRegistryEntry[] = [
     params: application03EightParams,
   },
   {
-    name: 'application03_naukri_passive_chat_tomorrow',
-    purpose: 'reengagement',
-    description:
-      'Re-opens a conversation with a Naukri candidate, asking for a call tomorrow.',
-    whenToUse:
-      'The 24h window closed and the candidate was sourced from Naukri.',
-    params: application03EightParams,
-  },
-  {
     name: 'startchat',
     purpose: 'first_contact',
     description:

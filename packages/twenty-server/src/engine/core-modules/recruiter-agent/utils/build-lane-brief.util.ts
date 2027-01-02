@@ -29,7 +29,12 @@ export type LaneBriefInput = {
     candConversationStatus?: string | null;
     candidateFlags?: unknown;
     messagingChannel?: string | null;
+    people?: {
+      phones?: { primaryPhoneNumber?: string | null } | null;
+    } | null;
   } | null;
+  // Names of the files on the candidate's record, newest first
+  fileNames?: string[];
   // The instruction the turn was queued with, when it was not a plain reply
   directive?: string | null;
   // The screening plan's progress, when the project has one
@@ -83,6 +88,13 @@ export const buildLaneBrief = (input: LaneBriefInput): string => {
       input.candidateGuidance?.trim()
         ? `- ${input.candidateGuidance.trim().split('\n').join('\n- ')}`
         : '',
+    ]),
+  );
+
+  sections.push(
+    section('On record', [
+      `- Files: ${input.fileNames?.length ? input.fileNames.join(', ') : 'none, so no CV yet'}`,
+      `- Phone number: ${input.candidate?.people?.phones?.primaryPhoneNumber?.trim() ? 'yes' : 'none'}`,
     ]),
   );
 

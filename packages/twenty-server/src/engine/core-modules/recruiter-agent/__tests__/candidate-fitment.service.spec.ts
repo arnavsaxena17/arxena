@@ -64,6 +64,7 @@ const build = ({
     { getPlan: jest.fn().mockResolvedValue(plan) } as never,
     { writeOtherFields } as never,
     { getToken: jest.fn().mockResolvedValue('token') } as never,
+    { read: jest.fn().mockResolvedValue(null) } as never,
     {
       query: jest.fn().mockResolvedValue([
         {
@@ -131,6 +132,45 @@ describe('CandidateFitmentService.rescoreCandidate', () => {
     });
     expect(judgeStage).not.toHaveBeenCalled();
     expect(writeOtherFields).not.toHaveBeenCalled();
+  });
+
+  it('should put a fail in the fail band however many rules were met', async () => {
+    const { service, writeOtherFields, judgeStage } = build({
+      candidate: {
+        candidateFlags: { screeningAnswers: [noticeAnswer] },
+        otherFields: { inferred_years_experience: 32 },
+      },
+      judgeStage: jest.fn().mockResolvedValue({
+        results: new Map([
+          [
+            'c1',
+            {
+              ...verdict,
+              outcome: 'fail',
+              score: 10 / 11,
+              reason: 'Fails the title (91%)',
+            },
+          ],
+        ]),
+      }),
+    });
+
+    await service.rescoreCandidate(TARGET);
+
+    expect(judgeStage.mock.calls[0][0][0].listing).toContain('32');
+    expect(written(writeOtherFields).fitmentScore).toBeLessThan(40);
+    expect(written(writeOtherFields).fitmentReason).toBe('Fails the title');
+  });
+
+  it('should score nothing when the CV is required and cannot be read', async () => {
+    const { service, judgeStage } = build({
+      candidate: { otherFields: { profile: { headline: 'Plant head' } } },
+    });
+
+    await expect(
+      service.rescoreCandidate({ ...TARGET, requireCv: true }),
+    ).resolves.toMatchObject({ scored: false, reason: 'cv_not_readable' });
+    expect(judgeStage).not.toHaveBeenCalled();
   });
 
   it('should keep the previous score when the judge throws', async () => {

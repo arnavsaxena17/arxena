@@ -5,7 +5,7 @@ import { UpdateChat } from 'src/engine/core-modules/arx-chat/services/candidate-
 import { WhatsappReengagementService } from 'src/engine/core-modules/arx-chat/services/whatsapp-api/facebook-whatsapp/whatsapp-reengagement.service';
 
 const CHASER = 'candidate_application_update';
-const NAUKRI_TEMPLATE = 'application03_naukri_passive_chat_tomorrow';
+const REENGAGEMENT_TEMPLATE = 'application03_any_source_passive_chat_any';
 
 const recover = async ({
   messageNames = ['botMessage', 'candidateMessage'],
@@ -62,7 +62,9 @@ const recover = async ({
   const selector = {
     select: jest.fn(async ({ purpose }: { purpose: string }) => ({
       templateName:
-        purpose === 'replied_follow_up' ? followUpTemplate : NAUKRI_TEMPLATE,
+        purpose === 'replied_follow_up'
+          ? followUpTemplate
+          : REENGAGEMENT_TEMPLATE,
       rationale: '',
     })),
   };
@@ -149,16 +151,16 @@ describe('WhatsappReengagementService chaser', () => {
 
   it.each([
     ['the candidate never replied', { messageNames: ['botMessage'] }],
-    ['the template is not approved', { approved: [NAUKRI_TEMPLATE] }],
+    ['the template is not approved', { approved: [REENGAGEMENT_TEMPLATE] }],
     ['the chaser was rejected', { chaserStatus: 'failed' as const }],
   ])('should use the older templates when %s', async (_, options) => {
     const { result, sender, record } = await recover(options);
 
     expect(sender.sendTemplate).toHaveBeenCalledTimes(1);
-    expect(result.templateName).toBe(NAUKRI_TEMPLATE);
+    expect(result.templateName).toBe(REENGAGEMENT_TEMPLATE);
     expect(sender.sendTemplate).toHaveBeenCalledWith(
       expect.objectContaining({
-        templateName: NAUKRI_TEMPLATE,
+        templateName: REENGAGEMENT_TEMPLATE,
         context: expect.objectContaining({
           recruiterCompanyName: 'Recruiting Company',
           recruiterCompanyDescription: 'a recruitment firm',

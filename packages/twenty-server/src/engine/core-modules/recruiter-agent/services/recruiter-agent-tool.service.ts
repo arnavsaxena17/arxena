@@ -954,7 +954,7 @@ export class RecruiterAgentToolServiceImpl implements RecruiterAgentToolService 
       },
       rescore_candidates_from_screening: {
         description:
-          "Judge candidates again on everything we now hold: profile, CV and what they said in chat, against the role's requirements. Use it after a requirement changed, when a CV arrives, or when new facts came up in chat; it already runs by itself once all the questions are answered. A candidate with nothing to judge is skipped and keeps the result they had. Report the outcome, score and reason as returned, never a score of your own.",
+          "Judge candidates again on everything we now hold: profile, CV and what they said in chat, against the role's requirements. Use it after a requirement changed or when new facts came up in chat; it already runs by itself when a CV is saved and once all the questions are answered. A candidate with nothing to judge is skipped and keeps the result they had. Report the outcome, score and reason as returned, never a score of your own.",
         inputSchema: rescoreCandidatesSchema,
         execute: async (input: z.infer<typeof rescoreCandidatesSchema>) => {
           try {

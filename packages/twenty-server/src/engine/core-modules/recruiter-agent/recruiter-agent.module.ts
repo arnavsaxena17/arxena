@@ -18,6 +18,7 @@ import { AgentTaskWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/a
 import { CandidateWakeJob } from 'src/engine/core-modules/recruiter-agent/jobs/candidate-wake.job';
 import { CandidateNewsTurnJob } from 'src/engine/core-modules/recruiter-agent/jobs/candidate-news-turn.job';
 import { ProjectReviewJob } from 'src/engine/core-modules/recruiter-agent/jobs/project-review.job';
+import { ScoreCandidateCvJob } from 'src/engine/core-modules/recruiter-agent/jobs/score-candidate-cv.job';
 import { DeliverResumedWhatsappTurnJob } from 'src/engine/core-modules/recruiter-agent/jobs/deliver-resumed-whatsapp-turn.job';
 import { AgentTaskListener } from 'src/engine/core-modules/recruiter-agent/listeners/agent-task.listener';
 import { CandidateNewsListener } from 'src/engine/core-modules/recruiter-agent/listeners/candidate-news.listener';
@@ -130,6 +131,7 @@ import { PersonLinkModule } from 'src/modules/person-link/person-link.module';
     CandidateNewsTurnJob,
     DeliverResumedWhatsappTurnJob,
     ProjectReviewJob,
+    ScoreCandidateCvJob,
   ],
   exports: [
     RECRUITER_AGENT_TOOL_SERVICE_TOKEN,

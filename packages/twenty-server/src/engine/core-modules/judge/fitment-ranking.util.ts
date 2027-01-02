@@ -93,6 +93,30 @@ export const parseSubscores = (value: unknown): Record<string, number> =>
       )
     : {};
 
+// The rule's own percentage would contradict the ranked score
+export const describeRankedReason = ({
+  reason,
+  outcome,
+  answers,
+}: {
+  reason: string;
+  outcome: FitmentResult['outcome'];
+  answers: Record<string, unknown>;
+}): string => {
+  const scoreReason =
+    typeof answers[SCORE_REASON_KEY] === 'string'
+      ? answers[SCORE_REASON_KEY].trim()
+      : '';
+
+  return reason
+    .replace(/ \(\d+%\)/, '')
+    .concat(
+      outcome !== 'fail' && scoreReason !== ''
+        ? ` Ranked on: ${scoreReason}`
+        : '',
+    );
+};
+
 const placeInBand = (
   outcome: FitmentResult['outcome'],
   strength: number,

@@ -279,6 +279,13 @@ export class CandidateDataService {
       return null;
     }
 
+    // The one filed as the CV, over anything else the person sent
+    const savedAsCv = withPath.find(({ name }) => name?.includes('CV.'));
+
+    if (savedAsCv) {
+      return savedAsCv;
+    }
+
     const byExtension = withPath.find((attachment) => {
       const name = (
         attachment.name ||

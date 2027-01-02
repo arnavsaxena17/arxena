@@ -157,7 +157,7 @@ The Python query/taxonomy service lives in a sibling repo: `/Users/arnavsaxena/a
 
 - `snapshot`: `SourcingJudgeService` → `JudgeService.judgeStage` → `stampRow` writes `otherFields.fitmentOutcome/fitmentScore/fitmentReason/fitmentStage/fitmentScoredAt`.
 - `profile`: `fetch_linkedin_profiles` / `run_ai_column` with `fitment.stage: 'profile'`.
-- `cv`: the main agent hears of the CV and calls `rescore_candidates_from_screening` with stage `cv`.
+- `cv`: `CandidateNewsListener` queues `ScoreCandidateCvJob` when a CV is saved → `CandidateFitmentService.rescoreCandidate`, ranked on the same bands and grades as a snapshot.
 - `conversation`: `CandidateScreeningService.recordAnswer` → `rescoreCandidate({ stage: 'conversation' })` → `ScreeningPlanService.judgeAnswers` (a model reads the answers against the plan).
 - A closing status leaves the score alone; the reason is on `rejectionReason`.
 - `rescore_candidate_fitment` tool.

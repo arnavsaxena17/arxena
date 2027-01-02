@@ -106,6 +106,18 @@ describe('buildLaneBrief', () => {
     );
   });
 
+  it('should say which files and phone number are on record', () => {
+    const brief = buildLaneBrief({
+      candidate: { people: { phones: { primaryPhoneNumber: '9800000000' } } },
+      fileNames: ['Asha Rao - CV.pdf'],
+    });
+
+    expect(brief).toContain('Files: Asha Rao - CV.pdf');
+    expect(brief).toContain('Phone number: yes');
+    expect(buildLaneBrief({})).toContain('Files: none, so no CV yet');
+    expect(buildLaneBrief({})).toContain('Phone number: none');
+  });
+
   it('should say who set the status', () => {
     const briefFor = (statusSource: string) =>
       buildLaneBrief({

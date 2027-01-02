@@ -218,7 +218,7 @@ describe('rendering the merged prompt', () => {
     expect(rendered).not.toContain('${');
   });
 
-  it('should require the JD before screening even with a project prompt override', async () => {
+  it('should require the CV before screening even with a project prompt override', async () => {
     const rendered = await render({ companyName: null, summary: null }, null, {
       CANDIDATE_CHAT_PROMPT: 'Custom recruiting prompt.',
     });
@@ -228,7 +228,9 @@ describe('rendering the merged prompt', () => {
       'When the candidate first shows interest in the role or agrees to a call about it, call "share_jd" in that turn',
     );
     expect(rendered).toContain(
-      'Only ask for a CV or start screening after the JD has been shared successfully.',
+      'If none is their CV, ask for it as soon as they have replied',
     );
+    expect(rendered).toContain('ask no screening questions');
+    expect(rendered).toContain('Files: none, so no CV yet');
   });
 });

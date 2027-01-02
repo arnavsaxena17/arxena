@@ -9,7 +9,6 @@ export type SupportedTemplateName =
   | 'application_any_source_passive_chat_any_company'
   | 'application03_chat_tomorrow'
   | 'application03_linkedin_chat_tomorrow'
-  | 'application03_naukri_passive_chat_tomorrow'
   | 'startchat'
   | 'generic_all_fields'
   | 'share_video_interview_link_without_button'
@@ -30,7 +29,6 @@ export const SUPPORTED_TEMPLATES: SupportedTemplateName[] = [
   'application_any_source_passive_chat_any_company',
   'application03_chat_tomorrow',
   'application03_linkedin_chat_tomorrow',
-  'application03_naukri_passive_chat_tomorrow',
   'startchat',
   'generic_all_fields',
   'share_video_interview_link_without_button',
@@ -53,7 +51,6 @@ export const TEMPLATE_DISPLAY_NAMES: Record<SupportedTemplateName, string> = {
     'Application Message (Company)',
   application03_chat_tomorrow: 'Application Message (Tomorrow)',
   application03_linkedin_chat_tomorrow: 'Application Message (LinkedIn)',
-  application03_naukri_passive_chat_tomorrow: 'Application Message (Naukri)',
   startchat: 'Start Chat',
   generic_all_fields: 'Generic Message (All Fields)',
   share_video_interview_link_without_button: 'Video Interview Link',

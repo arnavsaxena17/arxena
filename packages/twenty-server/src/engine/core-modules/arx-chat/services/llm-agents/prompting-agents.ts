@@ -16,6 +16,7 @@ import {
   WorkspaceMemberArxService,
   type WorkspaceCompanyProfile,
 } from 'src/engine/core-modules/arx-chat/services/workspace-member-arx.service';
+import { AttachmentProcessingService } from 'src/engine/core-modules/arx-chat/utils/attachment-processes';
 import { StaticGraphQLService } from 'src/engine/core-modules/graphql/static-graphql.service';
 import { buildLaneBrief } from 'src/engine/core-modules/recruiter-agent/utils/build-lane-brief.util';
 import { buildScreeningPrompt } from 'src/engine/core-modules/recruiter-agent/utils/candidate-lane.util';
@@ -381,6 +382,9 @@ export class PromptingAgents {
       candidate,
       apiToken,
     );
+    const files = await new AttachmentProcessingService(
+      this.staticGraphQLService,
+    ).fetchAttachmentsByTarget({ targetCandidateId: candidate.id }, apiToken);
     const brief = buildLaneBrief({
       project: candidateJob,
       candidateGuidance: await this.getCandidateGuidance(candidate, apiToken),
@@ -391,6 +395,7 @@ export class PromptingAgents {
             total: screening.plan.questions.length,
           }
         : null,
+      fileNames: files.map(({ name }) => name).filter(isNonEmptyString),
       transcript: this.buildTranscriptLines(candidate),
     });
 

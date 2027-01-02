@@ -108,7 +108,7 @@ The deliverable is a ranked list posted in chat: no shortlist object, no shortli
 
 ## When fitment moves
 
-The pool is not static. A screening answer re-scores the candidate at the `conversation` stage. A CV does not: when one arrives you get a `Candidate update:` line, so re-score them with `rescore_candidates_from_screening` at the `cv` stage. A closing status never changes the score: the reason is stored beside it, and you decide what it means. A changed outcome reaches you as a news line on the project thread.
+The pool is not static. A screening answer re-scores the candidate at the `conversation` stage. So does a saved CV, at the `cv` stage. If no score follows a CV, run `rescore_candidates_from_screening`. A closing status never changes the score: the reason is stored beside it, and you decide what it means. A changed outcome reaches you as a news line on the project thread.
 
 **What to do with a fitment change:**
 

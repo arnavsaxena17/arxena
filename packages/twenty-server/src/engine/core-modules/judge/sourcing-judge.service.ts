@@ -16,8 +16,8 @@ import {
   type FitmentStage,
 } from 'src/engine/core-modules/judge/fitment-score.util';
 import {
+  describeRankedReason,
   rankFitment,
-  SCORE_REASON_KEY,
   subscoresFromAnswers,
 } from 'src/engine/core-modules/judge/fitment-ranking.util';
 import {
@@ -72,7 +72,7 @@ const CONCURRENT_CALLS = 8;
 // a model that knows companies; the decisions classifier answers "unknown"
 // there and each unknown costs a Naukri profile credit.
 // SOURCING_JUDGE_MODEL=decisions restores the classifier.
-const sourcingJudgeModel = (): string | undefined => {
+export const sourcingJudgeModel = (): string | undefined => {
   const configured = process.env.SOURCING_JUDGE_MODEL?.trim();
 
   return configured === 'decisions'
@@ -1195,19 +1195,12 @@ export class SourcingJudgeService {
           scoring,
         })
       : undefined;
-    const scoreReason =
-      typeof answers[SCORE_REASON_KEY] === 'string'
-        ? String(answers[SCORE_REASON_KEY]).trim()
-        : '';
     const reason = isDefined(rank)
-      ? // The rule's own percentage would contradict the ranked score
-        result.reason
-          .replace(/ \(\d+%\)/, '')
-          .concat(
-            fitment.outcome !== 'fail' && scoreReason !== ''
-              ? ` Ranked on: ${scoreReason}`
-              : '',
-          )
+      ? describeRankedReason({
+          reason: result.reason,
+          outcome: fitment.outcome,
+          answers,
+        })
       : result.reason;
 
     return {
