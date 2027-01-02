@@ -53,6 +53,7 @@ import { OutreachTableEmptyState } from '@/outreach-home/components/record-table
 import { OutreachAssignMemberSelect } from '@/outreach-home/components/OutreachAssignMemberSelect';
 import { OutreachCopyPeopleSelect } from '@/outreach-home/components/OutreachCopyPeopleSelect';
 import { OutreachProjectActionsDropdown } from '@/outreach-home/components/OutreachProjectActionsDropdown';
+import { matchesPhoneSearch } from '@/outreach-home/utils/matchesPhoneSearch';
 import { useOutreachAssignment } from '@/outreach-home/hooks/useOutreachAssignment';
 import { useOutreachTablePresentation } from '@/outreach-home/hooks/useOutreachTablePresentation';
 import { useOutreachEnroll } from '@/outreach-home/hooks/useOutreachEnroll';
@@ -390,9 +391,12 @@ export const OutreachPeoplePanel = ({
           return true;
         }
 
-        return `${person.name} ${person.title} ${person.companyName} ${person.locationName ?? ''}`
-          .toLowerCase()
-          .includes(normalizedQuery);
+        return (
+          `${person.name} ${person.title} ${person.companyName} ${person.locationName ?? ''}`
+            .toLowerCase()
+            .includes(normalizedQuery) ||
+          matchesPhoneSearch(person.contactPhone, normalizedQuery)
+        );
       },
     );
   }, [people, searchQuery, selectedCompany, selectedCompanyId, stageFilter]);
